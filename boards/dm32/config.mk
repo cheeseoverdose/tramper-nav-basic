@@ -37,6 +37,9 @@ CONFIG_VOX ?= n
 # every switch but USB and USB_NETWORK (platform/hrc7000/config.mk), and NAND_STORAGE (below), and keeps about
 # 520 B free
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (docs/spec/hardware-dm32.md 10)
+# Tramper Nav Basic: navigation's courses, TracBack and pages leave no room in the code space for every language at
+# once, so ci's maximal configuration leaves Chinese (and its glyph table) to the other C-SKY radios' maximal builds
+MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH
 # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not
 # written, unconfirmed"): off by default, and off in ci's maximal configuration too
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet

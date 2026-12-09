@@ -78,6 +78,17 @@ jobs:
           [ -f build/ci/size-report.md ] && cat build/ci/size-report.md >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
+      - name: The stack check's deepest chains and the sizes
+        if: always()
+        run: |
+          for f in build/ci/*.stack.log; do
+            [ -f "$f" ] || continue
+            echo "::group::$f"
+            cat "$f"
+            echo "::endgroup::"
+          done
+          if [ -f build/ci/size-report.md ]; then cat build/ci/size-report.md; fi
+
       - name: Each again with navigation off
         env:
           RUN: ${{ steps.image.outputs.run }}
