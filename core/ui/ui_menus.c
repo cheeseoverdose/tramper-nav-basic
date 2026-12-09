@@ -87,17 +87,21 @@ void item_num_set(ui_item_t *it, uint16_t n)
 
 // ======================= Hub =======================
 
-enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS };
+// Tramper Nav Basic: Navigation is the hub's last row, on 0 (it is also Tools > Navigation)
+enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS,
+	HUB_NAVIGATION };
 
 static bool hub_has_last(void)
 {
 	return !ui_has_action(ACT_CONTEXT);	// few-key boards: "Last caller" stands in for CONTEXT (7.5)
 }
 
-static uint16_t hub_count(void) { return hub_has_last() ? 8 : 7; }
+static uint16_t hub_count(void) { return (uint16_t)((hub_has_last() ? 8u : 7u) + (CONFIG_NAVIGATE ? 1u : 0u)); }
 
 static uint8_t hub_entry(uint16_t i)
 {
+	if (i >= (hub_has_last() ? 8u : 7u))
+		return HUB_NAVIGATION;
 	return (uint8_t)(hub_has_last() ? i : i + 1u);
 }
 
@@ -105,10 +109,13 @@ static void hub_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
-		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings") };
+		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings"),
+		TRN(NAV_TITLE_NAVIGATION, "Navigation") };
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
-	item_num(it, e);
+	item_num(it, e == HUB_NAVIGATION ? 10u : e);	// the 10th digit: 0
+	if (e == HUB_NAVIGATION && !(ui_svc_features() & UI_FEAT_GPS))
+		it->flags |= UI_ITEM_DIM;	// as in Tools: the pages say what is missing
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	if (e == HUB_MESSAGES && ui_st.unread) {
@@ -131,6 +138,12 @@ static void hub_select(uint16_t i, bool hold)
 				       SCR_TOOLS, SCR_SETTINGS };
 	(void)hold;
 	uint8_t e = hub_entry(i);
+	if (e == HUB_NAVIGATION) {
+#if CONFIG_NAVIGATE
+		ui_push(SCR_NAV, 0);
+#endif
+		return;
+	}
 	if (e == HUB_LAST_CALLER) {
 		if (ui_recent_count() == 0) {
 			ui_toast(TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
@@ -150,7 +163,8 @@ static void hub_select(uint16_t i, bool hold)
 }
 
 static const ui_scr_def_t hub_screen = {
-	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
+	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = CONFIG_NAVIGATE ?
+		TRN(HINT_HUB_OPEN_NAV, "1-7 0 open  Back") : TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
 	.count = hub_count, .item = hub_item, .select = hub_select,
 };
 

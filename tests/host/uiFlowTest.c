@@ -65,12 +65,22 @@ typedef struct {
 	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "ptt", \
 	  "txid=9991234 txpriv=1", 1, false },
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
+// The hub's last row: Navigation (0) where the build has it, else Settings; and up from the first row to Settings
+#if CONFIG_NAVIGATE
+#define HUB_LAST	"focus=Navigation"
+#define HUB_UP_SETTINGS	"up up"
+#else
+#define HUB_LAST	"focus=Settings"
+#define HUB_UP_SETTINGS	"up"
+#endif
 
 static const flow_t flows[] = {
 #if CONFIG_NAVIGATE
 	// Navigation (ui_navigate.c, docs/spec/navigate.md). OK on Position puts the map in place of the GPS pages, so it
 	// is as deep as they are (P4)
 	{ "Nav OK on Position opens the map", "", "ok 6 2 ok", "screen=nav depth=3", 4, false },
+	{ "Nav 0 in the menu opens the map", "", "ok 0", "screen=nav depth=2", 2, false },
+	{ "Nav Back from the map: the menu, on Navigation", "ok 0", "back", "screen=hub focus=Navigation", 1, false },
 	{ "Nav OK marks a waypoint where the radio is", "ok 6 2 ok", "ok", "screen=nav navwpts=9 toast=Marked_009", 1,
 	  false },
 	{ "Nav no fix, no mark", "gps:search ok 6 2 ok", "ok", "screen=nav navwpts=8 toast=No_GPS_fix_yet", 1, false },
@@ -1675,7 +1685,7 @@ static const flow_t flows_k[] = {
 	  "talk=3100 pos=4 screen=home", 1, false },
 	{ "N encoder: down a list", "ok", "enc+ enc+", "focus=Recent", 2, false },
 	{ "N encoder: back up a list", "ok enc+ enc+", "enc-", "focus=Messages", 1, false },
-	{ "N encoder: wraps up to the last row", "ok", "enc-", "focus=Settings", 1, false },
+	{ "N encoder: wraps up to the last row", "ok", "enc-", HUB_LAST, 1, false },
 	{ "N encoder: a number goes up", "ok 7 2 ok", "enc+", "focus=Brightness", 1, false },
 	{ "P auto power off warns", "ok 7 7 down ok long:back", "wait:1741000", "banner=Switching_off poweroff=0", 0,
 	  false },
@@ -1707,7 +1717,8 @@ static const flow_t flows_f[] = {
 	  "writes=1 toast=Saved_channel_3", 1, true },
 #endif
 	// No programmable keys: the Keys group ends at its three general rows (ui.md 3.1)
-	{ "F no key rows without keys", "ok up ok up up up up up ok", "down down down", "focus=Long hides=Key_1", 3, false },
+	{ "F no key rows without keys", "ok " HUB_UP_SETTINGS " ok up up up up up ok", "down down down",
+	  "focus=Long hides=Key_1", 3, false },
 #if CONFIG_ZONE_EDIT
 	// No CONTEXT: long OK opens a zone's list in Zones and Channel actions in the list (information-architecture 7.5)
 	{ "F 23 move the channel in use down", "", "ok down down down down ok long:ok long:ok down ok",
