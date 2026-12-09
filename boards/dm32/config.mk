@@ -36,14 +36,16 @@ CONFIG_VOX ?= n
 # Tramper Nav Basic: the North Island's overview map on the navigation map page (docs/spec/navigate.md 7), with
 # navigation
 CONFIG_NAV_BASEMAP ?= $(CONFIG_NAVIGATE)
+# Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
+CONFIG_LANG_ES ?= n
 # The platform's three TCP connections; a fourth costs about 1.4 KB of main RAM. ci's maximal configuration has
 # every switch but USB and USB_NETWORK (platform/hrc7000/config.mk), and NAND_STORAGE (below), and keeps about
 # 520 B free
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (docs/spec/hardware-dm32.md 10)
 # Tramper Nav Basic: navigation's courses, TracBack and pages and the North Island basemap leave no room in the code
-# space for every language at once, so ci's maximal configuration leaves Chinese (and its glyph table), Italian and
-# French, all off by default here, to the other C-SKY radios' maximal builds
-MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH LANG_IT LANG_DEFAULT_IT LANG_FR LANG_DEFAULT_FR
+# space for the languages, so ci's maximal configuration leaves them all, off here (English only), to the other C-SKY
+# radios' maximal builds
+MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH LANG_IT LANG_DEFAULT_IT LANG_FR LANG_DEFAULT_FR LANG_ES LANG_DEFAULT_ES
 # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not
 # written, unconfirmed"): off by default, and off in ci's maximal configuration too
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
