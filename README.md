@@ -1,3 +1,29 @@
+<!-- Tramper Nav Basic: this section is the fork's; RadioFoundry's README follows it unchanged -->
+# Tramper Nav Basic
+
+**Firmware for the Baofeng DM-32UV, based on [RadioFoundry](https://github.com/radiofoundry/radiofoundry) (MIT
+licensed).** It adds basic GPS navigation in the style of the old handheld GPS receivers: a track log, waypoints, a
+blank map of them, a pointer to a waypoint and a trip computer, and a boot screen to match. Everything RadioFoundry
+does stays as it is. [Navigation guide](docs/user/24-navigation.md) · [Spec](docs/spec/navigate.md)
+
+<p>
+<img src="docs/ux/screens/240x320i10x5/boot.png" width="200" alt="Boot screen: a topographic map with a trail to the summit">
+<img src="docs/ux/screens/240x320i10x5/nav_map.png" width="200" alt="Map page: the track, waypoints and the radio">
+<img src="docs/ux/screens/240x320i10x5/nav_pointer.png" width="200" alt="Pointer page: the way to a waypoint">
+<img src="docs/ux/screens/240x320i10x5/nav_trip.png" width="200" alt="Trip computer">
+</p>
+
+| | |
+|---|---|
+| Build | GitHub Actions builds it on every push (**Actions > Build firmware**). Download the artifact `tramper-nav-basic-dm32` and unzip it. Locally: `make BOARD=dm32` ([building](docs/dev/building.md)) |
+| Install | The RadioFoundry [web installer](https://radiofoundry.org/flash/index.html): in its Build step open **Build it yourself** and pick `rfoundry_dm32.bin` under **Firmware file**. The radio's own update mode (hold PTT and SK1 while switching on) stays as a way back |
+| Storage | The 1 MB of data flash at 0xE00000, which RadioFoundry gave to the DMR ID database: the database has 1 MB less room |
+| Status | Tested in the host simulator and unit tests, not yet on a radio |
+
+RadioFoundry's README follows.
+
+---
+
 # RadioFoundry
 
 **English** · [简体中文](README.zh.md)
