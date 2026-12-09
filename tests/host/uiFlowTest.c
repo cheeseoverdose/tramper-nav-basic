@@ -85,8 +85,8 @@ typedef struct {
 	  1, false }, \
 	{ "Nav the trip page has the daylight left", "ok 6 2 ok", NEXT " " NEXT, "screen=nav shows=Daylight", 2, false }, \
 	{ "Nav Down turns the pages off the map", "ok 6 2 ok " NEXT, "down", "screen=nav shows=Daylight", 1, false }, \
-	{ "Nav another page and back: on the radio again", "ok 6 2 ok 6", NEXT " " PREV, "screen=nav hides=Crosshair", \
-	  2, false },
+	{ "Nav another page and back: still moved, 5 to recenter", "ok 6 2 ok 6", NEXT " " PREV, \
+	  "screen=nav shows=250_m_90 toast=5_to_recenter", 2, false },
 
 static const flow_t flows[] = {
 #if CONFIG_NAVIGATE
@@ -98,7 +98,7 @@ static const flow_t flows[] = {
 	{ "Nav OK marks a waypoint where the radio is", "ok 6 2 ok", "ok", "screen=nav navwpts=9 toast=Marked_009", 1,
 	  false },
 	{ "Nav no fix, no mark", "gps:search ok 6 2 ok", "ok", "screen=nav navwpts=8 toast=No_GPS_fix_yet", 1, false },
-	{ "Nav all waypoints used, no mark", "nav:full ok 6 2 ok", "ok", "screen=nav toast=Waypoints_full", 1, false },
+	{ "Nav all waypoints used, no mark", "nav:full back ok 6 2 ok", "ok", "screen=nav toast=Waypoints_full", 1, false },
 	{ "Nav without its storage, no mark", "nav:off ok 6 2 ok", "ok", "screen=nav navwpts=8 toast=No_navigation_storage",
 	  1, false },
 #if CONFIG_CHANNEL_EDIT
@@ -137,14 +137,30 @@ static const flow_t flows[] = {
 	{ "Nav TracBack needs a fix", "gps:search ok 6 2 ok ctx", "4", "screen=nav-menu navkind=0 toast=No_GPS_fix_yet", 1,
 	  false },
 	{ "Nav a digit doesn't turn the page", "ok 6 2 ok", "3", "screen=nav hides=Daylight shows=zoom", 1, false },
-	{ "Nav 6 pans the map east", "ok 6 2 ok", "6 6", "screen=nav shows=Crosshair", 2, false },
-	{ "Nav 5 on the map, centered already: stays", "ok 6 2 ok", "5", "screen=nav hides=Crosshair", 1, false },
+	{ "Nav 6 pans the map east", "ok 6 2 ok", "6 6", "screen=nav shows=5_center", 2, false },
+	{ "Nav 5 on the map, centered already: stays", "ok 6 2 ok", "5", "screen=nav hides=5_center", 1, false },
+	// 7 / 9: the panning speed, ten of them, shown a moment; the map stays where it is
+	{ "Nav 9 pans faster", "ok 6 2 ok", "9", "screen=nav navpan=5 toast=Pan_speed_5/10,_375_m hides=5_center", 1, false },
+	{ "Nav 7 pans slower, down to 1", "ok 6 2 ok", "7 7 7 7", "navpan=1 toast=Pan_speed_1/10,_63_m", 4, false },
+	{ "Nav the panning speed stops at 10", "ok 6 2 ok 9 9 9 9 9 9", "9", "navpan=10 toast=Pan_speed_10/10,_2.00_km", 1,
+	  false },
+	{ "Nav at speed 10 a press moves four scale bars", "ok 6 2 ok 9 9 9 9 9 9", "6", "screen=nav shows=2.00_km_90",
+	  1, false },
+	{ "Nav 9 while the map is moved: it stays moved", "ok 6 2 ok 6", "9", "navpan=5 shows=250_m_90", 1, false },
 	{ "Nav OK goes to the crosshair", "ok 6 2 ok 6 8", "ok",
 	  "screen=nav navtarget=Map_point toast=Going_to_the_map_point", 1, false },
 	{ "Nav a long OK marks a waypoint at the crosshair", "ok 6 2 ok 4", "long:ok",
 	  "screen=nav navwpts=9 toast=Marked_009", 1, false },
-	{ "Nav 5 puts the map back on the radio", "ok 6 2 ok 2 2", "5", "screen=nav hides=Crosshair", 1, false },
-	{ "Nav Back puts the map back on the radio first", "ok 6 2 ok 8", "back", "screen=nav hides=Crosshair", 1, false },
+	{ "Nav 5 puts the map back on the radio", "ok 6 2 ok 2 2", "5", "screen=nav hides=5_center", 1, false },
+	// Moved, the map stays moved until 5: leaving it, its menu and coming back keep it, with a moment's reminder
+	{ "Nav Back leaves the moved map", "ok 6 9 8", "back", "screen=tools", 1, false },
+	{ "Nav back on a moved map: where it was, 5 to recenter", "ok 6 9 8 back", "9",
+	  "screen=nav shows=250_m_180 toast=5_to_recenter", 1, false },
+	{ "Nav the menu and back: still moved", "ok 6 9 6 ctx", "back", "screen=nav shows=250_m_90 toast=5_to_recenter", 1,
+	  false },
+	{ "Nav 5 recenters for good: no reminder", "ok 6 9 6 5 back", "9", "screen=nav hides=5_center toast=none", 1,
+	  false },
+	{ "Nav a centered map: no reminder", "ok 6 9 back", "9", "screen=nav toast=none", 1, false },
 	// Courses: the list (New course first), following one, its page, its waypoints
 	{ "Nav the courses", "ok 6 2 ok ctx", "2", "screen=nav-courses focus=New_course navcourses=2", 1, false },
 	{ "Nav follow a course from the list", "ok 6 2 ok ctx 2", "down ok",
@@ -186,10 +202,39 @@ static const flow_t flows[] = {
 	  "screen=nav-settings navset=0,0,0,-19", 3, false },
 	{ "Nav the track spacing: Up adds 5 m", "ok 6 2 ok ctx 0", "6 up up ok",
 	  "screen=nav-settings navlogm=25 shows=25_m", 4, false },
-	{ "Nav the track spacing stops at 15 m", "ok 6 2 ok ctx 0 6", "down ok", "screen=nav-settings navlogm=15", 2,
-	  false },
+	{ "Nav the track spacing goes down to 5 m", "ok 6 2 ok ctx 0 6", "down down down ok",
+	  "screen=nav-settings navlogm=5 shows=5_m", 4, false },
 	{ "Nav the track spacing stops at 50 m", "ok 6 2 ok ctx 0 6", "up up up up up up up up ok",
 	  "screen=nav-settings navlogm=50 shows=50_m", 9, false },
+	// Memory (Settings > My radio): what navigation's area has free, and deleting what it made, each asked first
+	{ "Nav Memory in My radio", "", "ok 7 0 down down ok", "screen=nav-memory focus=Delete_waypoints shows=492_free", 6,
+	  false },
+	{ "Nav Memory: the track's room at its spacing", "ok 7 0 down down ok", "", "shows=99%_free shows=852_km", 0, false },
+	{ "Nav Memory: deleting the waypoints asks first, No focused", "ok 7 0 down down ok", "1",
+	  "screen=nav-confirm focus=No navwpts=8", 1, false },
+	{ "Nav Memory: No keeps them", "ok 7 0 down down ok 1", "ok", "screen=nav-memory navwpts=8 navcourses=2", 1, false },
+	{ "Nav Memory: the waypoints go, the courses with them", "ok 7 0 down down ok 1", "down ok",
+	  "screen=nav-memory navwpts=0 navcourses=0 toast=Waypoints_deleted shows=500_free", 2, false },
+	{ "Nav Memory: the courses go, the waypoints stay", "ok 7 0 down down ok 2", "down ok",
+	  "screen=nav-memory navwpts=8 navcourses=0 toast=Courses_deleted", 2, false },
+	{ "Nav Memory: the track goes", "ok 7 0 down down ok 3", "down ok",
+	  "screen=nav-memory navpoints=0 toast=Track_deleted shows=100%_free", 2, false },
+	{ "Nav Memory without its storage", "nav:off ok 7 0 down down ok", "1", "screen=nav-memory toast=No_navigation_storage", 1,
+	  false },
+	// Memory nearly full: an alert once a power-on, Delete nothing first (P7)
+	{ "Nav nearly full: the alert, Do not delete first", "nav:full", "",
+	  "screen=nav-full focus=Do_not_delete shows=500/500 shows=Marking_stops_at_500", 0, false },
+	{ "Nav nearly full: Do not delete keeps them, once a power-on", "nav:full", "ok wait:3000",
+	  "screen=home navwpts=500", 1, false },
+	{ "Nav nearly full: Delete all asks first", "nav:full", "4", "screen=nav-confirm focus=No navwpts=500", 1, false },
+	{ "Nav nearly full: Delete all, everything goes", "nav:full 4", "down ok",
+	  "screen=home navwpts=0 navcourses=0 navpoints=0 toast=All_deleted", 2, false },
+	{ "Nav nearly full: the oldest waypoints go", "nav:full", "3", "screen=home navwpts=450 toast=Old_waypoints_deleted", 1,
+	  false },
+	{ "Nav nearly full: the track log", "nav:trackfull", "",
+	  "screen=nav-full shows=99%_full shows=Overwrites_old_track", 0, false },
+	{ "Nav nearly full: the oldest quarter of the track goes", "nav:trackfull", "2",
+	  "screen=home navpoints=42765 toast=Old_track_deleted", 1, false },
 #endif
 #if CONFIG_SATELLITE_TLE
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", TOOLS_SAT,

@@ -15,6 +15,10 @@ bool ui_svc_nav_goto_wpt(uint16_t number) { return navigate_goto_wpt(number); }
 void ui_svc_nav_goto_point(int32_t lat, int32_t lon, const char *name) { navigate_goto_point(lat, lon, name); }
 void ui_svc_nav_stop(void) { navigate_stop(); }
 void ui_svc_nav_track_clear(void) { navigate_track_clear(); }
+bool ui_svc_nav_wpt_clear(void) { return navigate_wpt_clear(); }
+bool ui_svc_nav_course_clear(void) { return navigate_course_clear(); }
+bool ui_svc_nav_track_trim(void) { return navigate_track_trim(); }
+bool ui_svc_nav_wpt_trim(void) { return navigate_wpt_trim(); }
 void ui_svc_nav_trip_reset(void) { navigate_trip_reset(); }
 void ui_svc_nav_set_log(bool on) { navigate_set_log(on); }
 void ui_svc_nav_set_zoom(uint8_t zoom) { navigate_set_zoom(zoom); }

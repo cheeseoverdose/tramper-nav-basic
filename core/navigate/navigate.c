@@ -129,6 +129,8 @@ static struct {
 	uint16_t req_rename;
 	char rename[NAV_NAME_LEN + 1];
 	bool req_clear, req_trip_reset;
+	bool req_wpt_clear, req_course_clear;	// every waypoint (and course), every course
+	bool req_track_trim, req_wpt_trim;	// the oldest quarter of the track, the oldest waypoints
 	bool req_course;		// write course_req
 	nav_course_t course_req;
 	uint16_t req_course_delete;
@@ -1326,6 +1328,12 @@ static uint32_t crc_of(const uint8_t *p, uint32_t n)
 	return storage_crc32(0, p, n);
 }
 
+// A panning speed the map has (0xFF in a record from before it)
+static bool pan_ok(uint8_t p)
+{
+	return p >= NAV_PAN_MIN && p <= NAV_PAN_MAX;
+}
+
 // A track log spacing the settings allow: NAV_LOG_M_MIN to NAV_LOG_M_MAX in steps of NAV_LOG_M_STEP
 static bool log_m_ok(uint8_t m)
 {
@@ -1370,6 +1378,7 @@ static void state_encode(uint8_t *r)
 	memset(&r[78], 0, 12);
 	memcpy(&r[78], nv.target.course, strnlen(nv.target.course, NAV_NAME_LEN));
 	r[90] = nv.set.log_m;
+	r[91] = nv.set.pan;
 	UNLOCK();
 	put32(&r[52], st.start_seq);
 	put32(&r[STATE_SIZE - 4u], crc_of(r, STATE_SIZE - 4u));
@@ -1387,6 +1396,7 @@ static bool state_decode(const uint8_t *r)
 	nv.set.variation = (int8_t)r[11];
 	nv.set.utc_q = (int8_t)r[56];
 	nv.set.log_m = log_m_ok(r[90]) ? r[90] : NAV_LOG_M_DEFAULT;
+	nv.set.pan = pan_ok(r[91]) ? r[91] : NAV_PAN_DEFAULT;
 	memset(&nv.target, 0, sizeof nv.target);
 	nv.target.kind = r[10] <= NAV_TARGET_TRACBACK ? r[10] : NAV_TARGET_NONE;
 	nv.target.number = get16(&r[12]);
@@ -1508,6 +1518,7 @@ bool navigate_init(uint32_t now_ms)
 	nv.zoom = NAV_ZOOM_DEFAULT;
 	nv.set.utc_q = NAV_UTC_NONE;
 	nv.set.log_m = NAV_LOG_M_DEFAULT;
+	nv.set.pan = NAV_PAN_DEFAULT;
 	nv.target.alt_m = NAV_ALT_NONE;
 	route_n = 0;
 	trip_clear();
@@ -1751,6 +1762,23 @@ bool navigate_wpt_delete(uint16_t number)
 	return ok;
 }
 
+static bool queue_request(bool *req)
+{
+	LOCK();
+	bool ok = st.ready && !*req;
+	if (ok)
+		*req = true;
+	else
+		set_error(st.ready ? NAV_ERR_BUSY : NAV_ERR_OFF);
+	UNLOCK();
+	return ok;
+}
+
+bool navigate_wpt_clear(void) { return queue_request(&nv.req_wpt_clear); }
+bool navigate_course_clear(void) { return queue_request(&nv.req_course_clear); }
+bool navigate_track_trim(void) { return queue_request(&nv.req_track_trim); }
+bool navigate_wpt_trim(void) { return queue_request(&nv.req_wpt_trim); }
+
 bool navigate_wpt_rename(uint16_t number, const char *name)
 {
 	LOCK();
@@ -1885,6 +1913,8 @@ void navigate_set_settings(const nav_settings_t *set)
 	nav_settings_t s = *set;
 	if (!log_m_ok(s.log_m))
 		s.log_m = NAV_LOG_M_DEFAULT;
+	if (!pan_ok(s.pan))
+		s.pan = NAV_PAN_DEFAULT;
 	LOCK();
 	if (memcmp(&nv.set, &s, sizeof nv.set) != 0) {
 		nv.set = s;
@@ -2069,6 +2099,98 @@ static void do_course_delete(uint16_t number)
 	UNLOCK();
 }
 
+// Every course, or every waypoint and every course: their sectors erased, the courses first (a cut in between leaves
+// waypoints in no course, never a course holding numbers the next new waypoints get). The numbers start again at 1
+static void do_clear(bool wpts)
+{
+	bool ok = true;
+	for (uint32_t s = 0; ok && s < COURSE_SECTORS; s++)
+		ok = f_erase(sec_addr(S_COURSE + s));
+	for (uint32_t s = 0; ok && wpts && s < WPT_SECTORS; s++)
+		ok = f_erase(sec_addr(S_WPT + s));
+	crs_counts();
+	survey_t w;
+	bool counted = wpts && wpt_survey(&w);
+	LOCK();
+	if (counted) {
+		st.wpt_count = w.count;
+		st.next_number = free_number(&w);
+	}
+	if (nv.target.kind == NAV_TARGET_COURSE || (wpts && nv.target.kind == NAV_TARGET_WPT))
+		target_clear();
+	if (!ok)
+		set_error(NAV_ERR_STORE);
+	nv.serial++;
+	UNLOCK();
+}
+
+// The oldest quarter of the track goes: it starts that many sectors further on, as a clear starts it after the newest
+// (2.4). TracBack on that part ends at its next step, as it does after a clear
+static void do_track_trim(void)
+{
+	LOCK();
+	bool ok = st.have_cur && st.cur_seq >= st.start_seq;
+	uint32_t sec = st.cur, seq = st.cur_seq, start = st.start_seq;
+	UNLOCK();
+	if (!ok)
+		return;
+	uint32_t oldest = seq;	// back through the headers to the track's oldest sector (as navigate_track_oldest)
+	for (uint32_t k = 1; k < st.trk_sectors; k++) {
+		uint32_t s, prev = trk_prev(sec);
+		if (oldest == 0 || oldest - 1u < start || !trk_header(prev, &s) || s != oldest - 1u)
+			break;
+		sec = prev;
+		oldest = s;
+	}
+	uint32_t full = seq - oldest;	// the sectors before the one being filled
+	if (full == 0)
+		return;
+	uint32_t drop = (full + 1u) / 4u;
+	if (drop == 0)
+		drop = 1;
+	if (drop > full)
+		drop = full;
+	LOCK();
+	st.start_seq = oldest + drop;
+	nv.state_dirty = true;
+	UNLOCK();
+	trk_count();
+	LOCK();
+	nv.serial++;
+	UNLOCK();
+}
+
+// The oldest waypoint (by when it was marked, then by number), one pass over the slots
+typedef struct {
+	bool any;
+	uint32_t time;
+	uint16_t number;
+} oldest_t;
+
+static bool oldest_slot(uint32_t slot, const uint8_t *r, void *ctx)
+{
+	(void)slot;
+	oldest_t *o = ctx;
+	nav_wpt_t w;
+	if (wpt_decode(r, &w) && (!o->any || w.time < o->time || (w.time == o->time && w.number < o->number))) {
+		o->any = true;
+		o->time = w.time;
+		o->number = w.number;
+	}
+	return true;
+}
+
+// The NAV_TRIM_WPTS oldest waypoints go, one at a time as a delete does (out of every course first)
+static void do_wpt_trim(void)
+{
+	for (uint32_t k = 0; k < NAV_TRIM_WPTS && !st.failed; k++) {
+		oldest_t o = { false, 0, 0 };
+		if (!wpt_slots(oldest_slot, &o) || !o.any)
+			break;
+		do_delete(o.number);
+	}
+}
+
 void navigate_poll(uint32_t now_ms)
 {
 	if (!st.ready)
@@ -2079,11 +2201,14 @@ void navigate_poll(uint32_t now_ms)
 	char name[NAV_NAME_LEN + 1];
 	memcpy(name, nv.rename, sizeof name);
 	bool clear = nv.req_clear, reset = nv.req_trip_reset;
+	bool wpt_clear = nv.req_wpt_clear, course_clear = nv.req_course_clear;
+	bool track_trim = nv.req_track_trim, wpt_trim = nv.req_wpt_trim;
 	bool course = nv.req_course, tracback = nv.req_tracback, rebuild = nv.route_rebuild;
 	uint16_t course_del = nv.req_course_delete, go_course = nv.req_goto_course;
 	bool go_reverse = nv.goto_reverse;
 	nv.req_delete = nv.req_rename = nv.req_course_delete = nv.req_goto_course = 0;
 	nv.req_clear = nv.req_trip_reset = nv.req_tracback = nv.route_rebuild = false;
+	nv.req_wpt_clear = nv.req_course_clear = nv.req_track_trim = nv.req_wpt_trim = false;
 	UNLOCK();
 	if (mark)
 		do_mark();
@@ -2095,6 +2220,12 @@ void navigate_poll(uint32_t now_ms)
 		do_course_save();
 	if (course_del != 0)
 		do_course_delete(course_del);
+	if (wpt_clear || course_clear)
+		do_clear(wpt_clear);
+	if (wpt_trim)
+		do_wpt_trim();
+	if (track_trim)
+		do_track_trim();
 	if (go_course != 0) {
 		LOCK();
 		target_clear();

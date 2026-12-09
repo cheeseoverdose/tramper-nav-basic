@@ -4234,6 +4234,11 @@ msgctxt "SET_ROW_DMR_ID_AND_NAME"
 msgid "DMR ID and name"
 msgstr "DMR ID 和名称"
 
+#: core/ui/ui_menus.c core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_MEMORY"
+msgid "Memory"
+msgstr "存储"
+
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_FACTORY_RESET"
 msgid "Factory reset"
@@ -4720,9 +4725,9 @@ msgid "Back at the start"
 msgstr "已返回起点"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_BODY_CROSSHAIR"
-msgid "Crosshair "
-msgstr "光标 "
+msgctxt "NAV_TOAST_RECENTER"
+msgid "5 to recenter"
+msgstr "按5复位"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_BODY_TRACK"
@@ -4898,6 +4903,11 @@ msgstr "上下缩放  OK标记  #菜单"
 msgctxt "NAV_HINT_PAGE"
 msgid "< > page  OK mark  # menu"
 msgstr "< > 翻页  OK标记  #菜单"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_PAN_SPEED"
+msgid "Pan speed "
+msgstr "平移速度 "
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_NAME_MAP_POINT"
@@ -5185,6 +5195,91 @@ msgid "Up Dn change  OK done"
 msgstr "上下更改  OK完成"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_FREE"
+msgid " free"
+msgstr " 可用"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_WAYPOINTS"
+msgid "Delete waypoints"
+msgstr "删除航点"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_COURSES"
+msgid "Delete courses"
+msgstr "删除航线"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_TRACK"
+msgid "Delete track"
+msgstr "删除路线"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_MEMORY"
+msgid "OK delete  Back"
+msgstr "OK删除  返回"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DO_NOT_DELETE"
+msgid "Do not delete"
+msgstr "不删除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_OLD_TRACK"
+msgid "Delete old track"
+msgstr "删除旧路线"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_OLD_WAYPOINTS"
+msgid "Delete old waypoints"
+msgstr "删除旧航点"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_ALL"
+msgid "Delete all"
+msgstr "全部删除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_INFO_OVERWRITES_OLD_TRACK"
+msgid "Overwrites old track"
+msgstr "满时删除旧路线"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_INFO_MARKING_STOPS"
+msgid "Marking stops at "
+msgstr "最多标记 "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_OLD_TRACK_DELETED"
+msgid "Old track deleted"
+msgstr "旧路线已删除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_OLD_WAYPOINTS_DELETED"
+msgid "Old waypoints deleted"
+msgstr "旧航点已删除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_TRACK_FULL"
+msgid "Track log "
+msgstr "路线记录 "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_PCT_FULL"
+msgid "% full"
+msgstr "% 已满"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_WAYPOINTS_USED"
+msgid " used"
+msgstr " 已用"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_MEMORY_FULL"
+msgid "Memory nearly full"
+msgstr "存储快满了"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_YES_CLEAR"
 msgid "Yes, clear"
 msgstr "是，清除"
@@ -5220,6 +5315,26 @@ msgid "Course deleted"
 msgstr "航线已删除"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_WAYPOINTS_DELETED"
+msgid "Waypoints deleted"
+msgstr "航点已全部删除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_COURSES_DELETED"
+msgid "Courses deleted"
+msgstr "航线已全部删除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_TRACK_DELETED"
+msgid "Track deleted"
+msgstr "路线已删除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_ALL_DELETED"
+msgid "All deleted"
+msgstr "全部已删除"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_DELETED"
 msgid "Waypoint deleted"
 msgstr "航点已删除"
@@ -5243,6 +5358,26 @@ msgstr "删除航线 "
 msgctxt "NAV_ASK_DELETE_COURSE_END"
 msgid "? Its waypoints stay."
 msgstr "？航点保留。"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE_WAYPOINTS"
+msgid "Delete every waypoint? The courses go too."
+msgstr "删除全部航点？航线同时删除。"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE_COURSES"
+msgid "Delete every course? The waypoints stay."
+msgstr "删除全部航线？航点保留。"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE_TRACK"
+msgid "Delete the track log? The waypoints stay."
+msgstr "删除路线记录？航点保留。"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE_ALL"
+msgid "Delete every waypoint, course and the whole track?"
+msgstr "删除全部航点、航线和路线？"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_ASK_DELETE"

@@ -2324,10 +2324,11 @@ bool ui_svc_position(ui_position_t *out)
 // north-east at 4 km/h, with a break in the track (no fix for a while), eight waypoints along and off it and two
 // courses through them. The tokens: nav:empty nothing yet, nav:target going to the hut, nav:course following the first
 // course (the hut next), nav:tracback back along the track, nav:still standing, nav:off no storage, nav:full every
-// waypoint used
+// waypoint used, nav:trackfull the track log past 99% of what it holds
 #include "navigate/nav_geo.h"
 #define SIM_NAV_POINTS	320u
 #define SIM_NAV_WPTS	NAV_WPT_MAX
+#define SIM_NAV_CAPACITY	(7u * 255u * 32u)	// track points the area holds (a 1 MB area's, near enough)
 static struct {
 	bool ready, log_on, still;
 	uint8_t zoom, last_error, nc;
@@ -2398,6 +2399,7 @@ static void sim_nav_reset(void)
 	sim_nav_wpt("TRIG", -3200, 5200, 140);
 	sim_nav.set.utc_q = NAV_UTC_NONE;
 	sim_nav.set.log_m = NAV_LOG_M_DEFAULT;
+	sim_nav.set.pan = NAV_PAN_DEFAULT;
 	static const uint16_t to_hut[] = { 1, 2, 5, 6, 3, 7 }, summit[] = { 3, 4, 8 };
 	sim_nav_course("TO HUT", to_hut, 6);
 	sim_nav_course("SUMMIT", summit, 3);
@@ -2428,7 +2430,7 @@ void ui_svc_nav_view(nav_view_t *out)
 	out->trip = sim_nav.trip;
 	out->wpt_count = sim_nav.n;
 	out->points = sim_nav.points;
-	out->capacity = 7u * 255u * 32u;
+	out->capacity = SIM_NAV_CAPACITY;
 	out->zoom = sim_nav.zoom;
 	out->set = sim_nav.set;
 	out->course_count = sim_nav.nc;
@@ -2538,6 +2540,54 @@ void ui_svc_nav_goto_point(int32_t lat, int32_t lon, const char *name)
 
 void ui_svc_nav_stop(void) { sim_nav.target.kind = NAV_TARGET_NONE; sim_nav.serial++; }
 void ui_svc_nav_track_clear(void) { sim_nav.points = 0; sim_nav.serial++; }
+
+// Every waypoint and course (wpts), or every course: done at once (the radio queues it)
+static bool sim_nav_clear(bool wpts)
+{
+	if (!sim_nav.ready) {
+		sim_nav_fail(NAV_ERR_OFF);
+		return false;
+	}
+	sim_nav.nc = 0;
+	if (wpts)
+		sim_nav.n = 0;
+	if (sim_nav.target.kind == NAV_TARGET_COURSE || (wpts && sim_nav.target.kind == NAV_TARGET_WPT))
+		sim_nav.target.kind = NAV_TARGET_NONE;
+	sim_nav.serial++;
+	return true;
+}
+bool ui_svc_nav_wpt_clear(void) { return sim_nav_clear(true); }
+bool ui_svc_nav_course_clear(void) { return sim_nav_clear(false); }
+
+// The oldest quarter of the track; the NAV_TRIM_WPTS oldest waypoints (by time, then number), each as a delete
+bool ui_svc_nav_track_trim(void)
+{
+	if (!sim_nav.ready) {
+		sim_nav_fail(NAV_ERR_OFF);
+		return false;
+	}
+	sim_nav.points -= sim_nav.points / 4u;
+	sim_nav.serial++;
+	return true;
+}
+
+bool ui_svc_nav_wpt_trim(void)
+{
+	if (!sim_nav.ready) {
+		sim_nav_fail(NAV_ERR_OFF);
+		return false;
+	}
+	for (uint32_t k = 0; k < NAV_TRIM_WPTS && sim_nav.n > 0; k++) {
+		uint16_t o = 0;
+		for (uint16_t i = 1; i < sim_nav.n; i++) {
+			const nav_wpt_t *a = &sim_nav.w[i], *b = &sim_nav.w[o];
+			if (a->time < b->time || (a->time == b->time && a->number < b->number))
+				o = i;
+		}
+		(void)ui_svc_nav_wpt_delete(sim_nav.w[o].number);
+	}
+	return true;
+}
 void ui_svc_nav_trip_reset(void) { memset(&sim_nav.trip, 0, sizeof sim_nav.trip); sim_nav.trip.alt_max = sim_nav.trip.alt_min = NAV_ALT_NONE; sim_nav.serial++; }
 void ui_svc_nav_set_log(bool on) { sim_nav.log_on = on; sim_nav.serial++; }
 void ui_svc_nav_set_zoom(uint8_t zoom) { if (zoom <= NAV_ZOOM_AUTO) sim_nav.zoom = zoom; sim_nav.serial++; }
@@ -2570,9 +2620,15 @@ uint16_t ui_svc_nav_wpt_each(bool (*fn)(const nav_wpt_t *w, void *ctx), void *ct
 	return k;
 }
 
+// The walk's points the track has (nav:trackfull counts many more than the walk drew)
+static uint32_t sim_nav_drawn(void)
+{
+	return sim_nav.points < SIM_NAV_POINTS ? sim_nav.points : SIM_NAV_POINTS;
+}
+
 uint32_t ui_svc_nav_track_each(uint32_t max, bool (*fn)(const nav_point_t *p, void *ctx), void *ctx)
 {
-	uint32_t k = 0, n = sim_nav.points < max ? sim_nav.points : max;
+	uint32_t k = 0, n = sim_nav_drawn() < max ? sim_nav_drawn() : max;
 	while (k < n) {
 		nav_point_t p = sim_nav.trk[k++];
 		if (!fn(&p, ctx))
@@ -2585,7 +2641,7 @@ bool ui_svc_nav_track_oldest(nav_point_t *out)
 {
 	if (sim_nav.points == 0)
 		return false;
-	*out = sim_nav.trk[sim_nav.points - 1u];
+	*out = sim_nav.trk[sim_nav_drawn() - 1u];
 	return true;
 }
 
@@ -2685,7 +2741,7 @@ bool ui_svc_nav_tracback(void)
 	sim_nav.target.lat = sim_nav.trk[5].lat;
 	sim_nav.target.lon = sim_nav.trk[5].lon;
 	sim_nav.target.alt_m = sim_nav.trk[5].alt_m;
-	for (uint32_t k = 5; k + 1u < sim_nav.points; k++)
+	for (uint32_t k = 5; k + 1u < sim_nav_drawn(); k++)
 		sim_nav.target.rest_m += nav_distance_m(sim_nav.trk[k].lat, sim_nav.trk[k].lon, sim_nav.trk[k + 1u].lat,
 							 sim_nav.trk[k + 1u].lon);
 	sim_nav.serial++;
@@ -3473,6 +3529,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "navset") == 0) snprintf(got, sizeof got, "%u,%d,%u,%d", sim_nav.set.magnetic,
 		sim_nav.set.variation, sim_nav.set.track_up, sim_nav.set.utc_q);
 	else if (strcmp(key, "navlogm") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.log_m);
+	else if (strcmp(key, "navpan") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.pan);
 #endif
 #if CONFIG_SATELLITE_TLE
 	else if (strcmp(key, "sattracking") == 0) snprintf(got, sizeof got, "%u", satellite_view.tracking.tracking);
@@ -4464,6 +4521,8 @@ static bool run_token(char *t, char *err, size_t len)
 		} else if (strcmp(arg, "full") == 0) {
 			while (sim_nav.n < SIM_NAV_WPTS)
 				sim_nav_wpt(NULL, -(int32_t)sim_nav.n * 7, (int32_t)sim_nav.n * 3, 40);
+		} else if (strcmp(arg, "trackfull") == 0) {
+			sim_nav.points = SIM_NAV_CAPACITY - 100u;	// past 99%
 		} else {
 			snprintf(err, len, "bad nav:%s", arg);
 			return false;

@@ -254,6 +254,10 @@ bool ui_svc_nav_goto_wpt(uint16_t number);
 void ui_svc_nav_goto_point(int32_t lat, int32_t lon, const char *name);
 void ui_svc_nav_stop(void);
 void ui_svc_nav_track_clear(void);
+bool ui_svc_nav_wpt_clear(void);	// every waypoint, and the courses with them (queued)
+bool ui_svc_nav_course_clear(void);	// every course (queued)
+bool ui_svc_nav_track_trim(void);	// the oldest quarter of the track (queued)
+bool ui_svc_nav_wpt_trim(void);		// the NAV_TRIM_WPTS oldest waypoints (queued)
 void ui_svc_nav_trip_reset(void);
 void ui_svc_nav_set_log(bool on);
 void ui_svc_nav_set_zoom(uint8_t zoom);

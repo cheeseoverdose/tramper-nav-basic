@@ -4232,6 +4232,11 @@ msgctxt "SET_ROW_DMR_ID_AND_NAME"
 msgid "DMR ID and name"
 msgstr "ID DMR e nome"
 
+#: core/ui/ui_menus.c core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_MEMORY"
+msgid "Memory"
+msgstr "Memoria"
+
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_FACTORY_RESET"
 msgid "Factory reset"
@@ -4718,9 +4723,9 @@ msgid "Back at the start"
 msgstr "Di nuovo alla partenza"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_BODY_CROSSHAIR"
-msgid "Crosshair "
-msgstr "Cursore "
+msgctxt "NAV_TOAST_RECENTER"
+msgid "5 to recenter"
+msgstr "5 per centrare"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_BODY_TRACK"
@@ -4896,6 +4901,11 @@ msgstr "Su Giù zoom  OK segna  # menu"
 msgctxt "NAV_HINT_PAGE"
 msgid "< > page  OK mark  # menu"
 msgstr "< > pagina  OK segna  # menu"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_PAN_SPEED"
+msgid "Pan speed "
+msgstr "Velocità "
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_NAME_MAP_POINT"
@@ -5183,6 +5193,91 @@ msgid "Up Dn change  OK done"
 msgstr "Su Giù cambia  OK fine"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_FREE"
+msgid " free"
+msgstr " liberi"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_WAYPOINTS"
+msgid "Delete waypoints"
+msgstr "Elimina punti"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_COURSES"
+msgid "Delete courses"
+msgstr "Elimina percorsi"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_TRACK"
+msgid "Delete track"
+msgstr "Cancella traccia"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_MEMORY"
+msgid "OK delete  Back"
+msgstr "OK elimina  Indietro"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DO_NOT_DELETE"
+msgid "Do not delete"
+msgstr "Non eliminare"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_OLD_TRACK"
+msgid "Delete old track"
+msgstr "Cancella traccia vecchia"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_OLD_WAYPOINTS"
+msgid "Delete old waypoints"
+msgstr "Elimina punti vecchi"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_ALL"
+msgid "Delete all"
+msgstr "Elimina tutto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_INFO_OVERWRITES_OLD_TRACK"
+msgid "Overwrites old track"
+msgstr "Sovrascrive la vecchia"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_INFO_MARKING_STOPS"
+msgid "Marking stops at "
+msgstr "Si marca fino a "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_OLD_TRACK_DELETED"
+msgid "Old track deleted"
+msgstr "Traccia vecchia cancellata"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_OLD_WAYPOINTS_DELETED"
+msgid "Old waypoints deleted"
+msgstr "Punti vecchi eliminati"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_TRACK_FULL"
+msgid "Track log "
+msgstr "Registro traccia "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_PCT_FULL"
+msgid "% full"
+msgstr "% pieno"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_WAYPOINTS_USED"
+msgid " used"
+msgstr " usati"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_MEMORY_FULL"
+msgid "Memory nearly full"
+msgstr "Memoria quasi piena"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_YES_CLEAR"
 msgid "Yes, clear"
 msgstr "Sì, cancella"
@@ -5218,6 +5313,26 @@ msgid "Course deleted"
 msgstr "Percorso eliminato"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_WAYPOINTS_DELETED"
+msgid "Waypoints deleted"
+msgstr "Punti eliminati"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_COURSES_DELETED"
+msgid "Courses deleted"
+msgstr "Percorsi eliminati"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_TRACK_DELETED"
+msgid "Track deleted"
+msgstr "Traccia cancellata"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_ALL_DELETED"
+msgid "All deleted"
+msgstr "Tutto eliminato"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_DELETED"
 msgid "Waypoint deleted"
 msgstr "Punto eliminato"
@@ -5241,6 +5356,26 @@ msgstr "Eliminare il percorso "
 msgctxt "NAV_ASK_DELETE_COURSE_END"
 msgid "? Its waypoints stay."
 msgstr "? I suoi punti restano."
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE_WAYPOINTS"
+msgid "Delete every waypoint? The courses go too."
+msgstr "Eliminare tutti i punti? Anche i percorsi."
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE_COURSES"
+msgid "Delete every course? The waypoints stay."
+msgstr "Eliminare tutti i percorsi? I punti restano."
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE_TRACK"
+msgid "Delete the track log? The waypoints stay."
+msgstr "Cancellare la traccia? I punti restano."
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE_ALL"
+msgid "Delete every waypoint, course and the whole track?"
+msgstr "Eliminare tutti i punti, i percorsi e tutta la traccia?"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_ASK_DELETE"

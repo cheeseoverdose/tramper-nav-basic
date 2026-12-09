@@ -1995,6 +1995,9 @@ void ui_app_init(void)
 #if CONFIG_DUAL_WATCH
 	ui_dual_reset();
 #endif
+#if CONFIG_NAVIGATE
+	ui_navigate_reset();
+#endif
 	recent_n = 0;
 #if CONFIG_DMR
 	recent_seen_ms = 0;

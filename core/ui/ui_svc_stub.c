@@ -123,6 +123,10 @@ WEAK bool ui_svc_nav_goto_wpt(uint16_t number) { (void)number; return false; }
 WEAK void ui_svc_nav_goto_point(int32_t lat, int32_t lon, const char *name) { (void)lat; (void)lon; (void)name; }
 WEAK void ui_svc_nav_stop(void) { }
 WEAK void ui_svc_nav_track_clear(void) { }
+WEAK bool ui_svc_nav_wpt_clear(void) { return false; }
+WEAK bool ui_svc_nav_course_clear(void) { return false; }
+WEAK bool ui_svc_nav_track_trim(void) { return false; }
+WEAK bool ui_svc_nav_wpt_trim(void) { return false; }
 WEAK void ui_svc_nav_trip_reset(void) { }
 WEAK void ui_svc_nav_set_log(bool on) { (void)on; }
 WEAK void ui_svc_nav_set_zoom(uint8_t zoom) { (void)zoom; }

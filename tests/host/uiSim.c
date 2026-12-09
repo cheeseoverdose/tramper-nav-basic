@@ -185,6 +185,8 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "nav_map_track_up", "nav:course ok 6 2 ok ctx 0 3 back" },
 	{ "nav_map_auto_zoom", "nav:course ok 6 2 ok ctx 0 4 back" },
 	{ "nav_map_pan", "ok 6 2 ok 6 6 8" },
+	{ "nav_map_pan_speed", "ok 6 2 ok 6 9" },	// 9: the panning speed up, shown a moment
+	{ "nav_map_recenter", "ok 6 9 6 back 9" },	// back on a map left moved: the reminder
 #if CONFIG_NAV_BASEMAP
 	// the basemap: the walk again below Whakapapa on Ruapehu, at 500 m, 5 km, 20 km and 100 km
 	{ "nav_map_basemap", "nav:nz ok 6 2 ok" },
@@ -202,6 +204,11 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "nav_course_add", "ok 6 2 ok ctx 2 down ctx 3" },
 	{ "nav_settings", "ok 6 2 ok ctx 0" },
 	{ "nav_settings_time_zone", "ok 6 2 ok ctx 0 5" },
+	{ "nav_memory", "ok 7 0 down down ok" },	// Settings > My radio > Memory
+	{ "nav_memory_delete", "ok 7 0 down down ok 1" },
+	{ "nav_full", "nav:full" },	// the nearly full alert
+	{ "nav_full_track", "nav:trackfull" },
+	{ "nav_full_delete_all", "nav:full 4" },
 #endif
 	{ "hotspot_info", "ok 6 3" },
 	{ "diagnostics", "ok 6 7" },

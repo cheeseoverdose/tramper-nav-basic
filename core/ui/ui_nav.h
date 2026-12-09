@@ -53,10 +53,11 @@ typedef enum {
 #if CONFIG_NAVIGATE
 	// Navigation (ui_navigate.c, docs/spec/navigate.md 6): the map, pointer, trip and elevation pages; their menu;
 	// the waypoints nearest first; one waypoint's actions (arg = its number); the waypoints to add one to a course;
-	// the courses; one course (arg = its number); one of its waypoints (arg = its place); the settings; a yes / no
-	// for what can't be undone (arg), last: the screens from SCR_NAV to it are navigation's
+	// the courses; one course (arg = its number); one of its waypoints (arg = its place); the settings; Memory
+	// (Settings > My radio: what the area has free, and deleting it); the alert when it is nearly full; a yes / no for
+	// what can't be undone (arg), last: the screens from SCR_NAV to it are navigation's
 	SCR_NAV, SCR_NAV_MENU, SCR_NAV_WPTS, SCR_NAV_WPT, SCR_NAV_PICK, SCR_NAV_COURSES, SCR_NAV_COURSE, SCR_NAV_COURSE_PT,
-	SCR_NAV_SETTINGS, SCR_NAV_CONFIRM,
+	SCR_NAV_SETTINGS, SCR_NAV_MEMORY, SCR_NAV_FULL, SCR_NAV_CONFIRM,
 #endif
 	SCR_COUNT
 } ui_scr_t;
@@ -94,6 +95,7 @@ void ui_satellite_passes_tick(void);
 void ui_navigate_mark_key(void);
 void ui_navigate_map_key(void);
 bool ui_navigate_tick(void);
+void ui_navigate_reset(void);	// at ui_app_init: the nearly full alert can come again
 #if CONFIG_CHANNEL_EDIT
 // The name editor (SCR_TEXT, ui_menus.c) on target (max characters); done runs once the text is kept
 void ui_menus_name_text(char *target, uint8_t max, void (*done)(void));

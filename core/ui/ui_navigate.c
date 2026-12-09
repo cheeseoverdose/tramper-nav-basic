@@ -44,7 +44,8 @@ static const uint32_t zoom_m[NAV_ZOOM_COUNT] = { 20u, 50u, 100u, 200u, 500u, 100
 #define PROFILE_MIN_M	40	// the profile's least height range: a flat walk isn't drawn as hills
 #define NO_SLOT		0xFFFFu
 
-enum { CONFIRM_CLEAR, CONFIRM_TRIP, CONFIRM_DELETE, CONFIRM_COURSE };
+enum { CONFIRM_CLEAR, CONFIRM_TRIP, CONFIRM_DELETE, CONFIRM_COURSE, CONFIRM_WPTS, CONFIRM_COURSES, CONFIRM_TRACK,
+	CONFIRM_ALL };
 enum { CA_FOLLOW, CA_REVERSE, CA_ADD, CA_RENAME, CA_DELETE, CA_COUNT };	// a course's page: its actions, then its points
 
 static uint32_t err_seen;		// the failures already told (nav_view_t.error_serial)
@@ -53,7 +54,7 @@ static uint16_t name_number;		// ... the waypoint a rename is for
 static uint16_t confirm_number;		// the waypoint or course Delete asks about
 static int16_t heading_last = -1;	// Track up: the way the radio last went (standing still keeps it)
 static uint8_t zoom_shown = NAV_ZOOM_DEFAULT;	// the scale the map drew at last (Auto's choice)
-static bool panning;			// the map moved off the radio (2 4 6 8), north up, a crosshair at its center
+static bool panning;			// the map moved off the radio (2 4 6 8), north up, a crosshair at its center: until 5
 static int32_t pan_lat, pan_lon;	// ... where it is
 
 // The course open (its page, a point's actions, the waypoint picker): its copy, written back whole by each edit, and
@@ -267,7 +268,6 @@ static void open_page(uint8_t pg)
 	while (ui_depth() > 0 && ui_frame()->scr != SCR_NAV)
 		ui_pop();
 	page = pg;
-	panning = false;
 	if (ui_frame()->scr != SCR_NAV)
 		ui_push(SCR_NAV, 1);	// arg 1: keep the page set here
 	ui_dirty();
@@ -287,13 +287,11 @@ void ui_navigate_map_key(void)
 	uint8_t s = ui_frame()->scr;
 	if (s == SCR_NAV) {
 		page = (uint8_t)((page + 1u) % PG_COUNT);
-		panning = false;
 		ui_dirty();
 	} else if (s > SCR_NAV && s <= SCR_NAV_CONFIRM) {
 		open_page(PG_MAP);
 	} else {
 		page = PG_MAP;
-		panning = false;
 		ui_push(SCR_NAV, 1);
 	}
 }
@@ -311,6 +309,28 @@ static void leg_toast(const nav_view_t *v)
 	else
 		return;
 	ui_svc_beep(UI_BEEP_MESSAGE);
+}
+
+// Memory nearly full: the track log at 99% of what it holds (from then on its oldest points are written over), or the
+// waypoints at 99% (495 of 500: marking stops at 500). The alert comes once a power-on for each, and again only after
+// it went under
+static bool told_track, told_wpts;
+static bool map_was_on;	// the map page was on top at the last tick
+
+static bool track_nearly_full(const nav_view_t *v)
+{
+	return v->ready && v->capacity > 0 && (uint64_t)v->points * 100u >= (uint64_t)v->capacity * 99u;
+}
+
+static bool wpts_nearly_full(const nav_view_t *v)
+{
+	return v->ready && v->wpt_count >= NAV_WPT_MAX - NAV_WPT_MAX / 100u;
+}
+
+void ui_navigate_reset(void)
+{
+	told_track = told_wpts = false;
+	map_was_on = panning = false;
 }
 
 bool ui_navigate_tick(void)
@@ -332,6 +352,22 @@ bool ui_navigate_tick(void)
 	}
 	if (v.fix && v.moving && v.pos.course != NAV_COURSE_NONE)
 		heading_last = (int16_t)v.pos.course;
+	// Back on a map that was left moved: a moment's reminder that it isn't on the radio
+	bool on_map = ui_frame()->scr == SCR_NAV && page == PG_MAP;
+	if (on_map && !map_was_on && panning)
+		ui_toast(TR(NAV_TOAST_RECENTER, "5 to recenter"));
+	map_was_on = on_map;
+	bool full_track = track_nearly_full(&v), full_wpts = wpts_nearly_full(&v);
+	told_track = told_track && full_track;
+	told_wpts = told_wpts && full_wpts;
+	// on top of what is open, not too deep: it waits for the way back up (the stack keeps six levels)
+	if (((full_track && !told_track) || (full_wpts && !told_wpts)) && ui_depth() <= 3) {
+		told_track = told_track || full_track;
+		told_wpts = told_wpts || full_wpts;
+		ui_push(SCR_NAV_FULL, 0);
+		ui_svc_beep(UI_BEEP_MESSAGE);
+		return true;
+	}
 	if (v.serial == serial_seen)
 		return false;
 	serial_seen = v.serial;
@@ -884,17 +920,18 @@ static void __attribute__((noinline)) bm_points(const proj_t *pj, const bm_box_t
 #define MAP_MIN_PLOT	48	// the plot's least height under a two-line header (half that under one line)
 
 // The header's two lines: the point gone to (its name and distance) or the track, then its bearing and the speed;
-// while panning, where the crosshair is from the radio and its coordinates
+// while panning, how far and which way the crosshair is from the radio ("--" without a fix), then its coordinates
 static void header_text(const nav_view_t *v, char *a, size_t na, char *c, size_t nc)
 {
 	sbuf_t b;
 	sb_init(&b, a, na);
 	if (panning) {
-		sb_str(&b, TR(NAV_BODY_CROSSHAIR, "Crosshair "));
 		if (v->fix) {
 			sb_dist(&b, nav_distance_m(v->pos.lat, v->pos.lon, pan_lat, pan_lon));
 			sb_chr(&b, ' ');
 			sb_deg(&b, v, nav_bearing(v->pos.lat, v->pos.lon, pan_lat, pan_lon));
+		} else {
+			sb_str(&b, "--");
 		}
 		sb_init(&b, c, nc);
 		sb_coord(&b, pan_lat, 'N', 'S');
@@ -1717,8 +1754,49 @@ static void zoom_step(int dir)
 	ui_dirty();
 }
 
-// The map moved off the radio: 2 4 6 8 move it on half the scale bar (a round distance at every scale), OK goes to the
-// crosshair at its center, a long OK marks a waypoint there, 5 or Back put it back on the radio
+// The panning speeds (nav_settings_t.pan, 1 to NAV_PAN_MAX): a press of 2 4 6 8 moves the map this many eighths of the
+// scale bar, from an eighth to four bars; half the bar until 7 / 9 change it
+static const uint8_t pan_eighths[NAV_PAN_MAX] = { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32 };
+
+static uint8_t pan_level(uint8_t pan)
+{
+	return pan >= NAV_PAN_MIN && pan <= NAV_PAN_MAX ? pan : (uint8_t)NAV_PAN_DEFAULT;
+}
+
+// A press's step at the scale drawn, in decimeters
+static uint32_t pan_step_dm(uint8_t pan)
+{
+	return zoom_m[zoom_shown] * 10u * pan_eighths[pan_level(pan) - 1u] / 8u;
+}
+
+// 7 / 9 on the map: the panning speed one down or up, shown a moment ("Pan speed 5/10, 375 m")
+static void pan_speed(int d)
+{
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	nav_settings_t s = v.set;
+	int p = pan_level(s.pan) + d;
+	if (p >= (int)NAV_PAN_MIN && p <= (int)NAV_PAN_MAX) {
+		s.pan = (uint8_t)p;
+		ui_svc_nav_set_settings(&s);
+	} else {
+		p = pan_level(s.pan);	// at the end already: shown as it is
+	}
+	static char t[40];
+	sbuf_t b;
+	sb_init(&b, t, sizeof t);
+	sb_str(&b, TR(NAV_TOAST_PAN_SPEED, "Pan speed "));
+	sb_u32(&b, (uint32_t)p, 1);
+	sb_chr(&b, '/');
+	sb_u32(&b, NAV_PAN_MAX, 1);
+	sb_str(&b, ", ");
+	sb_dist(&b, (pan_step_dm((uint8_t)p) + 5u) / 10u);
+	ui_toast(t);
+}
+
+// The map moved off the radio: 2 4 6 8 move it a step of the panning speed, OK goes to the crosshair at its center, a
+// long OK marks a waypoint there, 5 puts it back on the radio. Nothing else does: it stays moved while the pages,
+// their menus or other screens are open, and the map comes back where it was (with a reminder, ui_navigate_tick)
 static bool pan_key(const input_event_t *ev)
 {
 	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT;
@@ -1732,8 +1810,9 @@ static bool pan_key(const input_event_t *ev)
 	else if (press && ev->action == ACT_DIGIT_6)
 		dx = 1;
 	if (dx != 0 || dy != 0) {
-		// half the scale bar, in decimeters: 250 m at the 500 m scale
-		int32_t step_dm = (int32_t)(zoom_m[zoom_shown] * 5u);
+		nav_view_t v;
+		ui_svc_nav_view(&v);
+		int32_t step_dm = (int32_t)pan_step_dm(v.set.pan);
 		nav_move(pan_lat, pan_lon, dx * step_dm, dy * step_dm, &pan_lat, &pan_lon);
 		ui_dirty();
 		return true;
@@ -1752,12 +1831,12 @@ static bool pan_key(const input_event_t *ev)
 		mark_done(ui_svc_nav_mark_at(pan_lat, pan_lon, NULL), NULL);
 		return true;
 	}
-	if (ev->gesture == GESTURE_PRESS && (ev->action == ACT_DIGIT_5 || ev->action == ACT_BACK)) {
+	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_DIGIT_5) {
 		panning = false;
 		ui_dirty();
 		return true;
 	}
-	return false;	// the pages' keys: another page, the menu (which end it)
+	return false;	// the pages' keys: another page, the menu, Back (the map stays where it was moved)
 }
 
 static bool nav_key(const input_event_t *ev)
@@ -1779,6 +1858,9 @@ static bool nav_key(const input_event_t *ev)
 			zoom_step(ev->action == ACT_NAV_UP ? -1 : 1);	// up: closer
 			return true;
 		}
+	} else if (press && page == PG_MAP && (ev->action == ACT_DIGIT_7 || ev->action == ACT_DIGIT_9)) {
+		pan_speed(ev->action == ACT_DIGIT_9 ? 1 : -1);	// the map stays where it is
+		return true;
 	} else if (press && page == PG_MAP && (ev->action == ACT_DIGIT_2 || ev->action == ACT_DIGIT_4 ||
 						ev->action == ACT_DIGIT_6 || ev->action == ACT_DIGIT_8)) {
 		// 2 4 6 8 move the map off the radio, from where it is centered now (5 puts it back)
@@ -1798,21 +1880,18 @@ static bool nav_key(const input_event_t *ev)
 		mark_named();
 		return true;
 	} else if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
-		panning = false;
 		ui_push(SCR_NAV_MENU, 0);
 		return true;
 	}
 	if (dir == 0)
 		return false;
 	page = (uint8_t)((page + PG_COUNT + dir) % PG_COUNT);
-	panning = false;
 	ui_dirty();
 	return true;
 }
 
 static void nav_enter(void)
 {
-	panning = false;
 	if (ui_frame()->arg == 0)
 		page = PG_MAP;	// from the GPS screen: the map (a side key or the menu set the page first, arg 1)
 }
@@ -2829,8 +2908,167 @@ const ui_scr_def_t ui_nav_settings_screen = {
 	.count = st_count, .item = st_item, .select = st_select, .key = st_key, .enter = st_enter,
 };
 
+// --- Memory (Settings > My radio): what navigation's area has free, and deleting what it made. Each delete asks first
+// (the yes / no below, over this page, which shows the new counts once the housekeeping task has done it) ---
+
+enum { MEM_DEL_WPTS, MEM_DEL_COURSES, MEM_DEL_TRACK, MEM_COUNT };
+
+static uint16_t mem_count(void) { return MEM_COUNT; }
+
+static void mem_free(sbuf_t *b, tr_id_t what, uint32_t used, uint32_t max)
+{
+	sb_str(b, tr(what));
+	sb_chr(b, ' ');
+	sb_u32(b, used < max ? max - used : 0u, 1);
+	sb_str(b, TR(NAV_VALUE_FREE, " free"));
+	sb_chr(b, '\n');
+}
+
+// What is free, a line each (text above the rows: list rows that can't be picked would scroll out of reach on the
+// small displays, above the first that can)
+static const char *mem_body(void)
+{
+	static char t[120];
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	if (!v.ready)
+		return TR(NAV_WHY_NO_STORAGE, "No navigation storage");
+	sbuf_t b;
+	sb_init(&b, t, sizeof t);
+	mem_free(&b, TRN(NAV_ROW_WAYPOINTS, "Waypoints"), v.wpt_count, NAV_WPT_MAX);
+	mem_free(&b, TRN(NAV_ROW_COURSES, "Courses"), v.course_count, NAV_COURSE_MAX);
+	sb_str(&b, TR(NAV_BODY_TRACK_PROFILE, "Track"));
+	sb_chr(&b, ' ');
+	if (v.capacity == 0) {
+		sb_str(&b, "--");
+		return t;
+	}
+	uint32_t left = v.capacity > v.points ? v.capacity - v.points : 0u;
+	sb_u32(&b, (uint32_t)((uint64_t)left * 100u / v.capacity), 1);	// rounded down: 99% until the track is empty
+	sb_chr(&b, '%');
+	sb_str(&b, TR(NAV_VALUE_FREE, " free"));
+	// the points left a track spacing apart: about how far it logs before the oldest points go
+	sb_str(&b, ", ~");
+	sb_dist(&b, left * v.set.log_m);
+	return t;
+}
+
+static void mem_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[MEM_COUNT] = { TRN(NAV_ROW_DELETE_WAYPOINTS, "Delete waypoints"),
+		TRN(NAV_ROW_DELETE_COURSES, "Delete courses"), TRN(NAV_ROW_DELETE_TRACK, "Delete track") };
+	if (i >= MEM_COUNT)
+		return;
+	str_copy(it->label, sizeof it->label, tr(names[i]));
+	item_num_set(it, (uint16_t)(i + 1u));
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	it->flags |= v.ready ? UI_ITEM_WARN : UI_ITEM_DIM;
+}
+
+static void mem_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	static const uint8_t ask[MEM_COUNT] = { CONFIRM_WPTS, CONFIRM_COURSES, CONFIRM_TRACK };
+	if (i >= MEM_COUNT)
+		return;
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	if (!v.ready)
+		ui_toast(TR(NAV_WHY_NO_STORAGE, "No navigation storage"));
+	else
+		ui_push(SCR_NAV_CONFIRM, ask[i]);
+}
+
+const ui_scr_def_t ui_nav_memory_screen = {
+	.name = "nav-memory", .flags = SF_LIST | SF_NUMBERED, .prefix = TRN(NAV_TITLE_MEMORY, "Memory"),
+	.hint = TRN(NAV_HINT_MEMORY, "OK delete  Back"),
+	.count = mem_count, .item = mem_item, .select = mem_select, .body = mem_body,
+};
+
+// --- The nearly full alert (ui_navigate_tick): what is nearly full, then Delete nothing (first, P7), the oldest quarter
+// of the track, or the oldest waypoints ---
+
+enum { FULL_KEEP, FULL_WHY, FULL_TRACK, FULL_WPTS, FULL_ALL, FULL_COUNT };
+
+static uint16_t full_count(void) { return FULL_COUNT; }
+
+static void full_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[FULL_COUNT] = { TRN(NAV_ROW_DO_NOT_DELETE, "Do not delete"), TR_NONE,
+		TRN(NAV_ROW_DELETE_OLD_TRACK, "Delete old track"), TRN(NAV_ROW_DELETE_OLD_WAYPOINTS, "Delete old waypoints"),
+		TRN(NAV_ROW_DELETE_ALL, "Delete all") };
+	if (i >= FULL_COUNT)
+		return;
+	if (i == FULL_WHY) {
+		// what Do not delete leaves: a dim line under it
+		nav_view_t v;
+		ui_svc_nav_view(&v);
+		sbuf_t b;
+		sb_init(&b, it->label, sizeof it->label);
+		if (track_nearly_full(&v)) {
+			sb_str(&b, TR(NAV_INFO_OVERWRITES_OLD_TRACK, "Overwrites old track"));
+		} else {
+			sb_str(&b, TR(NAV_INFO_MARKING_STOPS, "Marking stops at "));
+			sb_u32(&b, NAV_WPT_MAX, 1);
+		}
+		it->flags |= UI_ITEM_INFO;
+		return;
+	}
+	str_copy(it->label, sizeof it->label, tr(names[i]));
+	item_num_set(it, i == FULL_KEEP ? 1u : i);	// 1, then 2 to 4 past the line under it
+	if (i != FULL_KEEP)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static void full_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i == FULL_ALL) {
+		replace(SCR_NAV_CONFIRM, CONFIRM_ALL);	// everything: asked once more (P7)
+		return;
+	}
+	ui_pop();
+	if (i == FULL_TRACK && ui_svc_nav_track_trim())
+		ui_toast(TR(NAV_TOAST_OLD_TRACK_DELETED, "Old track deleted"));
+	else if (i == FULL_WPTS && ui_svc_nav_wpt_trim())
+		ui_toast(TR(NAV_TOAST_OLD_WAYPOINTS_DELETED, "Old waypoints deleted"));
+}
+
+static const char *full_body(void)
+{
+	static char t[80];
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	sbuf_t b;
+	sb_init(&b, t, sizeof t);
+	if (track_nearly_full(&v)) {
+		uint64_t pct = (uint64_t)v.points * 100u / v.capacity;
+		sb_str(&b, TR(NAV_BODY_TRACK_FULL, "Track log "));
+		sb_u32(&b, pct < 100u ? (uint32_t)pct : 100u, 1);
+		sb_str(&b, TR(NAV_BODY_PCT_FULL, "% full"));
+		sb_chr(&b, '\n');
+	}
+	if (wpts_nearly_full(&v)) {
+		sb_str(&b, TR(NAV_ROW_WAYPOINTS, "Waypoints"));
+		sb_chr(&b, ' ');
+		sb_u32(&b, v.wpt_count, 1);
+		sb_chr(&b, '/');
+		sb_u32(&b, NAV_WPT_MAX, 1);
+		sb_str(&b, TR(NAV_BODY_WAYPOINTS_USED, " used"));
+	}
+	return t;
+}
+
+const ui_scr_def_t ui_nav_full_screen = {
+	.name = "nav-full", .flags = SF_LIST | SF_NUMBERED, .prefix = TRN(NAV_TITLE_MEMORY_FULL, "Memory nearly full"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.count = full_count, .item = full_item, .select = full_select, .body = full_body,
+};
+
 // --- Yes / no for what can't be undone (P7: No first). It stands in place of the menu or a waypoint's page (over the
-// list of courses for a course), so an answer goes back to the pages or the list ---
+// list of courses for a course, over Memory for its deletes), so an answer goes back to the pages, the list or
+// Memory ---
 
 static uint16_t confirm_count(void) { return 2; }
 
@@ -2842,7 +3080,7 @@ static void confirm_item(uint16_t i, ui_item_t *it)
 	if (i == 0) {
 		str_copy(it->label, sizeof it->label, TR(NAV_ROW_NO_KEEP, "No, keep it"));
 	} else {
-		kind = kind == CONFIRM_COURSE ? CONFIRM_DELETE : kind <= CONFIRM_DELETE ? kind : CONFIRM_CLEAR;
+		kind = kind == CONFIRM_CLEAR || kind == CONFIRM_TRIP ? kind : CONFIRM_DELETE;
 		str_copy(it->label, sizeof it->label, tr(yes[kind]));
 		it->flags |= UI_ITEM_WARN;
 	}
@@ -2868,6 +3106,23 @@ static void confirm_select(uint16_t i, bool hold)
 		if (ui_svc_nav_course_delete(confirm_number))
 			ui_toast(TR(NAV_TOAST_COURSE_DELETED, "Course deleted"));
 		break;
+	case CONFIRM_WPTS:
+		if (ui_svc_nav_wpt_clear())
+			ui_toast(TR(NAV_TOAST_WAYPOINTS_DELETED, "Waypoints deleted"));
+		break;
+	case CONFIRM_COURSES:
+		if (ui_svc_nav_course_clear())
+			ui_toast(TR(NAV_TOAST_COURSES_DELETED, "Courses deleted"));
+		break;
+	case CONFIRM_TRACK:
+		ui_svc_nav_track_clear();
+		ui_toast(TR(NAV_TOAST_TRACK_DELETED, "Track deleted"));
+		break;
+	case CONFIRM_ALL:
+		(void)ui_svc_nav_wpt_clear();
+		ui_svc_nav_track_clear();
+		ui_toast(TR(NAV_TOAST_ALL_DELETED, "All deleted"));
+		break;
 	default:
 		if (ui_svc_nav_wpt_delete(confirm_number))
 			ui_toast(TR(NAV_TOAST_DELETED, "Waypoint deleted"));
@@ -2891,6 +3146,14 @@ static const char *confirm_body(void)
 		sb_str(&b, cs_ok && cs.number == confirm_number ? cs.name : "");
 		sb_str(&b, TR(NAV_ASK_DELETE_COURSE_END, "? Its waypoints stay."));
 		return t;
+	case CONFIRM_WPTS:
+		return TR(NAV_ASK_DELETE_WAYPOINTS, "Delete every waypoint? The courses go too.");
+	case CONFIRM_COURSES:
+		return TR(NAV_ASK_DELETE_COURSES, "Delete every course? The waypoints stay.");
+	case CONFIRM_TRACK:
+		return TR(NAV_ASK_DELETE_TRACK, "Delete the track log? The waypoints stay.");
+	case CONFIRM_ALL:
+		return TR(NAV_ASK_DELETE_ALL, "Delete every waypoint, course and the whole track?");
 	default: {
 		nav_wpt_t w;
 		sb_str(&b, TR(NAV_ASK_DELETE, "Delete waypoint "));

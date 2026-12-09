@@ -619,7 +619,7 @@ static void test_climb_and_settings(void)
 	}
 	CHECK(view().trip.ascent_m - up <= 10 && view().trip.descent_m - down <= 10);
 	// Settings and the zoom survive a restart; so do ascent and descent
-	nav_settings_t set = { true, 23, 52, true, 40 };
+	nav_settings_t set = { true, 23, 52, true, 40, 7 };
 	navigate_set_settings(&set);
 	navigate_set_zoom(NAV_ZOOM_AUTO);
 	navigate_poll(now);
@@ -629,8 +629,15 @@ static void test_climb_and_settings(void)
 	CHECK(navigate_init(now));
 	v = view();
 	CHECK(v.set.magnetic && v.set.variation == 23 && v.set.utc_q == 52 && v.set.track_up && v.zoom == NAV_ZOOM_AUTO);
-	CHECK(v.set.log_m == 40);
+	CHECK(v.set.log_m == 40 && v.set.pan == 7);
 	CHECK(v.trip.ascent_m == asc);
+	// A panning speed the map doesn't have is the default
+	set.pan = 11;
+	navigate_set_settings(&set);
+	CHECK(view().set.pan == NAV_PAN_DEFAULT);
+	set.pan = 0;
+	navigate_set_settings(&set);
+	CHECK(view().set.pan == NAV_PAN_DEFAULT);
 	navigate_trip_reset();
 	navigate_poll(now);
 	CHECK(view().trip.ascent_m == 0 && view().trip.descent_m == 0);
@@ -673,12 +680,12 @@ static uint32_t utc(int y, int mo, int d, int h, int mi)
 	return days * 86400u + (uint32_t)h * 3600u + (uint32_t)mi * 60u;
 }
 
-// The track log's spacing: a point every 15 m by default, every 30 or 50 m when set; a spacing the settings don't
-// offer is the default
+// The track log's spacing: a point every 15 m by default, every 5 to 50 m in steps of 5 when set; a spacing the
+// settings don't offer is the default
 static void test_spacing(void)
 {
 	fresh();
-	CHECK(view().set.log_m == NAV_LOG_M_DEFAULT && NAV_LOG_M_DEFAULT == 15u);
+	CHECK(view().set.log_m == NAV_LOG_M_DEFAULT && NAV_LOG_M_DEFAULT == 15u && view().set.pan == NAV_PAN_DEFAULT);
 	nav_settings_t set = view().set;
 	set.log_m = 30;
 	navigate_set_settings(&set);
@@ -698,13 +705,87 @@ static void test_spacing(void)
 	}
 	uint32_t at50 = view().points - at30;
 	CHECK(at50 >= 5 && at50 <= 7);
-	// 17 m isn't a step of the setting, nor 55 m in range: both become 15 m
+	// 5 m: a point every 5 s at 1 m/s
+	set.log_m = 5;
+	navigate_set_settings(&set);
+	CHECK(view().set.log_m == 5);
+	for (int32_t s2 = 600; s2 < 700; s2++) {
+		nav_fix_t f = fix_at(s2, 0, 4, 90);
+		feed(&f);
+	}
+	uint32_t at5 = view().points - at30 - at50;
+	CHECK(at5 >= 19 && at5 <= 21);
+	set.log_m = 10;
+	navigate_set_settings(&set);
+	CHECK(view().set.log_m == 10);
+	// 17 m isn't a step of the setting, nor 0 or 55 m in range: each becomes 15 m
+	set.log_m = 0;
+	navigate_set_settings(&set);
+	CHECK(view().set.log_m == NAV_LOG_M_DEFAULT);
 	set.log_m = 17;
 	navigate_set_settings(&set);
 	CHECK(view().set.log_m == NAV_LOG_M_DEFAULT);
 	set.log_m = 55;
 	navigate_set_settings(&set);
 	CHECK(view().set.log_m == NAV_LOG_M_DEFAULT);
+}
+
+// Memory: every course, and every waypoint with the courses, at once; the oldest waypoints (by when they were marked)
+// and the oldest quarter of the track when nearly full
+static void test_clear_and_trim(void)
+{
+	fresh();
+	// 60 waypoints, each marked a second after the one before
+	for (int32_t i = 0; i < 60; i++) {
+		nav_fix_t f = fix_at(i * 30, 0, 4, 90);
+		feed(&f);
+		CHECK(wpt_at(i * 30, 10, NULL) == (uint16_t)(i + 1));
+	}
+	uint16_t ends[2] = { 1, 60 };
+	CHECK(course_of("ENDS", ends, 2, 0) == 1 && view().wpt_count == 60 && view().course_count == 1);
+	// The 50 oldest go, out of the course too
+	CHECK(navigate_wpt_trim());
+	navigate_poll(now);
+	nav_wpt_t w;
+	nav_course_t c;
+	CHECK(view().wpt_count == 10);
+	CHECK(!navigate_wpt_find(1, &w) && !navigate_wpt_find(50, &w) && navigate_wpt_find(51, &w) && navigate_wpt_find(60, &w));
+	CHECK(navigate_course_find(1, &c) && c.count == 1 && c.points[0] == 60);
+	// Every course; the waypoints stay
+	CHECK(navigate_course_clear());
+	navigate_poll(now);
+	CHECK(view().course_count == 0 && view().wpt_count == 10 && !navigate_course_find(1, &c));
+	CHECK(course_of("AGAIN", &ends[1], 1, 0) == 1);
+	// Every waypoint and course; the numbers start again at 1, and a restart finds the same
+	CHECK(navigate_goto_wpt(60));
+	navigate_poll(now);
+	CHECK(navigate_wpt_clear());
+	navigate_poll(now);
+	CHECK(view().wpt_count == 0 && view().course_count == 0 && view().target.kind == NAV_TARGET_NONE);
+	CHECK(wpt_at(0, 0, NULL) == 1);
+	CHECK(navigate_init(now) && view().wpt_count == 1 && view().course_count == 0);
+	// The track round the ring: 3 full sectors and the one filling, so a quarter is one sector, the oldest
+	for (int32_t s2 = 0; s2 < 1000; s2++) {
+		nav_fix_t f = fix_at(5000 + s2 * 20, 0, 72, 90);
+		now += 1000u;
+		navigate_fix(&f, now);
+	}
+	nav_point_t oldest, after;
+	uint32_t before = view().points;
+	CHECK(navigate_track_oldest(&oldest));
+	CHECK(navigate_track_trim());
+	navigate_poll(now);
+	CHECK(view().points == before - 255u && points() == view().points);
+	CHECK(navigate_track_oldest(&after) && after.lon > oldest.lon);	// further east: newer
+	navigate_flush(now);
+	CHECK(navigate_init(now) && view().points == before - 255u);
+	// Nothing to trim on an empty track
+	navigate_track_clear();
+	navigate_poll(now);
+	CHECK(navigate_track_trim());
+	navigate_poll(now);
+	CHECK(view().points == 0);
+	CHECK(sim_flash_violations() == 0);
 }
 
 static void test_sun(void)
@@ -767,6 +848,7 @@ int main(void)
 	test_tracback();
 	test_climb_and_settings();
 	test_spacing();
+	test_clear_and_trim();
 	test_sun();
 	sim_flash_free();
 	printf("navigateTest: %d checks, %d failures\n", checks, failures);

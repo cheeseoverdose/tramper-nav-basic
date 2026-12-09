@@ -30,10 +30,13 @@
 #define NAV_COURSE_NUMBER_MAX	99
 #define NAV_UTC_NONE		INT8_MAX	// nav_settings_t.utc_q: not set
 #define NAV_REST_UNKNOWN	UINT32_MAX	// nav_target_t.rest_m: not known yet (TracBack measures it a pass at a time)
-#define NAV_LOG_M_MIN		15u		// nav_settings_t.log_m: the closest the track log's points may be, meters,
+#define NAV_LOG_M_MIN		5u		// nav_settings_t.log_m: the closest the track log's points may be, meters,
 #define NAV_LOG_M_MAX		50u		// the farthest (a long trip in the same memory),
 #define NAV_LOG_M_STEP		5u		// the step between them,
 #define NAV_LOG_M_DEFAULT	15u		// and the spacing until one is set
+#define NAV_PAN_MIN		1u		// nav_settings_t.pan: the map's panning speeds (7 slower, 9 faster),
+#define NAV_PAN_MAX		10u
+#define NAV_PAN_DEFAULT		4u		// half the scale bar a press
 
 // One GPS fix
 typedef struct {
@@ -109,6 +112,7 @@ typedef struct {
 	int8_t utc_q;		// local time's offset from UTC in quarter hours (sunrise, sunset); NAV_UTC_NONE: not set
 	bool track_up;		// the map turns with the course
 	uint8_t log_m;		// the track log's spacing: a point once this many meters from the last (NAV_LOG_M_*)
+	uint8_t pan;		// the map's panning speed, NAV_PAN_MIN to NAV_PAN_MAX (how far 2 4 6 8 move it)
 } nav_settings_t;
 
 // Why a request failed
@@ -159,6 +163,16 @@ uint16_t navigate_mark(const char *name);
 uint16_t navigate_mark_at(int32_t lat, int32_t lon, const char *name);
 // A waypoint goes, out of every course too
 bool navigate_wpt_delete(uint16_t number);
+// Every waypoint goes, and every course with them (a course is a list of them); every course alone. Queued for the
+// housekeeping task (it erases their sectors): false without the area or while the same request waits
+bool navigate_wpt_clear(void);
+bool navigate_course_clear(void);
+// Room when nearly full (the Memory alert): the oldest quarter of the track (whole sectors, at least one, never the
+// one being filled), or the NAV_TRIM_WPTS oldest waypoints (by when they were marked; out of their courses too).
+// Queued as the clears are
+#define NAV_TRIM_WPTS		50u
+bool navigate_track_trim(void);
+bool navigate_wpt_trim(void);
 bool navigate_wpt_rename(uint16_t number, const char *name);
 bool navigate_goto_wpt(uint16_t number);
 void navigate_goto_point(int32_t lat, int32_t lon, const char *name);

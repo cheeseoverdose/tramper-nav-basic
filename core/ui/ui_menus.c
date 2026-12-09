@@ -65,7 +65,7 @@ extern const ui_scr_def_t ui_gps_screen;	// ui_gps.c
 #if CONFIG_NAVIGATE
 extern const ui_scr_def_t ui_nav_screen, ui_nav_menu_screen, ui_nav_wpts_screen, ui_nav_wpt_screen, ui_nav_pick_screen,
 	ui_nav_courses_screen, ui_nav_course_screen, ui_nav_course_pt_screen, ui_nav_settings_screen,
-	ui_nav_confirm_screen;	// ui_navigate.c
+	ui_nav_memory_screen, ui_nav_full_screen, ui_nav_confirm_screen;	// ui_navigate.c
 #endif
 #if CONFIG_SATELLITE_TLE
 extern const ui_scr_def_t ui_satellite_screen;	// ui_satellite.c
@@ -6620,7 +6620,7 @@ static const ui_scr_def_t tools_screen = {
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
+	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_MEMORY, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -7085,6 +7085,10 @@ static const set_item_t s_my_radio[] = {
 	ACTION(TRN(SET_ROW_DMR_ID_AND_NAME, "DMR ID and name"), "callsign", SA_MY_RADIO),
 	// Also in Advanced, where users didn't look for it
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version release build date", SA_FIRMWARE),
+#if CONFIG_NAVIGATE
+	// What navigation's flash area has free, and deleting its waypoints, courses and track (ui_navigate.c)
+	ACTION(TRN(NAV_TITLE_MEMORY, "Memory"), "storage space free waypoints track delete", SA_MEMORY),
+#endif
 };
 static const set_item_t s_advanced[] = {
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version license authors", SA_FIRMWARE),
@@ -7756,6 +7760,9 @@ static void group_select(uint16_t i, bool hold)
 		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
 		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
 		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
+#if CONFIG_NAVIGATE
+		case SA_MEMORY: ui_push(SCR_NAV_MEMORY, 0); break;
+#endif
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;
 #if CONFIG_SIG_TONES
@@ -8369,6 +8376,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_NAV_WPT] = &ui_nav_wpt_screen, [SCR_NAV_PICK] = &ui_nav_pick_screen,
 	[SCR_NAV_COURSES] = &ui_nav_courses_screen, [SCR_NAV_COURSE] = &ui_nav_course_screen,
 	[SCR_NAV_COURSE_PT] = &ui_nav_course_pt_screen, [SCR_NAV_SETTINGS] = &ui_nav_settings_screen,
+	[SCR_NAV_MEMORY] = &ui_nav_memory_screen, [SCR_NAV_FULL] = &ui_nav_full_screen,
 	[SCR_NAV_CONFIRM] = &ui_nav_confirm_screen,
 #endif
 #if CONFIG_SATELLITE_TLE
