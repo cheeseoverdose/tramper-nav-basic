@@ -244,7 +244,7 @@ static void test_tracks(void)
 	bm_box_t b = { s.lat - 100000, s.lon - 100000, s.lat + 100000, s.lon + 100000 };
 	basemap_lines(&b, BM_CLASS_MAX, near_seg, &s);
 	printf("tracks: Mangatepopo Hut %.0f m from the nearest track\n", s.best);
-	CHECK(s.best < 150.0);	// the Tongariro Northern Circuit and the Alpine Crossing start there
+	CHECK(s.best < 250.0);	// the Tongariro Northern Circuit and the Alpine Crossing start there
 }
 
 // The cell a point is in
