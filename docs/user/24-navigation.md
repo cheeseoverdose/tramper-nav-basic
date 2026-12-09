@@ -3,8 +3,9 @@
 
 # Navigation
 
-On a radio with a GPS receiver, the radio keeps a track log of where you have been, stores waypoints, and points
-the way to one of them. There is no map data: the map page is a blank plot of your track and waypoints.
+On a radio with a GPS receiver, the radio keeps a track log of where you have been, stores waypoints and courses
+through them, points the way to a waypoint or back along your track, and shows your trip, the day's sunrise and
+sunset and an elevation profile. There is no map data: the map page is a blank plot of your track and waypoints.
 
 ## Open the navigation pages
 
@@ -14,7 +15,8 @@ the way to one of them. There is no map data: the map page is a blank plot of yo
 | The GPS page | **Tools > Position**, then **OK** |
 | A side key | Assign **Map** to a key in **Settings > Keys** |
 
-The pages are **Map**, **Pointer** and **Trip**. Turn them with **Left** / **Right**, the knob, or **1**, **2** and **3**.
+The pages are **Map**, **Pointer**, **Trip** and **Elevation**. Turn them with **Left** / **Right**, the knob, or
+**1** to **4**. Press **#** on any page for the navigation menu.
 
 ## Mark a waypoint
 
@@ -23,14 +25,24 @@ The pages are **Map**, **Pointer** and **Trip**. Turn them with **Left** / **Rig
 | **OK** on any page | A waypoint at your position, numbered (`001`, `002`, ...) |
 | Hold **OK** | Type a name first, then the waypoint is marked |
 | A side key | Assign **Mark waypoint** to a key in **Settings > Keys** |
+| Hold **OK** on the map's crosshair | A waypoint where the crosshair is (see [Map](#map)) |
 
-The radio needs a GPS fix to mark. It stores up to 500 waypoints.
+The radio needs a GPS fix to mark where it is. It stores up to 500 waypoints.
 
 ## Map
 
-North is up and you are in the center: an arrow when you move, a dot in a ring when you stand still. Your track is a
-line, waypoints are squares with their names, and a dashed line leads to the waypoint you are going to. **Up** zooms
-in and **Down** zooms out, from 20 m to 100 km for the scale bar.
+You are in the center: an arrow when you move, a dot in a ring when you stand still. Your track is a line, waypoints
+are squares with their names, a course's waypoints are joined, and a dashed line leads to where you are going. The
+needle at the top right points north. **Up** zooms in and **Down** zooms out, from 20 m to 100 km for the scale bar.
+
+| Setting (**#**, **0 Settings**) | Does |
+|---|---|
+| **Map up** | **North up**, or **Track up**: the map turns so the way you walk is up |
+| **Auto zoom** | The map picks the closest scale that shows where you are going. **Up** or **Down** switch it off |
+
+Press **5** on the map for a crosshair. **2**, **4**, **6** and **8** move it; the top lines show how far and which
+way it is from you, and its coordinates. **OK** goes to it, holding **OK** marks a waypoint there, **5** or **Back**
+puts the map back on you.
 
 ## Go to a waypoint
 
@@ -40,7 +52,28 @@ in and **Down** zooms out, from 20 m to 100 km for the scale bar.
 The arrow points to the waypoint relative to the direction you are walking. The radio has no compass, so the arrow
 needs you to move; standing still, the page shows the bearing in degrees. **Arrived** shows within 20 m.
 
-**Back to start** in the menu goes to the first point of your track. **Stop navigation** ends it.
+**Back to start** in the menu goes straight to the first point of your track. **Stop navigation** ends it.
+
+## Courses
+
+A course is a list of waypoints to walk to in turn, like a route on a handheld GPS.
+
+| Do | How |
+|---|---|
+| Make one | **#**, **2 Courses**, **New course**. On its page **Add waypoint** adds one at the end; add as many as you need (50 at most) |
+| Change one | In the list press **#** on it. **OK** on one of its waypoints: **Move up**, **Move down**, **Take out of the course** |
+| Follow one | **OK** on it in the list, or **Follow** on its page. **Follow in reverse** walks it from its end |
+
+While you follow a course, the Pointer page leads to its next waypoint and shows which it is (`HUT 3/5`), the way to
+the end of the course and the time to get there at your speed. When you reach a waypoint (within 40 m, or passing it
+on your way to the next) the radio beeps and goes on to the next one, wherever it is: on the map, on Home or in a
+menu. Deleting a waypoint takes it out of every course.
+
+## TracBack
+
+**#**, **4 TracBack** leads you back along your own track, point by point, to where it starts: the way you came,
+rather than straight like **Back to start**. The Pointer page shows the way to the start along the track. The radio
+needs a fix and a track.
 
 ## Change or delete a waypoint
 
@@ -55,10 +88,28 @@ The radio adds a point every 15 m or more while it has a fix, and keeps the newe
 | Menu item | Does |
 |---|---|
 | **Track log** | Turns logging on or off |
-| **Clear track** | Deletes the track (asks first). Waypoints stay |
+| **Clear track** | Deletes the track (asks first). Waypoints and courses stay |
 
 ## Trip computer
 
-The Trip page shows speed, heading, trip odometer, maximum speed, moving and stopped time, moving and overall
-average speed, elevation and maximum elevation. **Reset trip** in the menu sets them to zero (asks first). The trip
-is saved every 10 minutes and when the radio switches off.
+The Trip page shows speed, trip odometer, moving and stopped time, moving and overall average speed, maximum speed,
+the daylight left, and the day's sunrise and sunset where you are. **Reset trip** in the menu sets the trip to zero
+(asks first). The trip is saved every 10 minutes and when the radio switches off.
+
+Sunrise and sunset show as clock times once you set **Time zone** in the navigation settings (for New Zealand summer
+time, `UTC+13:00`); until then they show how long until or since (`in 2:15`, `1:54 ago`). The first **OK** on
+**Time zone** starts from the whole hours your longitude gives; **Up** / **Down** change it by 15 minutes and **OK**
+keeps it.
+
+## Elevation
+
+The Elevation page draws your recent track's heights over the distance walked, the newest at the right. While you
+follow a course whose waypoints have heights, it draws the course instead, with a dot where you have come to. Under
+it: your elevation, the ascent and the descent of the trip, and the highest point. The heights come from the GPS, so
+they are good to about 10 m; ascent and descent count in steps of 10 m so that GPS wander adds nothing.
+
+## North
+
+Bearings and headings are from true north. To read them from magnetic north (to use them with a magnetic compass),
+set **North** to **Magnetic** in the navigation settings and enter the **Magnetic variation** for where you are, east
+or west (about 20° to 25° east in New Zealand); they then show as `291°M`.
