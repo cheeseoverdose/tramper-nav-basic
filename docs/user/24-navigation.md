@@ -12,7 +12,7 @@ Zealand when the firmware carries its basemap (see [Basemap](#basemap)).
 
 | From | Do |
 |---|---|
-| Menu | **Tools > Navigation** |
+| Menu | **OK**, **0** (**Navigation**, the menu's last row), or **Tools > Navigation** |
 | The GPS page | **Tools > Position**, then **OK** |
 | A side key | Assign **Map** to a key in **Settings > Keys** |
 

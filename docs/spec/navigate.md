@@ -210,7 +210,8 @@ while a course is followed its points from its start (when two of them have a he
 come to. The height range is at least 40 m. Under it: the altitude, the ascent, the descent and the highest altitude.
 Displays too small for the plot show the numbers alone.
 
-OK on the GPS page (Tools > Position) puts the navigation pages in its place at the same depth, and Satellites in
+The hub's last row, Navigation on 0 (OK, 0 from Home), opens the pages, and so does Tools > Navigation. OK on the GPS
+page (Tools > Position) puts the navigation pages in its place at the same depth, and Satellites in
 their menu goes back. The menu's choices and a waypoint's actions replace the screen they come from, and a course's
 page stands in place of the list of courses (Back there puts the list back), so the stack never gets more than two
 levels above the pages. Two side key functions: Mark waypoint and Map (the map; on the pages, the next page).
