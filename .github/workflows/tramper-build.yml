@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The Tramper Nav Basic Authors
 #
-# Tramper Nav Basic's firmware for the DM-32UV, built on every push and on demand (Actions > Build firmware > Run
-# workflow). The image is the artifact tramper-nav-basic-dm32: install rfoundry_dm32.bin with the RadioFoundry web
-# installer's "Build it yourself" (Firmware file). RadioFoundry's own CI (ci.yml) stays off in this fork: it waits for
-# a repository variable.
+# Tramper Nav Basic's firmware, built on every push and on demand (Actions > Build firmware > Run workflow): every
+# radio on the C-SKY toolchain (tools/ci.sh --toolchain csky: the registry's boards, default and maximal builds, zero
+# warnings, the stack check, the size report), each again with CONFIG_NAVIGATE=n, and the navigation and UI host tests.
+# The images are the artifact tramper-nav-basic-firmware, one rfoundry_<radio>.bin a radio: install yours with the
+# RadioFoundry web installer's "Build it yourself" (Firmware file). RadioFoundry's own CI (ci.yml) stays off in this
+# fork: it waits for a repository variable.
 #
 # The compiler: RadioFoundry's csky-elf image when it can be pulled, else the toolchain built from source by
 # tools/build-csky-toolchain.sh (about 40 minutes, the first time only) and kept in the Actions cache.
@@ -22,8 +24,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  dm32:
-    name: DM-32UV firmware
+  firmware:
+    name: Firmware (C-SKY radios)
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -67,28 +69,26 @@ jobs:
           path: ~/toolchains/csky-elf
           key: csky-elf-${{ runner.os }}-${{ hashFiles('tools/build-csky-toolchain.sh', 'platform/hrc7000/platform.toml') }}
 
-      - name: Build
+      - name: Every C-SKY radio, default and maximal (zero warnings, stack check, sizes)
         env:
           RUN: ${{ steps.image.outputs.run }}
         run: |
-          $RUN make BOARD=dm32 -j"$(nproc)" 2>&1 | tee build-dm32.log
-          {
-            echo "### DM-32UV image"
-            echo '```'
-            ls -l build/dm32/*.bin
-            grep -A6 "Memory region" build-dm32.log || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          rc=0
+          $RUN tools/ci.sh --quick --steps firmware --toolchain csky || rc=$?
+          [ -f build/ci/size-report.md ] && cat build/ci/size-report.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
-      - name: Stack check (every task's worst case against its stack)
+      - name: Each again with navigation off
         env:
           RUN: ${{ steps.image.outputs.run }}
-        run: $RUN make BOARD=dm32 stack-check
-
-      - name: Navigation off still builds
-        env:
-          RUN: ${{ steps.image.outputs.run }}
-        run: $RUN make BOARD=dm32 CONFIG_NAVIGATE=n BUILD=build/t-navoff -j"$(nproc)"
+        run: |
+          for bin in build/ci/*-default.bin; do
+            b=$(basename "$bin" -default.bin)
+            $RUN make BOARD="$b" CONFIG_NAVIGATE=n BUILD="build/t-navoff-$b" -j"$(nproc)" > "build/ci/$b-navoff.log" 2>&1 ||
+              { tail -40 "build/ci/$b-navoff.log"; exit 1; }
+            if grep -E "warning:" "build/ci/$b-navoff.log"; then exit 1; fi
+            echo "$b: builds with navigation off"
+          done
 
       - name: Host tests (navigation and the UI)
         run: |
@@ -100,8 +100,25 @@ jobs:
           ./uiFlowTest | tail -3
           ./uiSim --layout | tail -1
 
+      - name: The images, one a radio
+        run: |
+          mkdir -p out
+          for bin in build/ci/*-default.bin; do
+            cp "$bin" "out/rfoundry_$(basename "$bin" -default.bin).bin"
+          done
+          ls -l out
+
       - uses: actions/upload-artifact@v4
         with:
-          name: tramper-nav-basic-dm32
-          path: build/dm32/rfoundry_dm32*.bin
+          name: tramper-nav-basic-firmware
+          path: out/rfoundry_*.bin
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-logs
+          path: |
+            build/ci/size-report.md
+            build/ci/*.log
+          if-no-files-found: ignore

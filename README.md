@@ -15,7 +15,7 @@ does stays as it is. [Navigation guide](docs/user/24-navigation.md) · [Spec](do
 
 | | |
 |---|---|
-| Build | GitHub Actions builds it on every push (**Actions > Build firmware**). Download the artifact `tramper-nav-basic-dm32` and unzip it. Locally: `make BOARD=dm32` ([building](docs/dev/building.md)) |
+| Build | GitHub Actions builds it on every push (**Actions > Build firmware**). Download the artifact `tramper-nav-basic-firmware` and unzip it: `rfoundry_dm32.bin` is the DM-32UV's. Locally: `make BOARD=dm32` ([building](docs/dev/building.md)) |
 | Install | The RadioFoundry [web installer](https://radiofoundry.org/flash/index.html): in its Build step open **Build it yourself** and pick `rfoundry_dm32.bin` under **Firmware file**. The radio's own update mode (hold PTT and SK1 while switching on) stays as a way back |
 | Storage | The 1 MB of data flash at 0xE00000, which RadioFoundry gave to the DMR ID database: the database has 1 MB less room |
 | Status | Tested in the host simulator and unit tests, not yet on a radio |
