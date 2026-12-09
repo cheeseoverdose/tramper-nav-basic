@@ -118,8 +118,9 @@ Large-text mode (accessibility, or chosen by the user) shows only the status str
 
 Each Tools item keeps its number on every radio and build, so a key path such as `SELECT`, `6`, `7` (Diagnostics) is
 the same everywhere. An item a radio may not have goes last (Battery, 9, on a mobile), so commonly used items have no
-gaps. With navigation (CONFIG_NAVIGATE, [navigate.md](../spec/navigate.md)), Navigation is 0; a zone or channel share
-offered then waits after it without a number (its banner opens it too).
+gaps. With navigation (CONFIG_NAVIGATE, [navigate.md](../spec/navigate.md)), Navigation is 9 and Satellite 0; a zone or
+channel share offered has the 0 in a build without satellite, else it waits last without a number (its banner opens it
+too).
 
 Contacts, Recent and Messages are the "people" side, Zones, Channels and Tools the "radio" side, Settings the preferences. Nothing operational lives only in Settings (P1).
 

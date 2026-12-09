@@ -190,8 +190,8 @@ target), and Up / Down leave it for a scale of their own. It draws the newest 20
 every frame, waypoints as squares with their names (a name is left out where it would cover another text, the radio or
 the crosshair), a course's points joined, a dashed line to the point gone to, and the radio as an arrow along its
 course (a dot and ring standing still). With a basemap, its layers are under all of that
-([section 7.4](#74-drawing)). 2 4 6 8 move the map a quarter of the plot north, west, east and south, north up, with a
-crosshair at its center: the header gives the crosshair's distance and bearing from the radio and its coordinates, OK
+([section 7.4](#74-drawing)). 2 4 6 8 move the map north, west, east and south by half the scale bar (250 m at the 500 m
+scale), north up, with a crosshair at its center: the header gives the crosshair's distance and bearing from the radio and its coordinates, OK
 goes to it, a long OK marks a waypoint there. 5, Back (the next Back leaves) or another page put the map back on the
 radio. Other digits do nothing on the pages.
 
@@ -211,8 +211,8 @@ while a course is followed its points from its start (when two of them have a he
 come to. The height range is at least 40 m. Under it: the altitude, the ascent, the descent and the highest altitude.
 Displays too small for the plot show the numbers alone.
 
-Tools > Navigation, on 0 (OK 6 0 from Home), opens the pages; a zone or channel share offered waits after it in Tools,
-without a number. OK on the GPS page (Tools > Position) puts the navigation pages in its place at the same depth, and
+Tools > Navigation, on 9 (OK 6 9 from Home), opens the pages. Satellite then has Tools' 0, and a zone or channel share
+offered has it only in a build without satellite (else the offer waits last, without a number). OK on the GPS page (Tools > Position) puts the navigation pages in its place at the same depth, and
 Satellites in their menu goes back. The menu's choices and a waypoint's actions replace the screen they come from, and a course's
 page stands in place of the list of courses (Back there puts the list back), so the stack never gets more than two
 levels above the pages. Two side key functions: Mark waypoint and Map (the map; on the pages, the next page).

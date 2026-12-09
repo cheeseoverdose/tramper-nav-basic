@@ -12,7 +12,7 @@ Zealand when the firmware carries its basemap (see [Basemap](#basemap)).
 
 | From | Do |
 |---|---|
-| Menu | **OK**, **6** (**Tools**), **0** (**Navigation**) |
+| Menu | **OK**, **6** (**Tools**), **9** (**Navigation**) |
 | The GPS page | **Tools > Position**, then **OK** |
 | A side key | Assign **Map** to a key in **Settings > Keys** |
 
@@ -41,10 +41,10 @@ needle at the top right points north. **Up** zooms in and **Down** zooms out, fr
 | **Map up** | **North up**, or **Track up**: the map turns so the way you walk is up |
 | **Auto zoom** | The map picks the closest scale that shows where you are going. **Up** or **Down** switch it off |
 
-Move the map with **2** (north), **4** (west), **6** (east) and **8** (south), a quarter of the screen each press. A
-crosshair marks the middle, and the top lines show how far and which way it is from you, and its coordinates. **OK**
-goes to it, holding **OK** marks a waypoint there. **5** centers the map on you again, and so do **Back** and turning
-the page.
+Move the map with **2** (north), **4** (west), **6** (east) and **8** (south), half the scale bar each press (250 m at
+the 500 m scale). A crosshair marks the middle, and the top lines show how far and which way it is from you, and its
+coordinates. **OK** goes to it, holding **OK** marks a waypoint there. **5** centers the map on you again, and so do
+**Back** and turning the page.
 
 ### Basemap
 
