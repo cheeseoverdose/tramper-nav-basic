@@ -109,7 +109,7 @@ static const step_t steps[] = {
 	{ "Back on the trunked system after its fallback channel", NULL, "SYSTEM_BACK", false, false, 0 },
 	{ "Emergency heard", "emergency:3105678", "EMERGENCY", false, false, 0 },
 	{ NULL, "back", NULL, false, false, 500 },
-	{ "Power-up: the splash and the anthem's opening", "splash", "BOOT", false, false, 3700 },	// last: nothing redraws over the splash
+	{ "Power-up: the splash and the anthem's opening", "splash", "BOOT", false, false, 3000 },	// last: nothing redraws over the splash
 };
 #define STEPS	((int)(sizeof steps / sizeof steps[0]))
 

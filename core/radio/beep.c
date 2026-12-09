@@ -44,10 +44,10 @@ static const beep_seg_t p_call_alert[] = { { 1400, 40 }, { 1100, 40 }, { 1400, 4
 					   { 1100, 40 }, { 0, 200 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
 					   { 1100, 40 }, { 1400, 40 }, { 1100, 40 } };
 // Power-up, under the splash: the first eight notes of "God Defend New Zealand" (John Joseph Woods, 1876), an octave
-// up where a small speaker carries them, at 136 beats a minute: G F# G D | B B A G (four quarters | a quarter, two
-// eighths, a half), the notes running into each other but for a breath between the two Bs, the last held (3.5 s)
-static const beep_seg_t p_boot[] = { { 784, 440 }, { 740, 440 }, { 784, 440 }, { 587, 440 }, { 988, 425 }, { 0, 15 },
-				     { 988, 220 }, { 880, 220 }, { 784, 880 } };
+// up where a small speaker carries them, at 170 beats a minute: G F# G D | B B A G (four quarters | a quarter, two
+// eighths, a half), the notes running into each other but for a breath between the two Bs, the last held (2.8 s)
+static const beep_seg_t p_boot[] = { { 784, 352 }, { 740, 352 }, { 784, 352 }, { 587, 352 }, { 988, 337 }, { 0, 15 },
+				     { 988, 176 }, { 880, 176 }, { 784, 704 } };
 // The speaker test (tests/hil/test_speaker.py): silence with the route up (a pop or a click there is the route's, not
 // the sweep's), the sweep, a short tail
 static const beep_seg_t p_sweep[] = { { 0, 400 }, { BEEP_HZ_SWEEP, 4000 }, { 0, 200 } };
