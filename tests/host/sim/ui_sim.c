@@ -2397,6 +2397,7 @@ static void sim_nav_reset(void)
 	sim_nav_wpt("CAMP", 1900, 2400, 75);
 	sim_nav_wpt("TRIG", -3200, 5200, 140);
 	sim_nav.set.utc_q = NAV_UTC_NONE;
+	sim_nav.set.log_m = NAV_LOG_M_DEFAULT;
 	static const uint16_t to_hut[] = { 1, 2, 5, 6, 3, 7 }, summit[] = { 3, 4, 8 };
 	sim_nav_course("TO HUT", to_hut, 6);
 	sim_nav_course("SUMMIT", summit, 3);
@@ -3471,6 +3472,7 @@ static bool check(const char *kv, char *err, size_t len)
 	}
 	else if (strcmp(key, "navset") == 0) snprintf(got, sizeof got, "%u,%d,%u,%d", sim_nav.set.magnetic,
 		sim_nav.set.variation, sim_nav.set.track_up, sim_nav.set.utc_q);
+	else if (strcmp(key, "navlogm") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.log_m);
 #endif
 #if CONFIG_SATELLITE_TLE
 	else if (strcmp(key, "sattracking") == 0) snprintf(got, sizeof got, "%u", satellite_view.tracking.tracking);

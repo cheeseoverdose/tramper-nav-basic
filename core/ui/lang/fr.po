@@ -5148,6 +5148,11 @@ msgid "Time zone"
 msgstr "Fuseau horaire"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_TRACK_SPACING"
+msgid "Track spacing"
+msgstr "Espacement de la trace"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_VALUE_MAGNETIC"
 msgid "Magnetic"
 msgstr "Magnétique"

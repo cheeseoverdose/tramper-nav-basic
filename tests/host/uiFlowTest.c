@@ -159,6 +159,12 @@ static const flow_t flows[] = {
 	{ "Nav auto zoom", "ok 6 2 ok ctx 0", "4", "screen=nav-settings navzoom=12", 1, false },
 	{ "Nav the time zone starts from the longitude", "ok 6 2 ok ctx 0", "5 up ok",
 	  "screen=nav-settings navset=0,0,0,-19", 3, false },
+	{ "Nav the track spacing: Up adds 5 m", "ok 6 2 ok ctx 0", "6 up up ok",
+	  "screen=nav-settings navlogm=25 shows=25_m", 4, false },
+	{ "Nav the track spacing stops at 15 m", "ok 6 2 ok ctx 0 6", "down ok", "screen=nav-settings navlogm=15", 2,
+	  false },
+	{ "Nav the track spacing stops at 50 m", "ok 6 2 ok ctx 0 6", "up up up up up up up up ok",
+	  "screen=nav-settings navlogm=50 shows=50_m", 9, false },
 #endif
 #if CONFIG_SATELLITE_TLE
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",

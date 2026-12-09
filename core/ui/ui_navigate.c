@@ -2660,9 +2660,10 @@ const ui_scr_def_t ui_nav_course_pt_screen = {
 	.count = cp_count, .item = cp_item, .select = cp_select, .title = cp_title,
 };
 
-// --- Settings: north, the map's way up, Auto zoom, the time zone (sunrise and sunset on the clock) ---
+// --- Settings: north, the map's way up, Auto zoom, the time zone (sunrise and sunset on the clock), the track log's
+// spacing ---
 
-enum { ST_NORTH, ST_VARIATION, ST_MAP, ST_AUTO_ZOOM, ST_ZONE, ST_COUNT };
+enum { ST_NORTH, ST_VARIATION, ST_MAP, ST_AUTO_ZOOM, ST_ZONE, ST_LOG, ST_COUNT };
 static int8_t st_edit = -1;	// the row Up / Down change now (-1: none)
 
 static uint16_t st_count(void)
@@ -2675,6 +2676,7 @@ static void st_item(uint16_t i, ui_item_t *it)
 	static const tr_id_t names[ST_COUNT] = {
 		TRN(NAV_ROW_NORTH, "North"), TRN(NAV_ROW_VARIATION, "Magnetic variation"),
 		TRN(NAV_ROW_MAP_UP, "Map up"), TRN(NAV_ROW_AUTO_ZOOM, "Auto zoom"), TRN(NAV_ROW_TIME_ZONE, "Time zone"),
+		TRN(NAV_ROW_TRACK_SPACING, "Track spacing"),
 	};
 	if (i >= ST_COUNT)
 		return;
@@ -2705,6 +2707,9 @@ static void st_item(uint16_t i, ui_item_t *it)
 		break;
 	case ST_AUTO_ZOOM:
 		sb_str(&b, v.zoom == NAV_ZOOM_AUTO ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		break;
+	case ST_LOG:
+		sb_dist(&b, v.set.log_m);	// a point once this far from the last
 		break;
 	default:
 		if (v.set.utc_q == NAV_UTC_NONE) {
@@ -2753,6 +2758,10 @@ static void st_select(uint16_t i, bool hold)
 		ui_svc_nav_set_zoom(v.zoom == NAV_ZOOM_AUTO ? zoom_shown : NAV_ZOOM_AUTO);
 		ui_dirty();
 		return;
+	case ST_LOG:
+		st_edit = ST_LOG;
+		ui_dirty();
+		return;
 	default:
 		// not set yet: the whole hours the longitude gives, to start the change from
 		if (s.utc_q == NAV_UTC_NONE) {
@@ -2792,6 +2801,11 @@ static bool st_key(const input_event_t *ev)
 		int n = s.variation + d;
 		if (n >= -90 && n <= 90)
 			s.variation = (int8_t)n;
+	} else if (st_edit == ST_LOG) {
+		// 15 to 50 m, 5 m a step: wider spacing holds a longer trip, closer a finer line
+		int n = s.log_m + d * (int)NAV_LOG_M_STEP;
+		if (n >= (int)NAV_LOG_M_MIN && n <= (int)NAV_LOG_M_MAX)
+			s.log_m = (uint8_t)n;
 	} else {
 		// UTC-12:00 .. UTC+14:00 a quarter of an hour a step; below the first, not set
 		int n = (s.utc_q == NAV_UTC_NONE ? -49 : s.utc_q) + d;

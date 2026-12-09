@@ -30,6 +30,10 @@
 #define NAV_COURSE_NUMBER_MAX	99
 #define NAV_UTC_NONE		INT8_MAX	// nav_settings_t.utc_q: not set
 #define NAV_REST_UNKNOWN	UINT32_MAX	// nav_target_t.rest_m: not known yet (TracBack measures it a pass at a time)
+#define NAV_LOG_M_MIN		15u		// nav_settings_t.log_m: the closest the track log's points may be, meters,
+#define NAV_LOG_M_MAX		50u		// the farthest (a long trip in the same memory),
+#define NAV_LOG_M_STEP		5u		// the step between them,
+#define NAV_LOG_M_DEFAULT	15u		// and the spacing until one is set
 
 // One GPS fix
 typedef struct {
@@ -104,6 +108,7 @@ typedef struct {
 	int8_t variation;	// magnetic: degrees east of true north (west negative)
 	int8_t utc_q;		// local time's offset from UTC in quarter hours (sunrise, sunset); NAV_UTC_NONE: not set
 	bool track_up;		// the map turns with the course
+	uint8_t log_m;		// the track log's spacing: a point once this many meters from the last (NAV_LOG_M_*)
 } nav_settings_t;
 
 // Why a request failed

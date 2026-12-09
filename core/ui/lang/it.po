@@ -5148,6 +5148,11 @@ msgid "Time zone"
 msgstr "Fuso orario"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_TRACK_SPACING"
+msgid "Track spacing"
+msgstr "Distanza punti traccia"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_VALUE_MAGNETIC"
 msgid "Magnetic"
 msgstr "Magnetico"

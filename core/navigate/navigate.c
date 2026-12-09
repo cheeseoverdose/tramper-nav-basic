@@ -57,8 +57,7 @@
 #define COURSE_SLOTS		(COURSE_SECTORS * COURSES_PER_SECTOR)
 #define STATES_PER_SECTOR	(SECTOR / STATE_SIZE)
 
-#define LOG_MIN_M		15u		// a track point once this far from the last one ...
-#define LOG_MIN_MS		2000u		// ... and at least this long after it
+#define LOG_MIN_MS		2000u		// a track point at least this long after the last one (and the spacing set from it)
 #define GAP_MS			60000u		// no fix this long: the next point starts a new segment
 #define ODO_STEP_M		10u		// standing still, the odometer moves only in steps this long (GPS wander)
 #define ODO_STEP_MOVING_M	3u
@@ -1327,11 +1326,17 @@ static uint32_t crc_of(const uint8_t *p, uint32_t n)
 	return storage_crc32(0, p, n);
 }
 
+// A track log spacing the settings allow: NAV_LOG_M_MIN to NAV_LOG_M_MAX in steps of NAV_LOG_M_STEP
+static bool log_m_ok(uint8_t m)
+{
+	return m >= NAV_LOG_M_MIN && m <= NAV_LOG_M_MAX && (m - NAV_LOG_M_MIN) % NAV_LOG_M_STEP == 0;
+}
+
 // The state record (128 bytes): 0 magic, 4 sequence, 8 flags (bit 0 log on, 1 magnetic, 2 track up, 3 reverse,
 // 4 done), 9 zoom, 10 target kind, 11 variation, 12 target number, 14 target name, 26 its lat, 30 lon, 34 odometer,
 // 38 moving s, 42 stopped s, 46 max km/h, 48 max and 50 min height, 52 the track's start sequence, 56 UTC offset,
 // 57 course leg, 58 target height, 60 ascent, 64 descent, 68 TracBack's point (sequence, 72 slot), 74 the way on,
-// 78 the course's name; 124 CRC
+// 78 the course's name, 90 the track log's spacing (0xFF in a record from before it: the default); 124 CRC
 static void state_encode(uint8_t *r)
 {
 	memset(r, 0xFF, STATE_SIZE);
@@ -1364,6 +1369,7 @@ static void state_encode(uint8_t *r)
 	put32(&r[74], nv.target.rest_m);
 	memset(&r[78], 0, 12);
 	memcpy(&r[78], nv.target.course, strnlen(nv.target.course, NAV_NAME_LEN));
+	r[90] = nv.set.log_m;
 	UNLOCK();
 	put32(&r[52], st.start_seq);
 	put32(&r[STATE_SIZE - 4u], crc_of(r, STATE_SIZE - 4u));
@@ -1380,6 +1386,7 @@ static bool state_decode(const uint8_t *r)
 	nv.zoom = r[9] <= NAV_ZOOM_AUTO ? r[9] : NAV_ZOOM_DEFAULT;
 	nv.set.variation = (int8_t)r[11];
 	nv.set.utc_q = (int8_t)r[56];
+	nv.set.log_m = log_m_ok(r[90]) ? r[90] : NAV_LOG_M_DEFAULT;
 	memset(&nv.target, 0, sizeof nv.target);
 	nv.target.kind = r[10] <= NAV_TARGET_TRACBACK ? r[10] : NAV_TARGET_NONE;
 	nv.target.number = get16(&r[12]);
@@ -1500,6 +1507,7 @@ bool navigate_init(uint32_t now_ms)
 	nv.log_on = true;
 	nv.zoom = NAV_ZOOM_DEFAULT;
 	nv.set.utc_q = NAV_UTC_NONE;
+	nv.set.log_m = NAV_LOG_M_DEFAULT;
 	nv.target.alt_m = NAV_ALT_NONE;
 	route_n = 0;
 	trip_clear();
@@ -1657,7 +1665,7 @@ void navigate_fix(const nav_fix_t *f, uint32_t now_ms)
 		if (!nv.logged_any || nv.gap) {
 			log = seg = true;
 		} else if (now_ms - nv.log_ms >= LOG_MIN_MS &&
-			   nav_distance_m(nv.log_lat, nv.log_lon, f->lat, f->lon) >= LOG_MIN_M) {
+			   nav_distance_m(nv.log_lat, nv.log_lon, f->lat, f->lon) >= nv.set.log_m) {
 			log = true;
 		}
 	}
@@ -1874,9 +1882,12 @@ uint8_t navigate_route_each(bool (*fn)(int32_t lat, int32_t lon, int16_t alt, vo
 
 void navigate_set_settings(const nav_settings_t *set)
 {
+	nav_settings_t s = *set;
+	if (!log_m_ok(s.log_m))
+		s.log_m = NAV_LOG_M_DEFAULT;
 	LOCK();
-	if (memcmp(&nv.set, set, sizeof nv.set) != 0) {
-		nv.set = *set;
+	if (memcmp(&nv.set, &s, sizeof nv.set) != 0) {
+		nv.set = s;
 		nv.state_dirty = true;
 		nv.serial++;
 	}

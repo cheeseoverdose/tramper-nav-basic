@@ -619,7 +619,7 @@ static void test_climb_and_settings(void)
 	}
 	CHECK(view().trip.ascent_m - up <= 10 && view().trip.descent_m - down <= 10);
 	// Settings and the zoom survive a restart; so do ascent and descent
-	nav_settings_t set = { true, 23, 52, true };
+	nav_settings_t set = { true, 23, 52, true, 40 };
 	navigate_set_settings(&set);
 	navigate_set_zoom(NAV_ZOOM_AUTO);
 	navigate_poll(now);
@@ -629,6 +629,7 @@ static void test_climb_and_settings(void)
 	CHECK(navigate_init(now));
 	v = view();
 	CHECK(v.set.magnetic && v.set.variation == 23 && v.set.utc_q == 52 && v.set.track_up && v.zoom == NAV_ZOOM_AUTO);
+	CHECK(v.set.log_m == 40);
 	CHECK(v.trip.ascent_m == asc);
 	navigate_trip_reset();
 	navigate_poll(now);
@@ -670,6 +671,40 @@ static uint32_t utc(int y, int mo, int d, int h, int mi)
 	if (mo > 2 && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0))
 		days++;
 	return days * 86400u + (uint32_t)h * 3600u + (uint32_t)mi * 60u;
+}
+
+// The track log's spacing: a point every 15 m by default, every 30 or 50 m when set; a spacing the settings don't
+// offer is the default
+static void test_spacing(void)
+{
+	fresh();
+	CHECK(view().set.log_m == NAV_LOG_M_DEFAULT && NAV_LOG_M_DEFAULT == 15u);
+	nav_settings_t set = view().set;
+	set.log_m = 30;
+	navigate_set_settings(&set);
+	CHECK(view().set.log_m == 30);
+	// 1 m/s east for 300 s: the first point, then one every 30 m
+	for (int32_t s2 = 0; s2 < 300; s2++) {
+		nav_fix_t f = fix_at(s2, 0, 4, 90);
+		feed(&f);
+	}
+	uint32_t at30 = view().points;
+	CHECK(at30 >= 9 && at30 <= 11);
+	set.log_m = 50;
+	navigate_set_settings(&set);
+	for (int32_t s2 = 300; s2 < 600; s2++) {
+		nav_fix_t f = fix_at(s2, 0, 4, 90);
+		feed(&f);
+	}
+	uint32_t at50 = view().points - at30;
+	CHECK(at50 >= 5 && at50 <= 7);
+	// 17 m isn't a step of the setting, nor 55 m in range: both become 15 m
+	set.log_m = 17;
+	navigate_set_settings(&set);
+	CHECK(view().set.log_m == NAV_LOG_M_DEFAULT);
+	set.log_m = 55;
+	navigate_set_settings(&set);
+	CHECK(view().set.log_m == NAV_LOG_M_DEFAULT);
 }
 
 static void test_sun(void)
@@ -731,6 +766,7 @@ int main(void)
 	test_follow();
 	test_tracback();
 	test_climb_and_settings();
+	test_spacing();
 	test_sun();
 	sim_flash_free();
 	printf("navigateTest: %d checks, %d failures\n", checks, failures);
