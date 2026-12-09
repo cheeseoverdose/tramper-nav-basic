@@ -52,9 +52,25 @@ jobs:
       - name: rasterio, shapely, numpy
         run: python3 -m pip install --quiet rasterio shapely numpy
 
+      # The sources change slowly and take a quarter of an hour to fetch: kept until the fetch tool changes
+      - name: The sources from the cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: mapdata
+          key: mapdata-${{ hashFiles('tools/fetch_basemap_data.py') }}
+
       - name: Fetch the sources
+        if: steps.cache.outputs.cache-hit != 'true'
         timeout-minutes: 60
         run: python3 tools/fetch_basemap_data.py mapdata
+
+      - name: Keep the sources
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: mapdata
+          key: mapdata-${{ hashFiles('tools/fetch_basemap_data.py') }}
 
       - name: Build the blob at a few cells and coast tolerances
         run: |

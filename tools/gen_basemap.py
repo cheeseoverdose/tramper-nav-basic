@@ -49,6 +49,7 @@ P_TOWN, P_PEAK, P_HUT = 0, 1, 2
 # Classes: the closest zoom a feature needs. 0 always; 1 at 20 km and closer (the scale bar); 2 at 5 km; 3 at 1 km
 BAND_EDGES = [300, 700, 1200]	# meters: bands 1 (below 300) to 4 (1200 and up); 0 sea
 CHUNK = 64			# vertices a chunk at most
+BAND_CLASS_MAX = 3		# the closest class
 
 
 def die(msg):
@@ -102,7 +103,7 @@ class Map:
 		self.olat = origin_lat	# degrees
 		self.olon = origin_lon
 		self.lines = []		# (kind, cls, [(lat, lon) steps])
-		self.points = []	# (kind, cls, lat, lon, height, name)
+		self.points = []	# (kind, cls, lat, lon, height, name, priority)
 		self.grid = None	# (cols, rows, cell_lat, cell_lon, [[band]])
 
 	def steps(self, lon, lat):
@@ -117,9 +118,9 @@ class Map:
 		if len(pts) >= 2:
 			self.lines.append((kind, cls, pts))
 
-	def add_point(self, kind, cls, lon, lat, name, height=None):
+	def add_point(self, kind, cls, lon, lat, name, height=None, prio=0):
 		la, lo = self.steps(lon, lat)
-		self.points.append((kind, cls, la, lo, height, ascii_name(name)))
+		self.points.append((kind, cls, la, lo, height, ascii_name(name), prio))
 
 
 def zigzag(v):
@@ -164,7 +165,7 @@ def encode_points(m):
 	out = bytearray()
 	# towns first, then peaks, then huts; within a kind the more important (lower class) first, so a label that
 	# claims its room on the screen first is the one that matters more
-	for kind, cls, la, lo, h, name in sorted(m.points, key=lambda p: (p[1], p[0], -(p[4] or 0), p[5])):
+	for kind, cls, la, lo, h, name, _ in sorted(m.points, key=lambda p: (p[1], p[0], -(p[4] or 0), p[5])):
 		out += struct.pack('<BHH', kind | (cls << 4), la, lo)
 		if kind == P_PEAK:
 			out += struct.pack('<H', max(0, min(0xFFFF, int(h or 0))))
@@ -284,13 +285,13 @@ def add_natural_earth(m, ne, reg, tol, coast=True):
 		rank = props.get('scalerank') or 10
 		pop = props.get('pop_max') or 0
 		cls = 0 if rank <= 4 or pop >= 100000 else 1 if rank <= 7 else 2
-		m.add_point(P_TOWN, cls, g.x, g.y, props.get('name') or '')
+		m.add_point(P_TOWN, cls, g.x, g.y, props.get('name') or '', prio=1e9 + pop)
 	if not os.path.exists(path('ne_10m_geography_regions_elevation_points')):
 		return
 	for props, g in load_geojson(path('ne_10m_geography_regions_elevation_points')):
 		if g.geom_type == 'Point' and reg.contains(g) and props.get('elevation'):
 			name = (props.get('name') or '').replace('Mount ', '')
-			m.add_point(P_PEAK, 1, g.x, g.y, name, props.get('elevation'))
+			m.add_point(P_PEAK, 1, g.x, g.y, name, props.get('elevation'), prio=props.get('elevation'))
 
 
 class Dem:
@@ -414,38 +415,63 @@ def add_gazetteer(m, paths, reg, dem, peaks_max):
 			# one point a name: the highest (two hills of one name are rarely both worth a label)
 			if key not in peaks or (h or 0) > (peaks[key][4] or 0):
 				peaks[key] = (lon, lat, name, t, h)
-		elif t in ('town', 'city'):
+		elif t in ('town', 'city', 'village'):
 			towns[ascii_name(name)] = (lon, lat, name, t)
 	have = {p[5] for p in m.points}
-	# peaks: the highest by height (the 8 m DEM's, else this DEM's), from 400 m; class 1 from 1500 m, 2 from 900 m,
-	# else 3
-	hs = []
+	# peaks from 400 m by height (the 8 m DEM's, else this DEM's): class 1 from 1500 m, 2 from 900 m, else 3, and the
+	# spacing (generalize) moves the ones too near a higher peak to a closer zoom
 	for key, (lon, lat, name, t, h) in peaks.items():
 		if h is None and dem:
 			h = dem.at(lon, lat)
-		if h is not None and h >= 400:
-			hs.append((h, key, lon, lat, name))
-	def near_peak(lon, lat):
-		"""A peak already there within 2 km (Natural Earth's Ruapehu is the Gazetteer's Mount Ruapehu)"""
-		la, lo = m.steps(lon, lat)
-		for p in m.points:
-			if p[0] == P_PEAK and abs(p[2] - la) * UNIT_E7 * 0.0111 < 2000 and abs(p[3] - lo) * UNIT_E7 * 0.0088 < 2000:
-				return True
-		return False
-	n = 0
-	for h, key, lon, lat, name in sorted(hs, reverse=True):
-		if n >= peaks_max:
-			break
-		if key in have or near_peak(lon, lat):
+		if h is None or h < 400 or key in have:
 			continue
 		name = name.replace('Mount ', '').replace('Mt ', '').replace('Maunga ', '')
-		m.add_point(P_PEAK, 1 if h >= 1500 else 2 if h >= 900 else 3, lon, lat, name, h)
-		have.add(key)
-		n += 1
+		m.add_point(P_PEAK, 1 if h >= 1500 else 2 if h >= 900 else 3, lon, lat, name, h, prio=h)
+	# towns and cities from 5 km in, villages from 1 km; Natural Earth's first
 	for key, (lon, lat, name, t) in sorted(towns.items()):
 		if key not in have:
-			m.add_point(P_TOWN, 2 if t == 'city' else 3, lon, lat, name)
+			m.add_point(P_TOWN, 3 if t == 'village' else 2, lon, lat, name,
+				    prio={'city': 5e8, 'town': 4e8}.get(t, 3e8))
 			have.add(key)
+
+
+# The least distance between two points of a kind shown at a class, meters: a point nearer one more important is
+# shown from a closer zoom (or not at all)
+SPACING = {
+	P_TOWN: [30000, 12000, 3000, 800],
+	P_PEAK: [30000, 8000, 2000, 400],
+	P_HUT: [30000, 8000, 800, 150],
+}
+
+
+def generalize(m, peaks_max):
+	"""Spaces each kind's points by class, the more important first (priority: a town's size, a peak's height)"""
+	out, dropped = [], 0
+	for kind in (P_TOWN, P_PEAK, P_HUT):
+		placed = []	# (cls, la, lo)
+		pts = sorted((p for p in m.points if p[0] == kind), key=lambda p: (-(p[6] or 0), p[5]))
+		for p in pts:
+			kind_, cls, la, lo = p[0], p[1], p[2], p[3]
+			cos = math.cos(math.radians(m.olat + la * UNIT_E7 / 1e7))
+			c = cls
+			while c <= BAND_CLASS_MAX:
+				r = SPACING[kind][c]
+				if all(q[0] > c or ((q[1] - la) * 22.24 * UNIT_E7 / 2000) ** 2 + ((q[2] - lo) * 22.24 * cos * UNIT_E7 / 2000) ** 2
+				       >= r * r for q in placed):
+					break
+				c += 1
+			if c > BAND_CLASS_MAX:
+				dropped += 1
+				continue
+			placed.append((c, la, lo))
+			out.append((kind_, c) + p[2:])
+	peaks = sorted((p for p in out if p[0] == P_PEAK), key=lambda p: -(p[6] or 0))
+	if len(peaks) > peaks_max:
+		cut = set(id(p) for p in peaks[peaks_max:])
+		dropped += len(cut)
+		out = [p for p in out if id(p) not in cut]
+	m.points = out
+	return dropped
 
 
 def add_huts(m, path, reg):
@@ -510,7 +536,7 @@ def main():
 	ap.add_argument('--dem', help='heights: a GeoTIFF in degrees (EPSG:4326)')
 	ap.add_argument('--land', help='the coast from a land mask GeoTIFF in degrees (1 land, 0 sea), not Natural Earth')
 	ap.add_argument('--gaz', action='append', default=[], help='the New Zealand Gazetteer as CSV (again for more files)')
-	ap.add_argument('--peaks-max', type=int, default=160, help='the most peaks (the highest; default 160)')
+	ap.add_argument('--peaks-max', type=int, default=400, help='the most peaks (the highest; default 400)')
 	ap.add_argument('--huts', help='DOC Huts as GeoJSON')
 	ap.add_argument('--cell-m', type=float, default=1500.0, help='the height grid\'s cell, meters (default 1500)')
 	ap.add_argument('--coast-tol', type=float, default=0.0025, help='degrees the coast may move to save points')
@@ -545,6 +571,7 @@ def main():
 		add_gazetteer(m, a.gaz, reg, dem, a.peaks_max)
 	if a.huts:
 		add_huts(m, a.huts, reg)
+	print('basemap: %d points too near a more important one left out' % generalize(m, a.peaks_max))
 	data, sizes = blob(m)
 	kinds = {}
 	for kind, cls, pts in m.lines:
@@ -562,7 +589,7 @@ def main():
 		land = sum(1 for row in m.grid[4] for b in row if b)
 		print('  grid %d x %d cells, %d land' % (m.grid[0], m.grid[1], land))
 	if a.list:
-		for kind, cls, la, lo, h, name in sorted(m.points, key=lambda p: (p[0], p[1], p[5])):
+		for kind, cls, la, lo, h, name, _ in sorted(m.points, key=lambda p: (p[0], p[1], p[5])):
 			print('  %s cls %d %9.4f %9.4f %5s %s' % ('town peak hut'.split()[kind], cls, m.olat + la * UNIT_E7 / 1e7,
 			      m.olon + lo * UNIT_E7 / 1e7, '' if h is None else int(h), name))
 	if a.bin:
