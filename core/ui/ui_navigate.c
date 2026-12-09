@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Tramper Nav Basic Authors
-// Navigation, eTrex style (docs/spec/navigate.md 6). SCR_NAV has three pages: Map, Pointer and Trip, turned with Left /
-// Right or the knob (the digits 1-3 go to one). OK marks a waypoint where the radio is (a long OK names it first), #
-// opens the navigation menu.
+// Navigation, eTrex and Instinct style (docs/spec/navigate.md 6). SCR_NAV has four pages: Map, Pointer, Trip and
+// Elevation, turned with Left / Right or the knob (the digits 1-4 go to one). OK marks a waypoint where the radio is (a
+// long OK names it first), # opens the navigation menu.
 //
-// Map: a blank plot, north up, centered on the radio: the track log as a line, waypoints as squares with their names,
-// a dashed line to the go-to target, the radio as an arrow when it moves (a dot when it doesn't), a scale bar; Up /
-// Down zoom. Pointer: an arrow to the target relative to the way the radio moves (it has no compass, so the arrow
-// needs movement; standing still the page gives the bearing in degrees), the distance, the bearing, the speed and the
-// time to go. Trip: the trip computer.
+// Map: a blank plot centered on the radio, north up or the way it goes up (Track up): the track log as a line,
+// waypoints as squares with their names, a course's points joined, a dashed line to the point gone to, the radio as an
+// arrow when it moves (a dot when it doesn't), a scale bar; Up / Down zoom, Auto zoom fits the point gone to. 5 pans: 2
+// 4 6 8 move a crosshair, OK goes to it, a long OK marks a waypoint there. Pointer: an arrow to the point gone to
+// relative to the way the radio moves (it has no compass, so the arrow needs movement; standing still the page gives
+// the bearing in degrees), the distance, the bearing, the speed, the time to go and, on a course or TracBack, the way
+// and the time to its end. Trip: the trip computer, the daylight left, sunrise and sunset. Elevation: the track's
+// profile (the course's while following one), the height, the climb and the descent.
 //
-// Nothing here keeps the track or the waypoints: every draw reads them from the flash (ui_svc_nav_*), the newest
-// MAP_POINTS points of the track. The waypoint list keeps LIST_MAX slots, nearest first.
+// Nothing here keeps the track, the waypoints or the courses: every draw reads them from the flash (ui_svc_nav_*),
+// the newest MAP_POINTS points of the track. The waypoint list keeps LIST_MAX slots, nearest first; the course list its
+// courses' slots by number; the course open its copy (cs), which each edit writes back whole.
 #include "config.h"
 #if CONFIG_NAVIGATE
 #include <string.h>
@@ -20,27 +24,42 @@
 #include "i18n.h"
 #include "navigate/nav_geo.h"
 
-enum { PG_MAP, PG_POINTER, PG_TRIP, PG_COUNT };
+enum { PG_MAP, PG_POINTER, PG_TRIP, PG_ELEV, PG_COUNT };
 static const tr_id_t page_names[PG_COUNT] = { TRN(NAV_TITLE_MAP, "Map"), TRN(NAV_TITLE_POINTER, "Pointer"),
-	TRN(NAV_TITLE_TRIP, "Trip") };
+	TRN(NAV_TITLE_TRIP, "Trip"), TRN(NAV_TITLE_ELEVATION, "Elevation") };
 static uint8_t page;
 
 // The map's scales: the scale bar's meters at each zoom; the bar is BAR_PX long
 static const uint32_t zoom_m[NAV_ZOOM_COUNT] = { 20u, 50u, 100u, 200u, 500u, 1000u, 2000u, 5000u, 10000u, 20000u,
 	50000u, 100000u };
 #define BAR_PX		64
-#define MAP_POINTS	2048u	// the newest track points the map draws (8 sectors of the log)
+#define MAP_POINTS	2048u	// the newest track points the map and the profile draw (8 sectors of the log)
 #define JOIN_M		200u	// the radio's marker joins the track's newest point when this close
 #define ARRIVE_M	20u	// the pointer says "Arrived" this close
 #define VMG_MIN_KMH10	5	// slower than 0.5 km/h toward the target: no time to go
 #define LIST_MAX	50	// the waypoint list: this many, nearest first (newest first without a fix)
+#define PROFILE_MIN_M	40	// the profile's least height range: a flat walk isn't drawn as hills
+#define NO_SLOT		0xFFFFu
 
-enum { CONFIRM_CLEAR, CONFIRM_TRIP, CONFIRM_DELETE };
+enum { CONFIRM_CLEAR, CONFIRM_TRIP, CONFIRM_DELETE, CONFIRM_COURSE };
+enum { CA_FOLLOW, CA_REVERSE, CA_ADD, CA_RENAME, CA_DELETE, CA_COUNT };	// a course's page: its actions, then its points
 
 static uint32_t err_seen;		// the failures already told (nav_view_t.error_serial)
 static char name_buf[NAV_NAME_LEN + 1];	// the name editor's text (a new waypoint's, a rename's)
 static uint16_t name_number;		// ... the waypoint a rename is for
-static uint16_t confirm_number;		// the waypoint Delete asks about
+static uint16_t confirm_number;		// the waypoint or course Delete asks about
+static int16_t heading_last = -1;	// Track up: the way the radio last went (standing still keeps it)
+static uint8_t zoom_shown = NAV_ZOOM_DEFAULT;	// the scale the map drew at last (Auto's choice)
+static bool panning;			// the map's crosshair moves (5), north up
+static int32_t pan_lat, pan_lon;	// ... where it is
+
+// The course open (its page, a point's actions, the waypoint picker): its copy, written back whole by each edit, and
+// where its waypoints are (navigate_wpt_at slots, NO_SLOT for one not found)
+static nav_course_t cs;
+static bool cs_ok;
+static bool cs_keep;			// cs is newer than the flash (made or changed here): the page keeps it on enter
+static uint16_t cs_slot[NAV_COURSE_POINTS];
+static uint32_t cs_mapped_ms;		// when cs_slot was worked out
 
 // --- Text ---
 
@@ -81,11 +100,29 @@ static void sb_hms(sbuf_t *b, uint32_t s)
 	sb_u32(b, s % 60u, 2);
 }
 
-// 313 degrees and the compass point: "313\xb0 NW"
-static void sb_deg(sbuf_t *b, uint16_t deg)
+// h:mm (a time of the day, or how long to or since one)
+static void sb_hm(sbuf_t *b, uint32_t s)
 {
-	sb_u32(b, deg % 360u, 1);
+	sb_u32(b, s / 3600u, 1);
+	sb_chr(b, ':');
+	sb_u32(b, s / 60u % 60u, 2);
+}
+
+// A bearing or heading (true, 0..359) from the north set (Settings: true, or magnetic with the variation given)
+static uint16_t north_deg(const nav_view_t *v, uint32_t deg)
+{
+	return v->set.magnetic ? (uint16_t)((deg + 720u - (uint32_t)(int32_t)v->set.variation) % 360u) :
+				 (uint16_t)(deg % 360u);
+}
+
+// 313 degrees and the compass point: "313\xb0 NW", from magnetic north "291\xb0M NW"
+static void sb_deg(sbuf_t *b, const nav_view_t *v, uint16_t deg)
+{
+	deg = north_deg(v, deg);
+	sb_u32(b, deg, 1);
 	sb_chr(b, '\xb0');
+	if (v->set.magnetic)
+		sb_chr(b, 'M');
 	sb_chr(b, ' ');
 	sb_compass(b, deg);
 }
@@ -105,7 +142,7 @@ static void sb_kmh10(sbuf_t *b, uint32_t kmh10)
 	sb_str(b, " km/h");
 }
 
-static void sb_alt(sbuf_t *b, int16_t alt)
+static void sb_alt(sbuf_t *b, int32_t alt)
 {
 	if (alt == NAV_ALT_NONE) {
 		sb_str(b, "--");
@@ -115,11 +152,35 @@ static void sb_alt(sbuf_t *b, int16_t alt)
 	sb_str(b, " m");
 }
 
+// The point gone to, as the map's header and the pointer name it: a course's point with its place ("HUT 3/5"),
+// TracBack, or "No target"
+static void sb_target(sbuf_t *b, const nav_view_t *v)
+{
+	switch (v->target.kind) {
+	case NAV_TARGET_NONE:
+		sb_str(b, TR(NAV_BODY_NO_TARGET, "No target"));
+		break;
+	case NAV_TARGET_TRACBACK:
+		sb_str(b, TR(NAV_NAME_TRACBACK, "TracBack"));
+		break;
+	default:
+		sb_str(b, v->target.name);
+		if (v->target.kind == NAV_TARGET_COURSE) {
+			sb_chr(b, ' ');
+			sb_u32(b, v->target.leg + 1u, 1);
+			sb_chr(b, '/');
+			sb_u32(b, v->target.legs, 1);
+		}
+		break;
+	}
+}
+
 static const char *error_text(uint8_t e)
 {
 	switch (e) {
 	case NAV_ERR_NO_FIX: return TR(NAV_WHY_NO_FIX, "No GPS fix yet");
 	case NAV_ERR_FULL: return TR(NAV_WHY_FULL, "Waypoints full");
+	case NAV_ERR_COURSES_FULL: return TR(NAV_WHY_COURSES_FULL, "Courses full");
 	case NAV_ERR_BUSY: return TR(NAV_WHY_BUSY, "Busy, try again");
 	case NAV_ERR_NOT_FOUND: return TR(NAV_WHY_NOT_FOUND, "Waypoint not found");
 	case NAV_ERR_OFF: return TR(NAV_WHY_NO_STORAGE, "No navigation storage");
@@ -132,11 +193,22 @@ static void toast_error(uint8_t e)
 	ui_toast(error_text(e));
 }
 
+// A toast of two parts ("Going to " HUT)
+static void toast2(const char *a, const char *b)
+{
+	static char t[24 + NAV_NAME_LEN];
+	sbuf_t s;
+	sb_init(&s, t, sizeof t);
+	sb_str(&s, a);
+	sb_str(&s, b);
+	ui_toast(t);
+}
+
 // --- Marking ---
 
-static void mark(const char *name)
+// A Mark's request made (n: its number, 0 when it failed): the toast
+static void mark_done(uint16_t n, const char *name)
 {
-	uint16_t n = ui_svc_nav_mark(name);
 	nav_view_t v;
 	ui_svc_nav_view(&v);
 	err_seen = v.error_serial;	// told here, not again by the tick
@@ -144,16 +216,16 @@ static void mark(const char *name)
 		toast_error(v.last_error);
 		return;
 	}
-	static char t[12 + NAV_NAME_LEN];
+	char num[8];
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
-	sb_str(&b, TR(NAV_TOAST_MARKED, "Marked "));
-	if (name != NULL && name[0] != '\0') {
-		sb_str(&b, name);
-	} else {
-		sb_u32(&b, n, 3);
-	}
-	ui_toast(t);
+	sb_init(&b, num, sizeof num);
+	sb_u32(&b, n, 3);
+	toast2(TR(NAV_TOAST_MARKED, "Marked "), name != NULL && name[0] != '\0' ? name : num);
+}
+
+static void mark(const char *name)
+{
+	mark_done(ui_svc_nav_mark(name), name);
 }
 
 #if CONFIG_CHANNEL_EDIT
@@ -192,13 +264,14 @@ static void open_page(uint8_t pg)
 	while (ui_depth() > 0 && ui_frame()->scr != SCR_NAV)
 		ui_pop();
 	page = pg;
+	panning = false;
 	if (ui_frame()->scr != SCR_NAV)
 		ui_push(SCR_NAV, 1);	// arg 1: keep the page set here
 	ui_dirty();
 }
 
-// A screen in place of the one on top. The menu's choices and a waypoint's actions open this way, so they are
-// never more than two levels over the pages (the UI keeps five: ui_app.c UI_STACK_MAX)
+// A screen in place of the one on top. The menu's choices and a waypoint's or course's actions open this way, so they
+// are never more than two levels over the pages (the UI keeps five: ui_app.c UI_STACK_MAX)
 static void replace(uint8_t scr, uint16_t arg)
 {
 	ui_pop();
@@ -211,18 +284,36 @@ void ui_navigate_map_key(void)
 	uint8_t s = ui_frame()->scr;
 	if (s == SCR_NAV) {
 		page = (uint8_t)((page + 1u) % PG_COUNT);
+		panning = false;
 		ui_dirty();
 	} else if (s > SCR_NAV && s <= SCR_NAV_CONFIRM) {
 		open_page(PG_MAP);
 	} else {
 		page = PG_MAP;
+		panning = false;
 		ui_push(SCR_NAV, 1);
 	}
 }
 
+// A course's next point, its end, the end of TracBack: told wherever the radio is (TracBack's every next point, 60 m
+// on, is not)
+static void leg_toast(const nav_view_t *v)
+{
+	if (v->target.kind == NAV_TARGET_COURSE && !v->target.done)
+		toast2(TR(NAV_TOAST_NEXT, "Next: "), v->target.name);
+	else if (v->target.kind == NAV_TARGET_COURSE)
+		ui_toast(TR(NAV_TOAST_COURSE_END, "End of the course"));
+	else if (v->target.kind == NAV_TARGET_TRACBACK && v->target.done)
+		ui_toast(TR(NAV_TOAST_TRACBACK_END, "Back at the start"));
+	else
+		return;
+	ui_svc_beep(UI_BEEP_MESSAGE);
+}
+
 bool ui_navigate_tick(void)
 {
-	static uint32_t serial_seen;
+	static uint32_t serial_seen, leg_seen;
+	static bool leg_known;
 	nav_view_t v;
 	ui_svc_nav_view(&v);
 	if (v.error_serial != err_seen) {
@@ -230,6 +321,14 @@ bool ui_navigate_tick(void)
 		if (v.last_error != NAV_OK)
 			toast_error(v.last_error);
 	}
+	if (!leg_known || v.leg_serial != leg_seen) {
+		if (leg_known)
+			leg_toast(&v);
+		leg_known = true;
+		leg_seen = v.leg_serial;
+	}
+	if (v.fix && v.moving && v.pos.course != NAV_COURSE_NONE)
+		heading_last = (int16_t)v.pos.course;
 	if (v.serial == serial_seen)
 		return false;
 	serial_seen = v.serial;
@@ -413,12 +512,13 @@ typedef struct {
 	int32_t lat, lon;	// the plot's center
 	int32_t cx, cy;		// ... on the screen
 	uint32_t bar_m;		// the scale: BAR_PX is this many meters
+	int32_t rc, rs;		// the plot turned (Track up): cos and sin of the heading x 16384
 } proj_t;
 
-static int32_t px_of(int32_t dm, uint32_t bar_m)
+static int32_t px_of(int64_t dm, uint32_t bar_m)
 {
 	int64_t den = (int64_t)bar_m * 10;
-	int64_t v = (int64_t)dm * BAR_PX;
+	int64_t v = dm * BAR_PX;
 	v = (v >= 0 ? v + den / 2 : v - den / 2) / den;
 	return v > 100000 ? 100000 : v < -100000 ? -100000 : (int32_t)v;
 }
@@ -427,8 +527,11 @@ static void project(const proj_t *pj, int32_t lat, int32_t lon, int32_t *x, int3
 {
 	int32_t e, n;
 	nav_offset_dm(pj->lat, pj->lon, lat, lon, &e, &n);
-	*x = pj->cx + px_of(e, pj->bar_m);
-	*y = pj->cy - px_of(n, pj->bar_m);
+	// turned by the heading: what lies ahead goes up
+	int64_t e2 = ((int64_t)e * pj->rc - (int64_t)n * pj->rs) / 16384;
+	int64_t n2 = ((int64_t)e * pj->rs + (int64_t)n * pj->rc) / 16384;
+	*x = pj->cx + px_of(e2, pj->bar_m);
+	*y = pj->cy - px_of(n2, pj->bar_m);
 }
 
 typedef struct {
@@ -460,6 +563,27 @@ static bool trk_draw(const nav_point_t *p, void *ctx)
 	return true;
 }
 
+// A course's points joined, in the order gone to
+typedef struct {
+	const proj_t *pj;
+	bool have;
+	int32_t x, y;
+} route_draw_t;
+
+static bool route_draw(int32_t lat, int32_t lon, int16_t alt, void *ctx)
+{
+	route_draw_t *r = ctx;
+	(void)alt;
+	int32_t x, y;
+	project(r->pj, lat, lon, &x, &y);
+	if (r->have)
+		seg(r->x, r->y, x, y, wpt_color(), false);
+	r->have = true;
+	r->x = x;
+	r->y = y;
+	return true;
+}
+
 // The map's texts, so a waypoint's name never lands on another text: what is taken, a name only where it is free
 #define TAKEN_MAX	24
 static struct {
@@ -483,9 +607,21 @@ static bool take(int x, int y, int w, int h)
 	return true;
 }
 
+// A place no name may cover (the radio's marker, the crosshair), whatever else is there
+static void keep_clear(int x, int y, int w, int h)
+{
+	if (n_taken == TAKEN_MAX)
+		return;
+	taken[n_taken].x = (int16_t)x;
+	taken[n_taken].y = (int16_t)y;
+	taken[n_taken].w = (int16_t)w;
+	taken[n_taken].h = (int16_t)h;
+	n_taken++;
+}
+
 typedef struct {
 	const proj_t *pj;
-	uint16_t target;
+	const nav_target_t *t;
 	color_t c;
 } wpt_draw_t;
 
@@ -496,9 +632,12 @@ static bool wpt_draw(const nav_wpt_t *w, void *ctx)
 	project(d->pj, w->lat, w->lon, &x, &y);
 	if (x < clip_x0 - 4 || x > clip_x1 + 4 || y < clip_y0 - 4 || y > clip_y1 + 4)
 		return true;
-	int s = w->number == d->target ? 4 : 3;
+	// the one gone to: a waypoint's number, a course's point where it is
+	bool hl = (d->t->kind == NAV_TARGET_WPT && w->number == d->t->number) ||
+		  (d->t->kind == NAV_TARGET_COURSE && w->lat == d->t->lat && w->lon == d->t->lon);
+	int s = hl ? 4 : 3;
 	gfx_fill((int)x - s, (int)y - s, 2 * s + 1, 2 * s + 1, d->c);
-	if (w->number == d->target)
+	if (hl)
 		gfx_rect((int)x - s - 2, (int)y - s - 2, 2 * s + 5, 2 * s + 5, d->c);
 	// The name to the right, else to the left, where no other text is
 	const font_t *f = ui_layout.tiny;
@@ -517,14 +656,14 @@ static bool first_point(const nav_point_t *p, void *ctx)
 	return false;
 }
 
-// The radio's marker: an arrow along the course while it moves, else a dot in a ring
-static void marker(int x, int y, const nav_view_t *v)
+// The radio's marker: an arrow along the course while it moves (turned with the plot), else a dot in a ring
+static void marker(int x, int y, const nav_view_t *v, int rot)
 {
 	if (v->fix && v->moving && v->pos.course != NAV_COURSE_NONE) {
-		int tx, ty, lx, ly, rx, ry;
-		turn(x, y, 0, -9, v->pos.course, &tx, &ty);
-		turn(x, y, -6, 7, v->pos.course, &lx, &ly);
-		turn(x, y, 6, 7, v->pos.course, &rx, &ry);
+		int tx, ty, lx, ly, rx, ry, deg = (int)v->pos.course - rot;
+		turn(x, y, 0, -9, deg, &tx, &ty);
+		turn(x, y, -6, 7, deg, &lx, &ly);
+		turn(x, y, 6, 7, deg, &rx, &ry);
 		tri(tx, ty, lx, ly, rx, ry, ui_col.fg);
 	} else {
 		disc(x, y, 3, v->fix ? ui_col.fg : ui_col.dim);
@@ -534,17 +673,28 @@ static void marker(int x, int y, const nav_view_t *v)
 
 #define MAP_MIN_PLOT	48	// the plot's least height under a two-line header (half that under one line)
 
-// The header: the target (its name, distance and bearing) or the track, then the speed. One line where two would leave
-// the plot too small: the target, else the speed (or why there's none); none on the smallest displays
-static int map_header(const nav_view_t *v, int y, int bottom)
+// The header's two lines: the point gone to (its name and distance) or the track, then its bearing and the speed;
+// while panning, where the crosshair is from the radio and its coordinates
+static void header_text(const nav_view_t *v, char *a, size_t na, char *c, size_t nc)
 {
-	const font_t *f = ui_layout.small;
-	char a[40], c[40], fit[40];
 	sbuf_t b;
-	sb_init(&b, a, sizeof a);
+	sb_init(&b, a, na);
+	if (panning) {
+		sb_str(&b, TR(NAV_BODY_CROSSHAIR, "Crosshair "));
+		if (v->fix) {
+			sb_dist(&b, nav_distance_m(v->pos.lat, v->pos.lon, pan_lat, pan_lon));
+			sb_chr(&b, ' ');
+			sb_deg(&b, v, nav_bearing(v->pos.lat, v->pos.lon, pan_lat, pan_lon));
+		}
+		sb_init(&b, c, nc);
+		sb_coord(&b, pan_lat, 'N', 'S');
+		sb_chr(&b, ' ');
+		sb_coord(&b, pan_lon, 'E', 'W');
+		return;
+	}
 	bool target = v->target.kind != NAV_TARGET_NONE;
 	if (target) {
-		sb_str(&b, v->target.name);
+		sb_target(&b, v);
 		if (v->fix) {
 			sb_str(&b, "  ");
 			sb_dist(&b, nav_distance_m(v->pos.lat, v->pos.lon, v->target.lat, v->target.lon));
@@ -554,18 +704,28 @@ static int map_header(const nav_view_t *v, int y, int bottom)
 		sb_u32(&b, v->points, 1);
 		sb_str(&b, TR(NAV_VALUE_POINTS, " points"));
 	}
-	sb_init(&b, c, sizeof c);
+	sb_init(&b, c, nc);
 	if (!v->fix) {
 		sb_str(&b, TR(NAV_WHY_NO_FIX, "No GPS fix yet"));
 	} else {
 		if (target) {
-			sb_deg(&b, nav_bearing(v->pos.lat, v->pos.lon, v->target.lat, v->target.lon));
+			sb_deg(&b, v, nav_bearing(v->pos.lat, v->pos.lon, v->target.lat, v->target.lon));
 			sb_str(&b, "  ");
 		}
 		if (v->pos.speed_kmh != NAV_SPEED_NONE)
 			sb_kmh(&b, v->pos.speed_kmh);
 	}
-	color_t ca = target ? ui_col.fg : ui_col.dim, cc = v->fix ? ui_col.fg : ui_col.warn;
+}
+
+// The header: two lines, or one where two would leave the plot too small (the target, else the speed or why there's
+// none), none on the smallest displays. Returns where the plot starts
+static int map_header(const nav_view_t *v, int y, int bottom)
+{
+	const font_t *f = ui_layout.small;
+	char a[40], c[40], fit[40];
+	header_text(v, a, sizeof a, c, sizeof c);
+	bool first = panning || v->target.kind != NAV_TARGET_NONE;
+	color_t ca = first ? ui_col.fg : ui_col.dim, cc = v->fix || panning ? ui_col.fg : ui_col.warn;
 	int w = gfx_width();
 	if (bottom - (y + 2 * f->h + 2) >= MAP_MIN_PLOT) {
 		gfx_text_fit(f, a, w, fit, sizeof fit);
@@ -574,8 +734,8 @@ static int map_header(const nav_view_t *v, int y, int bottom)
 		gfx_text(f, 0, y + f->h, fit, cc);
 		y += 2 * f->h + 2;
 	} else if (bottom - (y + f->h + 2) >= MAP_MIN_PLOT / 2) {
-		gfx_text_fit(f, target ? a : c, w, fit, sizeof fit);
-		gfx_text(f, 0, y, fit, target ? ca : cc);
+		gfx_text_fit(f, first ? a : c, w, fit, sizeof fit);
+		gfx_text(f, 0, y, fit, first ? ca : cc);
 		y += f->h + 2;
 	} else {
 		return y;
@@ -584,53 +744,92 @@ static int map_header(const nav_view_t *v, int y, int bottom)
 	return y;
 }
 
+// The zoom the map draws at: Auto picks the closest scale that has the point gone to within half pixels of the center
+// (bar pixels being the scale bar's meters), the default without one
+static uint8_t map_zoom(const nav_view_t *v, int half, int bar)
+{
+	if (v->zoom < NAV_ZOOM_COUNT)
+		return v->zoom;
+	if (v->target.kind == NAV_TARGET_NONE || !v->fix || half < 4)
+		return NAV_ZOOM_DEFAULT;
+	uint64_t need = (uint64_t)nav_distance_m(v->pos.lat, v->pos.lon, v->target.lat, v->target.lon) * (uint32_t)bar /
+			(uint32_t)half;
+	for (uint8_t z = 0; z < NAV_ZOOM_COUNT; z++) {
+		if (zoom_m[z] >= need)
+			return z;
+	}
+	return NAV_ZOOM_COUNT - 1;
+}
+
+// The plot's center: the crosshair while panning, the radio, else where the track ends, else the target
+static bool map_center(const nav_view_t *v, int32_t *lat, int32_t *lon)
+{
+	nav_point_t last;
+	if (panning) {
+		*lat = pan_lat;
+		*lon = pan_lon;
+	} else if (v->fix) {
+		*lat = v->pos.lat;
+		*lon = v->pos.lon;
+	} else if (ui_svc_nav_track_each(1, first_point, &last) == 1) {
+		*lat = last.lat;
+		*lon = last.lon;
+	} else if (v->target.kind != NAV_TARGET_NONE) {
+		*lat = v->target.lat;
+		*lon = v->target.lon;
+	} else {
+		return false;
+	}
+	return true;
+}
+
 static void draw_map(const nav_view_t *v, int y)
 {
 	int w = gfx_width(), bottom = ui_layout.hint_y - 1;
 	y = map_header(v, y, bottom);
 	if (bottom - y < 20)
 		return;
-	// The center: the radio, else where the track ends, else the target
-	proj_t pj = { 0, 0, w / 2, y + (bottom - y) / 2, zoom_m[v->zoom < NAV_ZOOM_COUNT ? v->zoom : NAV_ZOOM_DEFAULT] };
-	nav_point_t last;
-	bool have = true;
-	if (v->fix) {
-		pj.lat = v->pos.lat;
-		pj.lon = v->pos.lon;
-	} else if (ui_svc_nav_track_each(1, first_point, &last) == 1) {
-		pj.lat = last.lat;
-		pj.lon = last.lon;
-	} else if (v->target.kind != NAV_TARGET_NONE) {
-		pj.lat = v->target.lat;
-		pj.lon = v->target.lon;
-	} else {
-		have = false;
-	}
-	if (!have) {
+	proj_t pj = { 0, 0, w / 2, y + (bottom - y) / 2, 0, 16384, 0 };
+	if (!map_center(v, &pj.lat, &pj.lon)) {
 		const char *why = TR(NAV_EMPTY_MAP, "Nothing to show yet");
 		const font_t *f = gfx_text_width(ui_layout.small, why) <= w ? ui_layout.small : ui_layout.tiny;
 		gfx_text(f, 0, y + 2, why, ui_col.dim);
 		return;
 	}
+	// Track up: turned so the way the radio goes (or last went) is up; north up while panning
+	int rot = v->set.track_up && !panning && heading_last >= 0 ? heading_last : 0;
+	pj.rc = nav_cos_q14(rot);
+	pj.rs = nav_sin_q14(rot);
 	clip_x0 = 0;
 	clip_y0 = y;
 	clip_x1 = w - 1;
 	clip_y1 = bottom;
 	gfx_clip(0, y, w, bottom - y + 1);
-	// North (up) and the scale bar's places first: the waypoints' names keep off them
+	// The scale: Auto's or the one set; the bar is shorter on narrow displays, the meters the same
 	const font_t *f = ui_layout.tiny;
-	char scale[12];
+	int bar = BAR_PX < w / 2 ? BAR_PX : w / 2;
+	zoom_shown = map_zoom(v, (w < bottom - y ? w : bottom - y) * 3 / 8, bar);
+	uint32_t bar_m = zoom_m[zoom_shown];
+	pj.bar_m = bar == BAR_PX ? bar_m : bar_m * BAR_PX / (uint32_t)bar;
+	char scale[20];
 	sbuf_t b;
 	sb_init(&b, scale, sizeof scale);
-	sb_dist(&b, pj.bar_m);
-	int bar = BAR_PX < w / 2 ? BAR_PX : w / 2;
-	uint32_t bar_m = pj.bar_m;
-	if (bar != BAR_PX)
-		pj.bar_m = pj.bar_m * BAR_PX / (uint32_t)bar;	// the same meters over a shorter bar
-	int nx = w - 8, ny = y + 3, nh = bottom - y >= 60 ? 12 : 7;
+	if (v->zoom == NAV_ZOOM_AUTO) {
+		sb_str(&b, TR(VALUE_AUTO, "Auto"));
+		sb_chr(&b, ' ');
+	}
+	sb_dist(&b, bar_m);
 	int sy = bottom - 3, sx = 3, sw = gfx_text_width(f, scale);
+	if (sx + bar + 4 + sw > w) {
+		// Auto doesn't fit beside the bar: the meters alone
+		sb_init(&b, scale, sizeof scale);
+		sb_dist(&b, bar_m);
+		sw = gfx_text_width(f, scale);
+	}
+	// North and the scale bar's places first: the waypoints' names keep off them
+	int nx = w - 9, ny = y + 3, nh = bottom - y >= 60 ? 12 : 8;
 	n_taken = 0;
-	(void)take(nx - 6, ny, 13, nh + 2 + f->h);
+	(void)take(nx - 7, ny - 1, 15, nh + 3 + f->h);
 	(void)take(sx, sy - f->h, bar + 4 + sw, f->h + 3);
 	// The track, newest first
 	trk_draw_t t;
@@ -638,30 +837,49 @@ static void draw_map(const nav_view_t *v, int y)
 	t.pj = &pj;
 	t.c = track_color();
 	(void)ui_svc_nav_track_each(MAP_POINTS, trk_draw, &t);
+	// where the radio is on the plot: the center, or off it while panning
+	int32_t rx = pj.cx, ry = pj.cy;
+	if (panning && v->fix)
+		project(&pj, v->pos.lat, v->pos.lon, &rx, &ry);
 	if (v->fix && t.newest_ok && nav_distance_m(v->pos.lat, v->pos.lon, t.newest.lat, t.newest.lon) <= JOIN_M) {
 		int32_t x, y2;
 		project(&pj, t.newest.lat, t.newest.lon, &x, &y2);
-		seg(pj.cx, pj.cy, x, y2, t.c, false);
+		seg(rx, ry, x, y2, t.c, false);
 	}
-	// The target's line, then the waypoints over everything
+	// A course's points joined, the dashed line to the point gone to, then the waypoints over everything
+	if (v->target.kind == NAV_TARGET_COURSE) {
+		route_draw_t r;
+		memset(&r, 0, sizeof r);
+		r.pj = &pj;
+		(void)ui_svc_nav_route_each(route_draw, &r);
+	}
 	if (v->target.kind != NAV_TARGET_NONE && v->fix) {
 		int32_t x, y2;
 		project(&pj, v->target.lat, v->target.lon, &x, &y2);
-		seg(pj.cx, pj.cy, x, y2, ui_col.dim, true);
-		if (v->target.kind == NAV_TARGET_POINT)
+		seg(rx, ry, x, y2, ui_col.dim, true);
+		if (v->target.kind == NAV_TARGET_POINT || v->target.kind == NAV_TARGET_TRACBACK)
 			circle((int)x, (int)y2, 5, wpt_color());
 	}
-	wpt_draw_t wd = { &pj, v->target.kind == NAV_TARGET_WPT ? v->target.number : 0, wpt_color() };
+	// the radio's marker and the crosshair: the names keep off them too
+	if (v->fix)
+		keep_clear((int)rx - 10, (int)ry - 10, 21, 21);
+	if (panning)
+		keep_clear(pj.cx - 8, pj.cy - 8, 17, 17);
+	wpt_draw_t wd = { &pj, &v->target, wpt_color() };
 	(void)ui_svc_nav_wpt_each(wpt_draw, &wd);
 	if (v->fix)
-		marker(pj.cx, pj.cy, v);
-	tri(nx, ny, nx - (nh > 7 ? 5 : 3), ny + nh, nx + (nh > 7 ? 5 : 3), ny + nh, ui_col.dim);
+		marker((int)rx, (int)ry, v, rot);
+	if (panning) {
+		gfx_hline(pj.cx - 7, pj.cy, 15, ui_col.fg);
+		gfx_vline(pj.cx, pj.cy - 7, 15, ui_col.fg);
+	}
+	// north: a needle pointing to it (turned with the plot), N under it
+	arrow(nx, ny + nh / 2, nh / 2, 360 - rot, ui_col.dim);
 	gfx_text(f, nx - gfx_text_width(f, "N") / 2, ny + nh + 2, "N", ui_col.dim);
 	gfx_hline(sx, sy, bar, ui_col.fg);
 	gfx_vline(sx, sy - 3, 4, ui_col.fg);
 	gfx_vline(sx + bar - 1, sy - 3, 4, ui_col.fg);
 	gfx_text(f, sx + bar + 4, sy - f->h + 2, scale, ui_col.fg);
-	(void)bar_m;
 	gfx_clip_off();
 }
 
@@ -701,63 +919,122 @@ static void row(int y, int w, const char *label, const char *value)
 	gfx_text(s, w - vw, y, value, ui_col.fg);
 }
 
+// A page's fields: field i's value into val, its label returned
+typedef const char *(*field_fn)(const nav_view_t *v, const void *ctx, int i, char *val, size_t n);
+
+// Roomy: two fields a row, label over value, in order, from y. Returns false when they don't fit above bottom
+static bool fields_cells(const nav_view_t *v, const void *ctx, field_fn fn, int count, int y, int bottom)
+{
+	int half = gfx_width() / 2;
+	if ((bottom - y) / cell_h() < (count + 1) / 2)
+		return false;
+	char val[24];
+	for (int i = 0; i < count; i++) {
+		const char *label = fn(v, ctx, i, val, sizeof val);
+		cell((i % 2) * half, y + (i / 2) * cell_h(), half, label, val);
+	}
+	return true;
+}
+
+// Smaller: a field a line, in the order given (the ones a walk needs most first), as many as fit
+static void fields_rows(const nav_view_t *v, const void *ctx, field_fn fn, const uint8_t *order, int count, int y,
+			int bottom)
+{
+	int w = gfx_width(), pitch = ui_layout.small->h + (bottom - y >= count * (ui_layout.small->h + 1) ? 1 : 0);
+	char val[24];
+	for (int i = 0; i < count && y + ui_layout.small->h <= bottom; i++) {
+		const char *label = fn(v, ctx, order[i], val, sizeof val);
+		row(y, w, label, val);
+		y += pitch;
+	}
+}
+
+// --- Pointer ---
+
 // What the pointer page shows
 typedef struct {
 	bool target, moving, arrived;
-	uint32_t dist;
+	bool ends;		// a course or TracBack: the way and the time to its end too
+	uint32_t dist, end;	// to the point gone to; to the end (NAV_REST_UNKNOWN: not known yet)
 	uint16_t brg;
-	char val[4][24];	// distance, bearing, speed, time to go (or the heading, without a target)
-	const char *label[4];
 } ptr_t;
 
 static void pointer_values(const nav_view_t *v, ptr_t *p)
 {
 	memset(p, 0, sizeof *p);
 	p->target = v->target.kind != NAV_TARGET_NONE;
+	p->ends = v->target.kind == NAV_TARGET_COURSE || v->target.kind == NAV_TARGET_TRACBACK;
 	p->moving = v->fix && v->moving && v->pos.course != NAV_COURSE_NONE;
+	p->end = NAV_REST_UNKNOWN;
 	if (p->target && v->fix) {
 		p->dist = nav_distance_m(v->pos.lat, v->pos.lon, v->target.lat, v->target.lon);
 		p->brg = nav_bearing(v->pos.lat, v->pos.lon, v->target.lat, v->target.lon);
 		p->arrived = p->dist < ARRIVE_M;
+		if (v->target.rest_m != NAV_REST_UNKNOWN)
+			p->end = p->dist + v->target.rest_m;
 	}
+}
+
+enum { PF_DIST, PF_BRG, PF_SPEED, PF_TTG, PF_END, PF_END_TIME, PF_COUNT };
+
+static const char *pointer_field(const nav_view_t *v, const void *ctx, int i, char *val, size_t n)
+{
+	const ptr_t *p = ctx;
 	sbuf_t b;
-	for (int i = 0; i < 4; i++)
-		sb_init(&b, p->val[i], sizeof p->val[i]);
-	if (p->target && v->fix) {
-		sb_init(&b, p->val[0], sizeof p->val[0]);
-		sb_dist(&b, p->dist);
-		sb_init(&b, p->val[1], sizeof p->val[1]);
-		sb_deg(&b, p->brg);
-	} else {
-		str_copy(p->val[0], sizeof p->val[0], "--");
-		str_copy(p->val[1], sizeof p->val[1], "--");
-	}
-	sb_init(&b, p->val[2], sizeof p->val[2]);
-	if (v->fix && v->pos.speed_kmh != NAV_SPEED_NONE)
-		sb_kmh(&b, v->pos.speed_kmh);
-	else
-		sb_str(&b, "--");
-	sb_init(&b, p->val[3], sizeof p->val[3]);
-	if (p->target) {
-		p->label[3] = TR(NAV_LABEL_TIME_TO_GO, "Time to go");
+	sb_init(&b, val, n);
+	bool known = p->target && v->fix;
+	bool speed = v->fix && v->pos.speed_kmh != NAV_SPEED_NONE;
+	switch (i) {
+	case PF_DIST:
+		if (known)
+			sb_dist(&b, p->dist);
+		else
+			sb_str(&b, "--");
+		return TR(NAV_LABEL_DISTANCE, "Distance");
+	case PF_BRG:
+		if (known)
+			sb_deg(&b, v, p->brg);
+		else
+			sb_str(&b, "--");
+		return TR(NAV_LABEL_BEARING, "Bearing");
+	case PF_SPEED:
+		if (speed)
+			sb_kmh(&b, v->pos.speed_kmh);
+		else
+			sb_str(&b, "--");
+		return TR(NAV_LABEL_SPEED, "Speed");
+	case PF_TTG: {
+		if (!p->target) {
+			if (p->moving)
+				sb_deg(&b, v, v->pos.course);
+			else
+				sb_str(&b, "--");
+			return TR(NAV_LABEL_HEADING, "Heading");
+		}
 		// at the speed made good toward the target (the speed times the cosine of the angle off it)
 		int32_t vmg10 = 0;
-		if (p->moving && v->pos.speed_kmh != NAV_SPEED_NONE)
+		if (p->moving && speed)
 			vmg10 = (int32_t)v->pos.speed_kmh * 10 * nav_cos_q14((int)p->brg - (int)v->pos.course) / 16384;
-		if (v->fix && !p->arrived && vmg10 >= VMG_MIN_KMH10)
+		if (known && !p->arrived && vmg10 >= VMG_MIN_KMH10)
 			sb_hms(&b, (uint32_t)((uint64_t)p->dist * 36u / (uint32_t)vmg10));
 		else
 			sb_str(&b, "--");
-	} else {
-		p->label[3] = TR(NAV_LABEL_HEADING, "Heading");
-		if (p->moving)
-			sb_deg(&b, v->pos.course);
+		return TR(NAV_LABEL_TIME_TO_GO, "Time to go");
+	}
+	case PF_END:
+		if (p->end != NAV_REST_UNKNOWN)
+			sb_dist(&b, p->end);
 		else
 			sb_str(&b, "--");
+		return TR(NAV_LABEL_TO_END, "To the end");
+	default:
+		// at the speed over the ground: the way to the end bends, so not the speed made good
+		if (p->end != NAV_REST_UNKNOWN && p->moving && speed && v->pos.speed_kmh > 0)
+			sb_hms(&b, (uint32_t)((uint64_t)p->end * 36u / ((uint32_t)v->pos.speed_kmh * 10u)));
+		else
+			sb_str(&b, "--");
+		return TR(NAV_LABEL_TIME_TO_END, "Time to end");
 	}
-	p->label[0] = TR(NAV_LABEL_DISTANCE, "Distance");
-	p->label[1] = TR(NAV_LABEL_BEARING, "Bearing");
-	p->label[2] = TR(NAV_LABEL_SPEED, "Speed");
 }
 
 // A hint under the ring's center, centered in w: on two lines (at a space) when one is too long
@@ -819,8 +1096,10 @@ static void pointer_ring(const nav_view_t *v, const ptr_t *p, int cx, int cy, in
 	} else if (p->target) {
 		sbuf_t b;
 		sb_init(&b, deg, sizeof deg);
-		sb_u32(&b, p->brg, 1);
+		sb_u32(&b, north_deg(v, p->brg), 1);
 		sb_chr(&b, '\xb0');
+		if (v->set.magnetic)
+			sb_chr(&b, 'M');
 		center = deg;
 	}
 	if (center != NULL) {
@@ -839,10 +1118,13 @@ static void draw_pointer(const nav_view_t *v, int y)
 	const font_t *s = ui_layout.small, *m = ui_layout.medium;
 	ptr_t p;
 	pointer_values(v, &p);
-	const char *name = p.target ? v->target.name : TR(NAV_BODY_NO_TARGET, "No target");
-	char fit[32];
-	// Roomy: the name, the ring, the four fields under it in two rows
-	int fields_y = bottom - 2 * cell_h();
+	int count = p.ends ? PF_COUNT : PF_END;
+	char name[32], fit[32];
+	sbuf_t b;
+	sb_init(&b, name, sizeof name);
+	sb_target(&b, v);
+	// Roomy: the name, the ring, the fields under it two a row
+	int fields_y = bottom - (count + 1) / 2 * cell_h();
 	int avail = fields_y - (y + m->h + 2) - 4;
 	if (avail >= 2 * 28) {
 		gfx_text_fit(m, name, w, fit, sizeof fit);
@@ -850,11 +1132,7 @@ static void draw_pointer(const nav_view_t *v, int y)
 		y += m->h + 2;
 		int r = avail / 2 < w / 2 - 8 ? avail / 2 : w / 2 - 8;
 		pointer_ring(v, &p, w / 2, y + avail / 2 + 2, r);
-		int half = w / 2;
-		cell(0, fields_y, half, p.label[0], p.val[0]);
-		cell(half, fields_y, half, p.label[1], p.val[1]);
-		cell(0, fields_y + cell_h(), half, p.label[2], p.val[2]);
-		cell(half, fields_y + cell_h(), half, p.label[3], p.val[3]);
+		(void)fields_cells(v, &p, pointer_field, count, fields_y, bottom);
 		return;
 	}
 	// Small displays: the name, the ring at the right, the fields down the left (their labels where there is room)
@@ -865,87 +1143,318 @@ static void draw_pointer(const nav_view_t *v, int y)
 	if (d >= 16)
 		pointer_ring(v, &p, w - d / 2 - 1, y + h / 2, d / 2 - 1);
 	int lw = w - d - 4, rows = h / s->h;
-	bool labels = rows >= 8;
-	for (int i = 0; i < 4 && rows > 0; i++) {
+	bool labels = rows >= 2 * count;
+	char val[24];
+	for (int i = 0; i < count && rows > 0; i++) {
+		const char *label = pointer_field(v, &p, i, val, sizeof val);
 		if (labels) {
-			const font_t *lf = font_for(p.label[i], lw, s, ui_layout.tiny);
-			gfx_text_fit(lf, p.label[i], lw, fit, sizeof fit);
+			const font_t *lf = font_for(label, lw, s, ui_layout.tiny);
+			gfx_text_fit(lf, label, lw, fit, sizeof fit);
 			gfx_text(lf, 0, y + s->h - lf->h, fit, ui_col.dim);
 			y += s->h;
 			rows--;
 		}
 		if (rows <= 0)
 			break;
-		gfx_text_fit(s, p.val[i], lw, fit, sizeof fit);
+		gfx_text_fit(s, val, lw, fit, sizeof fit);
 		gfx_text(s, 0, y, fit, ui_col.fg);
 		y += s->h;
 		rows--;
 	}
 }
 
-enum { TF_SPEED, TF_HEADING, TF_ODO, TF_MAX_SPEED, TF_MOVING, TF_STOPPED, TF_MOVING_AVG, TF_AVG, TF_ELEV, TF_MAX_ELEV,
-	TF_COUNT };
+// --- Trip ---
+
+// The day's sun where the radio is (or last was): NAV_SUN_* or -1 with no fix yet
+typedef struct {
+	int sun;
+	uint32_t now, rise, set;	// nav_fix_t.time
+} sun_t;
+
+static void sun_of(const nav_view_t *v, sun_t *s)
+{
+	s->sun = -1;
+	if (v->pos.time == 0)
+		return;
+	// the clock runs on from the last fix
+	s->now = v->pos.time + (ui_st.now_ms - v->fix_ms) / 1000u;
+	uint32_t when = s->now;
+	if (v->set.utc_q != NAV_UTC_NONE) {
+		// the day on the clock: its noon
+		int64_t off = (int64_t)v->set.utc_q * 900;
+		int64_t local = (int64_t)s->now + off;
+		when = (uint32_t)(local - local % 86400 + 43200 - off);
+	}
+	s->sun = nav_sun_times(when, v->pos.lat, v->pos.lon, &s->rise, &s->set);
+}
+
+// A time of the day: on the clock (h:mm) with a time zone set, else from now ("in 2:15", "2:15 ago")
+static void sb_when(sbuf_t *b, const nav_view_t *v, uint32_t t, uint32_t now)
+{
+	if (v->set.utc_q != NAV_UTC_NONE) {
+		sb_hm(b, (uint32_t)(((int64_t)t + (int64_t)v->set.utc_q * 900 + 86400) % 86400));
+	} else if (t >= now) {
+		sb_str(b, TR(NAV_PART_IN, "in "));
+		sb_hm(b, t - now);
+	} else {
+		sb_hm(b, now - t);
+		sb_str(b, TR(PART_AGO, " ago"));
+	}
+}
+
+enum { TF_SPEED, TF_ODO, TF_MOVING, TF_STOPPED, TF_MOVING_AVG, TF_AVG, TF_MAX_SPEED, TF_DAYLIGHT, TF_SUNRISE,
+	TF_SUNSET, TF_COUNT };
+
+static const char *trip_field(const nav_view_t *v, const void *ctx, int i, char *val, size_t n)
+{
+	static const tr_id_t labels[TF_COUNT] = {
+		TRN(NAV_LABEL_SPEED, "Speed"), TRN(NAV_LABEL_TRIP_ODO, "Trip odometer"),
+		TRN(NAV_LABEL_MOVING_TIME, "Moving time"), TRN(NAV_LABEL_STOPPED, "Stopped"),
+		TRN(NAV_LABEL_MOVING_AVG, "Moving avg"), TRN(NAV_LABEL_OVERALL_AVG, "Overall avg"),
+		TRN(NAV_LABEL_MAX_SPEED, "Max speed"), TRN(NAV_LABEL_DAYLIGHT_LEFT, "Daylight left"),
+		TRN(NAV_LABEL_SUNRISE, "Sunrise"), TRN(NAV_LABEL_SUNSET, "Sunset"),
+	};
+	const sun_t *s = ctx;
+	const nav_trip_t *t = &v->trip;
+	uint32_t all = t->moving_s + t->stopped_s;
+	sbuf_t b;
+	sb_init(&b, val, n);
+	switch (i) {
+	case TF_SPEED:
+		if (v->fix && v->pos.speed_kmh != NAV_SPEED_NONE)
+			sb_kmh(&b, v->pos.speed_kmh);
+		else
+			sb_str(&b, "--");
+		break;
+	case TF_ODO: sb_dist(&b, t->odo_m); break;
+	case TF_MOVING: sb_hms(&b, t->moving_s); break;
+	case TF_STOPPED: sb_hms(&b, t->stopped_s); break;
+	case TF_MOVING_AVG: sb_kmh10(&b, t->moving_s != 0 ? (uint32_t)((uint64_t)t->odo_m * 36u / t->moving_s) : 0u); break;
+	case TF_AVG: sb_kmh10(&b, all != 0 ? (uint32_t)((uint64_t)t->odo_m * 36u / all) : 0u); break;
+	case TF_MAX_SPEED: sb_kmh(&b, t->max_kmh); break;
+	case TF_DAYLIGHT:
+		// till sunset; before sunrise the whole day's
+		if (s->sun == NAV_SUN_UP)
+			sb_str(&b, TR(NAV_VALUE_ALL_DAY, "All day"));
+		else if (s->sun == NAV_SUN_OK)
+			sb_hm(&b, s->now >= s->set ? 0u : s->set - (s->now > s->rise ? s->now : s->rise));
+		else if (s->sun == NAV_SUN_DOWN)
+			sb_hm(&b, 0);
+		else
+			sb_str(&b, "--");
+		break;
+	default:
+		if (s->sun == NAV_SUN_OK)
+			sb_when(&b, v, i == TF_SUNRISE ? s->rise : s->set, s->now);
+		else
+			sb_str(&b, "--");
+		break;
+	}
+	return tr(labels[i]);
+}
 
 static void draw_trip(const nav_view_t *v, int y)
 {
-	int w = gfx_width(), half = w / 2, bottom = ui_layout.hint_y;
-	const nav_trip_t *t = &v->trip;
-	char val[TF_COUNT][24];
-	sbuf_t b;
-	for (int i = 0; i < TF_COUNT; i++)
-		sb_init(&b, val[i], sizeof val[i]);
-	sb_init(&b, val[TF_SPEED], sizeof val[0]);
-	if (v->fix && v->pos.speed_kmh != NAV_SPEED_NONE)
-		sb_kmh(&b, v->pos.speed_kmh);
-	else
-		sb_str(&b, "--");
-	sb_init(&b, val[TF_HEADING], sizeof val[0]);
-	if (v->fix && v->moving && v->pos.course != NAV_COURSE_NONE)
-		sb_deg(&b, v->pos.course);
-	else
-		sb_str(&b, "--");
-	sb_init(&b, val[TF_ODO], sizeof val[0]);
-	sb_dist(&b, t->odo_m);
-	sb_init(&b, val[TF_MAX_SPEED], sizeof val[0]);
-	sb_kmh(&b, t->max_kmh);
-	sb_init(&b, val[TF_MOVING], sizeof val[0]);
-	sb_hms(&b, t->moving_s);
-	sb_init(&b, val[TF_STOPPED], sizeof val[0]);
-	sb_hms(&b, t->stopped_s);
-	sb_init(&b, val[TF_MOVING_AVG], sizeof val[0]);
-	sb_kmh10(&b, t->moving_s != 0 ? (uint32_t)((uint64_t)t->odo_m * 36u / t->moving_s) : 0u);
-	sb_init(&b, val[TF_AVG], sizeof val[0]);
-	uint32_t all = t->moving_s + t->stopped_s;
-	sb_kmh10(&b, all != 0 ? (uint32_t)((uint64_t)t->odo_m * 36u / all) : 0u);
-	sb_init(&b, val[TF_ELEV], sizeof val[0]);
-	sb_alt(&b, v->fix ? v->pos.alt_m : NAV_ALT_NONE);
-	sb_init(&b, val[TF_MAX_ELEV], sizeof val[0]);
-	sb_alt(&b, t->alt_max);
-	static const tr_id_t labels[TF_COUNT] = {
-		TRN(NAV_LABEL_SPEED, "Speed"), TRN(NAV_LABEL_HEADING, "Heading"), TRN(NAV_LABEL_TRIP_ODO, "Trip odometer"),
-		TRN(NAV_LABEL_MAX_SPEED, "Max speed"), TRN(NAV_LABEL_MOVING_TIME, "Moving time"),
-		TRN(NAV_LABEL_STOPPED, "Stopped"), TRN(NAV_LABEL_MOVING_AVG, "Moving avg"),
-		TRN(NAV_LABEL_OVERALL_AVG, "Overall avg"), TRN(NAV_LABEL_ELEVATION, "Elevation"),
-		TRN(NAV_LABEL_MAX_ELEVATION, "Max elevation"),
-	};
-	// Roomy: two fields a row, label over value, in the order above
-	if ((bottom - y) / cell_h() >= TF_COUNT / 2) {
-		for (int i = 0; i < TF_COUNT; i += 2) {
-			cell(0, y, half, tr(labels[i]), val[i]);
-			cell(half, y, half, tr(labels[i + 1]), val[i + 1]);
-			y += cell_h();
-		}
+	sun_t s;
+	sun_of(v, &s);
+	int bottom = ui_layout.hint_y;
+	if (fields_cells(v, &s, trip_field, TF_COUNT, y, bottom))
+		return;
+	static const uint8_t order[TF_COUNT] = { TF_ODO, TF_DAYLIGHT, TF_MOVING, TF_SPEED, TF_MOVING_AVG, TF_SUNSET,
+		TF_SUNRISE, TF_MAX_SPEED, TF_STOPPED, TF_AVG };
+	fields_rows(v, &s, trip_field, order, TF_COUNT, y, bottom);
+}
+
+// --- Elevation ---
+
+// The profile: heights over the way, the track's newest points (the newest at the right) or a course's points from
+// its start. Two passes over the same points: the range, then the drawing
+typedef struct {
+	bool draw, from_right;
+	int32_t lat, lon;	// the point before
+	bool have;
+	uint32_t along;		// the way to here, m
+	uint16_t heights;	// points that had one
+	int32_t lo, hi;		// their range
+	// the second pass: the plot
+	uint32_t total;
+	int x0, y0, w, h;
+	int32_t base, span;	// the height at the plot's foot, and its range
+	bool have_px;
+	int px, py;
+} prof_t;
+
+static int prof_y(const prof_t *p, int32_t alt)
+{
+	return p->y0 + p->h - 1 - (int)((int64_t)(alt - p->base) * (p->h - 1) / p->span);
+}
+
+static int prof_x(const prof_t *p, uint32_t along)
+{
+	int x = p->total != 0 ? (int)((uint64_t)along * (uint32_t)(p->w - 1) / p->total) : 0;
+	return p->x0 + (p->from_right ? p->w - 1 - x : x);
+}
+
+static void prof_point(prof_t *p, int32_t lat, int32_t lon, int16_t alt)
+{
+	if (p->have)
+		p->along += nav_distance_m(p->lat, p->lon, lat, lon);
+	p->have = true;
+	p->lat = lat;
+	p->lon = lon;
+	if (alt == NAV_ALT_NONE)
+		return;	// a point without a height: the line runs on to the next one with one
+	if (!p->draw) {
+		p->heights++;
+		p->lo = alt < p->lo ? alt : p->lo;
+		p->hi = alt > p->hi ? alt : p->hi;
 		return;
 	}
-	// Smaller: a field a line, the ones a walk needs most first
-	static const uint8_t order[TF_COUNT] = { TF_ODO, TF_MOVING, TF_MOVING_AVG, TF_SPEED, TF_ELEV, TF_MAX_SPEED,
-		TF_STOPPED, TF_AVG, TF_HEADING, TF_MAX_ELEV };
-	int pitch = ui_layout.small->h + (bottom - y >= 10 * (ui_layout.small->h + 1) ? 1 : 0);
-	for (int i = 0; i < TF_COUNT && y + ui_layout.small->h <= bottom; i++) {
-		row(y, w, tr(labels[order[i]]), val[order[i]]);
-		y += pitch;
+	int x = prof_x(p, p->along), y = prof_y(p, alt);
+	if (p->have_px) {
+		// the ground under the line, then the line
+		int xa = p->px < x ? p->px : x, xb = p->px < x ? x : p->px, foot = p->y0 + p->h - 1;
+		for (int xi = xa; xi <= xb; xi++) {
+			int yi = xb == xa ? y : p->py + (y - p->py) * (xi - p->px) / (x - p->px);
+			gfx_vline(xi, yi, foot - yi + 1, ui_col.line);
+		}
+		seg(p->px, p->py, x, y, track_color(), false);
+		seg(p->px, p->py - 1, x, y - 1, track_color(), false);
 	}
+	p->have_px = true;
+	p->px = x;
+	p->py = y;
 }
+
+static bool prof_track(const nav_point_t *pt, void *ctx)
+{
+	prof_point(ctx, pt->lat, pt->lon, pt->alt_m);
+	return true;
+}
+
+static bool prof_route(int32_t lat, int32_t lon, int16_t alt, void *ctx)
+{
+	prof_point(ctx, lat, lon, alt);
+	return true;
+}
+
+// One pass over the profile's points
+static void prof_pass(prof_t *p, bool course)
+{
+	p->have = p->have_px = false;
+	p->along = 0;
+	if (course)
+		(void)ui_svc_nav_route_each(prof_route, p);
+	else
+		(void)ui_svc_nav_track_each(MAP_POINTS, prof_track, p);
+}
+
+enum { EF_ALT, EF_ASCENT, EF_DESCENT, EF_MAX, EF_COUNT };
+
+static const char *elev_field(const nav_view_t *v, const void *ctx, int i, char *val, size_t n)
+{
+	static const tr_id_t labels[EF_COUNT] = {
+		TRN(NAV_LABEL_ELEVATION, "Elevation"), TRN(NAV_LABEL_ASCENT, "Ascent"),
+		TRN(NAV_LABEL_DESCENT, "Descent"), TRN(NAV_LABEL_MAX_ELEVATION, "Max elevation"),
+	};
+	(void)ctx;
+	sbuf_t b;
+	sb_init(&b, val, n);
+	switch (i) {
+	case EF_ALT: sb_alt(&b, v->fix ? v->pos.alt_m : NAV_ALT_NONE); break;
+	case EF_ASCENT: sb_alt(&b, (int32_t)v->trip.ascent_m); break;
+	case EF_DESCENT: sb_alt(&b, (int32_t)v->trip.descent_m); break;
+	default: sb_alt(&b, v->trip.alt_max); break;
+	}
+	return tr(labels[i]);
+}
+
+static void draw_elev(const nav_view_t *v, int y)
+{
+	int w = gfx_width(), bottom = ui_layout.hint_y;
+	const font_t *f = ui_layout.tiny;
+	int fy = bottom - 2 * cell_h();
+	int top = y + 2, foot = fy - f->h - 4;
+	if (foot - top < 24) {
+		// small displays: the numbers alone
+		static const uint8_t order[EF_COUNT] = { EF_ALT, EF_ASCENT, EF_DESCENT, EF_MAX };
+		if (!fields_cells(v, NULL, elev_field, EF_COUNT, y, bottom))
+			fields_rows(v, NULL, elev_field, order, EF_COUNT, y, bottom);
+		return;
+	}
+	(void)fields_cells(v, NULL, elev_field, EF_COUNT, fy, bottom);
+	// The points: a course's while following one (when two of them have heights), else the track's
+	prof_t p;
+	memset(&p, 0, sizeof p);
+	p.lo = INT32_MAX;
+	p.hi = INT32_MIN;
+	bool course = v->target.kind == NAV_TARGET_COURSE;
+	if (course)
+		prof_pass(&p, true);
+	if (p.heights < 2) {
+		course = false;
+		p.heights = 0;
+		p.lo = INT32_MAX;
+		p.hi = INT32_MIN;
+		prof_pass(&p, false);
+	}
+	if (p.heights < 2 || p.along == 0) {
+		const char *why = TR(NAV_EMPTY_PROFILE, "No heights yet");
+		gfx_text(font_for(why, w, ui_layout.small, f), 0, top, why, ui_col.dim);
+		return;
+	}
+	// The plot: a range of at least PROFILE_MIN_M about the heights, the labels at its left and under it
+	char lo[12], hi[12], way[12];
+	sbuf_t b;
+	int32_t span = p.hi - p.lo, base = p.lo;
+	if (span < PROFILE_MIN_M) {
+		base -= (PROFILE_MIN_M - span) / 2;
+		span = PROFILE_MIN_M;
+	}
+	sb_init(&b, hi, sizeof hi);
+	sb_alt(&b, base + span);
+	sb_init(&b, lo, sizeof lo);
+	sb_alt(&b, base);
+	sb_init(&b, way, sizeof way);
+	sb_dist(&b, p.along);
+	int lw = gfx_text_width(f, hi) > gfx_text_width(f, lo) ? gfx_text_width(f, hi) : gfx_text_width(f, lo);
+	p.x0 = lw + 3;
+	p.y0 = top;
+	p.w = w - p.x0;
+	p.h = foot - top;
+	p.base = base;
+	p.span = span;
+	p.total = p.along;
+	p.from_right = !course;
+	p.draw = true;
+	clip_x0 = p.x0;
+	clip_y0 = p.y0;
+	clip_x1 = p.x0 + p.w - 1;
+	clip_y1 = p.y0 + p.h - 1;
+	gfx_clip(p.x0, p.y0, p.w, p.h);
+	prof_pass(&p, course);
+	// where the radio is on it: the track's newest end, or how far along the course it has come
+	if (v->fix && v->pos.alt_m != NAV_ALT_NONE) {
+		int x = p.from_right ? p.x0 + p.w - 1 : p.x0;
+		if (course && v->target.rest_m != NAV_REST_UNKNOWN) {
+			uint32_t to_end = nav_distance_m(v->pos.lat, v->pos.lon, v->target.lat, v->target.lon) +
+					  v->target.rest_m;
+			x = prof_x(&p, to_end < p.total ? p.total - to_end : 0);
+		}
+		int ym = prof_y(&p, v->pos.alt_m);
+		disc(x, ym < p.y0 ? p.y0 : ym > foot ? foot : ym, 3, ui_col.fg);
+	}
+	gfx_clip_off();
+	gfx_vline(p.x0 - 1, p.y0, p.h, ui_col.dim);
+	gfx_hline(p.x0 - 1, foot, p.w + 1, ui_col.dim);
+	gfx_text(f, 0, p.y0, hi, ui_col.dim);
+	gfx_text(f, 0, foot - f->h, lo, ui_col.dim);
+	const char *what = course ? v->target.course : TR(NAV_BODY_TRACK_PROFILE, "Track");
+	gfx_text(f, p.x0, foot + 2, what, ui_col.dim);
+	gfx_text(f, w - gfx_text_width(f, way), foot + 2, way, ui_col.dim);
+}
+
+// --- The pages ---
 
 static void nav_draw(void)
 {
@@ -959,16 +1468,76 @@ static void nav_draw(void)
 		switch (page) {
 		case PG_POINTER: draw_pointer(&v, y); break;
 		case PG_TRIP: draw_trip(&v, y); break;
+		case PG_ELEV: draw_elev(&v, y); break;
 		default: draw_map(&v, y); break;
 		}
 	}
-	ui_draw_bottom(&ui_st, page == PG_MAP ? TR(NAV_HINT_MAP, "Up Dn zoom  OK mark  # menu") :
+	ui_draw_bottom(&ui_st, panning ? TR(NAV_HINT_PAN, "2468 move  OK go to  5 done") :
+		page == PG_MAP ? TR(NAV_HINT_MAP, "Up Dn zoom  OK mark  # menu") :
 		TR(NAV_HINT_PAGE, "< > page  OK mark  # menu"));
 	ui_draw_banner(&ui_st);
 }
 
+// Up / Down on the map: closer or wider, from what Auto showed when it was on
+static void zoom_step(int dir)
+{
+	int z = zoom_shown + dir;
+	if (z >= 0 && z < NAV_ZOOM_COUNT)
+		ui_svc_nav_set_zoom((uint8_t)z);
+	ui_dirty();
+}
+
+// The crosshair's keys (5 on the map): 2 4 6 8 move it a quarter of the plot, OK goes to it, a long OK marks a
+// waypoint there, 5 or Back ends
+static bool pan_key(const input_event_t *ev)
+{
+	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT;
+	int dx = 0, dy = 0;
+	if (press && ev->action == ACT_DIGIT_2)
+		dy = 1;
+	else if (press && ev->action == ACT_DIGIT_8)
+		dy = -1;
+	else if (press && ev->action == ACT_DIGIT_4)
+		dx = -1;
+	else if (press && ev->action == ACT_DIGIT_6)
+		dx = 1;
+	if (dx != 0 || dy != 0) {
+		// a quarter of the plot's width, in meters at the scale drawn
+		int32_t step_dm = (int32_t)((uint64_t)zoom_m[zoom_shown] * 10u * (uint32_t)gfx_width() / 4u / BAR_PX);
+		nav_move(pan_lat, pan_lon, dx * step_dm, dy * step_dm, &pan_lat, &pan_lon);
+		ui_dirty();
+		return true;
+	}
+	if (press && (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN)) {
+		zoom_step(ev->action == ACT_NAV_UP ? -1 : 1);
+		return true;
+	}
+	if (ev->action == ACT_ENC_STEP) {
+		zoom_step(ev->value > 0 ? 1 : -1);
+		return true;
+	}
+	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
+		ui_svc_nav_goto_point(pan_lat, pan_lon, TR(NAV_NAME_MAP_POINT, "Map point"));
+		open_page(PG_POINTER);
+		ui_toast(TR(NAV_TOAST_GOING_POINT, "Going to the map point"));
+		return true;
+	}
+	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_LONG) {
+		mark_done(ui_svc_nav_mark_at(pan_lat, pan_lon, NULL), NULL);
+		return true;
+	}
+	if (ev->gesture == GESTURE_PRESS && (ev->action == ACT_DIGIT_5 || ev->action == ACT_BACK)) {
+		panning = false;
+		ui_dirty();
+		return true;
+	}
+	return false;	// the pages' keys: another page, the menu (which end it)
+}
+
 static bool nav_key(const input_event_t *ev)
 {
+	if (panning && page == PG_MAP && pan_key(ev))
+		return true;
 	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT;
 	int dir = 0;
 	if (ev->action == ACT_ENC_STEP) {
@@ -981,16 +1550,18 @@ static bool nav_key(const input_event_t *ev)
 		if (page != PG_MAP) {
 			dir = ev->action == ACT_NAV_DOWN ? 1 : -1;
 		} else {
-			nav_view_t v;
-			ui_svc_nav_view(&v);
-			int z = v.zoom + (ev->action == ACT_NAV_UP ? -1 : 1);	// up: closer
-			if (z >= 0 && z < NAV_ZOOM_COUNT)
-				ui_svc_nav_set_zoom((uint8_t)z);
-			ui_dirty();
+			zoom_step(ev->action == ACT_NAV_UP ? -1 : 1);	// up: closer
 			return true;
 		}
 	} else if (ev->gesture == GESTURE_PRESS && ev->action >= ACT_DIGIT_1 && ev->action < ACT_DIGIT_1 + PG_COUNT) {
 		page = (uint8_t)(ev->action - ACT_DIGIT_1);
+		panning = false;
+		ui_dirty();
+		return true;
+	} else if (ev->gesture == GESTURE_PRESS && ev->action == ACT_DIGIT_5 && page == PG_MAP) {
+		nav_view_t v;
+		ui_svc_nav_view(&v);
+		panning = v.ready && map_center(&v, &pan_lat, &pan_lon);
 		ui_dirty();
 		return true;
 	} else if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
@@ -1000,18 +1571,21 @@ static bool nav_key(const input_event_t *ev)
 		mark_named();
 		return true;
 	} else if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
+		panning = false;
 		ui_push(SCR_NAV_MENU, 0);
 		return true;
 	}
 	if (dir == 0)
 		return false;
 	page = (uint8_t)((page + PG_COUNT + dir) % PG_COUNT);
+	panning = false;
 	ui_dirty();
 	return true;
 }
 
 static void nav_enter(void)
 {
+	panning = false;
 	if (ui_frame()->arg == 0)
 		page = PG_MAP;	// from the GPS screen: the map (a side key or the menu set the page first, arg 1)
 }
@@ -1022,7 +1596,7 @@ const ui_scr_def_t ui_nav_screen = {
 
 // --- The menu (#) ---
 
-enum { M_WPTS, M_MARK, M_START, M_STOP, M_LOG, M_CLEAR, M_TRIP, M_SATS, M_COUNT };
+enum { M_WPTS, M_COURSES, M_MARK, M_TRACBACK, M_START, M_STOP, M_LOG, M_CLEAR, M_TRIP, M_SETTINGS, M_SATS, M_COUNT };
 
 static uint16_t menu_count(void)
 {
@@ -1032,10 +1606,11 @@ static uint16_t menu_count(void)
 static void menu_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[M_COUNT] = {
-		TRN(NAV_ROW_WAYPOINTS, "Waypoints"), TRN(NAV_ROW_MARK, "Mark waypoint"),
-		TRN(NAV_ROW_BACK_TO_START, "Back to start"), TRN(NAV_ROW_STOP, "Stop navigation"),
-		TRN(NAV_ROW_TRACK_LOG, "Track log"), TRN(NAV_ROW_CLEAR_TRACK, "Clear track"),
-		TRN(NAV_ROW_RESET_TRIP, "Reset trip"), TRN(NAV_ROW_SATELLITES, "Satellites"),
+		TRN(NAV_ROW_WAYPOINTS, "Waypoints"), TRN(NAV_ROW_COURSES, "Courses"), TRN(NAV_ROW_MARK, "Mark waypoint"),
+		TRN(NAV_ROW_TRACBACK, "TracBack"), TRN(NAV_ROW_BACK_TO_START, "Back to start"),
+		TRN(NAV_ROW_STOP, "Stop navigation"), TRN(NAV_ROW_TRACK_LOG, "Track log"),
+		TRN(NAV_ROW_CLEAR_TRACK, "Clear track"), TRN(NAV_ROW_RESET_TRIP, "Reset trip"),
+		TRN(TITLE_SETTINGS, "Settings"), TRN(NAV_ROW_SATELLITES, "Satellites"),
 	};
 	if (i >= M_COUNT)
 		return;
@@ -1049,19 +1624,25 @@ static void menu_item(uint16_t i, ui_item_t *it)
 	case M_WPTS:
 		sb_u32(&b, v.wpt_count, 1);
 		break;
+	case M_COURSES:
+		sb_u32(&b, v.course_count, 1);
+		break;
 	case M_MARK:
 		if (!v.fix)
 			it->flags |= UI_ITEM_DIM;
 		break;
+	case M_TRACBACK:
 	case M_START:
-		if (v.points == 0)
+		if (v.points == 0 || (i == M_TRACBACK && !v.fix))
 			it->flags |= UI_ITEM_DIM;
 		break;
 	case M_STOP:
 		if (v.target.kind == NAV_TARGET_NONE)
 			it->flags |= UI_ITEM_DIM;
+		else if (v.target.kind == NAV_TARGET_COURSE)
+			sb_str(&b, v.target.course);
 		else
-			sb_str(&b, v.target.name);
+			sb_target(&b, &v);
 		break;
 	case M_LOG:
 		sb_str(&b, v.log_on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
@@ -1090,8 +1671,22 @@ static void menu_select(uint16_t i, bool hold)
 	case M_WPTS:
 		replace(SCR_NAV_WPTS, 0);
 		break;
+	case M_COURSES:
+		replace(SCR_NAV_COURSES, 0);
+		break;
 	case M_MARK:
 		mark(NULL);
+		break;
+	case M_TRACBACK:
+		// back along the track, point by point (Back to start goes straight)
+		if (v.points == 0) {
+			ui_toast(TR(NAV_TOAST_NO_TRACK, "No track yet"));
+		} else if (!v.fix) {
+			toast_error(NAV_ERR_NO_FIX);
+		} else if (ui_svc_nav_tracback()) {
+			open_page(PG_POINTER);
+			ui_toast(TR(NAV_TOAST_TRACBACK, "Back along the track"));
+		}
 		break;
 	case M_START: {
 		nav_point_t p;
@@ -1120,6 +1715,9 @@ static void menu_select(uint16_t i, bool hold)
 	case M_TRIP:
 		replace(SCR_NAV_CONFIRM, CONFIRM_TRIP);
 		break;
+	case M_SETTINGS:
+		replace(SCR_NAV_SETTINGS, 0);
+		break;
 #if CONFIG_GPS_SKY
 	case M_SATS:
 		// The GPS pages in place of these (OK there comes back): they are one level, not one on the other
@@ -1141,7 +1739,7 @@ const ui_scr_def_t ui_nav_menu_screen = {
 	.count = menu_count, .item = menu_item, .select = menu_select,
 };
 
-// --- Waypoints, nearest first ---
+// --- Waypoints, nearest first (the list, and the picker that adds one to a course) ---
 
 static uint16_t wl_slot[LIST_MAX];
 static uint32_t wl_key[LIST_MAX];	// the distance (with a fix) or 0xFFFF minus the number (newest first)
@@ -1185,6 +1783,15 @@ static void wl_build(bool force)
 	wl_built_ms = ui_st.now_ms;
 }
 
+// Row i's waypoint; false when it isn't there (moved: the rows are read again)
+static bool wl_get(uint16_t i, nav_wpt_t *w)
+{
+	if (i < wl_n && ui_svc_nav_wpt_at(wl_slot[i], w))
+		return true;
+	wl_build(true);	// it moved (a rename, a compaction): read where they are now
+	return i < wl_n && ui_svc_nav_wpt_at(wl_slot[i], w);
+}
+
 static uint16_t wpts_count(void)
 {
 	wl_build(false);
@@ -1194,13 +1801,8 @@ static uint16_t wpts_count(void)
 static void wpts_item(uint16_t i, ui_item_t *it)
 {
 	nav_wpt_t w;
-	if (i >= wl_n)
+	if (!wl_get(i, &w))
 		return;
-	if (!ui_svc_nav_wpt_at(wl_slot[i], &w)) {
-		wl_build(true);	// it moved (a rename, a compaction): read where they are now
-		if (i >= wl_n || !ui_svc_nav_wpt_at(wl_slot[i], &w))
-			return;
-	}
 	str_copy(it->label, sizeof it->label, w.name);
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
@@ -1217,26 +1819,21 @@ static void go_to(uint16_t number, const char *name)
 	if (!ui_svc_nav_goto_wpt(number))
 		return;	// the tick tells why
 	open_page(PG_POINTER);
-	static char t[12 + NAV_NAME_LEN];
-	sbuf_t b;
-	sb_init(&b, t, sizeof t);
-	sb_str(&b, TR(NAV_TOAST_GOING_TO, "Going to "));
-	sb_str(&b, name);
-	ui_toast(t);
+	toast2(TR(NAV_TOAST_GOING_TO, "Going to "), name);
 }
 
 static void wpts_select(uint16_t i, bool hold)
 {
 	(void)hold;
 	nav_wpt_t w;
-	if (i < wl_n && ui_svc_nav_wpt_at(wl_slot[i], &w))
+	if (wl_get(i, &w))
 		go_to(w.number, w.name);
 }
 
 static void wpts_context(uint16_t i)
 {
 	nav_wpt_t w;
-	if (i < wl_n && ui_svc_nav_wpt_at(wl_slot[i], &w))
+	if (wl_get(i, &w))
 		ui_push(SCR_NAV_WPT, w.number);
 }
 
@@ -1250,6 +1847,60 @@ const ui_scr_def_t ui_nav_wpts_screen = {
 	.hint = TRN(NAV_HINT_WAYPOINTS, "OK go to  # more  Back"),
 	.empty = TRN(NAV_EMPTY_WAYPOINTS, "No waypoints yet. OK on the map marks one."),
 	.count = wpts_count, .item = wpts_item, .select = wpts_select, .context = wpts_context, .enter = wpts_enter,
+};
+
+// The course open, again: its page in place of the screen on top, keeping the copy (and the focus on row focus)
+static void cs_reopen(uint16_t focus)
+{
+	cs_keep = true;
+	replace(SCR_NAV_COURSE, cs.number);
+	ui_frame()->focus = focus;
+	ui_dirty();
+}
+
+static void courses_reopen(uint16_t number);
+
+static uint16_t ca_actions(void);
+
+// Write the course open back: false (the tick says why) when the request can't be made now
+static bool cs_save(void)
+{
+	return ui_svc_nav_course_save(&cs) != 0;
+}
+
+static void pick_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	nav_wpt_t w;
+	if (!wl_get(i, &w))
+		return;
+	if (cs.count >= NAV_COURSE_POINTS) {
+		ui_toast(TR(NAV_TOAST_COURSE_FULL, "A course has 50 points at most"));
+		return;
+	}
+	cs.points[cs.count] = w.number;
+	cs_slot[cs.count] = w.slot;
+	cs.count++;
+	if (!cs_save())
+		cs.count--;
+	cs_reopen((uint16_t)(ca_actions() + cs.count - 1u));
+	toast2(TR(NAV_TOAST_ADDED, "Added "), w.name);
+}
+
+static bool pick_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+		cs_reopen(0);	// back to the course, not past it
+		return true;
+	}
+	return false;
+}
+
+const ui_scr_def_t ui_nav_pick_screen = {
+	.name = "nav-pick", .flags = SF_LIST, .prefix = TRN(NAV_ROW_ADD_POINT, "Add waypoint"),
+	.hint = TRN(NAV_HINT_PICK, "OK add  Back"),
+	.empty = TRN(NAV_EMPTY_WAYPOINTS, "No waypoints yet. OK on the map marks one."),
+	.count = wpts_count, .item = wpts_item, .select = pick_select, .key = pick_key, .enter = wpts_enter,
 };
 
 // --- One waypoint ---
@@ -1375,8 +2026,557 @@ const ui_scr_def_t ui_nav_wpt_screen = {
 	.count = wa_count, .item = wa_item, .select = wa_select, .title = wa_title, .enter = wa_enter,
 };
 
-// --- Yes / no for what can't be undone (P7: No first). It stands in place of the menu or the waypoint's page, so an
-// answer goes back to the pages or the list ---
+// --- Courses, by number (the first row makes one) ---
+
+static uint8_t cl_slot[NAV_COURSE_MAX];
+static uint16_t cl_num[NAV_COURSE_MAX];
+static uint8_t cl_n;
+static uint8_t cl_seen = 0xFFu;		// the course count the rows were read at
+
+static bool cl_add(const nav_course_brief_t *c, void *ctx)
+{
+	(void)ctx;
+	if (cl_n == NAV_COURSE_MAX)
+		return false;
+	uint8_t i = cl_n++;
+	while (i > 0 && cl_num[i - 1] > c->number) {
+		cl_num[i] = cl_num[i - 1];
+		cl_slot[i] = cl_slot[i - 1];
+		i--;
+	}
+	cl_num[i] = c->number;
+	cl_slot[i] = (uint8_t)c->slot;
+	return true;
+}
+
+static void __attribute__((noinline)) cl_build(bool force)
+{
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	if (!force && v.course_count == cl_seen)
+		return;
+	cl_n = 0;
+	(void)ui_svc_nav_course_each(cl_add, NULL);
+	cl_seen = v.course_count;
+}
+
+// Course row i (after the first): false when it isn't there (written again elsewhere: the rows are read again)
+static bool cl_get(uint16_t i, nav_course_brief_t *c)
+{
+	if (i < cl_n && ui_svc_nav_course_brief(cl_slot[i], c) && c->number == cl_num[i])
+		return true;
+	cl_build(true);
+	return i < cl_n && ui_svc_nav_course_brief(cl_slot[i], c);
+}
+
+// Course number is the one followed (the view in a frame of its own, off the rows' deeper reads: the ui task's stack is
+// tight)
+static bool __attribute__((noinline)) following(uint16_t number)
+{
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	return v.target.kind == NAV_TARGET_COURSE && v.target.number == number;
+}
+
+static uint16_t courses_count(void)
+{
+	cl_build(false);
+	return (uint16_t)(cl_n + 1u);
+}
+
+static void courses_item(uint16_t i, ui_item_t *it)
+{
+	nav_course_brief_t c;
+	if (i == 0) {
+		str_copy(it->label, sizeof it->label, TR(NAV_ROW_NEW_COURSE, "New course"));
+		return;
+	}
+	if (!cl_get((uint16_t)(i - 1u), &c))
+		return;
+	str_copy(it->label, sizeof it->label, c.name);
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	sb_u32(&b, c.count, 1);
+	sb_str(&b, TR(NAV_VALUE_POINTS, " points"));
+	if (following(c.number))
+		it->flags |= UI_ITEM_TEMP;	// the one followed: its dot
+}
+
+static void follow(uint16_t number, uint8_t count, bool reverse, const char *name)
+{
+	if (count == 0) {
+		ui_toast(TR(NAV_TOAST_COURSE_EMPTY, "No waypoints in it yet"));
+		return;
+	}
+	if (!ui_svc_nav_goto_course(number, reverse))
+		return;	// the tick tells why
+	open_page(PG_POINTER);
+	toast2(TR(NAV_TOAST_FOLLOWING, "Following "), name);
+}
+
+// A new course, empty, named after the number it will get; then its page, to add its waypoints
+static void new_course(void)
+{
+	uint16_t n = 1;
+	for (uint8_t i = 0; i < cl_n && cl_num[i] == n; i++)
+		n++;
+	memset(&cs, 0, sizeof cs);
+	sbuf_t b;
+	sb_init(&b, cs.name, sizeof cs.name);
+	sb_str(&b, TR(NAV_NAME_COURSE, "Course "));
+	sb_u32(&b, n, 1);
+	cs.number = ui_svc_nav_course_save(&cs);
+	if (cs.number == 0)
+		return;	// full or busy: the tick tells
+	cs_ok = true;
+	for (uint8_t i = 0; i < NAV_COURSE_POINTS; i++)
+		cs_slot[i] = NO_SLOT;
+	cs_reopen(CA_ADD);
+}
+
+static void courses_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	nav_course_brief_t c;
+	if (i == 0)
+		new_course();
+	else if (cl_get((uint16_t)(i - 1u), &c))
+		follow(c.number, c.count, false, c.name);
+}
+
+// A course's page in place of the list, so that a waypoint's actions over it are still within the UI's five levels;
+// Back there puts the list back
+static void courses_context(uint16_t i)
+{
+	nav_course_brief_t c;
+	if (i > 0 && cl_get((uint16_t)(i - 1u), &c))
+		replace(SCR_NAV_COURSE, c.number);
+}
+
+// The list in place of a course's page, on that course
+static void courses_reopen(uint16_t number)
+{
+	replace(SCR_NAV_COURSES, 0);
+	for (uint8_t i = 0; i < cl_n; i++) {
+		if (cl_num[i] == number)
+			ui_frame()->focus = (uint16_t)(i + 1u);
+	}
+	ui_dirty();
+}
+
+static void courses_enter(void)
+{
+	cl_build(true);
+}
+
+const ui_scr_def_t ui_nav_courses_screen = {
+	.name = "nav-courses", .flags = SF_LIST, .prefix = TRN(NAV_ROW_COURSES, "Courses"),
+	.hint = TRN(NAV_HINT_COURSES, "OK follow  # more  Back"),
+	.count = courses_count, .item = courses_item, .select = courses_select, .context = courses_context,
+	.enter = courses_enter,
+};
+
+// --- One course: its actions, then its waypoints in order ---
+
+static uint16_t ca_actions(void)
+{
+	return CONFIG_CHANNEL_EDIT ? CA_COUNT : CA_COUNT - 1;
+}
+
+static uint16_t ca_row(uint16_t i)
+{
+	return !CONFIG_CHANNEL_EDIT && i >= CA_RENAME ? (uint16_t)(i + 1u) : i;
+}
+
+static bool cs_map_add(const nav_wpt_t *w, void *ctx)
+{
+	(void)ctx;
+	for (uint8_t i = 0; i < cs.count; i++) {
+		if (cs.points[i] == w->number)
+			cs_slot[i] = w->slot;
+	}
+	return true;
+}
+
+// Where the course's waypoints are now: one pass over the waypoints, at most every 2 s for a row that misses (a
+// waypoint gone)
+static void cs_map(bool force)
+{
+	if (!force && ui_st.now_ms - cs_mapped_ms < 2000u)
+		return;
+	cs_mapped_ms = ui_st.now_ms;
+	for (uint8_t i = 0; i < NAV_COURSE_POINTS; i++)
+		cs_slot[i] = NO_SLOT;
+	(void)ui_svc_nav_wpt_each(cs_map_add, NULL);
+}
+
+// The course's point k: its waypoint; false when it's gone
+static bool cs_wpt(uint8_t k, nav_wpt_t *w)
+{
+	if (k >= cs.count)
+		return false;
+	if (cs_slot[k] != NO_SLOT && ui_svc_nav_wpt_at(cs_slot[k], w) && w->number == cs.points[k])
+		return true;
+	cs_map(false);
+	return cs_slot[k] != NO_SLOT && ui_svc_nav_wpt_at(cs_slot[k], w) && w->number == cs.points[k];
+}
+
+static uint16_t ca_count(void)
+{
+	return cs_ok ? (uint16_t)(ca_actions() + cs.count) : 0;
+}
+
+static void ca_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[CA_COUNT] = {
+		TRN(NAV_ROW_FOLLOW, "Follow"), TRN(NAV_ROW_FOLLOW_REVERSE, "Follow in reverse"),
+		TRN(NAV_ROW_ADD_POINT, "Add waypoint"), TRN(NAV_ROW_RENAME, "Rename"), TRN(NAV_ROW_DELETE, "Delete"),
+	};
+	if (!cs_ok)
+		return;
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	if (i < ca_actions()) {
+		uint16_t r = ca_row(i);
+		str_copy(it->label, sizeof it->label, tr(names[r]));
+		item_num_set(it, (uint16_t)(i + 1u));
+		if (r == CA_DELETE)
+			it->flags |= UI_ITEM_WARN;
+		if ((r == CA_FOLLOW || r == CA_REVERSE) && cs.count == 0)
+			it->flags |= UI_ITEM_DIM;
+		if (r == CA_ADD) {
+			sb_u32(&b, cs.count, 1);
+			sb_str(&b, TR(NAV_VALUE_POINTS, " points"));
+		}
+		return;
+	}
+	// a waypoint: its name, and the way from the one before
+	uint8_t k = (uint8_t)(i - ca_actions());
+	nav_wpt_t w;
+	bool before = k > 0 && cs_wpt((uint8_t)(k - 1u), &w);
+	int32_t lat = before ? w.lat : 0, lon = before ? w.lon : 0;
+	if (!cs_wpt(k, &w)) {
+		str_copy(it->label, sizeof it->label, "---");
+		it->flags |= UI_ITEM_DIM;
+		return;
+	}
+	str_copy(it->label, sizeof it->label, w.name);
+	if (before)
+		sb_dist(&b, nav_distance_m(lat, lon, w.lat, w.lon));
+}
+
+#if CONFIG_CHANNEL_EDIT
+static void course_renamed(void)
+{
+	if (name_buf[0] == '\0')
+		return;
+	str_copy(cs.name, sizeof cs.name, name_buf);
+	if (cs_save())
+		ui_toast(TR(NAV_TOAST_RENAMED, "Renamed"));
+}
+#endif
+
+static void ca_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (!cs_ok)
+		return;
+	if (i >= ca_actions()) {
+		ui_push(SCR_NAV_COURSE_PT, (uint16_t)(i - ca_actions()));
+		return;
+	}
+	switch (ca_row(i)) {
+	case CA_FOLLOW:
+	case CA_REVERSE:
+		follow(cs.number, cs.count, ca_row(i) == CA_REVERSE, cs.name);
+		break;
+	case CA_ADD:
+		if (cs.count >= NAV_COURSE_POINTS)
+			ui_toast(TR(NAV_TOAST_COURSE_FULL, "A course has 50 points at most"));
+		else
+			replace(SCR_NAV_PICK, 0);	// the picker in place of this page: it comes back here
+		break;
+#if CONFIG_CHANNEL_EDIT
+	case CA_RENAME:
+		str_copy(name_buf, sizeof name_buf, cs.name);
+		courses_reopen(cs.number);	// the name editor over the list: done, the list
+		ui_menus_name_text(name_buf, NAV_NAME_LEN, course_renamed);
+		break;
+#endif
+	default:
+		confirm_number = cs.number;
+		courses_reopen(cs.number);	// the question over the list: answered, the list
+		ui_push(SCR_NAV_CONFIRM, CONFIRM_COURSE);
+		break;
+	}
+}
+
+static bool ca_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+		courses_reopen(cs.number);
+		return true;
+	}
+	return false;
+}
+
+static const char *ca_title(void)
+{
+	return cs_ok ? cs.name : "";
+}
+
+static void ca_enter(void)
+{
+	// the copy stays when it was just made or changed here (the flash may not have it yet), else read now
+	if (!(cs_keep && cs_ok && cs.number == ui_frame()->arg)) {
+		cs_ok = ui_svc_nav_course_find(ui_frame()->arg, &cs);
+		if (cs_ok)
+			cs_map(true);
+	}
+	cs_keep = false;
+}
+
+const ui_scr_def_t ui_nav_course_screen = {
+	.name = "nav-course", .flags = SF_LIST | SF_NUMBERED, .prefix = TRN(NAV_TITLE_COURSE, "Course"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK, "OK choose  Back"),
+	.empty = TRN(NAV_WHY_NO_COURSE, "Course not found"),
+	.count = ca_count, .item = ca_item, .select = ca_select, .title = ca_title, .key = ca_key, .enter = ca_enter,
+};
+
+// --- One of the course's waypoints (arg: its place): move it, take it out, go to it ---
+
+enum { CP_UP, CP_DOWN, CP_REMOVE, CP_GOTO, CP_COUNT };
+
+static uint16_t cp_count(void)
+{
+	return cs_ok && ui_frame()->arg < cs.count ? CP_COUNT : 0;
+}
+
+static void cp_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[CP_COUNT] = {
+		TRN(NAV_ROW_MOVE_UP, "Move up"), TRN(NAV_ROW_MOVE_DOWN, "Move down"),
+		TRN(NAV_ROW_REMOVE, "Take out of the course"), TRN(NAV_ROW_GO_TO, "Go to"),
+	};
+	uint16_t k = ui_frame()->arg;
+	if (i >= CP_COUNT)
+		return;
+	str_copy(it->label, sizeof it->label, tr(names[i]));
+	item_num_set(it, (uint16_t)(i + 1u));
+	if ((i == CP_UP && k == 0) || (i == CP_DOWN && k + 1u >= cs.count))
+		it->flags |= UI_ITEM_DIM;
+	if (i == CP_REMOVE)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static void cp_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	uint8_t k = (uint8_t)ui_frame()->arg, to = k;
+	if (!cs_ok || k >= cs.count)
+		return;
+	if (i == CP_GOTO) {
+		nav_wpt_t w;
+		if (cs_wpt(k, &w))
+			go_to(w.number, w.name);
+		return;
+	}
+	if ((i == CP_UP && k == 0) || (i == CP_DOWN && k + 1u >= cs.count))
+		return;
+	if (i == CP_REMOVE) {
+		for (uint8_t j = k; j + 1u < cs.count; j++) {
+			cs.points[j] = cs.points[j + 1u];
+			cs_slot[j] = cs_slot[j + 1u];
+		}
+		cs.count--;
+		to = k < cs.count ? k : (uint8_t)(cs.count > 0 ? cs.count - 1u : 0u);
+	} else {
+		to = i == CP_UP ? (uint8_t)(k - 1u) : (uint8_t)(k + 1u);
+		uint16_t p = cs.points[k], s = cs_slot[k];
+		cs.points[k] = cs.points[to];
+		cs_slot[k] = cs_slot[to];
+		cs.points[to] = p;
+		cs_slot[to] = s;
+	}
+	(void)cs_save();
+	// back to the course, on the waypoint moved (or the one after the one taken out)
+	ui_pop();
+	ui_frame()->focus = cs.count > 0 ? (uint16_t)(ca_actions() + to) : (uint16_t)CA_ADD;
+	ui_dirty();
+}
+
+// Its name, in the waypoint page's copy (that page and this one are never open together: wa_read reads its own again)
+static const char *cp_title(void)
+{
+	return cs_wpt((uint8_t)ui_frame()->arg, &wa) ? wa.name : "";
+}
+
+const ui_scr_def_t ui_nav_course_pt_screen = {
+	.name = "nav-course-pt", .flags = SF_LIST | SF_NUMBERED, .prefix = TRN(NAV_TITLE_WAYPOINT, "Waypoint"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK, "OK choose  Back"),
+	.count = cp_count, .item = cp_item, .select = cp_select, .title = cp_title,
+};
+
+// --- Settings: north, the map's way up, Auto zoom, the time zone (sunrise and sunset on the clock) ---
+
+enum { ST_NORTH, ST_VARIATION, ST_MAP, ST_AUTO_ZOOM, ST_ZONE, ST_COUNT };
+static int8_t st_edit = -1;	// the row Up / Down change now (-1: none)
+
+static uint16_t st_count(void)
+{
+	return ST_COUNT;
+}
+
+static void st_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[ST_COUNT] = {
+		TRN(NAV_ROW_NORTH, "North"), TRN(NAV_ROW_VARIATION, "Magnetic variation"),
+		TRN(NAV_ROW_MAP_UP, "Map up"), TRN(NAV_ROW_AUTO_ZOOM, "Auto zoom"), TRN(NAV_ROW_TIME_ZONE, "Time zone"),
+	};
+	if (i >= ST_COUNT)
+		return;
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	str_copy(it->label, sizeof it->label, tr(names[i]));
+	item_num_set(it, (uint16_t)(i + 1u));
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	switch (i) {
+	case ST_NORTH:
+		sb_str(&b, v.set.magnetic ? TR(NAV_VALUE_MAGNETIC, "Magnetic") : TR(NAV_VALUE_TRUE, "True"));
+		break;
+	case ST_VARIATION: {
+		int var = v.set.variation;
+		sb_u32(&b, (uint32_t)(var < 0 ? -var : var), 1);
+		sb_chr(&b, '\xb0');
+		if (var != 0) {
+			sb_chr(&b, ' ');
+			sb_chr(&b, var < 0 ? 'W' : 'E');
+		}
+		if (!v.set.magnetic)
+			it->flags |= UI_ITEM_DIM;
+		break;
+	}
+	case ST_MAP:
+		sb_str(&b, v.set.track_up ? TR(NAV_VALUE_TRACK_UP, "Track up") : TR(NAV_VALUE_NORTH_UP, "North up"));
+		break;
+	case ST_AUTO_ZOOM:
+		sb_str(&b, v.zoom == NAV_ZOOM_AUTO ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		break;
+	default:
+		if (v.set.utc_q == NAV_UTC_NONE) {
+			sb_str(&b, TR(VALUE_NOT_SET, "Not set"));
+		} else {
+			int q = v.set.utc_q;
+			sb_str(&b, "UTC");
+			sb_chr(&b, q < 0 ? '-' : '+');
+			q = q < 0 ? -q : q;
+			sb_u32(&b, (uint32_t)q / 4u, 1);
+			sb_chr(&b, ':');
+			sb_u32(&b, (uint32_t)q % 4u * 15u, 2);
+		}
+		break;
+	}
+	if (st_edit == (int8_t)i)
+		it->flags = (uint8_t)((it->flags & ~UI_ITEM_DIM) | UI_ITEM_EDIT);
+}
+
+static void st_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	nav_settings_t s = v.set;
+	if (st_edit >= 0) {
+		st_edit = -1;	// OK ends a change
+		ui_dirty();
+		return;
+	}
+	switch (i) {
+	case ST_NORTH:
+		s.magnetic = !s.magnetic;
+		break;
+	case ST_VARIATION:
+		if (!s.magnetic) {
+			ui_toast(TR(NAV_TOAST_TRUE_NORTH, "North is true north: no variation"));
+			return;
+		}
+		st_edit = ST_VARIATION;
+		break;
+	case ST_MAP:
+		s.track_up = !s.track_up;
+		break;
+	case ST_AUTO_ZOOM:
+		ui_svc_nav_set_zoom(v.zoom == NAV_ZOOM_AUTO ? zoom_shown : NAV_ZOOM_AUTO);
+		ui_dirty();
+		return;
+	default:
+		// not set yet: the whole hours the longitude gives, to start the change from
+		if (s.utc_q == NAV_UTC_NONE) {
+			int32_t lon = v.pos.time != 0 ? v.pos.lon : 0;
+			s.utc_q = (int8_t)((lon >= 0 ? lon + 75000000 : lon - 75000000) / 150000000 * 4);
+		}
+		st_edit = ST_ZONE;
+		break;
+	}
+	ui_svc_nav_set_settings(&s);
+	ui_dirty();
+}
+
+static bool st_key(const input_event_t *ev)
+{
+	if (st_edit < 0)
+		return false;
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+		st_edit = -1;	// the change stays: it is made as it goes
+		ui_dirty();
+		return true;
+	}
+	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT;
+	int d;
+	if (ev->action == ACT_ENC_STEP)
+		d = ev->value > 0 ? 1 : ev->value < 0 ? -1 : 0;
+	else if (press && (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_RIGHT))
+		d = 1;
+	else if (press && (ev->action == ACT_NAV_DOWN || ev->action == ACT_NAV_LEFT))
+		d = -1;
+	else
+		return false;	// OK: st_select ends the change
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	nav_settings_t s = v.set;
+	if (st_edit == ST_VARIATION) {
+		int n = s.variation + d;
+		if (n >= -90 && n <= 90)
+			s.variation = (int8_t)n;
+	} else {
+		// UTC-12:00 .. UTC+14:00 a quarter of an hour a step; below the first, not set
+		int n = (s.utc_q == NAV_UTC_NONE ? -49 : s.utc_q) + d;
+		s.utc_q = n < -48 ? NAV_UTC_NONE : (int8_t)(n > 56 ? 56 : n);
+	}
+	ui_svc_nav_set_settings(&s);
+	ui_dirty();
+	return true;
+}
+
+static const char *st_hint(void)
+{
+	return st_edit >= 0 ? TR(NAV_HINT_CHANGE, "Up Dn change  OK done") : TR(HINT_OK_CHANGE_BACK, "OK change  Back");
+}
+
+static void st_enter(void)
+{
+	st_edit = -1;
+}
+
+const ui_scr_def_t ui_nav_settings_screen = {
+	.name = "nav-settings", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN, .prefix = TRN(TITLE_SETTINGS, "Settings"),
+	.hint_fn = st_hint,
+	.count = st_count, .item = st_item, .select = st_select, .key = st_key, .enter = st_enter,
+};
+
+// --- Yes / no for what can't be undone (P7: No first). It stands in place of the menu or a waypoint's page (over the
+// list of courses for a course), so an answer goes back to the pages or the list ---
 
 static uint16_t confirm_count(void) { return 2; }
 
@@ -1388,7 +2588,8 @@ static void confirm_item(uint16_t i, ui_item_t *it)
 	if (i == 0) {
 		str_copy(it->label, sizeof it->label, TR(NAV_ROW_NO_KEEP, "No, keep it"));
 	} else {
-		str_copy(it->label, sizeof it->label, tr(yes[kind <= CONFIRM_DELETE ? kind : CONFIRM_CLEAR]));
+		kind = kind == CONFIRM_COURSE ? CONFIRM_DELETE : kind <= CONFIRM_DELETE ? kind : CONFIRM_CLEAR;
+		str_copy(it->label, sizeof it->label, tr(yes[kind]));
 		it->flags |= UI_ITEM_WARN;
 	}
 }
@@ -1409,6 +2610,10 @@ static void confirm_select(uint16_t i, bool hold)
 		ui_svc_nav_trip_reset();
 		ui_toast(TR(NAV_TOAST_TRIP_RESET, "Trip reset"));
 		break;
+	case CONFIRM_COURSE:
+		if (ui_svc_nav_course_delete(confirm_number))
+			ui_toast(TR(NAV_TOAST_COURSE_DELETED, "Course deleted"));
+		break;
 	default:
 		if (ui_svc_nav_wpt_delete(confirm_number))
 			ui_toast(TR(NAV_TOAST_DELETED, "Waypoint deleted"));
@@ -1419,15 +2624,21 @@ static void confirm_select(uint16_t i, bool hold)
 static const char *confirm_body(void)
 {
 	static char t[80];
+	sbuf_t b;
+	sb_init(&b, t, sizeof t);
 	switch (ui_frame()->arg) {
 	case CONFIRM_CLEAR:
 		return TR(NAV_ASK_CLEAR_TRACK, "Clear the track log? The waypoints stay.");
 	case CONFIRM_TRIP:
 		return TR(NAV_ASK_RESET_TRIP, "Reset the trip computer to zero?");
+	case CONFIRM_COURSE:
+		// the course open (Delete is on its page)
+		sb_str(&b, TR(NAV_ASK_DELETE_COURSE, "Delete course "));
+		sb_str(&b, cs_ok && cs.number == confirm_number ? cs.name : "");
+		sb_str(&b, TR(NAV_ASK_DELETE_COURSE_END, "? Its waypoints stay."));
+		return t;
 	default: {
 		nav_wpt_t w;
-		sbuf_t b;
-		sb_init(&b, t, sizeof t);
 		sb_str(&b, TR(NAV_ASK_DELETE, "Delete waypoint "));
 		if (ui_svc_nav_wpt_find(confirm_number, &w))
 			sb_str(&b, w.name);

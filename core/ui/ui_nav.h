@@ -51,9 +51,12 @@ typedef enum {
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
 #if CONFIG_NAVIGATE
-	// Navigation (ui_navigate.c, docs/spec/navigate.md 6): the map, pointer and trip pages; their menu; the
-	// waypoints nearest first; one waypoint's actions (arg = its number); a yes / no for what can't be undone (arg)
-	SCR_NAV, SCR_NAV_MENU, SCR_NAV_WPTS, SCR_NAV_WPT, SCR_NAV_CONFIRM,
+	// Navigation (ui_navigate.c, docs/spec/navigate.md 6): the map, pointer, trip and elevation pages; their menu;
+	// the waypoints nearest first; one waypoint's actions (arg = its number); the waypoints to add one to a course;
+	// the courses; one course (arg = its number); one of its waypoints (arg = its place); the settings; a yes / no
+	// for what can't be undone (arg), last: the screens from SCR_NAV to it are navigation's
+	SCR_NAV, SCR_NAV_MENU, SCR_NAV_WPTS, SCR_NAV_WPT, SCR_NAV_PICK, SCR_NAV_COURSES, SCR_NAV_COURSE, SCR_NAV_COURSE_PT,
+	SCR_NAV_SETTINGS, SCR_NAV_CONFIRM,
 #endif
 	SCR_COUNT
 } ui_scr_t;

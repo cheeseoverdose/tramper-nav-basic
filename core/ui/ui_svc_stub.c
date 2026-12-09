@@ -114,6 +114,7 @@ WEAK void ui_svc_nav_view(nav_view_t *out)
 {
 	memset(out, 0, sizeof *out);
 	out->zoom = NAV_ZOOM_DEFAULT;
+	out->set.utc_q = NAV_UTC_NONE;
 }
 WEAK uint16_t ui_svc_nav_mark(const char *name) { (void)name; return 0; }
 WEAK bool ui_svc_nav_wpt_delete(uint16_t number) { (void)number; return false; }
@@ -136,6 +137,32 @@ WEAK uint32_t ui_svc_nav_track_each(uint32_t max, bool (*fn)(const nav_point_t *
 	return 0;
 }
 WEAK bool ui_svc_nav_track_oldest(nav_point_t *out) { (void)out; return false; }
+WEAK uint16_t ui_svc_nav_mark_at(int32_t lat, int32_t lon, const char *name)
+{
+	(void)lat;
+	(void)lon;
+	(void)name;
+	return 0;
+}
+WEAK void ui_svc_nav_set_settings(const nav_settings_t *s) { (void)s; }
+WEAK bool ui_svc_nav_goto_course(uint16_t number, bool reverse) { (void)number; (void)reverse; return false; }
+WEAK bool ui_svc_nav_tracback(void) { return false; }
+WEAK uint16_t ui_svc_nav_course_save(const nav_course_t *c) { (void)c; return 0; }
+WEAK bool ui_svc_nav_course_delete(uint16_t number) { (void)number; return false; }
+WEAK bool ui_svc_nav_course_find(uint16_t number, nav_course_t *out) { (void)number; (void)out; return false; }
+WEAK bool ui_svc_nav_course_brief(uint16_t slot, nav_course_brief_t *out) { (void)slot; (void)out; return false; }
+WEAK uint8_t ui_svc_nav_course_each(bool (*fn)(const nav_course_brief_t *c, void *ctx), void *ctx)
+{
+	(void)fn;
+	(void)ctx;
+	return 0;
+}
+WEAK uint8_t ui_svc_nav_route_each(bool (*fn)(int32_t lat, int32_t lon, int16_t alt, void *ctx), void *ctx)
+{
+	(void)fn;
+	(void)ctx;
+	return 0;
+}
 #endif
 #if CONFIG_SATELLITE_TLE
 WEAK uint8_t ui_svc_satellite_count(void) { return 0; }

@@ -63,7 +63,8 @@ extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
 #endif
 extern const ui_scr_def_t ui_gps_screen;	// ui_gps.c
 #if CONFIG_NAVIGATE
-extern const ui_scr_def_t ui_nav_screen, ui_nav_menu_screen, ui_nav_wpts_screen, ui_nav_wpt_screen,
+extern const ui_scr_def_t ui_nav_screen, ui_nav_menu_screen, ui_nav_wpts_screen, ui_nav_wpt_screen, ui_nav_pick_screen,
+	ui_nav_courses_screen, ui_nav_course_screen, ui_nav_course_pt_screen, ui_nav_settings_screen,
 	ui_nav_confirm_screen;	// ui_navigate.c
 #endif
 #if CONFIG_SATELLITE_TLE
@@ -8343,7 +8344,10 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_NAVIGATE
 	[SCR_NAV] = &ui_nav_screen, [SCR_NAV_MENU] = &ui_nav_menu_screen, [SCR_NAV_WPTS] = &ui_nav_wpts_screen,
-	[SCR_NAV_WPT] = &ui_nav_wpt_screen, [SCR_NAV_CONFIRM] = &ui_nav_confirm_screen,
+	[SCR_NAV_WPT] = &ui_nav_wpt_screen, [SCR_NAV_PICK] = &ui_nav_pick_screen,
+	[SCR_NAV_COURSES] = &ui_nav_courses_screen, [SCR_NAV_COURSE] = &ui_nav_course_screen,
+	[SCR_NAV_COURSE_PT] = &ui_nav_course_pt_screen, [SCR_NAV_SETTINGS] = &ui_nav_settings_screen,
+	[SCR_NAV_CONFIRM] = &ui_nav_confirm_screen,
 #endif
 #if CONFIG_SATELLITE_TLE
 	[SCR_SATELLITE_PASSES] = &ui_satellite_passes_screen,

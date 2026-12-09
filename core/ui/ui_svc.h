@@ -262,6 +262,16 @@ bool ui_svc_nav_wpt_at(uint16_t slot, nav_wpt_t *out);
 uint16_t ui_svc_nav_wpt_each(bool (*fn)(const nav_wpt_t *w, void *ctx), void *ctx);
 uint32_t ui_svc_nav_track_each(uint32_t max, bool (*fn)(const nav_point_t *p, void *ctx), void *ctx);
 bool ui_svc_nav_track_oldest(nav_point_t *out);
+uint16_t ui_svc_nav_mark_at(int32_t lat, int32_t lon, const char *name);
+void ui_svc_nav_set_settings(const nav_settings_t *s);
+bool ui_svc_nav_goto_course(uint16_t number, bool reverse);
+bool ui_svc_nav_tracback(void);
+uint16_t ui_svc_nav_course_save(const nav_course_t *c);
+bool ui_svc_nav_course_delete(uint16_t number);
+bool ui_svc_nav_course_find(uint16_t number, nav_course_t *out);
+bool ui_svc_nav_course_brief(uint16_t slot, nav_course_brief_t *out);
+uint8_t ui_svc_nav_course_each(bool (*fn)(const nav_course_brief_t *c, void *ctx), void *ctx);
+uint8_t ui_svc_nav_route_each(bool (*fn)(int32_t lat, int32_t lon, int16_t alt, void *ctx), void *ctx);
 #endif
 #if CONFIG_SATELLITE_TLE
 uint8_t ui_svc_satellite_count(void);

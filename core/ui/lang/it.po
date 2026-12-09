@@ -97,7 +97,7 @@ msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "No"
 
-#: core/ui/fmt.c
+#: core/ui/fmt.c core/ui/ui_navigate.c
 msgctxt "PART_AGO"
 msgid " ago"
 msgstr " fa"
@@ -802,7 +802,7 @@ msgctxt "APRS_VALUE_BOTH"
 msgid "Both"
 msgstr "Entrambi"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_navigate.c
 msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "Auto"
@@ -1082,7 +1082,7 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "Pacchetti"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_navigate.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK scegli  Indietro"
@@ -1342,7 +1342,7 @@ msgctxt "TITLE_TOOLS"
 msgid "Tools"
 msgstr "Strumenti"
 
-#: core/ui/ui_find.c core/ui/ui_menus.c
+#: core/ui/ui_find.c core/ui/ui_menus.c core/ui/ui_navigate.c
 msgctxt "TITLE_SETTINGS"
 msgid "Settings"
 msgstr "Impostazioni"
@@ -3052,7 +3052,7 @@ msgctxt "MYID_LABEL_DMR_ID"
 msgid "DMR ID"
 msgstr "ID DMR"
 
-#: core/ui/ui_menus.c core/ui/ui_position.c
+#: core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_position.c
 msgctxt "VALUE_NOT_SET"
 msgid "Not set"
 msgstr "Non impostato"
@@ -4492,7 +4492,7 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
 msgid "Settings are saved as you change them"
 msgstr "Le impostazioni si salvano al cambio"
 
-#: core/ui/ui_menus.c core/ui/ui_position.c
+#: core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_position.c
 msgctxt "HINT_OK_CHANGE_BACK"
 msgid "OK change  Back"
 msgstr "OK cambia  Indietro"
@@ -4648,6 +4648,21 @@ msgid "Trip"
 msgstr "Viaggio"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_ELEVATION"
+msgid "Elevation"
+msgstr "Quota"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_NO_TARGET"
+msgid "No target"
+msgstr "Nessuna meta"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_NAME_TRACBACK"
+msgid "TracBack"
+msgstr "TracBack"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_WHY_NO_FIX"
 msgid "No GPS fix yet"
 msgstr "Ancora nessuna posizione GPS"
@@ -4656,6 +4671,11 @@ msgstr "Ancora nessuna posizione GPS"
 msgctxt "NAV_WHY_FULL"
 msgid "Waypoints full"
 msgstr "Memoria punti piena"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_COURSES_FULL"
+msgid "Courses full"
+msgstr "Memoria percorsi piena"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_WHY_BUSY"
@@ -4683,6 +4703,26 @@ msgid "Marked "
 msgstr "Segnato "
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_NEXT"
+msgid "Next: "
+msgstr "Prossimo: "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_COURSE_END"
+msgid "End of the course"
+msgstr "Fine del percorso"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_TRACBACK_END"
+msgid "Back at the start"
+msgstr "Di nuovo alla partenza"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_CROSSHAIR"
+msgid "Crosshair "
+msgstr "Cursore "
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_BODY_TRACK"
 msgid "Track "
 msgstr "Traccia "
@@ -4703,16 +4743,6 @@ msgid "Nothing to show yet"
 msgstr "Ancora niente da mostrare"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_LABEL_TIME_TO_GO"
-msgid "Time to go"
-msgstr "Tempo residuo"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_LABEL_HEADING"
-msgid "Heading"
-msgstr "Rotta"
-
-#: core/ui/ui_navigate.c
 msgctxt "NAV_LABEL_DISTANCE"
 msgid "Distance"
 msgstr "Distanza"
@@ -4726,6 +4756,26 @@ msgstr "Rilevamento"
 msgctxt "NAV_LABEL_SPEED"
 msgid "Speed"
 msgstr "Velocità"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_HEADING"
+msgid "Heading"
+msgstr "Rotta"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_TIME_TO_GO"
+msgid "Time to go"
+msgstr "Tempo residuo"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_TO_END"
+msgid "To the end"
+msgstr "Alla fine"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_TIME_TO_END"
+msgid "Time to end"
+msgstr "Tempo alla fine"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_WHY_NO_FIX_SHORT"
@@ -4743,19 +4793,14 @@ msgid "Walk for the arrow"
 msgstr "Cammina per la freccia"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_BODY_NO_TARGET"
-msgid "No target"
-msgstr "Nessuna meta"
+msgctxt "NAV_PART_IN"
+msgid "in "
+msgstr "tra "
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_LABEL_TRIP_ODO"
 msgid "Trip odometer"
 msgstr "Odometro"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_LABEL_MAX_SPEED"
-msgid "Max speed"
-msgstr "Velocità max"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_LABEL_MOVING_TIME"
@@ -4778,9 +4823,44 @@ msgid "Overall avg"
 msgstr "Media totale"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_MAX_SPEED"
+msgid "Max speed"
+msgstr "Velocità max"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_DAYLIGHT_LEFT"
+msgid "Daylight left"
+msgstr "Luce residua"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_SUNRISE"
+msgid "Sunrise"
+msgstr "Alba"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_SUNSET"
+msgid "Sunset"
+msgstr "Tramonto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_ALL_DAY"
+msgid "All day"
+msgstr "Tutto il giorno"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_LABEL_ELEVATION"
 msgid "Elevation"
 msgstr "Quota"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_ASCENT"
+msgid "Ascent"
+msgstr "Salita"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_DESCENT"
+msgid "Descent"
+msgstr "Discesa"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_LABEL_MAX_ELEVATION"
@@ -4788,9 +4868,24 @@ msgid "Max elevation"
 msgstr "Quota max"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_EMPTY_PROFILE"
+msgid "No heights yet"
+msgstr "Ancora nessuna quota"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_TRACK_PROFILE"
+msgid "Track"
+msgstr "Traccia"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_TITLE_PREFIX"
 msgid "Nav"
 msgstr "Nav"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_PAN"
+msgid "2468 move  OK go to  5 done"
+msgstr "2468 sposta  OK vai  5 fine"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_HINT_MAP"
@@ -4803,14 +4898,34 @@ msgid "< > page  OK mark  # menu"
 msgstr "< > pagina  OK segna  # menu"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_NAME_MAP_POINT"
+msgid "Map point"
+msgstr "Pt mappa"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_GOING_POINT"
+msgid "Going to the map point"
+msgstr "Verso il punto della mappa"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_WAYPOINTS"
 msgid "Waypoints"
 msgstr "Punti"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_COURSES"
+msgid "Courses"
+msgstr "Percorsi"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_MARK"
 msgid "Mark waypoint"
 msgstr "Segna punto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_TRACBACK"
+msgid "TracBack"
+msgstr "TracBack"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_BACK_TO_START"
@@ -4846,6 +4961,11 @@ msgstr "Satelliti"
 msgctxt "NAV_TOAST_NO_TRACK"
 msgid "No track yet"
 msgstr "Ancora nessuna traccia"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_TRACBACK"
+msgid "Back along the track"
+msgstr "Ritorno lungo la traccia"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_NAME_START"
@@ -4888,6 +5008,26 @@ msgid "No waypoints yet. OK on the map marks one."
 msgstr "Ancora nessun punto. OK sulla mappa ne segna uno."
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_COURSE_FULL"
+msgid "A course has 50 points at most"
+msgstr "Un percorso ha al massimo 50 punti"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_ADDED"
+msgid "Added "
+msgstr "Aggiunto "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_ADD_POINT"
+msgid "Add waypoint"
+msgstr "Aggiungi punto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_PICK"
+msgid "OK add  Back"
+msgstr "OK aggiungi  Indietro"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_GO_TO"
 msgid "Go to"
 msgstr "Vai a"
@@ -4923,6 +5063,121 @@ msgid "Waypoint"
 msgstr "Punto"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_NEW_COURSE"
+msgid "New course"
+msgstr "Nuovo percorso"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_COURSE_EMPTY"
+msgid "No waypoints in it yet"
+msgstr "Ancora nessun punto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_FOLLOWING"
+msgid "Following "
+msgstr "Seguo "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_NAME_COURSE"
+msgid "Course "
+msgstr "Perc. "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_COURSES"
+msgid "OK follow  # more  Back"
+msgstr "OK segui  # altro  Indietro"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_FOLLOW"
+msgid "Follow"
+msgstr "Segui"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_FOLLOW_REVERSE"
+msgid "Follow in reverse"
+msgstr "Segui al contrario"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_COURSE"
+msgid "Course"
+msgstr "Percorso"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NO_COURSE"
+msgid "Course not found"
+msgstr "Percorso non trovato"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_MOVE_UP"
+msgid "Move up"
+msgstr "Sposta su"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_MOVE_DOWN"
+msgid "Move down"
+msgstr "Sposta giù"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_REMOVE"
+msgid "Take out of the course"
+msgstr "Togli dal percorso"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_NORTH"
+msgid "North"
+msgstr "Nord"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_VARIATION"
+msgid "Magnetic variation"
+msgstr "Declinazione magnetica"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_MAP_UP"
+msgid "Map up"
+msgstr "Orientamento"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_AUTO_ZOOM"
+msgid "Auto zoom"
+msgstr "Zoom auto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_TIME_ZONE"
+msgid "Time zone"
+msgstr "Fuso orario"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_MAGNETIC"
+msgid "Magnetic"
+msgstr "Magnetico"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_TRUE"
+msgid "True"
+msgstr "Vero"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_TRACK_UP"
+msgid "Track up"
+msgstr "Rotta in alto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_NORTH_UP"
+msgid "North up"
+msgstr "Nord in alto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_TRUE_NORTH"
+msgid "North is true north: no variation"
+msgstr "Nord vero: nessuna declinazione"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_CHANGE"
+msgid "Up Dn change  OK done"
+msgstr "Su Giù cambia  OK fine"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_YES_CLEAR"
 msgid "Yes, clear"
 msgstr "Sì, cancella"
@@ -4953,6 +5208,11 @@ msgid "Trip reset"
 msgstr "Viaggio azzerato"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_COURSE_DELETED"
+msgid "Course deleted"
+msgstr "Percorso eliminato"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_DELETED"
 msgid "Waypoint deleted"
 msgstr "Punto eliminato"
@@ -4966,6 +5226,16 @@ msgstr "Cancellare la traccia? I punti restano."
 msgctxt "NAV_ASK_RESET_TRIP"
 msgid "Reset the trip computer to zero?"
 msgstr "Azzerare il viaggio?"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE_COURSE"
+msgid "Delete course "
+msgstr "Eliminare il percorso "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE_COURSE_END"
+msgid "? Its waypoints stay."
+msgstr "? I suoi punti restano."
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_ASK_DELETE"

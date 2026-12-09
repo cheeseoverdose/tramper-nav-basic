@@ -29,4 +29,20 @@ uint32_t ui_svc_nav_track_each(uint32_t max, bool (*fn)(const nav_point_t *p, vo
 	return navigate_track_each(max, fn, ctx);
 }
 bool ui_svc_nav_track_oldest(nav_point_t *out) { return navigate_track_oldest(out); }
+uint16_t ui_svc_nav_mark_at(int32_t lat, int32_t lon, const char *name) { return navigate_mark_at(lat, lon, name); }
+void ui_svc_nav_set_settings(const nav_settings_t *s) { navigate_set_settings(s); }
+bool ui_svc_nav_goto_course(uint16_t number, bool reverse) { return navigate_goto_course(number, reverse); }
+bool ui_svc_nav_tracback(void) { return navigate_tracback(); }
+uint16_t ui_svc_nav_course_save(const nav_course_t *c) { return navigate_course_save(c); }
+bool ui_svc_nav_course_delete(uint16_t number) { return navigate_course_delete(number); }
+bool ui_svc_nav_course_find(uint16_t number, nav_course_t *out) { return navigate_course_find(number, out); }
+bool ui_svc_nav_course_brief(uint16_t slot, nav_course_brief_t *out) { return navigate_course_brief_at(slot, out); }
+uint8_t ui_svc_nav_course_each(bool (*fn)(const nav_course_brief_t *c, void *ctx), void *ctx)
+{
+	return navigate_course_each(fn, ctx);
+}
+uint8_t ui_svc_nav_route_each(bool (*fn)(int32_t lat, int32_t lon, int16_t alt, void *ctx), void *ctx)
+{
+	return navigate_route_each(fn, ctx);
+}
 #endif
