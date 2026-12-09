@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The Tramper Nav Basic Authors
+#
+# The navigation map's built-in basemap (docs/spec/navigate.md 7), built from its public sources: Natural Earth (public
+# domain), LINZ's national 8 m DEM and the New Zealand Gazetteer (Toitu Te Whenua LINZ, CC BY 4.0) and DOC Huts
+# (Department of Conservation, CC BY 4.0). tools/fetch_basemap_data.py fetches them, tools/gen_basemap.py builds the
+# blob at three grid cells and keeps the one asked for (Actions > Map data > Run workflow; 1250 m on a push). The blob
+# is the artifact basemap and, base64 between BASEMAP-BEGIN and BASEMAP-END, in the log: turn it into the source the
+# firmware builds with
+#
+#   gen_basemap.py --c-from basemap.bin --c core/navigate/basemap_data.c
+#
+# Runs when the tools or this file change, and on demand.
+name: Map data
+
+on:
+  push:
+    paths:
+      - tools/fetch_basemap_data.py
+      - tools/gen_basemap.py
+      - .github/workflows/map-data.yml
+  workflow_dispatch:
+    inputs:
+      cell_m:
+        description: The height grid's cell in meters
+        default: '1250'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: map-data-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  basemap:
+    name: North Island basemap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: rasterio, shapely, numpy
+        run: python3 -m pip install --quiet rasterio shapely numpy
+
+      - name: Fetch the sources
+        run: python3 tools/fetch_basemap_data.py mapdata
+
+      - name: Build the blob at 1000, 1250 and 1500 m cells
+        run: |
+          args="--ne mapdata/ne --dem mapdata/dem.tif"
+          [ -s mapdata/peaks.csv ] && args="$args --gaz mapdata/peaks.csv"
+          [ -s mapdata/towns.csv ] && args="$args --gaz mapdata/towns.csv"
+          [ -s mapdata/huts.geojson ] && args="$args --huts mapdata/huts.geojson"
+          for c in 1000 1250 1500; do
+            echo "::group::$c m"
+            python3 tools/gen_basemap.py $args --cell-m "$c" --bin "basemap-$c.bin"
+            echo "::endgroup::"
+          done
+          cell="${{ github.event.inputs.cell_m }}"
+          cell="${cell:-1250}"
+          python3 tools/gen_basemap.py $args --cell-m "$cell" --bin basemap.bin --list
+          echo "cell $cell m: $(stat -c %s basemap.bin) bytes, sha256 $(sha256sum basemap.bin | cut -d' ' -f1)"
+
+      - name: The blob, base64
+        run: |
+          echo BASEMAP-BEGIN
+          base64 -w 76 basemap.bin
+          echo BASEMAP-END
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: basemap
+          path: |
+            basemap*.bin
+            mapdata/peaks.csv
+            mapdata/towns.csv
+            mapdata/huts.geojson
+          if-no-files-found: error

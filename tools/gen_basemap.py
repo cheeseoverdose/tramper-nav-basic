@@ -1,0 +1,535 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The Tramper Nav Basic Authors
+"""Builds the navigation map's built-in basemap (docs/spec/navigate.md 7): a small overview map of one region
+(the North Island of New Zealand) that the firmware carries in its program flash.
+
+Layers, each from public data:
+
+  coast, lakes, rivers, roads, towns    Natural Earth 10 m (public domain): ne_10m_land, ne_10m_lakes,
+                                        ne_10m_rivers_lake_centerlines, ne_10m_roads, ne_10m_populated_places_simple
+  height bands                          a digital elevation model (LINZ's national DEM, CC BY 4.0) as a GeoTIFF in
+                                        degrees (EPSG:4326)
+  peaks, more towns                     the New Zealand Gazetteer (LINZ, CC BY 4.0) as CSV: name, feat_type,
+                                        crd_latitude, crd_longitude and, if there, height (else the DEM's)
+  huts                                  DOC Huts (Department of Conservation, CC BY 4.0) as GeoJSON
+
+tools/fetch_basemap_data.py fetches them all (the Map data workflow, .github/workflows/map-data.yml, runs both).
+
+Every layer but the coast is optional. The output is the blob (--bin) and the C source the firmware builds from it
+(--c, core/navigate/basemap_data.c); --c-from turns a blob made elsewhere (the Map data workflow) into the C source.
+
+  gen_basemap.py --ne DIR [--dem DEM.tif] [--gaz peaks.csv --gaz towns.csv] [--huts huts.geojson] --bin out.bin [--c out.c]
+  gen_basemap.py --c-from out.bin --c core/navigate/basemap_data.c
+"""
+import argparse
+import csv
+import json
+import math
+import os
+import struct
+import sys
+import unicodedata
+
+MAGIC = 0x4D424E54	# "TNBM"
+VERSION = 1
+HEADER = 64
+UNIT_E7 = 2000		# a coordinate step: 0.0002 degree (22 m north-south, 17 m east-west at 38 S)
+
+# The region: the North Island and its islands. A box, less the corner of it that holds the top of the South Island
+# (Nelson, Marlborough, D'Urville and Arapawa islands) across Cook Strait
+REGION_BOX = (172.55, -41.70, 178.70, -34.35)	# west, south, east, north
+SOUTH_CORNER = [(172.0, -40.25), (174.47, -40.60), (174.47, -42.0), (172.0, -42.0)]
+
+# Kinds of line and point (docs/spec/navigate.md 7.2): their numbers are the format's
+L_COAST, L_LAKE, L_RIVER, L_ROAD_MAJOR, L_ROAD = 0, 1, 2, 3, 4
+P_TOWN, P_PEAK, P_HUT = 0, 1, 2
+# Classes: the closest zoom a feature needs. 0 always; 1 at 20 km and closer (the scale bar); 2 at 5 km; 3 at 1 km
+BAND_EDGES = [300, 700, 1200]	# meters: bands 1 (below 300) to 4 (1200 and up); 0 sea
+CHUNK = 64			# vertices a chunk at most
+
+
+def die(msg):
+	print('gen_basemap: ' + msg, file=sys.stderr)
+	sys.exit(1)
+
+
+def ascii_name(s, maxlen=20):
+	"""The radio's fonts are Latin-1: macrons and the like go, the letters stay (Taupō -> Taupo)"""
+	s = unicodedata.normalize('NFKD', s)
+	s = ''.join(c for c in s if not unicodedata.combining(c))
+	s = s.encode('ascii', 'ignore').decode('ascii').strip()
+	s = ' '.join(s.split())
+	return s[:maxlen]
+
+
+def region():
+	from shapely.geometry import box, Polygon
+	return box(*REGION_BOX).difference(Polygon(SOUTH_CORNER))
+
+
+def load_geojson(path):
+	from shapely.geometry import shape
+	with open(path, encoding='utf-8') as f:
+		data = json.load(f)
+	out = []
+	for feat in data.get('features', []):
+		if feat.get('geometry') is None:
+			continue
+		out.append((feat.get('properties') or {}, shape(feat['geometry'])))
+	return out
+
+
+def lines_of(geom):
+	"""Every line of a geometry: a polygon's rings, a line's parts"""
+	t = geom.geom_type
+	if t == 'Polygon':
+		return [list(geom.exterior.coords)] + [list(r.coords) for r in geom.interiors]
+	if t == 'LineString' or t == 'LinearRing':
+		return [list(geom.coords)]
+	if t in ('MultiPolygon', 'MultiLineString', 'GeometryCollection'):
+		out = []
+		for g in geom.geoms:
+			out += lines_of(g)
+		return out
+	return []
+
+
+class Map:
+	def __init__(self, origin_lat, origin_lon):
+		self.olat = origin_lat	# degrees
+		self.olon = origin_lon
+		self.lines = []		# (kind, cls, [(lat, lon) steps])
+		self.points = []	# (kind, cls, lat, lon, height, name)
+		self.grid = None	# (cols, rows, cell_lat, cell_lon, [[band]])
+
+	def steps(self, lon, lat):
+		return (int(round((lat - self.olat) * 1e7 / UNIT_E7)), int(round((lon - self.olon) * 1e7 / UNIT_E7)))
+
+	def add_line(self, kind, cls, coords):
+		pts = []
+		for lon, lat in coords:
+			p = self.steps(lon, lat)
+			if not pts or p != pts[-1]:
+				pts.append(p)
+		if len(pts) >= 2:
+			self.lines.append((kind, cls, pts))
+
+	def add_point(self, kind, cls, lon, lat, name, height=None):
+		la, lo = self.steps(lon, lat)
+		self.points.append((kind, cls, la, lo, height, ascii_name(name)))
+
+
+def zigzag(v):
+	return (v << 1) ^ (v >> 31) if v >= 0 else ((-v) << 1) - 1
+
+
+def varint(v):
+	out = bytearray()
+	while True:
+		b = v & 0x7F
+		v >>= 7
+		if v:
+			out.append(b | 0x80)
+		else:
+			out.append(b)
+			return bytes(out)
+
+
+def encode_lines(m):
+	out = bytearray()
+	n = 0
+	for kind, cls, pts in sorted(m.lines, key=lambda l: (l[1], l[0], l[2][0])):
+		i = 0
+		while i < len(pts) - 1:
+			part = pts[i:i + CHUNK]
+			i += CHUNK - 1
+			deltas = bytearray()
+			for a, b in zip(part, part[1:]):
+				deltas += varint(zigzag(b[0] - a[0])) + varint(zigzag(b[1] - a[1]))
+			lats = [p[0] for p in part]
+			lons = [p[1] for p in part]
+			for v in lats + lons:
+				if not 0 <= v <= 0xFFFF:
+					die('a line runs off the coordinate range')
+			out += struct.pack('<BBHHHHHHH', kind | (cls << 4), len(part), len(deltas), min(lats), min(lons),
+					   max(lats), max(lons), part[0][0], part[0][1]) + deltas
+			n += 1
+	return bytes(out), n
+
+
+def encode_points(m):
+	out = bytearray()
+	# towns first, then peaks, then huts; within a kind the more important (lower class) first, so a label that
+	# claims its room on the screen first is the one that matters more
+	for kind, cls, la, lo, h, name in sorted(m.points, key=lambda p: (p[1], p[0], -(p[4] or 0), p[5])):
+		out += struct.pack('<BHH', kind | (cls << 4), la, lo)
+		if kind == P_PEAK:
+			out += struct.pack('<H', max(0, min(0xFFFF, int(h or 0))))
+		out += name.encode('ascii') + b'\0'
+	return bytes(out)
+
+
+def encode_grid(m):
+	cols, rows, cell_lat, cell_lon, bands = m.grid
+	data = bytearray()
+	offs = []
+	for r in range(rows):
+		offs.append(len(data))
+		row = bands[r]
+		c = 0
+		while c < cols:
+			b = row[c]
+			n = 1
+			while c + n < cols and row[c + n] == b and n < 32:
+				n += 1
+			data.append((b << 5) | (n - 1))
+			c += n
+	if len(data) > 0xFFFF:
+		die('the grid needs more than 64 KB: a larger cell')
+	return b''.join(struct.pack('<H', o) for o in offs) + bytes(data)
+
+
+def blob(m):
+	lines, nchunks = encode_lines(m)
+	points = encode_points(m)
+	grid = encode_grid(m) if m.grid else b''
+	cols, rows, cell_lat, cell_lon = (m.grid[0], m.grid[1], m.grid[2], m.grid[3]) if m.grid else (0, 0, 0, 0)
+	lines_off = HEADER
+	points_off = lines_off + len(lines)
+	grid_off = points_off + len(points)
+	edges = BAND_EDGES + [0xFFFF] * (6 - len(BAND_EDGES))
+	head = struct.pack('<IBBHiiHHHHHHIIIII6HI', MAGIC, VERSION, 1 if m.grid else 0, HEADER,
+			   int(round(m.olat * 1e7)), int(round(m.olon * 1e7)), UNIT_E7, cols, rows, cell_lat, cell_lon, 0,
+			   lines_off, len(lines), points_off, len(points), grid_off, *edges, 0)
+	assert len(head) == HEADER, len(head)
+	return head + lines + points + grid, {'lines': len(lines), 'chunks': nchunks, 'points': len(points),
+					      'grid': len(grid)}
+
+
+# --- The layers ---
+
+def add_natural_earth(m, ne, reg, tol):
+	from shapely.geometry import Point
+	from shapely.ops import linemerge
+	path = lambda n: os.path.join(ne, n + '.geojson')
+	# coast: the land's rings; islands under 1 km2 left out, under 50 km2 shown from 20 km in
+	for props, g in load_geojson(path('ne_10m_land')):
+		g = g.intersection(reg)
+		for poly in getattr(g, 'geoms', [g]):
+			if poly.geom_type != 'Polygon' or poly.is_empty:
+				continue
+			area_km2 = poly.area * 111.2 * 87.0
+			if area_km2 < 1.0:
+				continue
+			cls = 0 if area_km2 >= 50.0 else 1
+			for ring in lines_of(poly.simplify(tol['coast'])):
+				m.add_line(L_COAST, cls, ring)
+	for props, g in load_geojson(path('ne_10m_lakes')):
+		if not g.intersects(reg):
+			continue
+		g = g.intersection(reg)
+		cls = 0 if g.area * 111.2 * 87.0 >= 300.0 else 1
+		for ring in lines_of(g.simplify(tol['lake'])):
+			m.add_line(L_LAKE, cls, ring)
+	for props, g in load_geojson(path('ne_10m_rivers_lake_centerlines')):
+		if props.get('featurecla') == 'Lake Centerline' or not g.intersects(reg):
+			continue
+		g = g.intersection(reg)
+		cls = 1 if (props.get('scalerank') or 10) <= 6 else 2
+		for line in lines_of(linemerge(g) if g.geom_type == 'MultiLineString' else g):
+			if len(line) >= 2:
+				from shapely.geometry import LineString
+				for part in lines_of(LineString(line).simplify(tol['river'])):
+					m.add_line(L_RIVER, cls, part)
+	roads = {}
+	for props, g in load_geojson(path('ne_10m_roads')):
+		if not g.intersects(reg):
+			continue
+		major = props.get('type') == 'Major Highway' or (props.get('scalerank') or 10) <= 3
+		roads.setdefault(major, []).append(g.intersection(reg))
+	from shapely.ops import unary_union
+	for major, gs in roads.items():
+		merged = linemerge(unary_union(gs))
+		for line in lines_of(merged.simplify(tol['road'])):
+			m.add_line(L_ROAD_MAJOR if major else L_ROAD, 1 if major else 2, line)
+	for props, g in load_geojson(path('ne_10m_populated_places_simple')):
+		if g.geom_type != 'Point' or not reg.contains(g):
+			continue
+		rank = props.get('scalerank') or 10
+		pop = props.get('pop_max') or 0
+		cls = 0 if rank <= 4 or pop >= 100000 else 1 if rank <= 7 else 2
+		m.add_point(P_TOWN, cls, g.x, g.y, props.get('name') or '')
+	if not os.path.exists(path('ne_10m_geography_regions_elevation_points')):
+		return
+	for props, g in load_geojson(path('ne_10m_geography_regions_elevation_points')):
+		if g.geom_type == 'Point' and reg.contains(g) and props.get('elevation'):
+			name = (props.get('name') or '').replace('Mount ', '')
+			m.add_point(P_PEAK, 1, g.x, g.y, name, props.get('elevation'))
+
+
+class Dem:
+	"""Heights from a GeoTIFF in degrees: the cells' means and a point's height"""
+	def __init__(self, path):
+		import rasterio
+		import numpy as np
+		with rasterio.open(path) as ds:
+			if ds.crs is not None and ds.crs.to_epsg() not in (4326, None):
+				die('the DEM must be in degrees (EPSG:4326): gdalwarp -t_srs EPSG:4326 first')
+			self.a = ds.read(1).astype('float32')
+			nod = ds.nodata
+			self.t = ds.transform
+		if nod is not None:
+			self.a[self.a == nod] = np.nan
+		self.a[self.a < -100] = np.nan
+		self.np = np
+
+	def at(self, lon, lat, radius_px=2):
+		"""The highest height within radius pixels of a point (a summit's point is rarely a pixel's center)"""
+		col = int((lon - self.t.c) / self.t.a)
+		row = int((lat - self.t.f) / self.t.e)
+		r0, r1 = max(0, row - radius_px), min(self.a.shape[0], row + radius_px + 1)
+		c0, c1 = max(0, col - radius_px), min(self.a.shape[1], col + radius_px + 1)
+		if r0 >= r1 or c0 >= c1:
+			return None
+		w = self.a[r0:r1, c0:c1]
+		if self.np.all(self.np.isnan(w)):
+			return None
+		return float(self.np.nanmax(w))
+
+	def grid(self, m, reg, cell_m):
+		"""Height bands on a grid of about cell_m meters over the region: a cell is sea when under half its
+		pixels are land, else its band is the band of its land's mean height"""
+		np = self.np
+		w, s, e, n = reg.bounds
+		mid = math.radians((s + n) / 2)
+		cell_lat = max(1, int(round(cell_m / 111195.0 * 1e7 / UNIT_E7)))
+		cell_lon = max(1, int(round(cell_m / (111195.0 * math.cos(mid)) * 1e7 / UNIT_E7)))
+		s0, w0 = m.steps(w, s)
+		s1, w1 = m.steps(e, n)
+		if s0 != 0 or w0 != 0:
+			die('the grid starts at the origin')
+		rows = (s1 + cell_lat - 1) // cell_lat
+		cols = (w1 + cell_lon - 1) // cell_lon
+		bands = []
+		edges = np.array(BAND_EDGES, dtype='float32')
+		from shapely.geometry import box
+		from shapely.prepared import prep
+		preg = prep(reg)
+		dlat = cell_lat * UNIT_E7 / 1e7
+		dlon = cell_lon * UNIT_E7 / 1e7
+		for r in range(rows):
+			row = []
+			lat0 = m.olat + r * dlat
+			for c in range(cols):
+				lon0 = m.olon + c * dlon
+				band = 0
+				if preg.intersects(box(lon0, lat0, lon0 + dlon, lat0 + dlat)):
+					c0 = int((lon0 - self.t.c) / self.t.a)
+					c1 = int((lon0 + dlon - self.t.c) / self.t.a)
+					r0 = int((lat0 + dlat - self.t.f) / self.t.e)
+					r1 = int((lat0 - self.t.f) / self.t.e)
+					c0, c1 = max(0, c0), min(self.a.shape[1], max(c1, c0 + 1))
+					r0, r1 = max(0, r0), min(self.a.shape[0], max(r1, r0 + 1))
+					win = self.a[r0:r1, c0:c1]
+					if win.size:
+						land = win[~np.isnan(win) & (win > 0)]
+						if land.size * 2 >= win.size:
+							band = 1 + int(np.searchsorted(edges, float(land.mean()), side='right'))
+				row.append(band)
+			bands.append(row)
+		m.grid = (cols, rows, cell_lat, cell_lon, bands)
+
+
+def add_gazetteer(m, paths, reg, dem, peaks_max):
+	"""Peaks (with their height column's height, else the DEM's) and towns from the Gazetteer's CSV files"""
+	from shapely.geometry import Point
+	rows = []
+	for path in paths:
+		with open(path, encoding='utf-8-sig', newline='') as f:
+			part = list(csv.DictReader(f))
+		if part and rows and set(part[0].keys()) != set(rows[0].keys()):
+			for r in part:	# the columns of the first file: the others' extra columns go, the missing are empty
+				rows.append({k: r.get(k, '') for k in rows[0].keys()})
+		else:
+			rows += part
+	if not rows:
+		return
+	keys = rows[0].keys()
+	def col(*names):
+		for n in names:
+			for k in keys:
+				if k.lower() == n:
+					return k
+		die('gazetteer: none of %s in %s' % (names, list(keys)))
+	k_name, k_type = col('name'), col('feat_type', 'feature_type')
+	k_lat, k_lon = col('crd_latitude', 'latitude', 'lat'), col('crd_longitude', 'longitude', 'lon')
+	k_status = next((k for k in keys if k.lower() == 'status'), None)
+	k_height = next((k for k in keys if k.lower() == 'height'), None)
+	peaks, towns = {}, {}
+	for row in rows:
+		try:
+			lat, lon = float(row[k_lat]), float(row[k_lon])
+		except (TypeError, ValueError):
+			continue
+		if not reg.contains(Point(lon, lat)):
+			continue
+		if k_status and 'discontinued' in (row[k_status] or '').lower():
+			continue
+		t = (row[k_type] or '').strip().lower()
+		name = row[k_name] or ''
+		h = None
+		if k_height and (row.get(k_height) or '').strip():
+			try:
+				h = float(row[k_height])
+			except ValueError:
+				h = None
+		if t in ('peak', 'mountain', 'volcano', 'hill'):
+			key = ascii_name(name)
+			# one point a name: the highest (two hills of one name are rarely both worth a label)
+			if key not in peaks or (h or 0) > (peaks[key][4] or 0):
+				peaks[key] = (lon, lat, name, t, h)
+		elif t in ('town', 'city'):
+			towns[ascii_name(name)] = (lon, lat, name, t)
+	have = {p[5] for p in m.points}
+	# peaks: the highest by height (the 8 m DEM's, else this DEM's), from 400 m; class 1 from 1500 m, 2 from 900 m,
+	# else 3
+	hs = []
+	for key, (lon, lat, name, t, h) in peaks.items():
+		if h is None and dem:
+			h = dem.at(lon, lat)
+		if h is not None and h >= 400:
+			hs.append((h, key, lon, lat, name))
+	for h, key, lon, lat, name in sorted(hs, reverse=True)[:peaks_max]:
+		if key in have:
+			continue
+		name = name.replace('Mount ', '').replace('Mt ', '').replace('Maunga ', '')
+		m.add_point(P_PEAK, 1 if h >= 1500 else 2 if h >= 900 else 3, lon, lat, name, h)
+		have.add(key)
+	for key, (lon, lat, name, t) in sorted(towns.items()):
+		if key not in have:
+			m.add_point(P_TOWN, 2 if t == 'city' else 3, lon, lat, name)
+			have.add(key)
+
+
+def add_huts(m, path, reg):
+	from shapely.geometry import Point
+	for props, g in load_geojson(path):
+		if g.geom_type != 'Point':
+			g = g.centroid
+		lon, lat = g.x, g.y
+		if abs(lon) > 180 or abs(lat) > 90:
+			die('huts: the GeoJSON must be in degrees')
+		if not reg.contains(Point(lon, lat)):
+			continue
+		name = next((props[k] for k in ('name', 'Name', 'NAME', 'hutName', 'facilityName') if props.get(k)), '')
+		status = str(next((props[k] for k in ('status', 'Status', 'STATUS') if props.get(k)), '')).lower()
+		if 'closed' in status or 'removed' in status:
+			continue
+		# the bigger huts from 5 km in, the bivs and basic huts from 1 km
+		cat = str(next((props[k] for k in ('category', 'Category', 'hutCategory') if props.get(k)), '')).lower()
+		cls = 3 if 'biv' in cat or 'basic' in cat or 'biv' in name.lower() else 2
+		# the symbol says hut: the word goes, to save room on the screen
+		for w in (' Hut', ' hut'):
+			if name.endswith(w):
+				name = name[:-len(w)]
+		m.add_point(P_HUT, cls, lon, lat, name)
+
+
+def write_c(data, path, sources):
+	lines = []
+	lines.append('// SPDX-License-Identifier: CC-BY-4.0')
+	lines.append('// Copyright (c) Toitu Te Whenua Land Information New Zealand; Crown Copyright: Department of '
+		     'Conservation Te Papa Atawhai')
+	lines.append('// Generated by tools/gen_basemap.py (docs/spec/navigate.md 7): do not edit. The built-in basemap, %d '
+		     'bytes, built from:' % len(data))
+	for s in sources:
+		lines.append('//   ' + s)
+	lines.append('#include "config.h"')
+	lines.append('#if CONFIG_NAV_BASEMAP')
+	lines.append('#include <stdint.h>')
+	lines.append('#include "navigate/basemap.h"')
+	lines.append('')
+	lines.append('const uint32_t nav_basemap_size = %du;' % len(data))
+	lines.append('const uint8_t nav_basemap[%d] __attribute__((aligned(4))) = {' % len(data))
+	for i in range(0, len(data), 24):
+		lines.append('\t' + ', '.join('0x%02X' % b for b in data[i:i + 24]) + ',')
+	lines.append('};')
+	lines.append('#endif')
+	with open(path, 'w', encoding='ascii') as f:
+		f.write('\n'.join(lines) + '\n')
+
+
+SOURCES = [
+	'Natural Earth 10 m (public domain): coast, lakes, rivers, roads, towns',
+	'LINZ elevation, New Zealand DEM (Toitu Te Whenua LINZ, CC BY 4.0): height bands, peak heights',
+	'New Zealand Gazetteer (Toitu Te Whenua LINZ, CC BY 4.0): peaks, towns',
+	'DOC Huts (Department of Conservation, CC BY 4.0): huts',
+]
+
+
+def main():
+	ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	ap.add_argument('--ne', help='a folder of Natural Earth 10 m GeoJSON files')
+	ap.add_argument('--dem', help='heights: a GeoTIFF in degrees (EPSG:4326)')
+	ap.add_argument('--gaz', action='append', default=[], help='the New Zealand Gazetteer as CSV (again for more files)')
+	ap.add_argument('--peaks-max', type=int, default=160, help='the most peaks (the highest; default 160)')
+	ap.add_argument('--huts', help='DOC Huts as GeoJSON')
+	ap.add_argument('--cell-m', type=float, default=1500.0, help='the height grid\'s cell, meters (default 1500)')
+	ap.add_argument('--coast-tol', type=float, default=0.0025, help='degrees the coast may move to save points')
+	ap.add_argument('--bin', help='write the blob here')
+	ap.add_argument('--c', help='write the C source here')
+	ap.add_argument('--c-from', help='a blob to write as the C source (no layers built)')
+	ap.add_argument('--list', action='store_true', help='print every point')
+	ap.add_argument('--source', action='append', default=[], help='a source for the C source\'s header (again for '
+			'more; default: the usual four)')
+	a = ap.parse_args()
+	if a.c_from:
+		data = open(a.c_from, 'rb').read()
+		if len(data) < HEADER or struct.unpack_from('<I', data)[0] != MAGIC:
+			die('%s is not a basemap' % a.c_from)
+		write_c(data, a.c, a.source or SOURCES)
+		return
+	if not a.ne:
+		die('--ne is needed')
+	reg = region()
+	w, s, e, n = reg.bounds
+	m = Map(s, w)
+	tol = {'coast': a.coast_tol, 'lake': a.coast_tol * 0.8, 'river': a.coast_tol * 1.2, 'road': a.coast_tol * 1.2}
+	add_natural_earth(m, a.ne, reg, tol)
+	dem = Dem(a.dem) if a.dem else None
+	if dem:
+		dem.grid(m, reg, a.cell_m)
+	if a.gaz:
+		add_gazetteer(m, a.gaz, reg, dem, a.peaks_max)
+	if a.huts:
+		add_huts(m, a.huts, reg)
+	data, sizes = blob(m)
+	kinds = {}
+	for kind, cls, pts in m.lines:
+		kinds.setdefault(('line', kind), [0, 0])
+		kinds[('line', kind)][0] += 1
+		kinds[('line', kind)][1] += len(pts)
+	for p in m.points:
+		kinds.setdefault(('point', p[0]), [0, 0])
+		kinds[('point', p[0])][0] += 1
+	print('basemap: %d bytes: lines %d (%d chunks), points %d, grid %d' % (len(data), sizes['lines'], sizes['chunks'],
+	      sizes['points'], sizes['grid']))
+	for k in sorted(kinds):
+		print('  %s %d: %d, %d vertices' % (k[0], k[1], kinds[k][0], kinds[k][1]))
+	if m.grid:
+		land = sum(1 for row in m.grid[4] for b in row if b)
+		print('  grid %d x %d cells, %d land' % (m.grid[0], m.grid[1], land))
+	if a.list:
+		for kind, cls, la, lo, h, name in sorted(m.points, key=lambda p: (p[0], p[1], p[5])):
+			print('  %s cls %d %9.4f %9.4f %5s %s' % ('town peak hut'.split()[kind], cls, m.olat + la * UNIT_E7 / 1e7,
+			      m.olon + lo * UNIT_E7 / 1e7, '' if h is None else int(h), name))
+	if a.bin:
+		with open(a.bin, 'wb') as f:
+			f.write(data)
+	if a.c:
+		write_c(data, a.c, a.source or SOURCES)
+
+
+if __name__ == '__main__':
+	main()
