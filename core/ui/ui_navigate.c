@@ -719,7 +719,7 @@ static void header_text(const nav_view_t *v, char *a, size_t na, char *c, size_t
 
 // The header: two lines, or one where two would leave the plot too small (the target, else the speed or why there's
 // none), none on the smallest displays. Returns where the plot starts
-static int map_header(const nav_view_t *v, int y, int bottom)
+static int __attribute__((noinline)) map_header(const nav_view_t *v, int y, int bottom)
 {
 	const font_t *f = ui_layout.small;
 	char a[40], c[40], fit[40];
@@ -1749,6 +1749,14 @@ static int32_t wl_lat, wl_lon;
 static uint16_t wl_count_seen;
 static uint32_t wl_built_ms;
 
+// The target is this waypoint or course (the view in a frame of its own, off the rows' deeper reads)
+static bool __attribute__((noinline)) going_to(uint8_t kind, uint16_t number)
+{
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	return v.target.kind == kind && v.target.number == number;
+}
+
 static bool wl_add(const nav_wpt_t *w, void *ctx)
 {
 	(void)ctx;
@@ -1768,18 +1776,28 @@ static bool wl_add(const nav_wpt_t *w, void *ctx)
 	return true;
 }
 
-static void wl_build(bool force)
+// The view's waypoint count, and where the radio is (wl_lat, wl_lon when it has a fix): in a frame of its own, so the
+// view isn't on the stack under the walk through the waypoints (the ui task's stack is tight)
+static uint16_t __attribute__((noinline)) wl_where(bool *fix)
 {
 	nav_view_t v;
 	ui_svc_nav_view(&v);
-	if (!force && v.wpt_count == wl_count_seen && ui_st.now_ms - wl_built_ms < 3000u)
-		return;
-	wl_n = 0;
-	wl_by_dist = v.fix;
+	*fix = v.fix;
 	wl_lat = v.pos.lat;
 	wl_lon = v.pos.lon;
+	return v.wpt_count;
+}
+
+static void wl_build(bool force)
+{
+	bool fix;
+	uint16_t count = wl_where(&fix);
+	if (!force && count == wl_count_seen && ui_st.now_ms - wl_built_ms < 3000u)
+		return;
+	wl_n = 0;
+	wl_by_dist = fix;
 	(void)ui_svc_nav_wpt_each(wl_add, NULL);
-	wl_count_seen = v.wpt_count;
+	wl_count_seen = count;
 	wl_built_ms = ui_st.now_ms;
 }
 
@@ -1808,9 +1826,7 @@ static void wpts_item(uint16_t i, ui_item_t *it)
 	sb_init(&b, it->value, sizeof it->value);
 	if (wl_by_dist)
 		sb_range(&b, wl_key[i], nav_bearing(wl_lat, wl_lon, w.lat, w.lon));
-	nav_view_t v;
-	ui_svc_nav_view(&v);
-	if (v.target.kind == NAV_TARGET_WPT && v.target.number == w.number)
+	if (going_to(NAV_TARGET_WPT, w.number))
 		it->flags |= UI_ITEM_TEMP;	// the one gone to: its dot
 }
 
@@ -2049,15 +2065,21 @@ static bool cl_add(const nav_course_brief_t *c, void *ctx)
 	return true;
 }
 
-static void __attribute__((noinline)) cl_build(bool force)
+static uint8_t __attribute__((noinline)) course_count(void)
 {
 	nav_view_t v;
 	ui_svc_nav_view(&v);
-	if (!force && v.course_count == cl_seen)
+	return v.course_count;
+}
+
+static void cl_build(bool force)
+{
+	uint8_t count = course_count();
+	if (!force && count == cl_seen)
 		return;
 	cl_n = 0;
 	(void)ui_svc_nav_course_each(cl_add, NULL);
-	cl_seen = v.course_count;
+	cl_seen = count;
 }
 
 // Course row i (after the first): false when it isn't there (written again elsewhere: the rows are read again)
@@ -2067,15 +2089,6 @@ static bool cl_get(uint16_t i, nav_course_brief_t *c)
 		return true;
 	cl_build(true);
 	return i < cl_n && ui_svc_nav_course_brief(cl_slot[i], c);
-}
-
-// Course number is the one followed (the view in a frame of its own, off the rows' deeper reads: the ui task's stack is
-// tight)
-static bool __attribute__((noinline)) following(uint16_t number)
-{
-	nav_view_t v;
-	ui_svc_nav_view(&v);
-	return v.target.kind == NAV_TARGET_COURSE && v.target.number == number;
 }
 
 static uint16_t courses_count(void)
@@ -2098,7 +2111,7 @@ static void courses_item(uint16_t i, ui_item_t *it)
 	sb_init(&b, it->value, sizeof it->value);
 	sb_u32(&b, c.count, 1);
 	sb_str(&b, TR(NAV_VALUE_POINTS, " points"));
-	if (following(c.number))
+	if (going_to(NAV_TARGET_COURSE, c.number))
 		it->flags |= UI_ITEM_TEMP;	// the one followed: its dot
 }
 

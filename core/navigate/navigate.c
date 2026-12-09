@@ -483,13 +483,15 @@ static bool wpt_decode(const uint8_t *r, nav_wpt_t *w)
 }
 
 // Every slot, 8 at a time: fn(slot, record) until it returns false. False when the flash can't be read
+// Four slots a read: the UI walks the waypoints on its small stack (the map draws each one from here)
+#define WPT_READ	4u
 static bool wpt_slots(bool (*fn)(uint32_t slot, const uint8_t *r, void *ctx), void *ctx)
 {
-	uint8_t buf[8 * WPT_SIZE];
-	for (uint32_t s = 0; s < WPT_SLOTS; s += 8u) {
+	uint8_t buf[WPT_READ * WPT_SIZE];
+	for (uint32_t s = 0; s < WPT_SLOTS; s += WPT_READ) {
 		if (!f_read(wpt_addr(s), buf, sizeof buf))
 			return false;
-		for (uint32_t i = 0; i < 8u; i++) {
+		for (uint32_t i = 0; i < WPT_READ; i++) {
 			if (!fn(s + i, &buf[i * WPT_SIZE], ctx))
 				return true;
 		}
