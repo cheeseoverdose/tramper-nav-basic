@@ -122,7 +122,8 @@ and written a few bytes at a time, never as one 128-byte buffer: the UI reads th
 | 68 | 6 | TracBack: the track point gone to (sector sequence, slot) |
 | 74 | 4 | The way on from it to the end, meters |
 | 78 | 12 | The course's name |
-| 90 | 1 | The track log's spacing, meters (15 to 50; 0xFF in a record from before it: 15) |
+| 90 | 1 | The track log's spacing, meters (5 to 50; 0xFF in a record from before it: 15) |
+| 91 | 1 | The map's panning speed, 1 to 10 (another value, in a record from before it: 4) |
 | 124 | 4 | CRC-32 of bytes 0 to 123 |
 
 A sector header is `TTRK`, the sequence number and its complement. The newest sector has the highest sequence. When the
@@ -136,7 +137,7 @@ A fix is used when it is new (its UTC time moved) and no older than 5 s.
 
 | Rule | Value |
 |---|---|
-| A point is logged | the spacing set (Track spacing: 15 to 50 m in steps of 5, 15 by default) or more from the last one, and 2 s or more after it |
+| A point is logged | the spacing set (Track spacing: 5 to 50 m in steps of 5, 15 by default) or more from the last one, and 2 s or more after it. Under the GPS's wander (a few meters) a close spacing also logs points standing still |
 | New segment | the first point after start-up or after 60 s without a fix |
 | Moving | the GPS speed is 1 km/h or more |
 | Odometer | advances in steps of 3 m while moving and 10 m standing, so GPS wander adds nothing |
@@ -168,11 +169,23 @@ long track costs no long pause, and unknown (shown as `--`) until then.
 
 A course's next point and its end, and the end of TracBack, are told wherever the radio is: a toast and a beep.
 
+### 4.1 Deleting in bulk
+
+Queued for the housekeeping task as the other requests are, each false without the area or while the same one waits:
+
+| Request | Does |
+|---|---|
+| `navigate_course_clear` | Every course: their two sectors erased |
+| `navigate_wpt_clear` | Every waypoint and every course (a course is a list of them): the course sectors erased first, then the waypoint sectors, so a cut in between leaves waypoints in no course. The numbers start again at 1; a waypoint or course gone to stops |
+| `navigate_track_clear` | The track ([2.4](#24-state-record-128-bytes)) |
+| `navigate_wpt_trim` | The `NAV_TRIM_WPTS` (50) oldest waypoints by the time they were marked, then by number, each as a delete |
+| `navigate_track_trim` | The oldest quarter of the track's sectors (at least one, never the one being filled): the track starts further on, as a clear starts it after the newest. TracBack on that part ends at its next step |
+
 ## 5. Screens
 
 | Screen | Content | Keys |
 |---|---|---|
-| `nav` | Pages Map, Pointer, Trip and Elevation | Left / Right or the knob: page; Up / Down: zoom on the map, else page; OK: mark; long OK: name, then mark; #: menu; on the map 2 4 6 8: move it, 5: back on the radio |
+| `nav` | Pages Map, Pointer, Trip and Elevation | Left / Right or the knob: page; Up / Down: zoom on the map, else page; OK: mark; long OK: name, then mark; #: menu; on the map 2 4 6 8: move it, 5: back on the radio, 7 / 9: the panning speed down / up |
 | `nav-menu` | Waypoints, Courses, Mark waypoint, TracBack, Back to start, Stop navigation, Track log on/off, Clear track, Reset trip, Settings, Satellites | digits or OK |
 | `nav-wpts` | The 50 nearest waypoints (newest first without a fix) with distance and bearing | OK: go to; #: the waypoint's page |
 | `nav-wpt` | Go to, Rename, Delete, and its distance, latitude, longitude, altitude | digits or OK |
@@ -181,7 +194,9 @@ A course's next point and its end, and the end of TracBack, are told wherever th
 | `nav-course-pt` | Move up, Move down, Take out of the course, Go to | digits or OK |
 | `nav-pick` | The waypoints, nearest first, to add one to the course | OK: add it at the end |
 | `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone, Track spacing | OK: change; on the variation, the time zone and the spacing Up / Down change and OK ends |
-| `nav-confirm` | Yes / No for Clear track, Reset trip and Delete; No is first | |
+| `nav-memory` | Settings > My radio > Memory: what is free (waypoints and courses left, the track's free share and about how far it logs at its spacing), then Delete waypoints (the courses go too), Delete courses, Delete track | digits or OK: each asks first |
+| `nav-full` | The alert when nearly full: the track log at 99% of what it holds, or 495 of the 500 waypoints. Do not delete (first), a dim line under it with what that leaves (the track writes over its oldest points; marking stops at 500), Delete old track (`navigate_track_trim`), Delete old waypoints (`navigate_wpt_trim`), Delete all (asks first) | digits or OK; Back: do not delete |
+| `nav-confirm` | Yes / No for Clear track, Reset trip, Delete, and Memory's and the alert's deletes; No is first | |
 
 The map is centered on the radio (else the end of the track, else the target), north up or, with Track up, turned so
 the way the radio goes (or last went) is up; a needle shows north. It has 12 scales from 20 m to 100 km for the
@@ -190,10 +205,13 @@ target), and Up / Down leave it for a scale of their own. It draws the newest 20
 every frame, waypoints as squares with their names (a name is left out where it would cover another text, the radio or
 the crosshair), a course's points joined, a dashed line to the point gone to, and the radio as an arrow along its
 course (a dot and ring standing still). With a basemap, its layers are under all of that
-([section 7.4](#74-drawing)). 2 4 6 8 move the map north, west, east and south by half the scale bar (250 m at the 500 m
-scale), north up, with a crosshair at its center: the header gives the crosshair's distance and bearing from the radio and its coordinates, OK
-goes to it, a long OK marks a waypoint there. 5, Back (the next Back leaves) or another page put the map back on the
-radio. Other digits do nothing on the pages.
+([section 7.4](#74-drawing)). 2 4 6 8 move the map north, west, east and south a step of the panning speed, north up,
+with a crosshair at its center. 7 and 9 set the speed, one of ten: 1, 2, 3, 4, 6, 8, 12, 16, 24 or 32 eighths of the
+scale bar (4, half the bar, at first: 250 m at the 500 m scale), shown a moment with the step at the scale drawn ("Pan
+speed 5/10, 375 m") and kept with the settings (2.4). The header gives the crosshair's distance and bearing from the
+radio (`--` without a fix) and its coordinates. OK goes to it, a long OK marks a waypoint there. Only 5 puts the map
+back on the radio: another page, the menu, Back and any other screen leave it where it was moved (in RAM: a restart
+centers it), and coming back to it shows "5 to recenter" for a moment. Other digits do nothing on the pages.
 
 The radio has no compass: the pointer's arrow is the bearing to the target less the course over ground, so it needs
 movement. Standing still the page shows the bearing in degrees. "Arrived" within 20 m. Time to go uses the speed made
@@ -217,6 +235,11 @@ Satellites in their menu goes back. The menu's choices and a waypoint's actions 
 page stands in place of the list of courses (Back there puts the list back), so the stack never gets more than two
 levels above the pages. Two side key functions: Mark waypoint and Map (the map; on the pages, the next page).
 
+The nearly full alert (`nav-full`) comes over what is open, with a beep, when the track log reaches 99% of what it
+holds or the waypoints 495 of 500: once a power-on for each, and again only after it went under. It waits while the UI
+is more than three levels deep. The track never stops: when it is full, the newest point takes the place of the
+oldest sector's points, so the alert says the oldest track is next to go; marking stops at 500.
+
 ## 6. Limits
 
 | Item | Limit |
@@ -224,7 +247,7 @@ levels above the pages. Two side key functions: Mark waypoint and Map (the map; 
 | Waypoints | 500, numbers 1 to 999 |
 | Courses | 40, numbers 1 to 99, 50 waypoints each |
 | Name | 10 characters |
-| Track | (sectors - 9) x 255 points always held: a 1 MB area holds 62 985, about 940 km at 15 m apart and 3 100 km at 50 m |
+| Track | (sectors - 9) x 255 points always held: a 1 MB area holds 62 985, about 310 km at 5 m apart, 940 km at 15 m and 3 100 km at 50 m |
 | RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the basemap's grid cursors (28 bytes) |
 | Basemap | program flash: the blob (`nav_basemap_size`, 81 KB as built: 59 KB of lines, 31 KB of them tracks, 12 KB of points, 10 KB of grid) and about 3 KB of code |
 

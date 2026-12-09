@@ -41,10 +41,13 @@ needle at the top right points north. **Up** zooms in and **Down** zooms out, fr
 | **Map up** | **North up**, or **Track up**: the map turns so the way you walk is up |
 | **Auto zoom** | The map picks the closest scale that shows where you are going. **Up** or **Down** switch it off |
 
-Move the map with **2** (north), **4** (west), **6** (east) and **8** (south), half the scale bar each press (250 m at
-the 500 m scale). A crosshair marks the middle, and the top lines show how far and which way it is from you, and its
-coordinates. **OK** goes to it, holding **OK** marks a waypoint there. **5** centers the map on you again, and so do
-**Back** and turning the page.
+Move the map with **2** (north), **4** (west), **6** (east) and **8** (south). **7** and **9** make each press move
+less or more: ten panning speeds, from an eighth of the scale bar to four bars. It starts at 4, half the scale bar
+(250 m at the 500 m scale). The speed and its step show at the bottom for a moment ("Pan speed 5/10, 375 m"), and the
+radio keeps the speed you set. A crosshair marks the middle, and the top lines show how far and which way it is from
+you, and its coordinates. **OK** goes to it, holding **OK** marks a waypoint there. Only **5** centers the map on you
+again: it stays where you moved it when you turn the page, open the menu or leave it, and when you come back to it, "5
+to recenter" shows for a moment. Switching the radio off and on centers it.
 
 ### Basemap
 
@@ -110,17 +113,42 @@ latitude, longitude and elevation.
 ## Track log
 
 The radio adds a point each time you have moved the **Track spacing** from the last one (15 m unless you change it),
-while it has a fix, and keeps the newest points when its space is full (about 60 000 points: about 900 km of track at
-15 m, 3 000 km at 50 m). A gap of a minute without a fix starts a new line.
+while it has a fix, and keeps the newest points when its space is full (about 60 000 points: about 300 km of track at
+5 m, 900 km at 15 m, 3 000 km at 50 m). A gap of a minute without a fix starts a new line.
 
 | Setting (**#**, **0 Settings**) | Does |
 |---|---|
-| **Track spacing** | How far apart the track's points are: 15 to 50 m in steps of 5. **OK**, then **Up** / **Down** change it and **OK** ends. Closer points draw a finer line; wider ones hold a longer trip |
+| **Track spacing** | How far apart the track's points are: 5 to 50 m in steps of 5. **OK**, then **Up** / **Down** change it and **OK** ends. Closer points draw a finer line; wider ones hold a longer trip. At 5 or 10 m the GPS's wander (a few meters) can add points while you stand still |
 
 | Menu item | Does |
 |---|---|
 | **Track log** | Turns logging on or off |
 | **Clear track** | Deletes the track (asks first). Waypoints and courses stay |
+
+## Memory
+
+**Settings > My radio > Memory** shows what is free: waypoints and courses left, the track log's free share, and about
+how far it can still record at your track spacing before it writes over its oldest points.
+
+| Row | Does (each asks first) |
+|---|---|
+| **1 Delete waypoints** | Every waypoint, and the courses with them (a course is a list of waypoints). New waypoints are numbered from `001` again |
+| **2 Delete courses** | Every course. The waypoints stay |
+| **3 Delete track** | The whole track log. Waypoints and courses stay |
+
+### Memory nearly full
+
+When the track log is 99% full, or 495 of the 500 waypoints are used, an alert comes up with a beep, once each time the
+radio is switched on:
+
+| Choice | Does |
+|---|---|
+| **1 Do not delete** (first) | Nothing. The line under it says what happens: a full track log keeps recording and writes over its oldest points; at 500 waypoints, marking stops |
+| **2 Delete old track** | The oldest quarter of the track log |
+| **3 Delete old waypoints** | The 50 oldest waypoints (by when they were marked), out of their courses too |
+| **4 Delete all** | Every waypoint, course and the whole track (asks first) |
+
+**Back** is the same as **Do not delete**.
 
 ## Trip computer
 
