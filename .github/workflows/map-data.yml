@@ -29,7 +29,10 @@ on:
         default: '0.002'
       track_tol:
         description: Degrees a track may move to save points
-        default: '0.0004'
+        default: '0.0006'
+      track_grades:
+        description: The track grades to keep, comma separated (all when empty)
+        default: ''
 
 permissions:
   contents: read
@@ -83,20 +86,26 @@ jobs:
           [ -s mapdata/towns.csv ] && args="$args --gaz mapdata/towns.csv"
           [ -s mapdata/huts.geojson ] && args="$args --huts mapdata/huts.geojson"
           [ -s mapdata/tracks.geojson ] && args="$args --tracks mapdata/tracks.geojson"
-          for v in "1500 0.002 0.0003" "1500 0.002 0.0006" "1500 0.0025 0.0004" "2000 0.0025 0.0004" "2000 0.0025 0.0006"; do
+          tramping=Intermediate,Advanced,Expert
+          for v in "0.0004 all" "0.0006 all" "0.0008 all" "0.0006 $tramping" "0.0008 $tramping" "0.0010 $tramping"; do
             set -- $v
-            echo "::group::$1 m, coast $2, tracks $3"
-            python3 tools/gen_basemap.py $args --cell-m "$1" --coast-tol "$2" --track-tol "$3" --bin "basemap-$1-$2-$3.bin"
+            g=""
+            [ "$2" = all ] || g="--track-grades $2"
+            echo "::group::tracks $1, grades $2"
+            python3 tools/gen_basemap.py $args --track-tol "$1" $g --bin "basemap-$1-$(echo "$2" | cut -c1-3).bin"
             echo "::endgroup::"
           done
           cell="${{ github.event.inputs.cell_m }}"
           tol="${{ github.event.inputs.coast_tol }}"
           ttol="${{ github.event.inputs.track_tol }}"
+          grades="${{ github.event.inputs.track_grades }}"
           cell="${cell:-1500}"
           tol="${tol:-0.002}"
-          ttol="${ttol:-0.0004}"
-          python3 tools/gen_basemap.py $args --cell-m "$cell" --coast-tol "$tol" --track-tol "$ttol" --bin basemap.bin --list
-          echo "cell $cell m, coast $tol, tracks $ttol: $(stat -c %s basemap.bin) bytes, sha256 $(sha256sum basemap.bin | cut -d' ' -f1)"
+          ttol="${ttol:-0.0006}"
+          g=""
+          [ -z "$grades" ] || g="--track-grades $grades"
+          python3 tools/gen_basemap.py $args --cell-m "$cell" --coast-tol "$tol" --track-tol "$ttol" $g --bin basemap.bin --list
+          echo "cell $cell m, coast $tol, tracks $ttol ${grades:-all grades}: $(stat -c %s basemap.bin) bytes, sha256 $(sha256sum basemap.bin | cut -d' ' -f1)"
           cat mapdata/sources.txt
 
       - name: The blob, base64

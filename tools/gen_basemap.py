@@ -51,7 +51,7 @@ L_COAST, L_LAKE, L_RIVER, L_ROAD_MAJOR, L_ROAD, L_TRACK = 0, 1, 2, 3, 4, 5
 P_TOWN, P_PEAK, P_HUT = 0, 1, 2
 # Classes: the closest zoom a feature needs. 0 always; 1 at 20 km and closer (the scale bar); 2 at 5 km; 3 at 1 km
 BAND_EDGES = [300, 700, 1200]	# meters: bands 1 (below 300) to 4 (1200 and up); 0 sea
-CHUNK = 64			# vertices a chunk at most
+CHUNK = 255			# vertices a chunk at most
 BAND_CLASS_MAX = 3		# the closest class
 
 
@@ -142,24 +142,78 @@ def varint(v):
 			return bytes(out)
 
 
+# Kinds with many short lines: packed several to a chunk, by tile, the pen lifted between them (a 0, 0 delta pair, then
+# a pair that moves to the next line's start), so a short line costs a few bytes rather than a chunk's header
+PACKED = (L_RIVER, L_ROAD, L_TRACK)
+TILE_STEPS = 1250	# 0.25 degree
+
+
+def split(pts):
+	"""A line in parts of up to CHUNK vertices, each from the last vertex of the one before"""
+	out, i = [], 0
+	while i < len(pts) - 1:
+		out.append(pts[i:i + CHUNK])
+		i += CHUNK - 1
+	return out
+
+
+def pack(lines):
+	"""Lines (parts of up to CHUNK vertices) into chunks of up to CHUNK vertices, tile by tile, each line's next the
+	nearest start to where the last one ended"""
+	tiles = {}
+	for pts in lines:
+		for part in split(pts):
+			tiles.setdefault((part[0][0] // TILE_STEPS, part[0][1] // TILE_STEPS), []).append(part)
+	chunks = []
+	for key in sorted(tiles):
+		left = sorted(tiles[key])
+		cur, n, at = [], 0, left[0][0]
+		while left:
+			i = min(range(len(left)), key=lambda k: abs(left[k][0][0] - at[0]) + abs(left[k][0][1] - at[1]))
+			part = left.pop(i)
+			if cur and n + len(part) > CHUNK:
+				chunks.append(cur)
+				cur, n = [], 0
+			cur.append(part)
+			n += len(part)
+			at = part[-1]
+		if cur:
+			chunks.append(cur)
+	return chunks
+
+
+def encode_chunk(kind, cls, parts):
+	deltas = bytearray()
+	prev = parts[0][0]
+	for j, part in enumerate(parts):
+		if j and part[0] == prev:
+			part = part[1:]	# goes on from where the last part ended (a long line's next part)
+		elif j:
+			deltas += varint(zigzag(0)) + varint(zigzag(0))	# the pen up: the next pair moves to the part's start
+		for b in (part if j else part[1:]):
+			deltas += varint(zigzag(b[0] - prev[0])) + varint(zigzag(b[1] - prev[1]))
+			prev = b
+	pts = [p for part in parts for p in part]
+	lats = [p[0] for p in pts]
+	lons = [p[1] for p in pts]
+	for v in lats + lons:
+		if not 0 <= v <= 0xFFFF:
+			die('a line runs off the coordinate range')
+	return struct.pack('<BBHHHHHHH', kind | (cls << 4), len(pts), len(deltas), min(lats), min(lons), max(lats),
+			   max(lons), parts[0][0][0], parts[0][0][1]) + deltas
+
+
 def encode_lines(m):
 	out = bytearray()
 	n = 0
-	for kind, cls, pts in sorted(m.lines, key=lambda l: (l[1], l[0], l[2][0])):
-		i = 0
-		while i < len(pts) - 1:
-			part = pts[i:i + CHUNK]
-			i += CHUNK - 1
-			deltas = bytearray()
-			for a, b in zip(part, part[1:]):
-				deltas += varint(zigzag(b[0] - a[0])) + varint(zigzag(b[1] - a[1]))
-			lats = [p[0] for p in part]
-			lons = [p[1] for p in part]
-			for v in lats + lons:
-				if not 0 <= v <= 0xFFFF:
-					die('a line runs off the coordinate range')
-			out += struct.pack('<BBHHHHHHH', kind | (cls << 4), len(part), len(deltas), min(lats), min(lons),
-					   max(lats), max(lons), part[0][0], part[0][1]) + deltas
+	groups = {}
+	for kind, cls, pts in m.lines:
+		groups.setdefault((cls, kind), []).append(pts)
+	for cls, kind in sorted(groups):
+		lines = sorted(groups[(cls, kind)], key=lambda pts: pts[0])
+		chunks = pack(lines) if kind in PACKED else [[part] for pts in lines for part in split(pts)]
+		for parts in chunks:
+			out += encode_chunk(kind, cls, parts)
 			n += 1
 	return bytes(out), n
 
@@ -526,41 +580,54 @@ def add_huts(m, path, reg):
 		m.add_point(P_HUT, cls, lon, lat, name)
 
 
-def add_tracks(m, path, reg, tol, short_km):
-	"""Walking and tramping tracks, joined where they meet: a network shorter than short_km in all (a short walk from
-	a car park) from 2 km in (class 3), the rest from 10 km (class 2)"""
+# DOC's track grades: the walks shown from 2 km in (class 3), the tramping tracks and routes from 10 km (class 2)
+WALK_GRADES = ('easiest', 'easy')
+
+
+def add_tracks(m, path, reg, tol, short_km, grades):
+	"""Walking and tramping tracks of the grades given (DOC's difficulty: Easiest, Easy, Intermediate, Advanced,
+	Expert; all when None), joined where they meet. A track only of walk grades (or, with no grade, a network shorter
+	than short_km in all) from 2 km in, the rest from 10 km"""
 	from shapely.ops import linemerge, unary_union
 	from shapely.geometry import LineString
-	gs = []
+	want = None if grades is None else {g.strip().lower() for g in grades.split(',')}
+	gs = {2: [], 3: []}
+	graded = False
 	for props, g in load_geojson(path):
-		if g.intersects(reg):
-			gs.append(g.intersection(reg))
-	if not gs:
-		return
-	segs = [l for l in lines_of(unary_union(gs)) if len(l) >= 2]	# noded where tracks meet
-	# the networks: segments that share an end
-	parent = list(range(len(segs)))
-	def root(i):
-		while parent[i] != i:
-			parent[i] = parent[parent[i]]
-			i = parent[i]
-		return i
-	ends = {}
-	for i, l in enumerate(segs):
-		for p in (l[0], l[-1]):
-			k = (round(p[0], 6), round(p[1], 6))
-			if k in ends:
-				parent[root(i)] = root(ends[k])
-			else:
-				ends[k] = i
-	km = {}
-	for i, l in enumerate(segs):
-		km[root(i)] = km.get(root(i), 0.0) + LineString(l).length * 100.0	# near enough here
-	for cls in (2, 3):
-		mine = [LineString(l) for i, l in enumerate(segs) if (km[root(i)] < short_km) == (cls == 3)]
-		if not mine:
+		if not g.intersects(reg):
 			continue
-		for line in lines_of(linemerge(mine)):
+		d = [x.strip().lower() for x in str(props.get('difficulty') or '').split(',') if x.strip()]
+		graded |= bool(d)
+		if want is not None and d and not any(x in want for x in d):
+			continue
+		gs[3 if d and all(x in WALK_GRADES for x in d) else 2].append(g.intersection(reg))
+	for cls in (2, 3):
+		if not gs[cls]:
+			continue
+		segs = [l for l in lines_of(unary_union(gs[cls])) if len(l) >= 2]	# noded where tracks meet
+		if cls == 2 and not graded:
+			# no grades: a network shorter than short_km in all is a short walk
+			parent = list(range(len(segs)))
+			def root(i):
+				while parent[i] != i:
+					parent[i] = parent[parent[i]]
+					i = parent[i]
+				return i
+			ends = {}
+			for i, l in enumerate(segs):
+				for p in (l[0], l[-1]):
+					k = (round(p[0], 6), round(p[1], 6))
+					if k in ends:
+						parent[root(i)] = root(ends[k])
+					else:
+						ends[k] = i
+			km = {}
+			for i, l in enumerate(segs):
+				km[root(i)] = km.get(root(i), 0.0) + LineString(l).length * 100.0	# near enough here
+			short = [l for i, l in enumerate(segs) if km[root(i)] < short_km]
+			segs = [l for i, l in enumerate(segs) if km[root(i)] >= short_km]
+			gs[3] += [LineString(l) for l in short]
+		for line in lines_of(linemerge([LineString(l) for l in segs])):
 			if len(line) < 2:
 				continue
 			for part in lines_of(LineString(line).simplify(tol)):
@@ -609,9 +676,11 @@ def main():
 	ap.add_argument('--huts', help='DOC Huts as GeoJSON')
 	ap.add_argument('--tracks', help='walking and tramping tracks as GeoJSON lines')
 	ap.add_argument('--track-tol', type=float, default=0.0004, help='degrees a track may move (default 0.0004)')
-	ap.add_argument('--track-short', type=float, default=1.0, help='km: shorter tracks only from 2 km in (default 1)')
+	ap.add_argument('--track-short', type=float, default=1.0, help='km: with no grades, shorter tracks only from 2 km in '
+			'(default 1)')
+	ap.add_argument('--track-grades', help='the grades to keep, comma separated (default: all)')
 	ap.add_argument('--cell-m', type=float, default=1500.0, help='the height grid\'s cell, meters (default 1500)')
-	ap.add_argument('--coast-tol', type=float, default=0.0025, help='degrees the coast may move to save points')
+	ap.add_argument('--coast-tol', type=float, default=0.002, help='degrees the coast may move to save points (default 0.002)')
 	ap.add_argument('--line-tol', type=float, default=0.0025, help='degrees the lakes (0.8 of it), rivers and roads may '
 			'move')
 	ap.add_argument('--bin', help='write the blob here')
@@ -644,7 +713,7 @@ def main():
 	if a.huts:
 		add_huts(m, a.huts, reg)
 	if a.tracks:
-		add_tracks(m, a.tracks, reg, a.track_tol, a.track_short)
+		add_tracks(m, a.tracks, reg, a.track_tol, a.track_short, a.track_grades)
 	print('basemap: %d points too near a more important one left out' % generalize(m, a.peaks_max))
 	data, sizes = blob(m)
 	kinds = {}

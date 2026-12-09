@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The built-in basemap's readers (basemap.h, docs/spec/navigate.md 7). The blob is little-endian and read a byte at a
-// time (its fields fall on any address): a 64-byte header, then the lines (chunks of up to 64 vertices, each with its
-// box), the points and the height grid (a row index, then each row's runs).
+// time (its fields fall on any address): a 64-byte header, then the lines (chunks of up to 255 vertices, each with its
+// box, short lines several to a chunk), the points and the height grid (a row index, then each row's runs).
 #include "config.h"
 #if CONFIG_NAV_BASEMAP
 #include "navigate/basemap.h"
@@ -84,7 +84,7 @@ void basemap_lines(const bm_box_t *box, uint8_t max_cls, bm_vertex_fn fn, void *
 	frame(box, &f);
 	const uint8_t *p = nav_basemap + g32(nav_basemap + 28), *end = p + g32(nav_basemap + 32);
 	while ((uint32_t)(end - p) >= BM_CHUNK_HDR) {
-		uint8_t kc = p[0], n = p[1];
+		uint8_t kc = p[0];
 		const uint8_t *q = p + BM_CHUNK_HDR, *next = q + g16(p + 2);
 		if (next > end || (kc >> 4) > max_cls)
 			return;	// damaged, or the finer classes from here on
@@ -93,11 +93,19 @@ void basemap_lines(const bm_box_t *box, uint8_t max_cls, bm_vertex_fn fn, void *
 			int32_t la = g16(p + 12), lo = g16(p + 14);
 			if (!fn(kind, true, f.lat + la * f.unit, f.lon + lo * f.unit, ctx))
 				return;
-			for (uint8_t i = 1; i < n && q < next; i++) {
-				la += zz(&q, next);
-				lo += zz(&q, next);
-				if (!fn(kind, false, f.lat + la * f.unit, f.lon + lo * f.unit, ctx))
+			// a 0, 0 pair lifts the pen: the pair after it moves to the start of the chunk's next line
+			bool up = false;
+			while (q < next) {
+				int32_t dla = zz(&q, next), dlo = zz(&q, next);
+				if (!up && dla == 0 && dlo == 0) {
+					up = true;
+					continue;
+				}
+				la += dla;
+				lo += dlo;
+				if (!fn(kind, up, f.lat + la * f.unit, f.lon + lo * f.unit, ctx))
 					return;
+				up = false;
 			}
 		}
 		p = next;
