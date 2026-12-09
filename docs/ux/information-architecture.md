@@ -115,11 +115,11 @@ Large-text mode (accessibility, or chosen by the user) shows only the status str
 | 5 | **Channels** | Every channel by number; New channel from current settings (first row); a channel's settings, edited in place and saved (ui.md 2.1) |
 | 6 | **Tools** | Scan, Position (GPS), Hotspot, USB network, Single frequency repeater, ID lookup, Signal meter, DTMF, APRS, Registration (ARS), Battery |
 | 7 | **Settings** | Grouped by intent (below), with search |
-| 0 | **Navigation** | With navigation (CONFIG_NAVIGATE, [navigate.md](../spec/navigate.md)): the map, pointer, trip and elevation pages and their menu; also in Tools. Last, on 0, so the seven keep their numbers |
 
 Each Tools item keeps its number on every radio and build, so a key path such as `SELECT`, `6`, `7` (Diagnostics) is
 the same everywhere. An item a radio may not have goes last (Battery, 9, on a mobile), so commonly used items have no
-gaps.
+gaps. With navigation (CONFIG_NAVIGATE, [navigate.md](../spec/navigate.md)), Navigation is 0; a zone or channel share
+offered then waits after it without a number (its banner opens it too).
 
 Contacts, Recent and Messages are the "people" side, Zones, Channels and Tools the "radio" side, Settings the preferences. Nothing operational lives only in Settings (P1).
 
@@ -308,7 +308,7 @@ The layouts are the 128x64 ones of section 7.3. Which matrix position is which k
 | Find | digits on Home | 1 |
 | Caller actions | `CONTEXT` | 1 |
 | Hub | `SELECT` | 1 |
-| Contacts / Messages / Recent / Zones / Channels / Tools / Settings / Navigation | Hub | 2 |
+| Contacts / Messages / Recent / Zones / Channels / Tools / Settings | Hub | 2 |
 | Item actions (contact, message, channel) | from a list | 3 |
 | A zone's list (channels, Add channel, Zone options) | `CONTEXT` in Zones | 3 |
 | Channel actions, Add channel picker, Zone options | a zone's list | 4 |

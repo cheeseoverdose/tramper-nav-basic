@@ -12,12 +12,12 @@ Zealand when the firmware carries its basemap (see [Basemap](#basemap)).
 
 | From | Do |
 |---|---|
-| Menu | **OK**, **0** (**Navigation**, the menu's last row), or **Tools > Navigation** |
+| Menu | **OK**, **6** (**Tools**), **0** (**Navigation**) |
 | The GPS page | **Tools > Position**, then **OK** |
 | A side key | Assign **Map** to a key in **Settings > Keys** |
 
-The pages are **Map**, **Pointer**, **Trip** and **Elevation**. Turn them with **Left** / **Right**, the knob, or
-**1** to **4**. Press **#** on any page for the navigation menu.
+The pages are **Map**, **Pointer**, **Trip** and **Elevation**. Turn them with **Left** / **Right** or the knob, and
+with **Up** / **Down** on every page but the map. Press **#** on any page for the navigation menu.
 
 ## Mark a waypoint
 
@@ -32,7 +32,7 @@ The radio needs a GPS fix to mark where it is. It stores up to 500 waypoints.
 
 ## Map
 
-You are in the center: an arrow when you move, a dot in a ring when you stand still. Your track is a line, waypoints
+The map opens centered on you: an arrow when you move, a dot in a ring when you stand still. Your track is a line, waypoints
 are squares with their names, a course's waypoints are joined, and a dashed line leads to where you are going. The
 needle at the top right points north. **Up** zooms in and **Down** zooms out, from 20 m to 100 km for the scale bar.
 
@@ -41,9 +41,10 @@ needle at the top right points north. **Up** zooms in and **Down** zooms out, fr
 | **Map up** | **North up**, or **Track up**: the map turns so the way you walk is up |
 | **Auto zoom** | The map picks the closest scale that shows where you are going. **Up** or **Down** switch it off |
 
-Press **5** on the map for a crosshair. **2**, **4**, **6** and **8** move it; the top lines show how far and which
-way it is from you, and its coordinates. **OK** goes to it, holding **OK** marks a waypoint there, **5** or **Back**
-puts the map back on you.
+Move the map with **2** (north), **4** (west), **6** (east) and **8** (south), a quarter of the screen each press. A
+crosshair marks the middle, and the top lines show how far and which way it is from you, and its coordinates. **OK**
+goes to it, holding **OK** marks a waypoint there. **5** centers the map on you again, and so do **Back** and turning
+the page.
 
 ### Basemap
 
