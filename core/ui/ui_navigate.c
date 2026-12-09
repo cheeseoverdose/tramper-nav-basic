@@ -407,7 +407,8 @@ static bool clip_seg(int32_t *x0, int32_t *y0, int32_t *x1, int32_t *y1)
 	return false;
 }
 
-static void seg(int32_t x0, int32_t y0, int32_t x1, int32_t y1, color_t c, bool dashed)
+// A line, clipped to the plot: solid (dash 0), or dashes and gaps of dash pixels (2 or 4)
+static void seg(int32_t x0, int32_t y0, int32_t x1, int32_t y1, color_t c, uint8_t dash)
 {
 	if (!clip_seg(&x0, &y0, &x1, &y1))
 		return;
@@ -415,7 +416,7 @@ static void seg(int32_t x0, int32_t y0, int32_t x1, int32_t y1, color_t c, bool 
 	int32_t dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1;
 	int32_t err = dx + dy;
 	for (uint32_t n = 0;; n++) {
-		if (!dashed || (n & 4u) == 0)
+		if (dash == 0 || (n & dash) == 0)
 			gfx_pixel((int)x0, (int)y0, c);
 		if (x0 == x1 && y0 == y1)
 			break;
@@ -556,8 +557,8 @@ static bool trk_draw(const nav_point_t *p, void *ctx)
 		t->newest = *p;
 	}
 	if (t->have && !t->seg_start) {
-		seg(t->x, t->y, x, y, t->c, false);
-		seg(t->x + 1, t->y, x + 1, y, t->c, false);	// two pixels wide: it shows in sunlight
+		seg(t->x, t->y, x, y, t->c, 0);
+		seg(t->x + 1, t->y, x + 1, y, t->c, 0);	// two pixels wide: it shows in sunlight
 	}
 	t->have = true;
 	t->seg_start = p->seg_start;
@@ -580,7 +581,7 @@ static bool route_draw(int32_t lat, int32_t lon, int16_t alt, void *ctx)
 	int32_t x, y;
 	project(r->pj, lat, lon, &x, &y);
 	if (r->have)
-		seg(r->x, r->y, x, y, wpt_color(), false);
+		seg(r->x, r->y, x, y, wpt_color(), 0);
 	r->have = true;
 	r->x = x;
 	r->y = y;
@@ -777,18 +778,22 @@ static void __attribute__((noinline)) bm_ground(const proj_t *pj, int w, int y0,
 typedef struct {
 	const proj_t *pj;
 	color_t water, road;
-	bool plain;	// one color: every line of the basemap dashed, so the track's is the solid one
+	bool plain;	// one color: every line of the basemap dashed, so the track log's is the solid one
 	bool have;
 	int32_t x, y;
 } bm_lines_t;
 
+// Water in its color, roads dim (other roads dashed), walking tracks in the foreground in short dashes, the way a topo
+// map draws them
 static bool bm_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void *ctx)
 {
 	bm_lines_t *l = ctx;
 	int32_t x, y;
 	project(l->pj, lat, lon, &x, &y);
-	if (!first && l->have)
-		seg(l->x, l->y, x, y, kind <= BM_RIVER ? l->water : l->road, kind == BM_ROAD || l->plain);
+	if (!first && l->have) {
+		uint8_t dash = kind == BM_TRACK ? 2 : kind == BM_ROAD || l->plain ? 4 : 0;
+		seg(l->x, l->y, x, y, kind <= BM_RIVER ? l->water : kind == BM_TRACK ? ui_col.fg : l->road, dash);
+	}
 	l->have = true;
 	l->x = x;
 	l->y = y;
@@ -1056,7 +1061,7 @@ static void draw_map(const nav_view_t *v, int y)
 	if (v->fix && t.newest_ok && nav_distance_m(v->pos.lat, v->pos.lon, t.newest.lat, t.newest.lon) <= JOIN_M) {
 		int32_t x, y2;
 		project(&pj, t.newest.lat, t.newest.lon, &x, &y2);
-		seg(rx, ry, x, y2, t.c, false);
+		seg(rx, ry, x, y2, t.c, 0);
 	}
 	// A course's points joined, the dashed line to the point gone to, then the waypoints over everything
 	if (v->target.kind == NAV_TARGET_COURSE) {
@@ -1068,7 +1073,7 @@ static void draw_map(const nav_view_t *v, int y)
 	if (v->target.kind != NAV_TARGET_NONE && v->fix) {
 		int32_t x, y2;
 		project(&pj, v->target.lat, v->target.lon, &x, &y2);
-		seg(rx, ry, x, y2, ui_col.dim, true);
+		seg(rx, ry, x, y2, ui_col.dim, 4);
 		if (v->target.kind == NAV_TARGET_POINT || v->target.kind == NAV_TARGET_TRACBACK)
 			circle((int)x, (int)y2, 5, wpt_color());
 	}
@@ -1094,12 +1099,16 @@ static void draw_map(const nav_view_t *v, int y)
 		gfx_hline(pj.cx - 7, pj.cy, 15, ui_col.fg);
 		gfx_vline(pj.cx, pj.cy - 7, 15, ui_col.fg);
 	}
-	// north: a needle pointing to it (turned with the plot), N under it
+	// north: a needle pointing to it (turned with the plot), N under it. The letters on the background: a line under
+	// them (a track, a road) would cut them
 	arrow(nx, ny + nh / 2, nh / 2, 360 - rot, ui_col.dim);
-	gfx_text(f, nx - gfx_text_width(f, "N") / 2, ny + nh + 2, "N", ui_col.dim);
+	int nw = gfx_text_width(f, "N");
+	gfx_fill(nx - nw / 2 - 1, ny + nh + 1, nw + 2, f->h + 1, ui_col.bg);
+	gfx_text(f, nx - nw / 2, ny + nh + 2, "N", ui_col.dim);
 	gfx_hline(sx, sy, bar, ui_col.fg);
 	gfx_vline(sx, sy - 3, 4, ui_col.fg);
 	gfx_vline(sx + bar - 1, sy - 3, 4, ui_col.fg);
+	gfx_fill(sx + bar + 3, sy - f->h + 1, sw + 2, f->h + 1, ui_col.bg);
 	gfx_text(f, sx + bar + 4, sy - f->h + 2, scale, ui_col.fg);
 	gfx_clip_off();
 }
@@ -1539,8 +1548,8 @@ static void prof_point(prof_t *p, int32_t lat, int32_t lon, int16_t alt)
 			int yi = xb == xa ? y : p->py + (y - p->py) * (xi - p->px) / (x - p->px);
 			gfx_vline(xi, yi, foot - yi + 1, ui_col.line);
 		}
-		seg(p->px, p->py, x, y, track_color(), false);
-		seg(p->px, p->py - 1, x, y - 1, track_color(), false);
+		seg(p->px, p->py, x, y, track_color(), 0);
+		seg(p->px, p->py - 1, x, y - 1, track_color(), 0);
 	}
 	p->have_px = true;
 	p->px = x;

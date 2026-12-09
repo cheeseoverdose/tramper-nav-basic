@@ -2,9 +2,11 @@
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The navigation map's built-in basemap (core/navigate/basemap.c, docs/spec/navigate.md 7) against its data
 // (basemap_data.c, tools/gen_basemap.py): the header, every line and point decoded inside the region, the coast where
-// the capes are, the culling by box and by class, the towns, peaks and huts, and the height grid looked up in any order.
+// the capes are, a tramping track past its hut, the culling by box and by class, the towns, peaks and huts, and the
+// height grid looked up in any order.
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include "navigate/basemap.h"
 #include "navigate/nav_geo.h"
 
@@ -87,16 +89,17 @@ static void test_lines(void)
 	walk_t all, coarse, taupo, sea;
 	memset(&all, 0, sizeof all);
 	basemap_lines(&region, BM_CLASS_MAX, walk, &all);
-	printf("lines: %u coast, %u lake, %u river, %u highway, %u road vertices in %u lines\n", all.vertices[BM_COAST],
-	       all.vertices[BM_LAKE], all.vertices[BM_RIVER], all.vertices[BM_ROAD_MAJOR], all.vertices[BM_ROAD],
-	       all.lines);
+	printf("lines: %u coast, %u lake, %u river, %u highway, %u road, %u track vertices in %u lines\n",
+	       all.vertices[BM_COAST], all.vertices[BM_LAKE], all.vertices[BM_RIVER], all.vertices[BM_ROAD_MAJOR],
+	       all.vertices[BM_ROAD], all.vertices[BM_TRACK], all.lines);
 	CHECK(all.vertices[BM_COAST] > 500);
 	CHECK(all.vertices[BM_LAKE] > 20);
 	CHECK(all.vertices[BM_RIVER] > 20);
 	CHECK(all.vertices[BM_ROAD_MAJOR] > 20);
+	CHECK(all.vertices[BM_TRACK] > 2000);
 	CHECK(all.outside == 0);
 	CHECK(all.bad_first == 0);
-	CHECK(all.vertices[5] + all.vertices[6] + all.vertices[7] == 0);
+	CHECK(all.vertices[6] + all.vertices[7] == 0);
 	for (unsigned i = 0; i < NEARS; i++) {
 		printf("  %s: %u m from the nearest vertex\n", nears[i].name, nears[i].best_m);
 		CHECK(nears[i].best_m < 3000u);	// the deltas add up: a decoding slip would carry the line far off
@@ -189,6 +192,61 @@ static void test_points(void)
 	CHECK(far == 0);
 }
 
+// A tramping track passes its hut: the nearest of the tracks' segments to a point, meters
+typedef struct {
+	int32_t lat, lon;
+	bool have;
+	double x, y;	// the vertex before, meters east and north of the point
+	double best;
+} seg_near_t;
+
+static bool near_seg(uint8_t kind, bool first, int32_t lat, int32_t lon, void *ctx)
+{
+	seg_near_t *s = ctx;
+	if (kind != BM_TRACK) {
+		s->have = false;
+		return true;
+	}
+	int32_t e, n;
+	nav_offset_dm(s->lat, s->lon, lat, lon, &e, &n);
+	double x = e / 10.0, y = n / 10.0;
+	if (!first && s->have) {
+		double dx = x - s->x, dy = y - s->y, l2 = dx * dx + dy * dy;
+		double t = l2 > 0 ? -(s->x * dx + s->y * dy) / l2 : 0;
+		t = t < 0 ? 0 : t > 1 ? 1 : t;
+		double d = hypot(s->x + t * dx, s->y + t * dy);
+		if (d < s->best)
+			s->best = d;
+	}
+	s->have = true;
+	s->x = x;
+	s->y = y;
+	return true;
+}
+
+static bool find_hut(const bm_point_t *p, void *ctx)
+{
+	seg_near_t *s = ctx;
+	if (p->kind != BM_HUT || strcmp(p->name, "Mangatepopo") != 0)
+		return true;
+	s->lat = p->lat;
+	s->lon = p->lon;
+	return false;
+}
+
+static void test_tracks(void)
+{
+	seg_near_t s;
+	memset(&s, 0, sizeof s);
+	s.best = 1e9;
+	basemap_points(&region, BM_CLASS_MAX, find_hut, &s);
+	CHECK(s.lat != 0);
+	bm_box_t b = { s.lat - 100000, s.lon - 100000, s.lat + 100000, s.lon + 100000 };
+	basemap_lines(&b, BM_CLASS_MAX, near_seg, &s);
+	printf("tracks: Mangatepopo Hut %.0f m from the nearest track\n", s.best);
+	CHECK(s.best < 150.0);	// the Tongariro Northern Circuit and the Alpine Crossing start there
+}
+
 // The cell a point is in
 static uint8_t band_at(const bm_grid_t *g, double lat, double lon)
 {
@@ -241,6 +299,7 @@ int main(void)
 	CHECK(nav_basemap_size > 1000u);
 	test_lines();
 	test_points();
+	test_tracks();
 	test_grid();
 	printf("basemapTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

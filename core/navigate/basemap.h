@@ -11,7 +11,7 @@
 #include <stdbool.h>
 #include "config.h"
 
-enum { BM_COAST, BM_LAKE, BM_RIVER, BM_ROAD_MAJOR, BM_ROAD };	// a line's kind
+enum { BM_COAST, BM_LAKE, BM_RIVER, BM_ROAD_MAJOR, BM_ROAD, BM_TRACK };	// a line's kind (BM_TRACK: walking)
 enum { BM_TOWN, BM_PEAK, BM_HUT };				// a point's kind
 #define BM_CLASS_MAX	3	// a feature's class: the closest zoom it needs, 0 (always) to 3
 

@@ -663,6 +663,7 @@ SOURCES = [
 	'LINZ elevation, New Zealand DEM (Toitu Te Whenua LINZ, CC BY 4.0): height bands, peak heights',
 	'New Zealand Gazetteer (Toitu Te Whenua LINZ, CC BY 4.0): peaks, towns',
 	'DOC Huts (Department of Conservation, CC BY 4.0): huts',
+	'DOC Walking Experiences (Department of Conservation, CC BY 4.0): tramping tracks and routes',
 ]
 
 

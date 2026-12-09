@@ -1521,7 +1521,7 @@ run-navigate: navigateTest
 TESTS   += basemapTest
 BMT     := $(CORE)/navigate/basemap.c $(CORE)/navigate/basemap_data.c $(CORE)/navigate/nav_geo.c
 basemapTest: basemapTest.c $(BMT) $(wildcard $(CORE)/navigate/*.h)
-	$(CC) $(CFLAGS) -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_BASEMAP=1 -o $@ basemapTest.c $(BMT)
+	$(CC) $(CFLAGS) -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_BASEMAP=1 -o $@ basemapTest.c $(BMT) -lm
 
 run: run-basemap
 run-basemap: basemapTest
