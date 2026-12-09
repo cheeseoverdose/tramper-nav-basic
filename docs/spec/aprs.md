@@ -167,6 +167,13 @@ ack goes to SRC on our own path. One level only. A packet from our own call is i
 decoded: the station list keeps the iGate, the station actually heard, so an Internet station never counts as heard
 on RF for the iGate rules (section 9.1).
 
+A station's entry marks its position `pos_direct` when it came in a packet with no digipeater marked as used in its
+path (heard straight from the other radio). A digipeater's copy of the same position keeps the mark; a new position
+heard only through a digipeater clears it, and a DMR caller's position (8.2) never has it. Such a position also goes to
+the direct hook (`aprs_set_direct_hook`) when it moved, or `APRS_DIRECT_REPEAT_MS` (10 minutes) after the station's
+last: navigation logs it for its map ([navigate.md](navigate.md) 2.5). The hook runs on the radio task, under the
+engine's lock.
+
 ## 5. The radio side
 
 ### 5.1 hal_afsk

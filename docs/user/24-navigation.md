@@ -113,8 +113,8 @@ latitude, longitude and elevation.
 ## Track log
 
 The radio adds a point each time you have moved the **Track spacing** from the last one (15 m unless you change it),
-while it has a fix, and keeps the newest points when its space is full (about 60 000 points: about 300 km of track at
-5 m, 900 km at 15 m, 3 000 km at 50 m). A gap of a minute without a fix starts a new line.
+while it has a fix, and keeps the newest points when its space is full (about 55 000 points: about 275 km of track at
+5 m, 825 km at 15 m, 2 750 km at 50 m). A gap of a minute without a fix starts a new line.
 
 | Setting (**#**, **0 Settings**) | Does |
 |---|---|
@@ -135,20 +135,40 @@ how far it can still record at your track spacing before it writes over its olde
 | **1 Delete waypoints** | Every waypoint, and the courses with them (a course is a list of waypoints). New waypoints are numbered from `001` again |
 | **2 Delete courses** | Every course. The waypoints stay |
 | **3 Delete track** | The whole track log. Waypoints and courses stay |
+| **4 Delete APRS tracks** | Other stations' tracks ([APRS stations](#aprs-stations)). Your own track stays |
 
 ### Memory nearly full
 
-When the track log is 99% full, or 495 of the 500 waypoints are used, an alert comes up with a beep, once each time the
-radio is switched on:
+When the track log or the APRS tracks are 99% full, or 495 of the 500 waypoints are used, an alert comes up with a
+beep, once each time the radio is switched on:
 
 | Choice | Does |
 |---|---|
 | **1 Do not delete** (first) | Nothing. The line under it says what happens: a full track log keeps recording and writes over its oldest points; at 500 waypoints, marking stops |
 | **2 Delete old track** | The oldest quarter of the track log |
 | **3 Delete old waypoints** | The 50 oldest waypoints (by when they were marked), out of their courses too |
-| **4 Delete all** | Every waypoint, course and the whole track (asks first) |
+| **4 Delete old APRS** | The oldest quarter of the APRS tracks |
+| **5 Delete all** | Every waypoint and course, the whole track and the APRS tracks (asks first) |
 
 **Back** is the same as **Do not delete**.
+
+## APRS stations
+
+With **APRS stations** on (**#**, **0 Settings**, **7**), the radio puts other APRS users on the map: their tracks,
+and where they were last an arrow the way they are heading, with their callsign. The arrow follows the course their
+radio sends, else the way they moved from their last position; a station heard only once, standing still, is a dot. Only radios heard **direct** count, straight
+from the other radio on the APRS frequency: a packet that came through a digipeater, from the internet through an
+iGate, or over DMR is left out. The radio decodes APRS only while it sits on the APRS frequency in FM (144.575 MHz in
+New Zealand): keep a channel there while you walk.
+
+| Where | What |
+|---|---|
+| Map | Each station's track and where it is now, from the last 24 hours |
+| **APRS** page (after Elevation; **Left** from the map) | Each station with an arrow to it, its callsign and how far. The arrows turn with the way you walk while you move (the top line says **Track up**), else north is up (**North up**). A station heard more than 15 minutes ago is dim |
+| **#**, **Old APRS tracks** | Shows the older tracks too, on the map and the page, until you turn it off or switch off the radio |
+
+The radio keeps their tracks apart from yours: about 5 100 positions, then the oldest are written over (the memory
+alert warns at 99%). **Settings > My radio > Memory > Delete APRS tracks** deletes them and leaves your own track.
 
 ## Trip computer
 
