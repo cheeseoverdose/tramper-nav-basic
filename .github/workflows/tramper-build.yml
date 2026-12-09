@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The Tramper Nav Basic Authors
+#
+# Tramper Nav Basic's firmware for the DM-32UV, built on every push and on demand (Actions > Build firmware > Run
+# workflow). The image is the artifact tramper-nav-basic-dm32: install rfoundry_dm32.bin with the RadioFoundry web
+# installer's "Build it yourself" (Firmware file). RadioFoundry's own CI (ci.yml) stays off in this fork: it waits for
+# a repository variable.
+#
+# The compiler: RadioFoundry's csky-elf image when it can be pulled, else the toolchain built from source by
+# tools/build-csky-toolchain.sh (about 40 minutes, the first time only) and kept in the Actions cache.
+name: Build firmware
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dm32:
+    name: DM-32UV firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: third_party submodules
+        run: tools/checkout-submodules.sh
+
+      - name: Compiler from the csky-elf image
+        id: image
+        run: |
+          img=$(tools/platform_toolchain.sh hrc7000 image)
+          if docker pull -q "$img"; then
+            echo "RFOUNDRY_CSKY_IMAGE=$img" >> "$GITHUB_ENV"
+            echo "run=tools/docker/csky-toolchain/run.sh" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$img can't be pulled: the compiler is built from source (or taken from the cache)"
+          fi
+
+      - name: Compiler from the cache
+        id: cache
+        if: steps.image.outputs.run == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/toolchains/csky-elf
+          key: csky-elf-${{ runner.os }}-${{ hashFiles('tools/build-csky-toolchain.sh', 'platform/hrc7000/platform.toml') }}
+
+      - name: Build the compiler (first run only)
+        if: steps.image.outputs.run == '' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libgmp-dev libmpfr-dev libmpc-dev libisl-dev texinfo bison flex
+          CLEAN=1 tools/build-csky-toolchain.sh
+
+      - name: Keep the compiler for the next runs
+        if: steps.image.outputs.run == '' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/toolchains/csky-elf
+          key: csky-elf-${{ runner.os }}-${{ hashFiles('tools/build-csky-toolchain.sh', 'platform/hrc7000/platform.toml') }}
+
+      - name: Build
+        env:
+          RUN: ${{ steps.image.outputs.run }}
+        run: |
+          $RUN make BOARD=dm32 -j"$(nproc)" 2>&1 | tee build-dm32.log
+          {
+            echo "### DM-32UV image"
+            echo '```'
+            ls -l build/dm32/*.bin
+            grep -A6 "Memory region" build-dm32.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Navigation off still builds
+        env:
+          RUN: ${{ steps.image.outputs.run }}
+        run: $RUN make BOARD=dm32 CONFIG_NAVIGATE=n BUILD=build/t-navoff -j"$(nproc)"
+
+      - name: Host tests (navigation and the UI)
+        run: |
+          make -C tests/host -j"$(nproc)" navigateTest keyassignTest gfxTest uiFlowTest uiSim
+          cd tests/host
+          ./navigateTest
+          ./keyassignTest
+          ./gfxTest
+          ./uiFlowTest | tail -3
+          ./uiSim --layout | tail -1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tramper-nav-basic-dm32
+          path: build/dm32/rfoundry_dm32*.bin
+          if-no-files-found: error
