@@ -29,6 +29,7 @@ import csv
 import json
 import math
 import os
+import re
 import struct
 import sys
 import unicodedata
@@ -57,7 +58,7 @@ def die(msg):
 	sys.exit(1)
 
 
-def ascii_name(s, maxlen=20):
+def ascii_name(s, maxlen=24):
 	"""The radio's fonts are Latin-1: macrons and the like go, the letters stay (Taupō -> Taupo)"""
 	s = unicodedata.normalize('NFKD', s)
 	s = ''.join(c for c in s if not unicodedata.combining(c))
@@ -173,6 +174,11 @@ def encode_points(m):
 	return bytes(out)
 
 
+# A run's byte: the band in the top 3 bits and the cells less 1 in the low 5 (1 to 32); 5, 6 and 7 in the top bits are
+# bands 0, 1 and 2 for 32 times that (32 to 1024 cells): the sea on either side of the land, the plains
+LONG_RUN = {0: 5, 1: 6, 2: 7}
+
+
 def encode_grid(m):
 	cols, rows, cell_lat, cell_lon, bands = m.grid
 	data = bytearray()
@@ -184,10 +190,18 @@ def encode_grid(m):
 		while c < cols:
 			b = row[c]
 			n = 1
-			while c + n < cols and row[c + n] == b and n < 32:
+			while c + n < cols and row[c + n] == b:
 				n += 1
-			data.append((b << 5) | (n - 1))
 			c += n
+			if b in LONG_RUN:
+				while n >= 32:
+					k = min(n // 32, 32)
+					data.append((LONG_RUN[b] << 5) | (k - 1))
+					n -= k * 32
+			while n > 0:
+				k = min(n, 32)
+				data.append((b << 5) | (k - 1))
+				n -= k
 	if len(data) > 0xFFFF:
 		die('the grid needs more than 64 KB: a larger cell')
 	return b''.join(struct.pack('<H', o) for o in offs) + bytes(data)
@@ -476,6 +490,7 @@ def generalize(m, peaks_max):
 
 def add_huts(m, path, reg):
 	from shapely.geometry import Point
+	seen = set()
 	for props, g in load_geojson(path):
 		if g.geom_type != 'Point':
 			g = g.centroid
@@ -486,15 +501,19 @@ def add_huts(m, path, reg):
 			continue
 		name = next((props[k] for k in ('name', 'Name', 'NAME', 'hutName', 'facilityName') if props.get(k)), '')
 		status = str(next((props[k] for k in ('status', 'Status', 'STATUS') if props.get(k)), '')).lower()
-		if 'closed' in status or 'removed' in status:
+		if 'closed' in status or 'removed' in status or name.lower().startswith('history'):
 			continue
 		# the bigger huts from 5 km in, the bivs and basic huts from 1 km
 		cat = str(next((props[k] for k in ('category', 'Category', 'hutCategory') if props.get(k)), '')).lower()
 		cls = 3 if 'biv' in cat or 'basic' in cat or 'biv' in name.lower() else 2
-		# the symbol says hut: the word goes, to save room on the screen
-		for w in (' Hut', ' hut'):
-			if name.endswith(w):
-				name = name[:-len(w)]
+		# the symbol says hut: the word goes, and what's in brackets, to save room on the screen
+		name = re.sub(r'\s*\(.*$', '', ' '.join(name.split()))
+		name = re.sub(r'\s+[Hh]ut$', '', name)
+		name = re.sub(r'\b(Bivouac|Bivvy)\b', 'Biv', name)
+		key = ascii_name(name).lower()
+		if key in seen:
+			continue	# the data has many huts twice
+		seen.add(key)
 		m.add_point(P_HUT, cls, lon, lat, name)
 
 
