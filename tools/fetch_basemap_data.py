@@ -6,7 +6,8 @@
   ne/*.geojson   Natural Earth 10 m layers (public domain), from its GitHub repository
   dem.tif        heights over the region in degrees (EPSG:4326, 0.0025 degree), from LINZ's New Zealand
                  Contour-Interpolated 8m DEM on the nz-elevation bucket (Registry of Open Data on AWS; Toitu Te Whenua
-                 LINZ, CC BY 4.0), each tile read at a 32nd of its resolution
+                 LINZ, CC BY 4.0), each tile read at an eighth of its resolution
+  land.tif       where that DEM has land (1) and sea (0), 0.0008 degree (about 80 m): the coast
   peaks.csv      the Gazetteer's peaks, hills, mountains and volcanoes in the region with heights read from the 8 m
                  tiles (the highest within 150 m)
   towns.csv      the Gazetteer's towns and cities in the region (New Zealand Gazetteer, Toitu Te Whenua LINZ, CC BY 4.0)
@@ -42,10 +43,12 @@ DOC_HUTS = [
 ]
 BOX = (172.55, -41.70, 178.70, -34.35)	# west, south, east, north: tools/gen_basemap.py's REGION_BOX
 RES = 0.0025				# the DEM's degrees a pixel
-DECIMATE = 32				# 8 m tiles read at 256 m
+LAND_RES = 0.0008			# the land mask's
+DECIMATE = 8				# 8 m tiles read at 64 m
 PEAK_TYPES = ('peak', 'mountain', 'volcano', 'hill')
 TOWN_TYPES = ('town', 'city')
 PEAK_MIN_M = 300			# peaks lower than this on the coarse DEM aren't read again at 8 m
+PEAK_FINE = 500				# nor more than this many, the highest on it
 
 sources = []
 
@@ -107,20 +110,48 @@ def env():
 			    GDAL_HTTP_MAX_RETRY='4', GDAL_HTTP_RETRY_DELAY='2', AWS_NO_SIGN_REQUEST='YES')
 
 
+def grid(res):
+	w, s, e, n = BOX
+	return int(math.ceil((n - s) / res)), int(math.ceil((e - w) / res))
+
+
+def paste(mosaic, res, a, t, crs, bbox, resampling):
+	"""A tile (a, its transform t and crs) into the mosaic of res degrees, where the mosaic has nothing yet: the tile
+	is warped into a window round its box (bbox, degrees)"""
+	import numpy as np
+	from rasterio.transform import from_origin
+	from rasterio.warp import reproject
+	w, s, e, n = BOX
+	c0 = max(0, int((bbox[0] - w) / res) - 2)
+	c1 = min(mosaic.shape[1], int(math.ceil((bbox[2] - w) / res)) + 2)
+	r0 = max(0, int((n - bbox[3]) / res) - 2)
+	r1 = min(mosaic.shape[0], int(math.ceil((n - bbox[1]) / res)) + 2)
+	if c0 >= c1 or r0 >= r1:
+		return
+	part = np.full((r1 - r0, c1 - c0), np.nan, dtype='float32')
+	reproject(a, part, src_transform=t, src_crs=crs, dst_transform=from_origin(w + c0 * res, n - r0 * res, res, res),
+		  dst_crs='EPSG:4326', src_nodata=np.nan, dst_nodata=np.nan, resampling=resampling)
+	view = mosaic[r0:r1, c0:c1]
+	fill = np.isnan(view) & ~np.isnan(part)
+	view[fill] = part[fill]
+
+
 def dem(out):
 	import numpy as np
 	import rasterio
 	from rasterio.enums import Resampling
 	from rasterio.transform import from_origin
-	from rasterio.warp import reproject
+	from rasterio.warp import transform_bounds
 	coll_url, coll = dem_collection()
 	items = [urllib.parse.urljoin(coll_url, l['href']) for l in coll.get('links', []) if l.get('rel') == 'item']
 	log('elevation: %s (%s), %d tiles' % (coll.get('title'), coll.get('license'), len(items)))
 	w, s, e, n = BOX
-	cols, rows = int(math.ceil((e - w) / RES)), int(math.ceil((n - s) / RES))
-	mosaic = np.full((rows, cols), np.nan, dtype='float32')
+	mosaic = np.full(grid(RES), np.nan, dtype='float32')
+	top = np.full(grid(RES), np.nan, dtype='float32')	# the highest 64 m pixel: a peak's height, near enough to rank
+	land = np.full(grid(LAND_RES), np.nan, dtype='float32')	# land's share of a pixel; NaN: no tile
 	dst_t = from_origin(w, n, RES, RES)
 	tiles = []
+	nodata_seen = set()
 	with env():
 		for k, item_url in enumerate(items):
 			item = stac(item_url)
@@ -133,23 +164,37 @@ def dem(out):
 				continue
 			href = urllib.parse.urljoin(item_url, asset['href'])
 			with rasterio.open(href) as src:
+				nodata_seen.add(src.nodata)
 				h, wd = max(1, src.height // DECIMATE), max(1, src.width // DECIMATE)
 				a = src.read(1, out_shape=(h, wd), resampling=Resampling.average, masked=True)
 				a = a.astype('float32').filled(np.nan)
+				a[a < -100.0] = np.nan	# a sea value the file doesn't call no data
 				t = src.transform * src.transform.scale(src.width / wd, src.height / h)
-				part = np.full((rows, cols), np.nan, dtype='float32')
-				reproject(a, part, src_transform=t, src_crs=src.crs, dst_transform=dst_t, dst_crs='EPSG:4326',
-					  src_nodata=np.nan, dst_nodata=np.nan, resampling=Resampling.average)
-				fill = np.isnan(mosaic) & ~np.isnan(part)
-				mosaic[fill] = part[fill]
+				box4326 = transform_bounds(src.crs, 'EPSG:4326', *src.bounds)
+				paste(mosaic, RES, a, t, src.crs, box4326, Resampling.average)
+				paste(top, RES, a, t, src.crs, box4326, Resampling.max)
+				# land where the DEM has a height above the sea; the sea is no data or 0 (known, so 0, not NaN)
+				ind = np.where(np.isnan(a) | (a <= 0.0), 0.0, 1.0).astype('float32')
+				paste(land, LAND_RES, ind, t, src.crs, box4326, Resampling.average)
 				tiles.append((href, src.crs.to_string(), tuple(src.bounds)))
 			if len(tiles) % 20 == 1:
 				log('elevation: %d tiles read (item %d of %d)' % (len(tiles), k + 1, len(items)))
 	log('elevation: %d tiles in the region, %d of %d pixels with a height, highest %.0f m' %
 	    (len(tiles), int((~np.isnan(mosaic)).sum()), mosaic.size, float(np.nanmax(mosaic))))
-	with rasterio.open(os.path.join(out, 'dem.tif'), 'w', driver='GTiff', width=cols, height=rows, count=1,
-			   dtype='float32', crs='EPSG:4326', transform=dst_t, nodata=float('nan'), compress='deflate') as d:
+	log('elevation: the tiles\' no-data values %s, lowest height %.1f m' % (sorted(map(str, nodata_seen)),
+	    float(np.nanmin(mosaic))))
+	with rasterio.open(os.path.join(out, 'dem.tif'), 'w', driver='GTiff', width=mosaic.shape[1],
+			   height=mosaic.shape[0], count=1, dtype='float32', crs='EPSG:4326', transform=dst_t,
+			   nodata=float('nan'), compress='deflate') as d:
 		d.write(mosaic, 1)
+	mask = (np.nan_to_num(land, nan=0.0) >= 0.5).astype('uint8')
+	log('elevation: land mask %d x %d, %d land pixels' % (mask.shape[1], mask.shape[0], int(mask.sum())))
+	with rasterio.open(os.path.join(out, 'land.tif'), 'w', driver='GTiff', width=mask.shape[1], height=mask.shape[0],
+			   count=1, dtype='uint8', crs='EPSG:4326', transform=from_origin(w, n, LAND_RES, LAND_RES),
+			   compress='deflate') as d:
+		d.write(mask, 1)
+	del land, mask
+	mosaic = top	# for the peaks from here on
 	sources.append('dem.tif: %s (Toitu Te Whenua LINZ, %s), %s' % (coll.get('title'), coll.get('license'), coll_url))
 	return tiles, mosaic, dst_t
 
@@ -252,8 +297,10 @@ def peaks_and_towns(out, tiles, mosaic, t):
 				peaks.append((name, typ, lat, lon))
 		elif typ.lower() in TOWN_TYPES:
 			towns.append((name, typ, lat, lon))
-	log('names: %d peaks from %d m on the coarse DEM, %d towns' % (len(peaks), PEAK_MIN_M, len(towns)))
-	heights = fine_heights(peaks, tiles)
+	peaks.sort(key=lambda p: -coarse_height(mosaic, t, p[3], p[2]))
+	log('names: %d peaks from %d m on the coarse DEM (the highest %d read at 8 m), %d towns' % (len(peaks), PEAK_MIN_M,
+	    PEAK_FINE, len(towns)))
+	heights = fine_heights(peaks[:PEAK_FINE], tiles)
 	with open(os.path.join(out, 'peaks.csv'), 'w', newline='', encoding='utf-8') as f:
 		wr = csv.writer(f)
 		wr.writerow(['name', 'feat_type', 'crd_latitude', 'crd_longitude', 'height'])

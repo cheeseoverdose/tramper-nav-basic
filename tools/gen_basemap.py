@@ -10,6 +10,8 @@ Layers, each from public data:
                                         ne_10m_rivers_lake_centerlines, ne_10m_roads, ne_10m_populated_places_simple
   height bands                          a digital elevation model (LINZ's national DEM, CC BY 4.0) as a GeoTIFF in
                                         degrees (EPSG:4326)
+  the coast, closer                     that DEM's land as a mask (1 land, 0 sea) in degrees: when given, the coast is
+                                        drawn round it rather than taken from Natural Earth
   peaks, more towns                     the New Zealand Gazetteer (LINZ, CC BY 4.0) as CSV: name, feat_type,
                                         crd_latitude, crd_longitude and, if there, height (else the DEM's)
   huts                                  DOC Huts (Department of Conservation, CC BY 4.0) as GeoJSON
@@ -209,22 +211,45 @@ def blob(m):
 
 # --- The layers ---
 
-def add_natural_earth(m, ne, reg, tol):
-	from shapely.geometry import Point
-	from shapely.ops import linemerge
-	path = lambda n: os.path.join(ne, n + '.geojson')
-	# coast: the land's rings; islands under 1 km2 left out, under 50 km2 shown from 20 km in
-	for props, g in load_geojson(path('ne_10m_land')):
+def add_coast(m, polys, reg, tol):
+	"""The coast: the land's outer rings (a lake is Natural Earth's); islands under 1 km2 left out, under 50 km2 shown
+	from 20 km in"""
+	from shapely.geometry import Polygon
+	for g in polys:
 		g = g.intersection(reg)
 		for poly in getattr(g, 'geoms', [g]):
 			if poly.geom_type != 'Polygon' or poly.is_empty:
 				continue
+			poly = Polygon(poly.exterior)
 			area_km2 = poly.area * 111.2 * 87.0
 			if area_km2 < 1.0:
 				continue
 			cls = 0 if area_km2 >= 50.0 else 1
-			for ring in lines_of(poly.simplify(tol['coast'])):
-				m.add_line(L_COAST, cls, ring)
+			simple = poly.simplify(tol['coast'], preserve_topology=True)
+			if simple.is_empty or simple.geom_type != 'Polygon':
+				continue
+			m.add_line(L_COAST, cls, list(simple.exterior.coords))
+
+
+def land_polygons(path):
+	"""The land of a mask GeoTIFF (1 land, 0 sea, in degrees) as polygons"""
+	import rasterio
+	from rasterio.features import shapes
+	from shapely.geometry import shape
+	with rasterio.open(path) as ds:
+		if ds.crs is not None and ds.crs.to_epsg() not in (4326, None):
+			die('the land mask must be in degrees (EPSG:4326)')
+		a = ds.read(1)
+		t = ds.transform
+	return [shape(g) for g, v in shapes(a, mask=(a == 1), transform=t, connectivity=8) if v == 1]
+
+
+def add_natural_earth(m, ne, reg, tol, coast=True):
+	from shapely.geometry import Point
+	from shapely.ops import linemerge
+	path = lambda n: os.path.join(ne, n + '.geojson')
+	if coast:
+		add_coast(m, [g for props, g in load_geojson(path('ne_10m_land'))], reg, tol)
 	for props, g in load_geojson(path('ne_10m_lakes')):
 		if not g.intersects(reg):
 			continue
@@ -400,12 +425,23 @@ def add_gazetteer(m, paths, reg, dem, peaks_max):
 			h = dem.at(lon, lat)
 		if h is not None and h >= 400:
 			hs.append((h, key, lon, lat, name))
-	for h, key, lon, lat, name in sorted(hs, reverse=True)[:peaks_max]:
-		if key in have:
+	def near_peak(lon, lat):
+		"""A peak already there within 2 km (Natural Earth's Ruapehu is the Gazetteer's Mount Ruapehu)"""
+		la, lo = m.steps(lon, lat)
+		for p in m.points:
+			if p[0] == P_PEAK and abs(p[2] - la) * UNIT_E7 * 0.0111 < 2000 and abs(p[3] - lo) * UNIT_E7 * 0.0088 < 2000:
+				return True
+		return False
+	n = 0
+	for h, key, lon, lat, name in sorted(hs, reverse=True):
+		if n >= peaks_max:
+			break
+		if key in have or near_peak(lon, lat):
 			continue
 		name = name.replace('Mount ', '').replace('Mt ', '').replace('Maunga ', '')
 		m.add_point(P_PEAK, 1 if h >= 1500 else 2 if h >= 900 else 3, lon, lat, name, h)
 		have.add(key)
+		n += 1
 	for key, (lon, lat, name, t) in sorted(towns.items()):
 		if key not in have:
 			m.add_point(P_TOWN, 2 if t == 'city' else 3, lon, lat, name)
@@ -472,11 +508,14 @@ def main():
 	ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	ap.add_argument('--ne', help='a folder of Natural Earth 10 m GeoJSON files')
 	ap.add_argument('--dem', help='heights: a GeoTIFF in degrees (EPSG:4326)')
+	ap.add_argument('--land', help='the coast from a land mask GeoTIFF in degrees (1 land, 0 sea), not Natural Earth')
 	ap.add_argument('--gaz', action='append', default=[], help='the New Zealand Gazetteer as CSV (again for more files)')
 	ap.add_argument('--peaks-max', type=int, default=160, help='the most peaks (the highest; default 160)')
 	ap.add_argument('--huts', help='DOC Huts as GeoJSON')
 	ap.add_argument('--cell-m', type=float, default=1500.0, help='the height grid\'s cell, meters (default 1500)')
 	ap.add_argument('--coast-tol', type=float, default=0.0025, help='degrees the coast may move to save points')
+	ap.add_argument('--line-tol', type=float, default=0.0025, help='degrees the lakes (0.8 of it), rivers and roads may '
+			'move')
 	ap.add_argument('--bin', help='write the blob here')
 	ap.add_argument('--c', help='write the C source here')
 	ap.add_argument('--c-from', help='a blob to write as the C source (no layers built)')
@@ -495,8 +534,10 @@ def main():
 	reg = region()
 	w, s, e, n = reg.bounds
 	m = Map(s, w)
-	tol = {'coast': a.coast_tol, 'lake': a.coast_tol * 0.8, 'river': a.coast_tol * 1.2, 'road': a.coast_tol * 1.2}
-	add_natural_earth(m, a.ne, reg, tol)
+	tol = {'coast': a.coast_tol, 'lake': a.line_tol * 0.8, 'river': a.line_tol * 1.2, 'road': a.line_tol * 1.2}
+	add_natural_earth(m, a.ne, reg, tol, coast=not a.land)
+	if a.land:
+		add_coast(m, land_polygons(a.land), reg, tol)
 	dem = Dem(a.dem) if a.dem else None
 	if dem:
 		dem.grid(m, reg, a.cell_m)
