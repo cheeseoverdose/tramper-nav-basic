@@ -472,7 +472,7 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
 #define SETTINGS_EM_NO_TONE		0x04u
 
 // settings_t.aprs_flags / aprs_flags2
-#define SETTINGS_APRS_TX		0x01u	// automatic beacons
+#define SETTINGS_APRS_TX		0x01u	// automatic beacons: no longer stored or read (off at every power-up)
 #define SETTINGS_APRS_SMART		0x02u	// SmartBeaconing
 #define SETTINGS_APRS_COMPRESSED	0x04u
 #define SETTINGS_APRS_AFTER_PTT		0x08u
@@ -487,6 +487,8 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
 #define SETTINGS_APRS2_TO_IS		0x10u	// our own beacons to APRS-IS through the host helper
 #define SETTINGS_APRS2_DMR_GPS		0x20u	// our position in DMR voice calls (ETSI GPS Info LC, CONFIG_DMR_GPS)
 #define SETTINGS_APRS2_MUTE		0x40u	// the speaker stays off on the APRS frequency (decoding goes on)
+#define SETTINGS_APRS2_REGION_SET	0x80u	// aprs_region stored by a firmware whose default is New Zealand: without
+						// it, North America is the old default and reads as New Zealand
 // aprs_misc bit 7: the position service's settings are set (core/position: aprs_lat, aprs_lon, aprs_alt_m,
 // aprs_pos_src, the ambiguity and SETTINGS_APRS2_DMR_GPS). They are also taken when aprs_stored is 1
 #define SETTINGS_APRS_MISC_POSITION	0x80u

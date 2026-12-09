@@ -1062,9 +1062,16 @@ static void test_beacon(void)
 	CHECK(aprs_smart_turn_deg(&c, 20) == 48, "turn at 20 %u", aprs_smart_turn_deg(&c, 20));
 
 	aprs_beacon_t b;
-	aprs_beacon_pos_t pos = { true, 400000000, -740000000, 45, 90 };
+	aprs_beacon_pos_t pos = { true, true, 400000000, -740000000, 45, 90 };
 	uint32_t t = 1000;
 	aprs_beacon_init(&b, &c, t);
+	// the first once automatic beacons are on: at the first position, not a period later
+	pos.valid = false;
+	CHECK(aprs_beacon_due(&b, &c, &pos, t + 1000) == APRS_WHY_NONE, "first: no position");
+	pos.valid = true;
+	CHECK(aprs_beacon_due(&b, &c, &pos, t + 2000) == APRS_WHY_FIRST, "first");
+	CHECK(aprs_beacon_next_s(&b, &c, &pos, t + 2000) == 0, "first: due");
+	aprs_beacon_sent(&b, APRS_WHY_FIRST, &pos, t);
 	CHECK(aprs_beacon_due(&b, &c, &pos, t + 300000) == APRS_WHY_NONE, "not yet at 300 s");
 	CHECK(aprs_beacon_due(&b, &c, &pos, t + 360000) == APRS_WHY_SMART, "smart at 360 s");
 	t += 360000;
@@ -1085,6 +1092,15 @@ static void test_beacon(void)
 	// stopped: no turn beacons, slow rate
 	pos.speed_kmh = 2;
 	CHECK(aprs_beacon_due(&b, &c, &pos, t + 60000) == APRS_WHY_NONE, "stopped");
+	// on foot the interval, not the 30 min slow rate: SmartBeaconing never waits longer than the interval
+	CHECK(aprs_beacon_due(&b, &c, &pos, t + 599000) == APRS_WHY_NONE, "walking: not before the interval");
+	CHECK(aprs_beacon_due(&b, &c, &pos, t + 600000) == APRS_WHY_SMART, "walking: the interval");
+	CHECK(aprs_beacon_next_s(&b, &c, &pos, t + 300000) == 300, "walking: next %u", aprs_beacon_next_s(&b, &c, &pos,
+	      t + 300000));
+	c.interval_s = 0;
+	CHECK(aprs_beacon_due(&b, &c, &pos, t + 600000) == APRS_WHY_NONE, "no interval: the slow rate");
+	CHECK(aprs_beacon_due(&b, &c, &pos, t + 1800000) == APRS_WHY_SMART, "no interval: 30 min");
+	c.interval_s = 600;
 	// fixed interval when SmartBeaconing is off, and the hard minimum
 	c.smart = false;
 	c.interval_s = 5;	// below the minimum
@@ -1125,7 +1141,7 @@ static void test_beacon(void)
 	CHECK(aprs_beacon_due(&b, &c, &pos, t + 60000) == APRS_WHY_NONE, "445 m");
 	pos.lat += 10000;	// 556 m
 	CHECK(aprs_beacon_due(&b, &c, &pos, t + 60000) == APRS_WHY_DISTANCE, "556 m");
-	// boot: the first valid position at once, even before the minimum
+	// boot: the first valid position at once, even before the minimum, named so
 	c = cfg_default();
 	c.boot = true;
 	aprs_beacon_init(&b, &c, 0);
@@ -1136,6 +1152,24 @@ static void test_beacon(void)
 	aprs_beacon_sent(&b, APRS_WHY_BOOT, &pos, 2000);
 	CHECK(aprs_beacon_due(&b, &c, &pos, 3000) == APRS_WHY_NONE, "boot once");
 	CHECK(aprs_beacon_next_s(&b, &c, &pos, 3000) != 0xFFFF, "next planned");
+	// the wait for a good fix: an automatic beacon waits up to APRS_FIX_WAIT_S, a manual one doesn't
+	c = cfg_default();
+	aprs_beacon_init(&b, &c, 0);
+	pos.good = false;
+	uint8_t why = aprs_beacon_due(&b, &c, &pos, 1000);
+	CHECK(why == APRS_WHY_FIRST && !aprs_beacon_fix_ready(&b, why, &pos, 1000) && b.fix_wait, "rough fix: waits");
+	CHECK(!aprs_beacon_fix_ready(&b, why, &pos, 1000 + APRS_FIX_WAIT_S * 1000u - 1u), "still waiting");
+	pos.good = true;
+	CHECK(aprs_beacon_fix_ready(&b, why, &pos, 60000), "good fix: at once");
+	pos.good = false;
+	CHECK(aprs_beacon_fix_ready(&b, why, &pos, 1000 + APRS_FIX_WAIT_S * 1000u), "no good fix: after the wait");
+	aprs_beacon_sent(&b, why, &pos, 1000 + APRS_FIX_WAIT_S * 1000u);
+	CHECK(!b.fix_wait, "sent: no wait");
+	CHECK(aprs_beacon_fix_ready(&b, APRS_WHY_MANUAL, &pos, 200000), "manual: at once");
+	CHECK(!aprs_beacon_fix_ready(&b, APRS_WHY_SMART, &pos, 300000) && b.fix_wait, "a later one waits too");
+	CHECK(!aprs_beacon_fix_ready(&b, APRS_WHY_NONE, &pos, 301000) && !b.fix_wait, "none due: the wait ends");
+	CHECK(!aprs_beacon_fix_ready(&b, APRS_WHY_SMART, &pos, 500000), "a new wait from now");
+	pos.good = true;
 }
 
 // --- iGate and digipeater ---

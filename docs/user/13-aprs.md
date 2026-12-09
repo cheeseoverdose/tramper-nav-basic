@@ -21,7 +21,8 @@ room. The [Radio reference](23-radios.md) lists them and says where APRS is veri
 - You need an amateur radio license. APRS sends only on amateur frequencies, and the radio refuses others.
 - Your callsign is the first word of the radio name (Settings > My radio, or the codeplug's radio name). Without a
   valid callsign nothing is sent, and the APRS page says why.
-- Sending is off until you turn it on. "Send position now" works at any time.
+- Sending is off until you turn it on, and Automatic beacons are off again every time the radio is switched on.
+  "Send position now" works at any time.
 
 ## The APRS page
 
@@ -32,7 +33,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
 |---|---|
 | Send position now | One position at once |
 | Automatic beacons | On: positions go out by themselves (see Triggers) |
-| Frequency | Your region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575, Japan 144.660, China 144.640 MHz, or Custom. Press OK to step through them. After China, the radio asks for a custom frequency: type the digits (145570 for 145.570 MHz) and press OK. Press OK without typing to keep the custom frequency you set before. Back takes back a digit, then cancels. You can also set the frequency in the Codeplug Editor's APRS table (TX MHz); the radio takes the new frequency at start-up and whenever a codeplug is written. The first time the radio reads a codeplug frequency, after installing or updating the firmware, the radio keeps its own frequency. To use the codeplug frequency, choose that frequency here |
+| Frequency | Your region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575 (the default), Japan 144.660, China 144.640 MHz, or Custom. Press OK to step through them. After China, the radio asks for a custom frequency: type the digits (145570 for 145.570 MHz) and press OK. Press OK without typing to keep the custom frequency you set before. Back takes back a digit, then cancels. You can also set the frequency in the Codeplug Editor's APRS table (TX MHz); the radio takes the new frequency at start-up and whenever a codeplug is written. The first time the radio reads a codeplug frequency, after installing or updating the firmware, the radio keeps its own frequency. To use the codeplug frequency, choose that frequency here |
 | Power | As channel: APRS transmits at the radio's current power level. Or pick a level of its own, for example a low one for a nearby digipeater. Dimmed on radios that can't send APRS over the air |
 | Path | How far digipeaters pass your packets on: None, WIDE1-1, WIDE1-1,WIDE2-1 (the default), WIDE2-1 or WIDE2-2. See Path below. Dimmed on radios that can't send APRS over the air |
 | Interval | How often: Off, 1, 2, 5, 10 or 30 minutes |
@@ -125,8 +126,16 @@ works whatever the receive setting. **Stations heard** shows the station and whe
 
 ## Triggers
 
-Automatic beacons go out at the interval, or with SmartBeaconing by speed and turns. Never more often than every
-30 seconds. The radio waits for a clear APRS frequency before it sends, and gives up after 10 seconds. Pressing PTT
+Automatic beacons go out at the interval, or with SmartBeaconing by speed and turns. SmartBeaconing never waits longer
+than the interval, so on foot you get one beacon per interval, and sooner when you travel fast or turn sharply. Never
+more often than every 30 seconds. The first beacon goes as soon as you turn Automatic beacons on, once the fix is good.
+They work from any screen: you don't need to stay on the APRS page.
+
+Each automatic beacon waits for a good GPS fix: 6 satellites or more, an HDOP of 2.0 or better, held for 30 seconds.
+Meanwhile the APRS page says "Waiting for a good fix". After 2 minutes without one (a deep valley, say) the beacon
+goes with the fix there is. A fixed position is always good. "Send position now" never waits.
+
+The radio waits for a clear APRS frequency before it sends, and gives up after 10 seconds. Pressing PTT
 always wins: an APRS transmission in progress stops and your channel comes back.
 
 An FM beacon can interrupt dual watch. It always sends on the APRS frequency you set, then dual watch resumes on the

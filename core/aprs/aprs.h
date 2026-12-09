@@ -41,6 +41,9 @@ typedef enum {
 	APRS_REGION_NA, APRS_REGION_EU, APRS_REGION_AU, APRS_REGION_NZ, APRS_REGION_JP, APRS_REGION_CN,
 	APRS_REGION_CUSTOM, APRS_REGION_COUNT,
 } aprs_region_t;
+// A new radio's region, and the one a radio left on North America from before this default moves to once
+// (settings_t SETTINGS_APRS2_REGION_SET)
+#define APRS_REGION_DEFAULT	APRS_REGION_NZ
 
 typedef enum {
 	APRS_PATH_NONE, APRS_PATH_WIDE1, APRS_PATH_WIDE1_WIDE2, APRS_PATH_WIDE2, APRS_PATH_WIDE2_2, APRS_PATH_COUNT,
@@ -49,7 +52,7 @@ typedef enum {
 typedef enum { APRS_VIA_RF, APRS_VIA_DMR, APRS_VIA_BOTH, APRS_VIA_COUNT } aprs_via_t;
 
 typedef struct {
-	bool tx_on;		// automatic beacons (manual "send now" works without)
+	bool tx_on;		// automatic beacons (manual "send now" works without); off at every power-up, not stored
 	uint8_t region;		// aprs_region_t
 	uint32_t freq_hz;	// APRS_REGION_CUSTOM's frequency
 	bool narrow;		// 12.5 kHz on the APRS frequency
@@ -110,6 +113,7 @@ typedef struct {
 	uint16_t course;	// 0xFFFF unknown
 	uint32_t pos_age_s;
 	uint16_t next_s;	// to the next time based beacon, 0xFFFF none
+	bool fix_wait;		// a beacon is due and waits for a good fix (APRS_FIX_WAIT_S at most)
 	uint8_t last_why;	// aprs_why_t of the last beacon
 	uint32_t last_ms;	// when (0 = none yet)
 	uint32_t rf_sent, rf_failed, rf_busy;	// RF transmissions done, failed, given up on a busy channel

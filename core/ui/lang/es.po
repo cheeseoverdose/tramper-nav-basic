@@ -898,6 +898,11 @@ msgid "No position"
 msgstr "Sin posición"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_BODY_FIX_WAIT"
+msgid "Waiting for a good fix"
+msgstr "Esperando una buena posición"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_NEXT_IN"
 msgid "Next in "
 msgstr "Próx. en "

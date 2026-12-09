@@ -900,6 +900,11 @@ msgid "No position"
 msgstr "无位置"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_BODY_FIX_WAIT"
+msgid "Waiting for a good fix"
+msgstr "等待良好定位"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_NEXT_IN"
 msgid "Next in "
 msgstr "下次于 "

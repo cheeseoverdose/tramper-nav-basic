@@ -14,6 +14,7 @@
 #include "aprs/aprs_host.h"
 #include "aprs/aprs_beacon.h"
 #include "aprs/aprs_fmt.h"
+#include "aprs/aprs_int.h"	// configure(): the first beacon taken as sent
 #include "aprs/ax25.h"
 #include "aprs/hdlc.h"
 #include "aprs/kiss.h"
@@ -30,7 +31,7 @@ static int checks;
 
 #define CH_HZ		146520000u
 #define CH2_HZ		146050000u
-#define APRS_HZ		144390000u
+#define APRS_HZ		144575000u	// the default region's (New Zealand)
 
 // ---- fake board ----
 static struct {
@@ -479,6 +480,9 @@ static void configure(uint16_t interval_s, bool smart)
 	c.smart = smart;
 	c.compressed = false;
 	aprs_set_cfg(&c, now);
+	// Turning beacons on sends the first at once (test_first_beacon): the tests that use this time theirs from here
+	aprs_s.bc.sent_once = true;
+	aprs_s.bc.last_ms = now;
 }
 
 static bool host_out_has(const char *needle)
@@ -514,7 +518,7 @@ static void test_defaults(void)
 	CHECK(v.block == APRS_NO_CALL);		// no callsign in the settings or the codeplug
 	aprs_cfg_t c;
 	aprs_get_cfg(&c);
-	CHECK(!c.tx_on && c.region == APRS_REGION_NA && aprs_cfg_freq(&c) == APRS_HZ && c.ssid == 7);
+	CHECK(!c.tx_on && c.region == APRS_REGION_NZ && aprs_cfg_freq(&c) == APRS_HZ && c.ssid == 7);
 	// Callsign and a position, but transmit off: nothing in an hour
 	strcpy(cp_name, "Q1TST");
 	fixed_position(490583333, -720291667);
@@ -798,18 +802,22 @@ static void test_manual_and_ptt_trigger(void)
 	CHECK(aprs_send_now());
 	CHECK(wait_start(1, 5000));
 	wait_idle();
-	// after PTT, with automatic beacons on
+	// after PTT, with automatic beacons on: turning them on sends the first at once (a fixed position is good)
 	c.tx_on = true;
 	c.after_ptt = true;
 	aprs_set_cfg(&c, now);
+	CHECK(wait_start(2, 5000));
+	wait_idle();
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.last_why == APRS_WHY_FIRST);
 	run(200u * 1000u);
-	CHECK(hw.starts == 1);
+	CHECK(hw.starts == 2);	// no interval: no more
 	req(RREQ_PTT, 1);
 	run(2000);
 	req(RREQ_PTT, 0);
-	CHECK(wait_start(2, 6000));
+	CHECK(wait_start(3, 6000));
 	wait_idle();
-	aprs_view_t v;
 	aprs_get_view(&v);
 	CHECK(v.last_why == APRS_WHY_PTT);
 	// again right away: the gap isn't reached
@@ -817,7 +825,7 @@ static void test_manual_and_ptt_trigger(void)
 	run(2000);
 	req(RREQ_PTT, 0);
 	run(5000);
-	CHECK(hw.starts == 2);
+	CHECK(hw.starts == 3);
 #if !CONFIG_APRS_DMR
 	// A build without the DMR backend (this one) has one way out: "Send via: DMR" left in the settings by another
 	// build is not asked, and the beacon goes out on RF
@@ -907,6 +915,11 @@ static void test_host_kiss_nmea(void)
 	aprs_view_t v;
 	aprs_get_view(&v);
 	CHECK(v.pos_valid && v.pos_src == POSITION_SRC_HOST && v.lat == 481173000 && v.speed_kmh == 41 && v.course == 84);
+	// the first beacon at once, from the host's position (a host's fix is good: no wait)
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	aprs_get_view(&v);
+	CHECK(v.last_why == APRS_WHY_FIRST && !v.fix_wait);
 	// a KISS data frame from the host, from our call (another SSID)
 	ax25_frame_t f;
 	uint8_t frame[AX25_FRAME_MAX], kiss[2 * AX25_FRAME_MAX];
@@ -1618,6 +1631,94 @@ static void test_gps_status(void)
 	CHECK(position_gps(&g, now) && !g.fix);		// the old fix was dropped with the setting
 }
 
+// One second of the board GPS: a fix (GGA with its satellites and HDOP, RMC standing still), then the time
+static void gps_second(unsigned sats, unsigned hdop10)
+{
+	char body[2][96], line[112];
+	snprintf(body[0], sizeof(body[0]), "GPGGA,123519,4903.500,N,07201.750,W,1,%02u,%u.%u,100.0,M,0.0,M,,", sats,
+		 hdop10 / 10u, hdop10 % 10u);
+	snprintf(body[1], sizeof(body[1]), "GPRMC,123519,A,4903.500,N,07201.750,W,000.0,000.0,230394,,");
+	for (int i = 0; i < 2; i++) {
+		uint8_t x = 0;
+		for (const char *p = body[i]; *p != '\0'; p++) {
+			x ^= (uint8_t)*p;
+		}
+		snprintf(line, sizeof(line), "$%s*%02X", body[i], x);
+		position_nmea(line, strlen(line), true, now);
+	}
+	run(1000);
+}
+
+// Turning automatic beacons on sends the first at once, from the GPS once its fix is good: 6 satellites and an HDOP
+// of 2.0 or better for 30 s. A rough fix waits APRS_FIX_WAIT_S at most, then goes (aprs.md 7)
+static void test_first_beacon_good_fix(void)
+{
+	aprs_view_t v;
+	aprs_cfg_t c;
+
+	reset();
+	aprs_set_test_call("Q1TST");
+	for (int i = 0; i < 5; i++) {
+		gps_second(4, 35);	// a rough fix: 4 satellites, HDOP 3.5
+	}
+	aprs_get_view(&v);
+	CHECK(v.pos_valid && v.pos_src == POSITION_SRC_GPS && !v.fix_wait);
+	aprs_get_cfg(&c);
+	c.tx_on = true;
+	c.compressed = false;
+	aprs_set_cfg(&c, now);
+	for (int i = 0; i < 60; i++) {
+		gps_second(4, 35);
+	}
+	aprs_get_view(&v);
+	CHECK(hw.starts == 0 && v.fix_wait);	// due, waiting for a good fix
+	for (int i = 0; i < 29; i++) {
+		gps_second(8, 9);	// good: 8 satellites, HDOP 0.9 ...
+	}
+	CHECK(hw.starts == 0);			// ... but not yet for 30 s
+	gps_second(8, 9);
+	gps_second(8, 9);
+	CHECK(wait_start(1, 2000));
+	wait_idle();
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 1 && v.last_why == APRS_WHY_FIRST && !v.fix_wait);
+	CHECK(nframes == 1 && strstr(frames[0], ":!4903.50N/07201.75W") != NULL);
+	// Walking pace: the interval (10 min), not SmartBeaconing's 30 min
+	for (int i = 0; i < 595; i++) {
+		gps_second(8, 9);
+	}
+	CHECK(hw.starts == 1);
+	for (int i = 0; i < 10 && hw.starts < 2; i++) {
+		gps_second(8, 9);
+	}
+	CHECK(hw.starts == 2);
+	wait_idle();
+	aprs_get_view(&v);
+	CHECK(v.last_why == APRS_WHY_SMART);
+	// Off and on with a rough fix: it goes after APRS_FIX_WAIT_S anyway
+	c.tx_on = false;
+	aprs_set_cfg(&c, now);
+	c.tx_on = true;
+	aprs_set_cfg(&c, now);
+	for (int i = 0; i < APRS_FIX_WAIT_S - 2; i++) {
+		gps_second(5, 25);
+	}
+	aprs_get_view(&v);
+	CHECK(hw.starts == 2 && v.fix_wait);
+	for (int i = 0; i < 4 && hw.starts < 3; i++) {
+		gps_second(5, 25);
+	}
+	CHECK(hw.starts == 3);
+	wait_idle();
+	aprs_get_view(&v);
+	CHECK(v.last_why == APRS_WHY_FIRST && !v.fix_wait);
+	// "Send position now" never waits
+	CHECK(aprs_send_now());
+	gps_second(4, 35);
+	CHECK(wait_start(4, 3000));
+	wait_idle();
+}
+
 // DMR destination: EP the default and stored values (a stored 5057 is kept as stored), BVA at the ends of the
 // 24-bit range (0 and above 16777215 load as the default), PBT random IDs survive store and reload
 static uint32_t dst_after_reload(uint32_t id)
@@ -1715,7 +1816,7 @@ static void test_cfg_store(void)
 	position_get_cfg(&pb);
 	aprs_cfg_t d;
 	aprs_cfg_default(&d);
-	CHECK(b.region == APRS_REGION_NA && b.ssid == d.ssid && b.dmr_dst == d.dmr_dst && b.sym_code == d.sym_code &&
+	CHECK(b.region == APRS_REGION_DEFAULT && b.ssid == d.ssid && b.dmr_dst == d.dmr_dst && b.sym_code == d.sym_code &&
 	      b.sym_table == d.sym_table);
 	CHECK(b.path == APRS_PATH_WIDE1_WIDE2 && pb.pref == POSITION_AUTO && b.level == d.level &&
 	      b.txdelay == d.txdelay && b.via == APRS_VIA_RF && b.digi == 0 && pb.ambiguity == 0);
@@ -1727,7 +1828,35 @@ static void test_cfg_store(void)
 	aprs_reload();
 	run(200);			// (taken on the radio task's next tick)
 	aprs_get_cfg(&b);
-	CHECK(!b.tx_on && b.region == d.region && b.interval_s == d.interval_s);
+	CHECK(b.tx_on && b.region == d.region && b.interval_s == d.interval_s);	// automatic beacons as they were
+	// A radio left on North America by a firmware from before the New Zealand default reads as New Zealand, and the
+	// next save keeps that; North America chosen since is kept
+	st = settings_begin();
+	aprs_cfg_store_defaults(st);
+	st->aprs_region = APRS_REGION_NA;
+	st->aprs_flags2 &= (uint8_t)~SETTINGS_APRS2_REGION_SET;
+	settings_end(now);
+	aprs_reload();
+	run(200);
+	aprs_get_cfg(&b);
+	CHECK(b.region == APRS_REGION_NZ && aprs_cfg_freq(&b) == 144575000u);
+	aprs_set_cfg(&b, now);
+	settings_t sr;
+	settings_read(&sr);
+	CHECK(sr.aprs_region == APRS_REGION_NZ && (sr.aprs_flags2 & SETTINGS_APRS2_REGION_SET) != 0);
+	b.region = APRS_REGION_NA;
+	aprs_set_cfg(&b, now);
+	aprs_reload();
+	run(200);
+	aprs_get_cfg(&b);
+	CHECK(b.region == APRS_REGION_NA);
+	// Automatic beacons aren't stored: off at every power-up, whatever they were
+	CHECK(b.tx_on);
+	settings_read(&sr);
+	CHECK((sr.aprs_flags & SETTINGS_APRS_TX) == 0);
+	aprs_init(now);
+	aprs_get_cfg(&b);
+	CHECK(!b.tx_on && b.region == APRS_REGION_NA);
 }
 
 // The path lives in the settings and in the codeplug's APRS record; the one changed last wins (aprs.md 11)
@@ -1820,7 +1949,7 @@ static void test_codeplug_ssid(void)
 	// ... and the storage job writes it into the codeplug, leaving the path (unchanged) unwritten. The record had no
 	// frequency: the one in use goes in with it
 	uint32_t ser = cp_serial;
-	CHECK(aprs_to_codeplug() && cp_ssid == 5 && cp_ssid_writes == 1u && cp_hz == 144390000u && cp_serial == ser + 2u);
+	CHECK(aprs_to_codeplug() && cp_ssid == 5 && cp_ssid_writes == 1u && cp_hz == APRS_HZ && cp_serial == ser + 2u);
 	run(200);
 	aprs_get_cfg(&c);
 	settings_read(&st);
@@ -1863,7 +1992,7 @@ static void test_codeplug_freq(void)
 	run(200);
 	aprs_get_cfg(&c);
 	settings_read(&st);
-	CHECK(c.region == APRS_REGION_NA && st.aprs_cp_freq == SETTINGS_APRS_FREQ_EMPTY);	// none in the record: seen
+	CHECK(c.region == APRS_REGION_DEFAULT && st.aprs_cp_freq == SETTINGS_APRS_FREQ_EMPTY);	// none in the record: seen
 	cp_hz = 145570000u;			// a CPS writes 145.570 (Brazil)
 	cp_serial++;
 	run(200);
@@ -1955,8 +2084,8 @@ static void test_codeplug_freq_first_take(void)
 	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 146520000u);
 }
 
-// The first take on a radio left on the default region with APRS settings of its own keeps N America: such a radio
-// took a stray record frequency and stopped hearing 144.390. A later CPS write is taken
+// The first take on a radio left on the default region with APRS settings of its own keeps that region: such a radio
+// took a stray record frequency and stopped hearing its region's (144.390 then). A later CPS write is taken
 static void test_codeplug_freq_first_take_default(void)
 {
 	aprs_cfg_t c;
@@ -1972,13 +2101,13 @@ static void test_codeplug_freq_first_take_default(void)
 	s->aprs_cp_freq = 0;
 	settings_end(now);
 	settings_read(&st);
-	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_NA && st.aprs_cp_freq == 0);
+	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_DEFAULT && st.aprs_cp_freq == 0);
 	cp_hz = 145570000u;			// ... and a record that holds another frequency
 	cp_serial++;
 	run(200);
 	aprs_get_cfg(&c);
 	settings_read(&st);
-	CHECK(c.region == APRS_REGION_NA && aprs_cfg_freq(&c) == 144390000u && st.aprs_region == APRS_REGION_NA);
+	CHECK(c.region == APRS_REGION_DEFAULT && aprs_cfg_freq(&c) == APRS_HZ && st.aprs_region == APRS_REGION_DEFAULT);
 	CHECK(st.aprs_cp_freq == settings_aprs_freq_mark(145570000u));
 	cp_hz = 146520000u;			// a later CPS write is taken
 	cp_serial++;
@@ -1987,7 +2116,7 @@ static void test_codeplug_freq_first_take_default(void)
 	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 146520000u);
 }
 
-// The first look on a radio from before the marker: a record's revert channel is marked and left, N America stays; a
+// The first look on a radio from before the marker: a record's revert channel is marked and left, the region stays; a
 // later CPS write is taken (one outside the ham bands too: the page says why nothing is sent)
 static void test_codeplug_freq_first_take_not_ham(void)
 {
@@ -2003,7 +2132,7 @@ static void test_codeplug_freq_first_take_not_ham(void)
 	run(200);
 	aprs_get_cfg(&c);
 	settings_read(&st);
-	CHECK(c.region == APRS_REGION_NA && aprs_cfg_freq(&c) == 144390000u);
+	CHECK(c.region == APRS_REGION_DEFAULT && aprs_cfg_freq(&c) == APRS_HZ);
 	CHECK(st.aprs_cp_freq == settings_aprs_freq_mark(462562500u));
 	cp_hz = 151000000u;
 	cp_serial++;
@@ -2533,6 +2662,7 @@ int main(void)
 	test_dmr_position();
 	test_gps_setting();
 	test_gps_status();
+	test_first_beacon_good_fix();
 	test_cfg_store();
 	test_dmr_dst();
 	test_codeplug_path();

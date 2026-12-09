@@ -157,6 +157,7 @@ static void __attribute__((noinline)) take_codeplug(const settings_t *st, const 
 	if (new_freq) {
 		if (!keep_freq) {
 			s->aprs_region = region;
+			s->aprs_flags2 |= SETTINGS_APRS2_REGION_SET;	// the codeplug's choice, not the old default
 			if (region == APRS_REGION_CUSTOM) {
 				s->aprs_freq_hz = cp->tx_hz;
 			}

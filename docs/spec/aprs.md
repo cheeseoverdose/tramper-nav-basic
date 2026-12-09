@@ -93,8 +93,8 @@ with the DMR backend alone.
 
 ## 3. Rules
 
-- Transmit is off by default. Automatic beacons need Tools > APRS > Automatic beacons; "Send position now" works
-  without it.
+- Transmit is off by default. Automatic beacons need Tools > APRS > Automatic beacons, and are off again at every
+  power-up (the setting isn't stored); "Send position now" works without it.
 - A callsign is required: the debug link's test call, else Settings > My radio's radio name, else the codeplug's
   radio name; its first word, upper case, 3-6 letters and digits with a digit after the first character, not N0CALL.
   Our SSID comes from the APRS settings (7 by default). No callsign: nothing goes out, the page says why.
@@ -318,14 +318,21 @@ Triggers (`aprs_beacon.c`), all under the hard minimum:
 
 | Trigger | Default | |
 |---|---|---|
+| First | | the first position once Automatic beacons are turned on, at once (not a period later) |
 | Interval | 10 min when beacons are on | 0 = none |
-| SmartBeaconing | on | slow 5 km/h -> 30 min, fast 90 km/h -> 3 min, linear in between; corner pegging: a turn sharper than 28 degrees + 400 / speed sends after 30 s |
+| SmartBeaconing | on | slow 5 km/h -> 30 min, fast 90 km/h -> 3 min, linear in between, never longer than the interval when one is set (on foot: the interval); corner pegging: a turn sharper than 28 degrees + 400 / speed sends after 30 s |
 | Distance | off | after moving N meters |
 | After PTT | off | after our own transmission (the user's PTT, not a DMR data burst list), if the last beacon is 2 min old |
 | Manual | | "Send position now" (UI, debug link) |
-| Boot | off | the first position after power-up |
+| Boot | off | the first position after power-up (does nothing now: beacons are off at power-up) |
 
 Without a known speed SmartBeaconing falls back to the interval. The defaults are an open decision (section 14).
+
+An automatic beacon waits for a good fix (`aprs_beacon_fix_ready`): a GPS fix that is 3D (where the receiver sends
+GSA), from 6 satellites or more with an HDOP of 2.0 or better (where it sends GGA), updated in the last 3 s, all of it
+for 30 s. The fixed position and a host's fixes are always good. A beacon that is due waits up to `APRS_FIX_WAIT_S`
+(2 min) for one, then goes with the fix there is; the APRS page says "Waiting for a good fix" meanwhile. "Send position
+now" never waits. The next beacon's time counts from the one that went.
 
 ## 8. Positions over DMR
 
@@ -499,7 +506,7 @@ The path, the SSID and the frequency live in both places, and the one changed la
   none) whose mark differs becomes the region with that frequency, else Custom with the frequency in `aprs_freq_hz`. One outside
   the ham bands is taken too: the APRS page then says why nothing is sent. Two frequencies with the same mark only
   cost a CPS change to the second being missed; the radio keeps its own. On the first look (`aprs_cp_freq` 0, a
-  record from before the marker) the radio keeps its region and frequency, N America included, and only marks the
+  record from before the marker) the radio keeps its region and frequency, the default included, and only marks the
   record's frequency as taken: the frequency may be a revert channel no one meant for APRS, and firmware before the
   marker ignored the field. A record without a frequency is marked 1 on the first look, so a frequency a CPS writes
   there later is taken.
@@ -514,7 +521,11 @@ The SSID marker uses `aprs_cp_path`'s upper bits, so a record from before it rea
 is taken once at the first start-up, unless it is 0: that first time a 0 is marked as taken and the radio keeps its own
 SSID (a byte no one set would otherwise drop the SSID from every packet). A later CPS write of another SSID is taken.
 
-Defaults: TX off, region N America, SSID 7, symbol `/[`, path WIDE1-1,WIDE2-1, compressed, interval 10 min,
+The region's default is New Zealand (`APRS_REGION_DEFAULT`). A radio stored with N America by a firmware from before
+that default reads as New Zealand: `aprs_flags2`'s `SETTINGS_APRS2_REGION_SET`, set by every save since and by a
+frequency taken from the codeplug, says N America was chosen. The TX flag in `aprs_flags` is no longer written or read.
+
+Defaults: TX off (at every power-up), region New Zealand, SSID 7, symbol `/[`, path WIDE1-1,WIDE2-1, compressed, interval 10 min,
 SmartBeaconing on, level 50, TX delay 300 ms, via Radio, destination 310999; messaging and RX only on boards with a
 receive path.
 
@@ -565,7 +576,7 @@ is still to run on the HR_C7000 boards. Per-radio levels and results are in the 
 
 ## 14. Open decisions
 
-- Default triggers: SmartBeaconing on with a 10 min interval fallback, after-PTT and boot off.
+- Default triggers: SmartBeaconing on, never longer than the 10 min interval; after-PTT and boot off.
 - The LRRP request ID and token for unsolicited reports to BrandMeister; whether LRRP answers should use the APRS
   position when there is no GPS; whether Settings > Location > Send position should drive APRS.
 - The codeplug APRS record's fixed position encoding.

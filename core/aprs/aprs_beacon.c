@@ -10,7 +10,7 @@
 void aprs_beacon_init(aprs_beacon_t *b, const aprs_beacon_cfg_t *cfg, uint32_t now_ms)
 {
 	memset(b, 0, sizeof(*b));
-	b->last_ms = now_ms;	// time based beacons count from power-up
+	b->last_ms = now_ms;	// the first beacon is due at the first position; the time based ones count from it
 	b->last_course = 0xFFFFu;
 	b->boot_pending = cfg->boot;
 }
@@ -65,6 +65,14 @@ static bool smart_active(const aprs_beacon_cfg_t *cfg, const aprs_beacon_pos_t *
 	return cfg->smart && pos->speed_kmh != 0xFFFFu && cfg->slow_s != 0 && cfg->fast_s != 0;
 }
 
+// SmartBeaconing's rate at the speed, never longer than the interval when one is set: on foot, below the slow speed,
+// the interval rather than the slow rate
+static uint32_t smart_period_s(const aprs_beacon_cfg_t *cfg, const aprs_beacon_pos_t *pos)
+{
+	uint32_t r = aprs_smart_rate_s(cfg, pos->speed_kmh);
+	return cfg->interval_s != 0 && cfg->interval_s < r ? cfg->interval_s : r;
+}
+
 uint8_t aprs_beacon_due(const aprs_beacon_t *b, const aprs_beacon_cfg_t *cfg, const aprs_beacon_pos_t *pos,
 			uint32_t now_ms)
 {
@@ -74,10 +82,10 @@ uint8_t aprs_beacon_due(const aprs_beacon_t *b, const aprs_beacon_cfg_t *cfg, co
 	if (!cfg->auto_on || !pos->valid) {
 		return APRS_WHY_NONE;
 	}
-	uint32_t since = now_ms - b->last_ms;	// from power-up until the first beacon
-	if (cfg->boot && b->boot_pending && !b->sent_once) {
-		return APRS_WHY_BOOT;
+	if (!b->sent_once) {	// the first since automatic beacons came on: at once, not a period later
+		return cfg->boot && b->boot_pending ? APRS_WHY_BOOT : APRS_WHY_FIRST;
 	}
+	uint32_t since = now_ms - b->last_ms;
 	if (since < min_ms(cfg)) {
 		return APRS_WHY_NONE;
 	}
@@ -85,7 +93,7 @@ uint8_t aprs_beacon_due(const aprs_beacon_t *b, const aprs_beacon_cfg_t *cfg, co
 		return APRS_WHY_PTT;
 	}
 	if (smart_active(cfg, pos)) {
-		if (since >= (uint32_t)aprs_smart_rate_s(cfg, pos->speed_kmh) * 1000u) {
+		if (since >= smart_period_s(cfg, pos) * 1000u) {
 			return APRS_WHY_SMART;
 		}
 		if (pos->speed_kmh > cfg->slow_kmh && pos->course != 0xFFFFu && b->last_course != 0xFFFFu &&
@@ -103,6 +111,22 @@ uint8_t aprs_beacon_due(const aprs_beacon_t *b, const aprs_beacon_cfg_t *cfg, co
 	return APRS_WHY_NONE;
 }
 
+bool aprs_beacon_fix_ready(aprs_beacon_t *b, uint8_t why, const aprs_beacon_pos_t *pos, uint32_t now_ms)
+{
+	if (why == APRS_WHY_NONE) {
+		b->fix_wait = false;
+		return false;
+	}
+	if (why == APRS_WHY_MANUAL || pos->good) {
+		return true;
+	}
+	if (!b->fix_wait) {
+		b->fix_wait = true;
+		b->fix_wait_ms = now_ms;
+	}
+	return now_ms - b->fix_wait_ms >= APRS_FIX_WAIT_S * 1000u;
+}
+
 void aprs_beacon_sent(aprs_beacon_t *b, uint8_t why, const aprs_beacon_pos_t *pos, uint32_t now_ms)
 {
 	if (why == APRS_WHY_MANUAL) {
@@ -112,6 +136,7 @@ void aprs_beacon_sent(aprs_beacon_t *b, uint8_t why, const aprs_beacon_pos_t *po
 	b->sent_once = true;
 	b->boot_pending = false;
 	b->ptt_end = false;
+	b->fix_wait = false;
 	b->last_ms = now_ms;
 	if (pos != NULL && pos->valid) {
 		b->have_last_pos = true;
@@ -127,9 +152,12 @@ uint16_t aprs_beacon_next_s(const aprs_beacon_t *b, const aprs_beacon_cfg_t *cfg
 	if (!cfg->auto_on || !pos->valid) {
 		return 0xFFFFu;
 	}
+	if (!b->sent_once) {
+		return 0;	// the first: due
+	}
 	uint32_t period;
 	if (smart_active(cfg, pos)) {
-		period = aprs_smart_rate_s(cfg, pos->speed_kmh);
+		period = smart_period_s(cfg, pos);
 	} else if (cfg->interval_s != 0) {
 		period = cfg->interval_s;
 	} else {

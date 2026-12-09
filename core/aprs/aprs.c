@@ -12,6 +12,12 @@
 
 #define AUTO_MIN_S	30		// hard minimum between automatic beacons
 #define PTT_GAP_S	120		// "after PTT" only when the last beacon is older than this
+// A good GPS fix (aprs.md 7): 3D, from this many satellites, this HDOP x 10 or better (each where the receiver says),
+// updated this recently, and all of it for this long
+#define GOOD_SATS	6
+#define GOOD_HDOP10	20
+#define GOOD_AGE_MS	3000u
+#define GOOD_HOLD_S	30
 
 static void nolock(void) {}
 void (*aprs_lock_fn)(void) = nolock;
@@ -24,7 +30,7 @@ aprs_state_t aprs_s RFOUNDRY_CPU_RAM;	// CPU only
 void aprs_cfg_default(aprs_cfg_t *c)
 {
 	memset(c, 0, sizeof(*c));
-	c->region = APRS_REGION_NA;
+	c->region = APRS_REGION_DEFAULT;
 	c->ssid = APRS_SSID_DEFAULT;
 	c->sym_table = '/';
 	c->sym_code = '[';
@@ -49,7 +55,7 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
 		return;
 	}
 	uint8_t f = s->aprs_flags, f2 = s->aprs_flags2;
-	c->tx_on = (f & SETTINGS_APRS_TX) != 0;
+	// tx_on isn't taken: automatic beacons are off at every power-up (load_cfg keeps the one in use on a reload)
 	c->smart = (f & SETTINGS_APRS_SMART) != 0;
 	c->compressed = (f & SETTINGS_APRS_COMPRESSED) != 0;
 	c->after_ptt = (f & SETTINGS_APRS_AFTER_PTT) != 0;
@@ -63,7 +69,10 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
 	c->dmr_udt = (f2 & SETTINGS_APRS2_DMR_UDT) != 0;
 	c->to_is = (f2 & SETTINGS_APRS2_TO_IS) != 0;
 	c->mute = (f2 & SETTINGS_APRS2_MUTE) != 0;
-	c->region = s->aprs_region < APRS_REGION_COUNT ? s->aprs_region : APRS_REGION_NA;
+	c->region = s->aprs_region < APRS_REGION_COUNT ? s->aprs_region : APRS_REGION_DEFAULT;
+	if (c->region == APRS_REGION_NA && (f2 & SETTINGS_APRS2_REGION_SET) == 0) {
+		c->region = APRS_REGION_DEFAULT;	// the old default, not a choice: the next save keeps this one
+	}
 	c->ssid = s->aprs_ssid <= 15 ? s->aprs_ssid : APRS_SSID_DEFAULT;
 	c->freq_hz = s->aprs_freq_hz;
 	c->dmr_dst = s->aprs_dmr_dst != 0 && s->aprs_dmr_dst <= 0xFFFFFFu ? s->aprs_dmr_dst : APRS_DMR_DST_DEFAULT;
@@ -90,7 +99,7 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
 static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
 {
 	position_cfg_store(s);
-	s->aprs_flags = (uint8_t)((c->tx_on ? SETTINGS_APRS_TX : 0) | (c->smart ? SETTINGS_APRS_SMART : 0) |
+	s->aprs_flags = (uint8_t)((c->smart ? SETTINGS_APRS_SMART : 0) |
 				  (c->compressed ? SETTINGS_APRS_COMPRESSED : 0) |
 				  (c->after_ptt ? SETTINGS_APRS_AFTER_PTT : 0) | (c->boot ? SETTINGS_APRS_BOOT : 0) |
 				  (c->kiss ? SETTINGS_APRS_KISS : 0) | (c->narrow ? SETTINGS_APRS_NARROW : 0) |
@@ -98,7 +107,7 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
 	s->aprs_flags2 = (uint8_t)((c->igate ? SETTINGS_APRS2_IGATE : 0) | (c->igate_tx ? SETTINGS_APRS2_IGATE_TX : 0) |
 				   (c->messaging ? SETTINGS_APRS2_MESSAGING : 0) |
 				   (c->dmr_udt ? SETTINGS_APRS2_DMR_UDT : 0) | (c->to_is ? SETTINGS_APRS2_TO_IS : 0) |
-				   (c->mute ? SETTINGS_APRS2_MUTE : 0) |
+				   (c->mute ? SETTINGS_APRS2_MUTE : 0) | SETTINGS_APRS2_REGION_SET |
 				   (s->aprs_flags2 & SETTINGS_APRS2_DMR_GPS));
 	s->aprs_region = c->region;
 	s->aprs_ssid = c->ssid;
@@ -155,6 +164,7 @@ static void __attribute__((noinline)) load_cfg(void)
 	settings_read(&st);
 	cfg_from_settings(&st, &c);
 	LOCK();
+	c.tx_on = aprs_s.cfg.tx_on;	// off from power-up (aprs_init); a reload keeps it
 	aprs_s.cfg = c;
 	apply_cfg();
 	UNLOCK();
@@ -175,6 +185,34 @@ static uint8_t via_now(void)
 	return APRS_VIA_DMR;
 #else
 	return APRS_VIA_RF;
+#endif
+}
+
+// Is the fix good enough for an automatic beacon without waiting (lock held)? The fixed position and a host's fixes
+// are; a GPS fix once it has been good (GOOD_*) for GOOD_HOLD_S, so the first rough fixes after switch-on don't go out.
+// noinline: its GPS view stays out of aprs_tick's frame, on the radio task's deep path (docs/dev/stack-check.md)
+static bool __attribute__((noinline)) fix_good(uint8_t src, const position_fix_t *f, uint32_t now_ms)
+{
+#if CONFIG_GPS
+	if (src != POSITION_SRC_GPS) {
+		return true;
+	}
+	position_gps_t g;
+	bool ok = position_gps(&g, now_ms) && g.fix && now_ms - f->ms < GOOD_AGE_MS && (g.mode == 0 || g.mode == 3) &&
+		  (g.hdop10 == 0xFFFFu || (g.sats >= GOOD_SATS && g.hdop10 <= GOOD_HDOP10));
+	if (!ok) {
+		aprs_s.good_ms = 0;
+		return false;
+	}
+	if (aprs_s.good_ms == 0) {
+		aprs_s.good_ms = now_ms != 0 ? now_ms : 1;
+	}
+	return now_ms - aprs_s.good_ms >= GOOD_HOLD_S * 1000u;
+#else
+	(void)src;
+	(void)f;
+	(void)now_ms;
+	return true;
 #endif
 }
 
@@ -248,12 +286,18 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 	memset(&bp, 0, sizeof(bp));
 	if (f != NULL) {
 		bp.valid = true;
+		bp.good = fix_good(src, f, now_ms);
 		bp.lat = f->lat;
 		bp.lon = f->lon;
 		bp.speed_kmh = f->speed_kmh;
 		bp.course = f->course;
+	} else {
+		aprs_s.good_ms = 0;
 	}
 	uint8_t why = aprs_beacon_due(&aprs_s.bc, &aprs_s.bcfg, &bp, now_ms);
+	if (!aprs_beacon_fix_ready(&aprs_s.bc, why, &bp, now_ms)) {
+		why = APRS_WHY_NONE;	// an automatic beacon waiting for a good fix (or none due)
+	}
 	if (why != APRS_WHY_NONE && f != NULL) {
 		if (beacon(why, f)) {
 			aprs_beacon_sent(&aprs_s.bc, why, &bp, now_ms);
@@ -278,6 +322,10 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 		aprs_s.v.pos_age_s = (now_ms - f->ms) / 1000u;
 	}
 	aprs_s.v.next_s = aprs_beacon_next_s(&aprs_s.bc, &aprs_s.bcfg, &bp, now_ms);
+	if (aprs_s.v.fix_wait != aprs_s.bc.fix_wait) {
+		aprs_s.v.fix_wait = aprs_s.bc.fix_wait;
+		aprs_changed();
+	}
 #if CONFIG_APRS_DMR
 	bool dmr_due = aprs_s.dmr_due;
 	aprs_s.dmr_due = false;
@@ -358,7 +406,7 @@ void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms)
 	aprs_s.cfg = v;
 	apply_cfg();
 	if (v.tx_on && !was_on) {
-		aprs_beacon_init(&aprs_s.bc, &aprs_s.bcfg, aprs_s.now);	// turned on: the interval counts from now (boot beacon if set)
+		aprs_beacon_init(&aprs_s.bc, &aprs_s.bcfg, aprs_s.now);	// turned on: the first beacon once the fix is good
 	}
 	aprs_changed();
 	UNLOCK();

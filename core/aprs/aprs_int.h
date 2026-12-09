@@ -35,6 +35,7 @@ typedef struct {
 	aprs_beacon_t bc;
 	uint32_t now;
 	bool dmr_due;		// a digital beacon to send (outside the lock)
+	uint32_t good_ms;	// the GPS fix has been good since (0: it isn't)
 	bool reload;
 	aprs_view_t v;
 #if CONFIG_APRS_AFSK

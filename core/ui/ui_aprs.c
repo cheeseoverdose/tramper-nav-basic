@@ -139,7 +139,10 @@ static const char *aprs_body(void)
 	} else {
 		sb_str(&b, TR(APRS_BODY_NO_POSITION, "No position"));
 	}
-	if (v.next_s != 0xFFFFu) {
+	if (v.fix_wait) {
+		sb_chr(&b, '\n');
+		sb_str(&b, TR(APRS_BODY_FIX_WAIT, "Waiting for a good fix"));
+	} else if (v.next_s != 0xFFFFu) {
 		sb_chr(&b, '\n');
 		sb_str(&b, TR(APRS_BODY_NEXT_IN, "Next in "));
 		sb_mmss(&b, v.next_s);
