@@ -80,6 +80,11 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Stack check (every task's worst case against its stack)
+        env:
+          RUN: ${{ steps.image.outputs.run }}
+        run: $RUN make BOARD=dm32 stack-check
+
       - name: Navigation off still builds
         env:
           RUN: ${{ steps.image.outputs.run }}
