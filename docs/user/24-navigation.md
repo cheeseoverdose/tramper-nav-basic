@@ -49,24 +49,26 @@ puts the map back on you.
 
 Firmware built with the basemap (`CONFIG_NAV_BASEMAP`) draws the North Island of New Zealand and its islands under your
 track. More appears as you zoom in: the coast, large lakes and the main cities at every scale; highways, rivers and
-towns from 50 km; peaks over 1500 m from 20 km; roads and smaller towns from 10 km; huts and peaks over 900 m from
-5 km; villages from 2 km; bivvies and peaks from 400 m at 1 km and in.
+towns from 50 km; peaks over 1500 m from 20 km; roads, tramping tracks and routes, and smaller towns from 10 km; huts
+and peaks over 900 m from 5 km; villages from 2 km; bivvies and peaks from 400 m at 1 km and in.
 
 | On the map | Is |
 |---|---|
 | Blue line | Coast, lake or river |
 | Solid gray line | Highway |
 | Dashed gray line | Other road |
+| Short dashes, white (black on Light) | Tramping track or route |
 | Ring | Town |
 | Triangle | Peak, with its height in meters |
 | House | DOC hut or bivvy |
 | Shading, green to gray | The height of the land: under 300 m, 300 to 700 m, 700 to 1200 m, above 1200 m (Dark and Light themes) |
 
-The basemap is an overview, not a topographic map: the coast and rivers can be a few hundred meters out, a peak's
-height up to about 20 m low, and there are no tracks. The huts are DOC's list when the firmware was built, open or
-not: check a hut with DOC before you count on it. Carry a map and compass in the hills. Its sources are on the
+The basemap is an overview, not a topographic map: the coast and rivers can be a few hundred meters out, a track up
+to about 60 m, a peak's height up to about 20 m low. The tracks are DOC's tramping tracks and routes; the short walks
+near road ends are left out to save room, and so are tracks that aren't DOC's. Huts and tracks are DOC's lists when
+the firmware was built, open or not: check with DOC before you count on one. Carry a map and compass in the hills. Its sources are on the
 About page: Natural Earth, Toitū Te Whenua LINZ (elevation and the New Zealand Gazetteer) and the Department of
-Conservation (DOC Huts), under CC BY 4.0 except Natural Earth (public domain).
+Conservation (huts and tracks), under CC BY 4.0 except Natural Earth (public domain).
 
 ## Go to a waypoint
 

@@ -7,8 +7,8 @@ Basic handheld GPS navigation in the style of the older outdoor receivers and GP
 the waypoints, courses through them and the way to a target, a trip computer with the day's sunrise and sunset, and an
 elevation profile. `CONFIG_NAVIGATE` ([build configuration](../build-config.md)), on by default with `CONFIG_GPS`.
 Which radios have it: [feature matrix](../feature-matrix.md). The plot is blank unless the image carries a basemap
-(`CONFIG_NAV_BASEMAP`, [section 7](#7-basemap)): one region's coast, lakes, rivers, roads, towns, peaks, huts and
-height bands under it.
+(`CONFIG_NAV_BASEMAP`, [section 7](#7-basemap)): one region's coast, lakes, rivers, roads, tramping tracks, towns,
+peaks, huts and height bands under it.
 
 | Part | Files |
 |---|---|
@@ -223,7 +223,7 @@ levels above the pages. Two side key functions: Mark waypoint and Map (the map; 
 | Name | 10 characters |
 | Track | (sectors - 9) x 255 points always held: a 1 MB area holds 62 985, about 940 km at 15 m |
 | RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the basemap's grid cursors (28 bytes) |
-| Basemap | program flash: the blob (`nav_basemap_size`, 50 KB as built: 28 KB of lines, 12 KB of points, 10 KB of grid) and about 3 KB of code |
+| Basemap | program flash: the blob (`nav_basemap_size`, 65 KB as built: 42 KB of lines, 15 KB of them tracks, 12 KB of points, 10 KB of grid) and about 3 KB of code |
 
 ## 7. Basemap
 
@@ -240,6 +240,7 @@ its islands: a box from 172.55° E to 178.70° E and 34.35° S to 41.70° S, les
 | Height bands, peak heights | the same DEM, at 0.0025° for the bands and 8 m for a peak (the highest within 150 m of the named point) | CC BY 4.0 |
 | Peaks, hills, mountains and volcanoes from 400 m; towns, cities and villages | the New Zealand Gazetteer (Toitū Te Whenua LINZ) | CC BY 4.0 |
 | Huts and bivvies (the list has no open or closed: all of them, each name once) | DOC Huts (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
+| Tramping tracks and routes (DOC's grades Intermediate, Advanced and Expert: 4,200 km; the walks graded Easiest and Easy are left out to fit) | DOC Walking Experiences, its routes layer (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
 
 `tools/fetch_basemap_data.py` fetches them and `tools/gen_basemap.py` builds the blob; the Map data workflow
 (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which `gen_basemap.py --c-from` turns into
@@ -271,11 +272,14 @@ Little-endian, fields at any alignment. Positions are steps from the origin (the
 | 48 | 12 | Band floors, meters, 6 x u16 (`0xFFFF` unused): band 2 starts at the first |
 | 60 | 4 | Reserved |
 
-Lines are chunks of up to 64 vertices; a longer line goes on in the next chunk from the last vertex. A chunk: kind
-(low 4 bits: coast, lake, river, highway, road) and class (high 4 bits), vertex count, the deltas' length (u16), the
-box (south, west, north, east, u16 steps each), the first vertex (latitude, longitude), then the other vertices as
-latitude and longitude deltas, each a zig-zag varint (7 bits a byte, the top bit set when more follow). Chunks are
-sorted by class.
+Lines are chunks of up to 255 vertices; a longer line goes on in the next chunk from the last vertex. A chunk: kind
+(low 4 bits: coast, lake, river, highway, road, track) and class (high 4 bits), vertex count, the deltas' length
+(u16), the box (south, west, north, east, u16 steps each), the first vertex (latitude, longitude), then the other
+vertices as latitude and longitude deltas, each a zig-zag varint (7 bits a byte, the top bit set when more follow).
+A pair of 0 and 0 lifts the pen: the pair after it moves to the start of another line, drawn from there. Rivers,
+roads and tracks are packed several lines to a chunk this way, a 0.25° tile at a time, each line's next the nearest
+start to where it ended (a line going on from that point needs no pen up): a chunk's 16-byte header would cost more
+than a short line's vertices. Chunks are sorted by class, then kind.
 
 A point: kind (low 4 bits: town, peak, hut) and class, latitude and longitude (u16 steps), a peak's height (u16,
 meters), the name (ASCII, NUL-terminated). Points are sorted by class, then kind, a peak by height.
@@ -295,8 +299,8 @@ crowd sooner. The reader stops at the first chunk or point of a finer class than
 |---|---|---|---|---|
 | 0 | all scales | all scales | coast of islands from 50 km²; lakes from 300 km² | the larger towns |
 | 1 | 50 km and in | 20 km and in | the other islands from 1 km²; other lakes; the main rivers and the highways | towns; peaks from 1500 m |
-| 2 | 10 km and in | 5 km and in | the other rivers and roads | smaller towns and cities; peaks from 900 m; huts |
-| 3 | 2 km and in | 1 km and in | | villages; peaks from 400 m; bivvies |
+| 2 | 10 km and in | 5 km and in | the other rivers and roads; tramping tracks and routes | smaller towns and cities; peaks from 900 m; huts |
+| 3 | 2 km and in | 1 km and in | walks (Easiest, Easy), when a build keeps them | villages; peaks from 400 m; bivvies |
 
 Within a kind, the more important point first (a town by its size, a peak by its height), a point nearer than the
 class allows to one already placed moves to the next class, or out: towns 30, 12, 3 and 0.8 km apart for classes 0
@@ -310,7 +314,9 @@ triangle, a hut a house), then the waypoints, then the points' names where they 
 bands are shaded in 2 x 2 pixel blocks, each the band at its center from the four nearest cells' bands weighed by
 distance, so their edges run smooth across cells; on the Dark and Light themes only (not High contrast, Night or a
 monochrome panel). Water is blue (the foreground on plain displays), roads are dim, highways solid and other roads
-dashed. A peak's name has its height.
+dashed (4 pixels on, 4 off), tracks in the foreground in short dashes (2 and 2), as a topographic map draws them. On
+a plain display water and highways are dashed too, so the track log is the one solid line. A peak's name has its
+height.
 
 `basemap_band` keeps a cursor in each of two rows: a screen line reads two grid rows, mostly left to right, so a lookup
 starts where the last one in its row ended.
