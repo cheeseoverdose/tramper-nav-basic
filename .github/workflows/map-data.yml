@@ -5,7 +5,7 @@
 # domain), LINZ's national 8 m DEM and the New Zealand Gazetteer (Toitu Te Whenua LINZ, CC BY 4.0) and DOC's huts and
 # tracks (Department of Conservation, CC BY 4.0). tools/fetch_basemap_data.py fetches them, tools/gen_basemap.py builds the
 # blob with a few track tolerances and grades and keeps the one asked for (Actions > Map data > Run workflow; on a push
-# 1500 m cells, the coast within 0.002 degree, the tramping tracks and routes within 0.0006). The blob is the artifact basemap and, base64 between BASEMAP-BEGIN and BASEMAP-END, in
+# 1500 m cells, the coast within 0.002 degree, every grade of track within 0.0004). The blob is the artifact basemap and, base64 between BASEMAP-BEGIN and BASEMAP-END, in
 # the log: turn it into the source the firmware builds with
 #
 #   gen_basemap.py --c-from basemap.bin --c core/navigate/basemap_data.c
@@ -29,10 +29,10 @@ on:
         default: '0.002'
       track_tol:
         description: Degrees a track may move to save points
-        default: '0.0006'
+        default: '0.0004'
       track_grades:
         description: The track grades to keep, comma separated (all when empty)
-        default: 'Intermediate,Advanced,Expert'
+        default: ''
 
 permissions:
   contents: read
@@ -87,7 +87,7 @@ jobs:
           [ -s mapdata/huts.geojson ] && args="$args --huts mapdata/huts.geojson"
           [ -s mapdata/tracks.geojson ] && args="$args --tracks mapdata/tracks.geojson"
           tramping=Intermediate,Advanced,Expert
-          for v in "0.0004 all" "0.0006 all" "0.0008 all" "0.0006 $tramping" "0.0008 $tramping" "0.0010 $tramping"; do
+          for v in "0.0003 all" "0.0004 all" "0.0006 all" "0.0006 $tramping"; do
             set -- $v
             g=""
             [ "$2" = all ] || g="--track-grades $2"
@@ -101,8 +101,7 @@ jobs:
           grades="${{ github.event.inputs.track_grades }}"
           cell="${cell:-1500}"
           tol="${tol:-0.002}"
-          ttol="${ttol:-0.0006}"
-          [ "${{ github.event_name }}" = workflow_dispatch ] || grades="$tramping"
+          ttol="${ttol:-0.0004}"
           g=""
           [ -z "$grades" ] || g="--track-grades $grades"
           python3 tools/gen_basemap.py $args --cell-m "$cell" --coast-tol "$tol" --track-tol "$ttol" $g --bin basemap.bin --list
