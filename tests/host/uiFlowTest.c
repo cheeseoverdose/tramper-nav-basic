@@ -85,6 +85,8 @@ typedef struct {
 	  1, false }, \
 	{ "Nav the trip page has the daylight left", "ok 6 2 ok", NEXT " " NEXT, "screen=nav shows=Daylight", 2, false }, \
 	{ "Nav Down turns the pages off the map", "ok 6 2 ok " NEXT, "down", "screen=nav shows=Daylight", 1, false }, \
+	{ "Nav the APRS page with it on: back one from the map", "ok 6 9 ctx 0 7 back", PREV, \
+	  "screen=nav shows=ZL1HIKE-7 shows=ZL2TRMP-9 shows=Track_up hides=ZL3OLD-1", 1, false }, \
 	{ "Nav another page and back: still moved, 5 to recenter", "ok 6 2 ok 6", NEXT " " PREV, \
 	  "screen=nav shows=250_m_90 toast=5_to_recenter", 2, false },
 
@@ -202,6 +204,11 @@ static const flow_t flows[] = {
 	  "screen=nav-settings navset=0,0,0,-19", 3, false },
 	{ "Nav the track spacing: Up adds 5 m", "ok 6 2 ok ctx 0", "6 up up ok",
 	  "screen=nav-settings navlogm=25 shows=25_m", 4, false },
+	{ "Nav APRS stations: off at first, on in the settings", "ok 6 9 ctx 0", "7",
+	  "screen=nav-settings navaprs=1 toast=APRS_stations_on_the_map", 1, false },
+	{ "Nav APRS stations off again", "ok 6 9 ctx 0 7", "7", "navaprs=0 toast=APRS_stations_off", 1, false },
+	{ "Nav Memory: the APRS tracks go, the own track stays", "ok 6 9 ctx 0 7 long:back ok 7 0 down down ok 4",
+	  "down ok", "screen=nav-memory navaprspts=0 navpoints=320 toast=APRS_tracks_deleted", 2, false },
 	{ "Nav the track spacing goes down to 5 m", "ok 6 2 ok ctx 0 6", "down down down ok",
 	  "screen=nav-settings navlogm=5 shows=5_m", 4, false },
 	{ "Nav the track spacing stops at 50 m", "ok 6 2 ok ctx 0 6", "up up up up up up up up ok",
@@ -209,7 +216,6 @@ static const flow_t flows[] = {
 	// Memory (Settings > My radio): what navigation's area has free, and deleting what it made, each asked first
 	{ "Nav Memory in My radio", "", "ok 7 0 down down ok", "screen=nav-memory focus=Delete_waypoints shows=492_free", 6,
 	  false },
-	{ "Nav Memory: the track's room at its spacing", "ok 7 0 down down ok", "", "shows=99%_free shows=852_km", 0, false },
 	{ "Nav Memory: deleting the waypoints asks first, No focused", "ok 7 0 down down ok", "1",
 	  "screen=nav-confirm focus=No navwpts=8", 1, false },
 	{ "Nav Memory: No keeps them", "ok 7 0 down down ok 1", "ok", "screen=nav-memory navwpts=8 navcourses=2", 1, false },
@@ -226,9 +232,13 @@ static const flow_t flows[] = {
 	  "screen=nav-full focus=Do_not_delete shows=500/500 shows=Marking_stops_at_500", 0, false },
 	{ "Nav nearly full: Do not delete keeps them, once a power-on", "nav:full", "ok wait:3000",
 	  "screen=home navwpts=500", 1, false },
-	{ "Nav nearly full: Delete all asks first", "nav:full", "4", "screen=nav-confirm focus=No navwpts=500", 1, false },
-	{ "Nav nearly full: Delete all, everything goes", "nav:full 4", "down ok",
-	  "screen=home navwpts=0 navcourses=0 navpoints=0 toast=All_deleted", 2, false },
+	{ "Nav nearly full: Delete all asks first", "nav:full", "5", "screen=nav-confirm focus=No navwpts=500", 1, false },
+	{ "Nav nearly full: Delete all, everything goes", "nav:full 5", "down ok",
+	  "screen=home navwpts=0 navcourses=0 navpoints=0 navaprspts=0 toast=All_deleted", 2, false },
+	{ "Nav nearly full: the APRS tracks", "nav:aprsfull", "",
+	  "screen=nav-full shows=APRS_tracks_99%_full shows=Overwrites_old_APRS", 0, false },
+	{ "Nav nearly full: the oldest APRS tracks go", "nav:aprsfull", "4",
+	  "screen=home navaprspts=7 toast=Old_APRS_tracks_deleted", 1, false },
 	{ "Nav nearly full: the oldest waypoints go", "nav:full", "3", "screen=home navwpts=450 toast=Old_waypoints_deleted", 1,
 	  false },
 	{ "Nav nearly full: the track log", "nav:trackfull", "",
@@ -1496,6 +1506,21 @@ static const flow_t flows[] = {
 
 #if CONFIG_NAV_BASEMAP
 #if CONFIG_NAVIGATE
+// On the radio's own layout (240 x 320 with a bezel): what the small displays show only in part
+static const flow_t nav_tall_flows[] = {
+	{ "Nav Memory: the track's room at its spacing", "ok 7 0 down down ok", "", "shows=99%_free shows=852_km", 0, false },
+	{ "Nav Memory: the APRS tracks' room", "ok 7 0 down down ok", "", "shows=APRS_tracks_99%_free", 0, false },
+	// Other stations heard direct on APRS (the setting on): their callsigns at their newest positions, the last day's
+	{ "Nav APRS stations on the map", "ok 6 9 ctx 0 7 back down", "",
+	  "screen=nav shows=ZL1HIKE-7 shows=ZL2TRMP-9 hides=ZL3OLD-1", 0, false },
+	{ "Nav Old APRS tracks: the older ones too", "ok 6 9 ctx 0 7 back down ctx", "up up ok back",
+	  "screen=nav shows=ZL1HIKE-7 shows=ZL3OLD-1", 4, false },
+	{ "Nav Old APRS tracks off: the last day's again", "ok 6 9 ctx 0 7 back down ctx up up ok", "ok back",
+	  "screen=nav hides=ZL3OLD-1 toast=APRS_tracks_of_the_last_day", 2, false },
+};
+#endif
+
+#if CONFIG_NAVIGATE
 // The pages turned with Left / Right (key map M), and with the knob (K and V have no Left / Right)
 static const flow_t nav_page_flows_lr[] = { NAV_PAGE_FLOWS("right", "left") };
 static const flow_t nav_page_flows_knob[] = { NAV_PAGE_FLOWS("enc+", "enc-") };
@@ -2671,6 +2696,10 @@ int main(void)
 			run_flow(&pf[i], g, runs[r].map, runs[r].name);
 #endif
 	}
+#if CONFIG_NAVIGATE
+	for (size_t i = 0; i < sizeof nav_tall_flows / sizeof nav_tall_flows[0]; i++)
+		run_flow(&nav_tall_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
+#endif
 #if CONFIG_NAV_BASEMAP
 	for (size_t i = 0; i < sizeof basemap_flows / sizeof basemap_flows[0]; i++)
 		run_flow(&basemap_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");

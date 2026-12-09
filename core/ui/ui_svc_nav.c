@@ -18,6 +18,13 @@ void ui_svc_nav_track_clear(void) { navigate_track_clear(); }
 bool ui_svc_nav_wpt_clear(void) { return navigate_wpt_clear(); }
 bool ui_svc_nav_course_clear(void) { return navigate_course_clear(); }
 bool ui_svc_nav_track_trim(void) { return navigate_track_trim(); }
+uint32_t ui_svc_nav_aprs_each(uint32_t now_ms, uint32_t back_s, bool (*fn)(const nav_aprs_pt_t *p, void *ctx),
+			      void *ctx)
+{
+	return navigate_aprs_each(now_ms, back_s, fn, ctx);
+}
+void ui_svc_nav_aprs_clear(void) { navigate_aprs_clear(); }
+bool ui_svc_nav_aprs_trim(void) { return navigate_aprs_trim(); }
 bool ui_svc_nav_wpt_trim(void) { return navigate_wpt_trim(); }
 void ui_svc_nav_trip_reset(void) { navigate_trip_reset(); }
 void ui_svc_nav_set_log(bool on) { navigate_set_log(on); }

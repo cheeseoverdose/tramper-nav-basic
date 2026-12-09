@@ -748,6 +748,13 @@ static aprs_station_t *station_touch(const char *call)
 	return s;
 }
 
+static void (*direct_hook)(const char *call, int32_t lat, int32_t lon, uint16_t course, uint32_t now_ms);
+
+void aprs_set_direct_hook(void (*fn)(const char *call, int32_t lat, int32_t lon, uint16_t course, uint32_t now_ms))
+{
+	direct_hook = fn;
+}
+
 static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
 {
 	char call[AX25_CALL_LEN + 4];
@@ -758,6 +765,12 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
 		if (f->digi[i].h) {
 			direct = false;
 		}
+	}
+	bool pos = p->has_pos && p->type != APRS_T_OBJECT && p->type != APRS_T_ITEM;
+	bool moved = pos && (!s->has_pos || s->lat != p->pos.lat || s->lon != p->pos.lon);
+	bool again = pos && (moved || aprs_s.now - s->pos_ms >= APRS_DIRECT_REPEAT_MS);
+	if (pos && (direct || moved)) {
+		s->pos_direct = direct;	// a digipeater's copy of a position heard direct keeps it
 	}
 	s->heard_ms = aprs_s.now;
 	s->direct = direct;
@@ -777,6 +790,9 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
 		size_t k = p->text_len < sizeof(s->text) - 1u ? p->text_len : sizeof(s->text) - 1u;
 		memcpy(s->text, p->text, k);
 		s->text[k] = '\0';
+	}
+	if (direct && again && direct_hook != NULL) {
+		direct_hook(s->call, s->lat, s->lon, s->course, aprs_s.now);
 	}
 }
 
@@ -814,6 +830,7 @@ void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, ui
 		s->type = APRS_T_POSITION;
 		s->count++;
 		s->has_pos = true;
+		s->pos_direct = false;	// DMR, not APRS heard on RF
 		s->lat = lat;
 		s->lon = lon;
 		s->pos_ms = now_ms;

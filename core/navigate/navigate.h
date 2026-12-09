@@ -113,7 +113,19 @@ typedef struct {
 	bool track_up;		// the map turns with the course
 	uint8_t log_m;		// the track log's spacing: a point once this many meters from the last (NAV_LOG_M_*)
 	uint8_t pan;		// the map's panning speed, NAV_PAN_MIN to NAV_PAN_MAX (how far 2 4 6 8 move it)
+	bool aprs;		// other stations heard direct on APRS: logged, on the map and on their page
 } nav_settings_t;
+
+// Other stations heard direct on APRS (docs/spec/navigate.md 2.5): their positions logged in the area's last sectors,
+// apart from the track, kept as the track is (the oldest written over when full); the map shows NAV_APRS_SHOW_S of them
+#define NAV_APRS_CALL_LEN	9u		// with the SSID: "ZL1ABC-12"
+#define NAV_APRS_SHOW_S		(24u * 3600u)
+typedef struct {
+	int32_t lat, lon;
+	uint32_t time;		// when it was heard, as nav_fix_t.time
+	uint16_t course;	// the course it sent, 0-358 in steps of 2; NAV_COURSE_NONE when it sent none
+	char call[NAV_APRS_CALL_LEN + 1];
+} nav_aprs_pt_t;
 
 // Why a request failed
 enum { NAV_OK, NAV_ERR_NO_FIX, NAV_ERR_FULL, NAV_ERR_BUSY, NAV_ERR_STORE, NAV_ERR_NOT_FOUND, NAV_ERR_OFF,
@@ -131,6 +143,8 @@ typedef struct {
 	uint16_t wpt_count;
 	uint32_t points;	// track points since the track was last cleared
 	uint32_t capacity;	// track points the area holds
+	uint32_t aprs_points;	// other stations' positions logged since the last clear (2.5)
+	uint32_t aprs_capacity;	// and how many the log holds (0: no room for it in this area)
 	uint8_t zoom;		// the map's scale, 0 .. NAV_ZOOM_COUNT - 1, or NAV_ZOOM_AUTO
 	nav_settings_t set;
 	uint8_t course_count;
@@ -167,12 +181,22 @@ bool navigate_wpt_delete(uint16_t number);
 // housekeeping task (it erases their sectors): false without the area or while the same request waits
 bool navigate_wpt_clear(void);
 bool navigate_course_clear(void);
+// A position another station sent, heard direct (no digipeater) on APRS: the APRS receiver's hook, any task. Logged
+// with the setting on and a clock (a fix since start-up); queued for the housekeeping task
+// course: as APRS sends it, 1-360 (360 north), else NAV_COURSE_NONE
+void navigate_aprs_heard(const char *call, int32_t lat, int32_t lon, uint16_t course, uint32_t now_ms);
+// The positions logged, newest first, back to back_s before now (0: all of them; none without a clock), until fn
+// returns false
+uint32_t navigate_aprs_each(uint32_t now_ms, uint32_t back_s, bool (*fn)(const nav_aprs_pt_t *p, void *ctx), void *ctx);
+// Every position logged goes: the log starts after the newest, as a cleared track does
+void navigate_aprs_clear(void);
 // Room when nearly full (the Memory alert): the oldest quarter of the track (whole sectors, at least one, never the
 // one being filled), or the NAV_TRIM_WPTS oldest waypoints (by when they were marked; out of their courses too).
 // Queued as the clears are
 #define NAV_TRIM_WPTS		50u
 bool navigate_track_trim(void);
 bool navigate_wpt_trim(void);
+bool navigate_aprs_trim(void);	// the APRS log's oldest quarter, as the track's
 bool navigate_wpt_rename(uint16_t number, const char *name);
 bool navigate_goto_wpt(uint16_t number);
 void navigate_goto_point(int32_t lat, int32_t lon, const char *name);

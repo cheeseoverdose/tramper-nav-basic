@@ -205,10 +205,15 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "nav_settings", "ok 6 2 ok ctx 0" },
 	{ "nav_settings_time_zone", "ok 6 2 ok ctx 0 5" },
 	{ "nav_memory", "ok 7 0 down down ok" },	// Settings > My radio > Memory
+	{ "nav_settings_aprs", "ok 6 9 ctx 0 7" },	// other stations heard direct on APRS: on
+	{ "nav_map_aprs", "ok 6 9 ctx 0 7 back down" },
+	{ "nav_aprs", "ok 6 9 ctx 0 7 back enc-" },	// their page, left of the map
+	{ "nav_map_aprs_old", "ok 6 9 ctx 0 7 back down ctx up up ok back" },	// the menu's Old APRS tracks
 	{ "nav_memory_delete", "ok 7 0 down down ok 1" },
 	{ "nav_full", "nav:full" },	// the nearly full alert
 	{ "nav_full_track", "nav:trackfull" },
-	{ "nav_full_delete_all", "nav:full 4" },
+	{ "nav_full_delete_all", "nav:full 5" },
+	{ "nav_full_aprs", "nav:aprsfull" },
 #endif
 	{ "hotspot_info", "ok 6 3" },
 	{ "diagnostics", "ok 6 7" },

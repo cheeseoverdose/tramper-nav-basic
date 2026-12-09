@@ -27,9 +27,9 @@
 #include "navigate/basemap.h"
 #endif
 
-enum { PG_MAP, PG_POINTER, PG_TRIP, PG_ELEV, PG_COUNT };
+enum { PG_MAP, PG_POINTER, PG_TRIP, PG_ELEV, PG_APRS, PG_COUNT };	// APRS with its setting on
 static const tr_id_t page_names[PG_COUNT] = { TRN(NAV_TITLE_MAP, "Map"), TRN(NAV_TITLE_POINTER, "Pointer"),
-	TRN(NAV_TITLE_TRIP, "Trip"), TRN(NAV_TITLE_ELEVATION, "Elevation") };
+	TRN(NAV_TITLE_TRIP, "Trip"), TRN(NAV_TITLE_ELEVATION, "Elevation"), TRX(WORD_APRS, "APRS") };
 static uint8_t page;
 
 // The map's scales: the scale bar's meters at each zoom; the bar is BAR_PX long
@@ -45,7 +45,7 @@ static const uint32_t zoom_m[NAV_ZOOM_COUNT] = { 20u, 50u, 100u, 200u, 500u, 100
 #define NO_SLOT		0xFFFFu
 
 enum { CONFIRM_CLEAR, CONFIRM_TRIP, CONFIRM_DELETE, CONFIRM_COURSE, CONFIRM_WPTS, CONFIRM_COURSES, CONFIRM_TRACK,
-	CONFIRM_ALL };
+	CONFIRM_ALL, CONFIRM_APRS };
 enum { CA_FOLLOW, CA_REVERSE, CA_ADD, CA_RENAME, CA_DELETE, CA_COUNT };	// a course's page: its actions, then its points
 
 static uint32_t err_seen;		// the failures already told (nav_view_t.error_serial)
@@ -55,6 +55,7 @@ static uint16_t confirm_number;		// the waypoint or course Delete asks about
 static int16_t heading_last = -1;	// Track up: the way the radio last went (standing still keeps it)
 static uint8_t zoom_shown = NAV_ZOOM_DEFAULT;	// the scale the map drew at last (Auto's choice)
 static bool panning;			// the map moved off the radio (2 4 6 8), north up, a crosshair at its center: until 5
+static bool aprs_old;	// the menu's Old APRS tracks: every position logged, not only the last day's (until a restart)
 static int32_t pan_lat, pan_lon;	// ... where it is
 
 // The course open (its page, a point's actions, the waypoint picker): its copy, written back whole by each edit, and
@@ -281,12 +282,23 @@ static void replace(uint8_t scr, uint16_t arg)
 	ui_push(scr, arg);
 }
 
+// The page dir from pg: the APRS page only with its setting on
+static uint8_t page_step(uint8_t pg, int dir)
+{
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	do {
+		pg = (uint8_t)((pg + PG_COUNT + dir) % PG_COUNT);
+	} while (pg == PG_APRS && !v.set.aprs);
+	return pg;
+}
+
 // The Map key: the next page on the navigation pages, back down to them from their menus, else the map on top
 void ui_navigate_map_key(void)
 {
 	uint8_t s = ui_frame()->scr;
 	if (s == SCR_NAV) {
-		page = (uint8_t)((page + 1u) % PG_COUNT);
+		page = page_step(page, 1);
 		ui_dirty();
 	} else if (s > SCR_NAV && s <= SCR_NAV_CONFIRM) {
 		open_page(PG_MAP);
@@ -314,7 +326,7 @@ static void leg_toast(const nav_view_t *v)
 // Memory nearly full: the track log at 99% of what it holds (from then on its oldest points are written over), or the
 // waypoints at 99% (495 of 500: marking stops at 500). The alert comes once a power-on for each, and again only after
 // it went under
-static bool told_track, told_wpts;
+static bool told_track, told_wpts, told_aprs;
 static bool map_was_on;	// the map page was on top at the last tick
 
 static bool track_nearly_full(const nav_view_t *v)
@@ -327,10 +339,16 @@ static bool wpts_nearly_full(const nav_view_t *v)
 	return v->ready && v->wpt_count >= NAV_WPT_MAX - NAV_WPT_MAX / 100u;
 }
 
+// Other stations' APRS tracks (2.5): their own ring, written over as the track is
+static bool aprs_nearly_full(const nav_view_t *v)
+{
+	return v->ready && v->aprs_capacity > 0 && (uint64_t)v->aprs_points * 100u >= (uint64_t)v->aprs_capacity * 99u;
+}
+
 void ui_navigate_reset(void)
 {
-	told_track = told_wpts = false;
-	map_was_on = panning = false;
+	told_track = told_wpts = told_aprs = false;
+	map_was_on = panning = aprs_old = false;
 }
 
 bool ui_navigate_tick(void)
@@ -357,13 +375,15 @@ bool ui_navigate_tick(void)
 	if (on_map && !map_was_on && panning)
 		ui_toast(TR(NAV_TOAST_RECENTER, "5 to recenter"));
 	map_was_on = on_map;
-	bool full_track = track_nearly_full(&v), full_wpts = wpts_nearly_full(&v);
+	bool full_track = track_nearly_full(&v), full_wpts = wpts_nearly_full(&v), full_aprs = aprs_nearly_full(&v);
 	told_track = told_track && full_track;
 	told_wpts = told_wpts && full_wpts;
+	told_aprs = told_aprs && full_aprs;
 	// on top of what is open, not too deep: it waits for the way back up (the stack keeps six levels)
-	if (((full_track && !told_track) || (full_wpts && !told_wpts)) && ui_depth() <= 3) {
+	if (((full_track && !told_track) || (full_wpts && !told_wpts) || (full_aprs && !told_aprs)) && ui_depth() <= 3) {
 		told_track = told_track || full_track;
 		told_wpts = told_wpts || full_wpts;
+		told_aprs = told_aprs || full_aprs;
 		ui_push(SCR_NAV_FULL, 0);
 		ui_svc_beep(UI_BEEP_MESSAGE);
 		return true;
@@ -699,6 +719,130 @@ static bool wpt_draw(const nav_wpt_t *w, void *ctx)
 	else if (take(left, ty, tw, f->h))
 		gfx_text(f, left, ty, w->name, ui_col.fg);
 	return true;
+}
+
+// --- Other stations heard direct on APRS (the setting on, docs/spec/navigate.md 2.5): their tracks and where they
+// are now on the map, and a page of arrows to them; the last six hours, as the log reads them back ---
+
+#define APRS_SHOWN	8	// stations told apart, on the map and on their page; the rest left out
+
+static uint32_t aprs_back_s(void)
+{
+	return aprs_old ? 0u : NAV_APRS_SHOW_S;
+}
+
+static color_t aprs_color(void)
+{
+	return plain() ? ui_col.fg : light_bg() ? RGB565(0x90, 0x20, 0xB0) : RGB565(0xE0, 0x70, 0xF0);
+}
+
+static uint16_t call_hash(const char *s)
+{
+	uint16_t h = 5381u;
+	while (*s != '\0')
+		h = (uint16_t)(h * 33u + (uint8_t)*s++);
+	return h;
+}
+
+// Where a station is in the list of those met so far (newest first): APRS_SHOWN when it is new and there is no room
+static uint8_t aprs_slot(uint16_t *seen, uint8_t *n, uint16_t h, bool *first)
+{
+	uint8_t i = 0;
+	while (i < *n && seen[i] != h)
+		i++;
+	*first = i == *n;
+	if (*first) {
+		if (*n == APRS_SHOWN)
+			return APRS_SHOWN;
+		seen[(*n)++] = h;
+	}
+	return i;
+}
+
+typedef struct {
+	const proj_t *pj;
+	color_t c;
+	int rot;		// the plot's turn (Track up), degrees
+	bool labels;		// the second pass: the callsigns at the newest positions, over the waypoints' names
+	uint8_t n;
+	uint8_t pending;	// bits: a station's newest position waits for an older one to give its direction
+	uint16_t seen[APRS_SHOWN];
+	int32_t x[APRS_SHOWN], y[APRS_SHOWN];	// each one's newer point on the plot
+	int16_t nx[APRS_SHOWN], ny[APRS_SHOWN];	// and its newest, while its arrow waits
+} aprs_draw_t;
+
+// Another station where it is now: an arrow the way it goes (deg on the screen, 0 up), smaller than the radio's own
+static void station_arrow(int x, int y, int deg, color_t c)
+{
+	int tx, ty, lx, ly, rx, ry;
+	turn(x, y, 0, -7, deg, &tx, &ty);
+	turn(x, y, -5, 5, deg, &lx, &ly);
+	turn(x, y, 5, 5, deg, &rx, &ry);
+	tri(tx, ty, lx, ly, rx, ry, c);
+}
+
+// A station's positions newest first: a line back through them, an arrow at the newest (the course it sent, else from
+// the position before; a dot with neither), its callsign beside it
+static bool aprs_draw(const nav_aprs_pt_t *p, void *ctx)
+{
+	aprs_draw_t *d = ctx;
+	bool newest;
+	uint8_t i = aprs_slot(d->seen, &d->n, call_hash(p->call), &newest);
+	if (i == APRS_SHOWN)
+		return true;
+	int32_t x, y;
+	project(d->pj, p->lat, p->lon, &x, &y);
+	uint8_t bit = (uint8_t)(1u << i);
+	if (!newest && !d->labels) {
+		seg(d->x[i], d->y[i], x, y, d->c, 0);
+		int ex = d->nx[i] - (int)x, ny = (int)y - d->ny[i];	// on the screen: east, north
+		if ((d->pending & bit) && (ex > 2 || ex < -2 || ny > 2 || ny < -2)) {
+			station_arrow(d->nx[i], d->ny[i], nav_bearing_d10(ex, ny) / 10, d->c);
+			d->pending &= (uint8_t)~bit;
+		}
+	}
+	d->x[i] = x;
+	d->y[i] = y;
+	if (!newest || x < clip_x0 - 4 || x > clip_x1 + 4 || y < clip_y0 - 4 || y > clip_y1 + 4)
+		return true;
+	if (!d->labels) {
+		if (p->course != NAV_COURSE_NONE) {
+			station_arrow((int)x, (int)y, (int)p->course - d->rot, d->c);
+		} else {
+			d->nx[i] = (int16_t)x;	// on the plot: fits
+			d->ny[i] = (int16_t)y;
+			d->pending |= bit;
+		}
+		return true;
+	}
+	// the callsign to the right, the left, above or below, where no other name is
+	const font_t *f = ui_layout.tiny;
+	int tw = gfx_text_width(f, p->call), ty = (int)y - f->h / 2;
+	const int at[4][2] = { { (int)x + 8, ty }, { (int)x - 8 - tw, ty }, { (int)x - tw / 2, (int)y - 9 - f->h },
+			       { (int)x - tw / 2, (int)y + 9 } };
+	for (int k = 0; k < 4; k++) {
+		if (take(at[k][0], at[k][1], tw, f->h)) {
+			gfx_text(f, at[k][0], at[k][1], p->call, d->c);
+			break;
+		}
+	}
+	return true;
+}
+
+// noinline: its frame leaves the stack before the waypoints' calls, the UI task's deepest
+static __attribute__((noinline)) void aprs_overlay(const proj_t *pj, int rot, bool labels)
+{
+	aprs_draw_t d;
+	memset(&d, 0, sizeof d);
+	d.pj = pj;
+	d.c = aprs_color();
+	d.rot = rot;
+	d.labels = labels;
+	(void)ui_svc_nav_aprs_each(ui_st.now_ms, aprs_back_s(), aprs_draw, &d);
+	for (uint8_t i = 0; i < d.n; i++) {
+		if (d.pending & (1u << i))
+			disc(d.nx[i], d.ny[i], 3, d.c);	// no direction known: where it is
+	}
 }
 
 static bool first_point(const nav_point_t *p, void *ctx)
@@ -1123,10 +1267,14 @@ static void draw_map(const nav_view_t *v, int y)
 	uint8_t kept = n_taken;
 	bm_points(&pj, &bmb, bar_m, false, kept);	// the basemap's places under the waypoints, their names after
 #endif
+	if (v->set.aprs)
+		aprs_overlay(&pj, rot, false);	// other stations' tracks under the waypoints
 	wpt_draw_t wd = { &pj, &v->target, wpt_color(), false };
 	(void)ui_svc_nav_wpt_each(wpt_draw, &wd);
 	wd.labels = true;
 	(void)ui_svc_nav_wpt_each(wpt_draw, &wd);
+	if (v->set.aprs)
+		aprs_overlay(&pj, rot, true);	// their callsigns after the waypoints' names
 #if CONFIG_NAV_BASEMAP
 	bm_points(&pj, &bmb, bar_m, true, kept);
 #endif
@@ -1723,6 +1871,66 @@ static void draw_elev(const nav_view_t *v, int y)
 
 // --- The pages ---
 
+typedef struct {
+	const nav_view_t *v;
+	int y, bottom, row_h;
+	uint32_t now_t;		// now as nav_fix_t.time (0: not known)
+	uint8_t n;
+	uint16_t seen[APRS_SHOWN];
+} aprs_rows_t;
+
+// A row for each station, at its newest position: an arrow to it, its callsign, how far (dim after 15 minutes)
+static bool aprs_row(const nav_aprs_pt_t *p, void *ctx)
+{
+	aprs_rows_t *a = ctx;
+	bool first;
+	if (a->y + a->row_h > a->bottom)
+		return false;
+	if (aprs_slot(a->seen, &a->n, call_hash(p->call), &first) == APRS_SHOWN || !first)
+		return true;	// an older position of one listed, or one past those listed
+	const nav_view_t *v = a->v;
+	const font_t *f = ui_layout.small;
+	int w = gfx_width(), r = a->row_h / 2 - 2, ty = a->y + (a->row_h - f->h) / 2;
+	color_t c = a->now_t != 0 && a->now_t > p->time + 900u ? ui_col.dim : ui_col.fg;
+	char dist[16], fit[NAV_APRS_CALL_LEN + 4];
+	sbuf_t b;
+	sb_init(&b, dist, sizeof dist);
+	if (v->fix) {
+		bool ahead = v->moving && v->pos.course != NAV_COURSE_NONE;
+		int deg = (int)nav_bearing(v->pos.lat, v->pos.lon, p->lat, p->lon) - (ahead ? (int)v->pos.course : 0);
+		arrow(r + 1, a->y + a->row_h / 2, r, deg, c);
+		sb_dist(&b, nav_distance_m(v->pos.lat, v->pos.lon, p->lat, p->lon));
+	} else {
+		sb_str(&b, "--");
+	}
+	int dw = gfx_text_width(f, dist), x = 2 * r + 6;
+	gfx_text(f, w - dw - 1, ty, dist, c);
+	gfx_text_fit(f, p->call, w - dw - x - 4, fit, sizeof fit);
+	gfx_text(f, x, ty, fit, c);
+	a->y += a->row_h;
+	return true;
+}
+
+// The APRS page: the stations heard direct in the last day (or all, with Old APRS tracks), the newest heard first. Arrows with the way the
+// radio goes up while it moves (as the pointer's), else north up: the line above them says which
+static __attribute__((noinline)) void draw_aprs(const nav_view_t *v, int y)
+{
+	const font_t *f = ui_layout.small;
+	bool ahead = v->fix && v->moving && v->pos.course != NAV_COURSE_NONE;
+	gfx_text(f, 0, y, ahead ? TR(NAV_VALUE_TRACK_UP, "Track up") : TR(NAV_VALUE_NORTH_UP, "North up"), ui_col.dim);
+	aprs_rows_t a;
+	memset(&a, 0, sizeof a);
+	a.v = v;
+	a.y = y + f->h + 2;
+	a.bottom = ui_layout.hint_y;
+	a.row_h = f->h + 6 > 14 ? f->h + 6 : 14;
+	if (v->pos.time != 0)
+		a.now_t = v->pos.time + (ui_st.now_ms - v->fix_ms) / 1000u;
+	(void)ui_svc_nav_aprs_each(ui_st.now_ms, aprs_back_s(), aprs_row, &a);
+	if (a.n == 0)
+		gfx_text(f, 0, a.y + 2, TR(NAV_EMPTY_APRS, "No one heard direct yet"), ui_col.dim);
+}
+
 static void nav_draw(void)
 {
 	nav_view_t v;
@@ -1736,6 +1944,14 @@ static void nav_draw(void)
 		case PG_POINTER: draw_pointer(&v, y); break;
 		case PG_TRIP: draw_trip(&v, y); break;
 		case PG_ELEV: draw_elev(&v, y); break;
+		case PG_APRS:
+			if (v.set.aprs) {
+				draw_aprs(&v, y);
+				break;
+			}
+			page = PG_MAP;	// turned off while on its page
+			draw_map(&v, y);
+			break;
 		default: draw_map(&v, y); break;
 		}
 	}
@@ -1885,7 +2101,7 @@ static bool nav_key(const input_event_t *ev)
 	}
 	if (dir == 0)
 		return false;
-	page = (uint8_t)((page + PG_COUNT + dir) % PG_COUNT);
+	page = page_step(page, dir);
 	ui_dirty();
 	return true;
 }
@@ -1902,7 +2118,10 @@ const ui_scr_def_t ui_nav_screen = {
 
 // --- The menu (#) ---
 
-enum { M_WPTS, M_COURSES, M_MARK, M_TRACBACK, M_START, M_STOP, M_LOG, M_CLEAR, M_TRIP, M_SETTINGS, M_SATS, M_COUNT };
+// Old APRS tracks (no digit, before Satellites, which stays last): with APRS stations on, the map and its page show
+// every position logged, not only the last day's
+enum { M_WPTS, M_COURSES, M_MARK, M_TRACBACK, M_START, M_STOP, M_LOG, M_CLEAR, M_TRIP, M_SETTINGS, M_APRS_OLD, M_SATS,
+	M_COUNT };
 
 static uint16_t menu_count(void)
 {
@@ -1916,7 +2135,7 @@ static void menu_item(uint16_t i, ui_item_t *it)
 		TRN(NAV_ROW_TRACBACK, "TracBack"), TRN(NAV_ROW_BACK_TO_START, "Back to start"),
 		TRN(NAV_ROW_STOP, "Stop navigation"), TRN(NAV_ROW_TRACK_LOG, "Track log"),
 		TRN(NAV_ROW_CLEAR_TRACK, "Clear track"), TRN(NAV_ROW_RESET_TRIP, "Reset trip"),
-		TRN(TITLE_SETTINGS, "Settings"), TRN(NAV_ROW_SATELLITES, "Satellites"),
+		TRN(TITLE_SETTINGS, "Settings"), TRN(NAV_ROW_OLD_APRS, "Old APRS tracks"), TRN(NAV_ROW_SATELLITES, "Satellites"),
 	};
 	if (i >= M_COUNT)
 		return;
@@ -1956,6 +2175,11 @@ static void menu_item(uint16_t i, ui_item_t *it)
 	case M_CLEAR:
 		sb_u32(&b, v.points, 1);
 		sb_str(&b, TR(NAV_VALUE_POINTS, " points"));
+		break;
+	case M_APRS_OLD:
+		sb_str(&b, aprs_old ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		if (!v.set.aprs)
+			it->flags |= UI_ITEM_DIM;
 		break;
 	default:
 		break;
@@ -2023,6 +2247,16 @@ static void menu_select(uint16_t i, bool hold)
 		break;
 	case M_SETTINGS:
 		replace(SCR_NAV_SETTINGS, 0);
+		break;
+	case M_APRS_OLD:
+		if (!v.set.aprs) {
+			ui_toast(TR(NAV_TOAST_APRS_OFF, "APRS stations off"));
+			break;
+		}
+		aprs_old = !aprs_old;
+		ui_toast(aprs_old ? TR(NAV_TOAST_OLD_APRS_ON, "All APRS tracks shown") :
+			 TR(NAV_TOAST_OLD_APRS_OFF, "APRS tracks of the last day"));
+		ui_dirty();
 		break;
 #if CONFIG_GPS_SKY
 	case M_SATS:
@@ -2739,7 +2973,7 @@ const ui_scr_def_t ui_nav_course_pt_screen = {
 // --- Settings: north, the map's way up, Auto zoom, the time zone (sunrise and sunset on the clock), the track log's
 // spacing ---
 
-enum { ST_NORTH, ST_VARIATION, ST_MAP, ST_AUTO_ZOOM, ST_ZONE, ST_LOG, ST_COUNT };
+enum { ST_NORTH, ST_VARIATION, ST_MAP, ST_AUTO_ZOOM, ST_ZONE, ST_LOG, ST_APRS, ST_COUNT };
 static int8_t st_edit = -1;	// the row Up / Down change now (-1: none)
 
 static uint16_t st_count(void)
@@ -2752,7 +2986,7 @@ static void st_item(uint16_t i, ui_item_t *it)
 	static const tr_id_t names[ST_COUNT] = {
 		TRN(NAV_ROW_NORTH, "North"), TRN(NAV_ROW_VARIATION, "Magnetic variation"),
 		TRN(NAV_ROW_MAP_UP, "Map up"), TRN(NAV_ROW_AUTO_ZOOM, "Auto zoom"), TRN(NAV_ROW_TIME_ZONE, "Time zone"),
-		TRN(NAV_ROW_TRACK_SPACING, "Track spacing"),
+		TRN(NAV_ROW_TRACK_SPACING, "Track spacing"), TRN(NAV_ROW_APRS_STATIONS, "APRS stations"),
 	};
 	if (i >= ST_COUNT)
 		return;
@@ -2786,6 +3020,11 @@ static void st_item(uint16_t i, ui_item_t *it)
 		break;
 	case ST_LOG:
 		sb_dist(&b, v.set.log_m);	// a point once this far from the last
+		break;
+	case ST_APRS:
+		sb_str(&b, v.set.aprs ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		if (v.aprs_capacity == 0)
+			it->flags |= UI_ITEM_DIM;
 		break;
 	default:
 		if (v.set.utc_q == NAV_UTC_NONE) {
@@ -2838,6 +3077,15 @@ static void st_select(uint16_t i, bool hold)
 		st_edit = ST_LOG;
 		ui_dirty();
 		return;
+	case ST_APRS:
+		if (v.aprs_capacity == 0) {
+			ui_toast(TR(NAV_WHY_NO_APRS_LOG, "No room for APRS here"));
+			return;
+		}
+		s.aprs = !s.aprs;
+		ui_toast(s.aprs ? TR(NAV_TOAST_APRS_ON, "APRS stations on the map") :
+			 TR(NAV_TOAST_APRS_OFF, "APRS stations off"));
+		break;
 	default:
 		// not set yet: the whole hours the longitude gives, to start the change from
 		if (s.utc_q == NAV_UTC_NONE) {
@@ -2908,10 +3156,13 @@ const ui_scr_def_t ui_nav_settings_screen = {
 	.count = st_count, .item = st_item, .select = st_select, .key = st_key, .enter = st_enter,
 };
 
+// The list pages' text above their rows (Memory, the nearly full alert, a yes / no): one is drawn at a time
+static char nav_body[120];
+
 // --- Memory (Settings > My radio): what navigation's area has free, and deleting what it made. Each delete asks first
 // (the yes / no below, over this page, which shows the new counts once the housekeeping task has done it) ---
 
-enum { MEM_DEL_WPTS, MEM_DEL_COURSES, MEM_DEL_TRACK, MEM_COUNT };
+enum { MEM_DEL_WPTS, MEM_DEL_COURSES, MEM_DEL_TRACK, MEM_DEL_APRS, MEM_COUNT };
 
 static uint16_t mem_count(void) { return MEM_COUNT; }
 
@@ -2928,13 +3179,13 @@ static void mem_free(sbuf_t *b, tr_id_t what, uint32_t used, uint32_t max)
 // small displays, above the first that can)
 static const char *mem_body(void)
 {
-	static char t[120];
+	char *t = nav_body;
 	nav_view_t v;
 	ui_svc_nav_view(&v);
 	if (!v.ready)
 		return TR(NAV_WHY_NO_STORAGE, "No navigation storage");
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	sb_init(&b, t, sizeof nav_body);
 	mem_free(&b, TRN(NAV_ROW_WAYPOINTS, "Waypoints"), v.wpt_count, NAV_WPT_MAX);
 	mem_free(&b, TRN(NAV_ROW_COURSES, "Courses"), v.course_count, NAV_COURSE_MAX);
 	sb_str(&b, TR(NAV_BODY_TRACK_PROFILE, "Track"));
@@ -2950,32 +3201,45 @@ static const char *mem_body(void)
 	// the points left a track spacing apart: about how far it logs before the oldest points go
 	sb_str(&b, ", ~");
 	sb_dist(&b, left * v.set.log_m);
+	if (v.aprs_capacity != 0) {
+		// other stations' tracks (2.5): a ring of their own, its share free
+		uint32_t used = v.aprs_points < v.aprs_capacity ? v.aprs_points : v.aprs_capacity;
+		sb_chr(&b, '\n');
+		sb_str(&b, TR(NAV_BODY_APRS_TRACKS, "APRS tracks"));
+		sb_chr(&b, ' ');
+		sb_u32(&b, (v.aprs_capacity - used) * 100u / v.aprs_capacity, 1);
+		sb_chr(&b, '%');
+		sb_str(&b, TR(NAV_VALUE_FREE, " free"));
+	}
 	return t;
 }
 
 static void mem_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[MEM_COUNT] = { TRN(NAV_ROW_DELETE_WAYPOINTS, "Delete waypoints"),
-		TRN(NAV_ROW_DELETE_COURSES, "Delete courses"), TRN(NAV_ROW_DELETE_TRACK, "Delete track") };
+		TRN(NAV_ROW_DELETE_COURSES, "Delete courses"), TRN(NAV_ROW_DELETE_TRACK, "Delete track"),
+		TRN(NAV_ROW_DELETE_APRS, "Delete APRS tracks") };
 	if (i >= MEM_COUNT)
 		return;
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	item_num_set(it, (uint16_t)(i + 1u));
 	nav_view_t v;
 	ui_svc_nav_view(&v);
-	it->flags |= v.ready ? UI_ITEM_WARN : UI_ITEM_DIM;
+	it->flags |= v.ready && (i != MEM_DEL_APRS || v.aprs_capacity != 0) ? UI_ITEM_WARN : UI_ITEM_DIM;
 }
 
 static void mem_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	static const uint8_t ask[MEM_COUNT] = { CONFIRM_WPTS, CONFIRM_COURSES, CONFIRM_TRACK };
+	static const uint8_t ask[MEM_COUNT] = { CONFIRM_WPTS, CONFIRM_COURSES, CONFIRM_TRACK, CONFIRM_APRS };
 	if (i >= MEM_COUNT)
 		return;
 	nav_view_t v;
 	ui_svc_nav_view(&v);
 	if (!v.ready)
 		ui_toast(TR(NAV_WHY_NO_STORAGE, "No navigation storage"));
+	else if (i == MEM_DEL_APRS && v.aprs_capacity == 0)
+		ui_toast(TR(NAV_WHY_NO_APRS_LOG, "No room for APRS here"));
 	else
 		ui_push(SCR_NAV_CONFIRM, ask[i]);
 }
@@ -2989,7 +3253,7 @@ const ui_scr_def_t ui_nav_memory_screen = {
 // --- The nearly full alert (ui_navigate_tick): what is nearly full, then Delete nothing (first, P7), the oldest quarter
 // of the track, or the oldest waypoints ---
 
-enum { FULL_KEEP, FULL_WHY, FULL_TRACK, FULL_WPTS, FULL_ALL, FULL_COUNT };
+enum { FULL_KEEP, FULL_WHY, FULL_TRACK, FULL_WPTS, FULL_APRS, FULL_ALL, FULL_COUNT };
 
 static uint16_t full_count(void) { return FULL_COUNT; }
 
@@ -2997,7 +3261,7 @@ static void full_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[FULL_COUNT] = { TRN(NAV_ROW_DO_NOT_DELETE, "Do not delete"), TR_NONE,
 		TRN(NAV_ROW_DELETE_OLD_TRACK, "Delete old track"), TRN(NAV_ROW_DELETE_OLD_WAYPOINTS, "Delete old waypoints"),
-		TRN(NAV_ROW_DELETE_ALL, "Delete all") };
+		TRN(NAV_ROW_DELETE_OLD_APRS, "Delete old APRS"), TRN(NAV_ROW_DELETE_ALL, "Delete all") };
 	if (i >= FULL_COUNT)
 		return;
 	if (i == FULL_WHY) {
@@ -3008,6 +3272,8 @@ static void full_item(uint16_t i, ui_item_t *it)
 		sb_init(&b, it->label, sizeof it->label);
 		if (track_nearly_full(&v)) {
 			sb_str(&b, TR(NAV_INFO_OVERWRITES_OLD_TRACK, "Overwrites old track"));
+		} else if (aprs_nearly_full(&v)) {
+			sb_str(&b, TR(NAV_INFO_OVERWRITES_OLD_APRS, "Overwrites old APRS"));
 		} else {
 			sb_str(&b, TR(NAV_INFO_MARKING_STOPS, "Marking stops at "));
 			sb_u32(&b, NAV_WPT_MAX, 1);
@@ -3016,7 +3282,7 @@ static void full_item(uint16_t i, ui_item_t *it)
 		return;
 	}
 	str_copy(it->label, sizeof it->label, tr(names[i]));
-	item_num_set(it, i == FULL_KEEP ? 1u : i);	// 1, then 2 to 4 past the line under it
+	item_num_set(it, i == FULL_KEEP ? 1u : i);	// 1, then 2 to 5 past the line under it
 	if (i != FULL_KEEP)
 		it->flags |= UI_ITEM_WARN;
 }
@@ -3033,15 +3299,17 @@ static void full_select(uint16_t i, bool hold)
 		ui_toast(TR(NAV_TOAST_OLD_TRACK_DELETED, "Old track deleted"));
 	else if (i == FULL_WPTS && ui_svc_nav_wpt_trim())
 		ui_toast(TR(NAV_TOAST_OLD_WAYPOINTS_DELETED, "Old waypoints deleted"));
+	else if (i == FULL_APRS && ui_svc_nav_aprs_trim())
+		ui_toast(TR(NAV_TOAST_OLD_APRS_DELETED, "Old APRS tracks deleted"));
 }
 
 static const char *full_body(void)
 {
-	static char t[80];
+	char *t = nav_body;
 	nav_view_t v;
 	ui_svc_nav_view(&v);
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	sb_init(&b, t, sizeof nav_body);
 	if (track_nearly_full(&v)) {
 		uint64_t pct = (uint64_t)v.points * 100u / v.capacity;
 		sb_str(&b, TR(NAV_BODY_TRACK_FULL, "Track log "));
@@ -3056,6 +3324,14 @@ static const char *full_body(void)
 		sb_chr(&b, '/');
 		sb_u32(&b, NAV_WPT_MAX, 1);
 		sb_str(&b, TR(NAV_BODY_WAYPOINTS_USED, " used"));
+		sb_chr(&b, '\n');
+	}
+	if (aprs_nearly_full(&v)) {
+		uint64_t pct = (uint64_t)v.aprs_points * 100u / v.aprs_capacity;
+		sb_str(&b, TR(NAV_BODY_APRS_TRACKS, "APRS tracks"));
+		sb_chr(&b, ' ');
+		sb_u32(&b, pct < 100u ? (uint32_t)pct : 100u, 1);
+		sb_str(&b, TR(NAV_BODY_PCT_FULL, "% full"));
 	}
 	return t;
 }
@@ -3121,7 +3397,12 @@ static void confirm_select(uint16_t i, bool hold)
 	case CONFIRM_ALL:
 		(void)ui_svc_nav_wpt_clear();
 		ui_svc_nav_track_clear();
+		ui_svc_nav_aprs_clear();
 		ui_toast(TR(NAV_TOAST_ALL_DELETED, "All deleted"));
+		break;
+	case CONFIRM_APRS:
+		ui_svc_nav_aprs_clear();
+		ui_toast(TR(NAV_TOAST_APRS_DELETED, "APRS tracks deleted"));
 		break;
 	default:
 		if (ui_svc_nav_wpt_delete(confirm_number))
@@ -3132,9 +3413,9 @@ static void confirm_select(uint16_t i, bool hold)
 
 static const char *confirm_body(void)
 {
-	static char t[80];
+	char *t = nav_body;
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	sb_init(&b, t, sizeof nav_body);
 	switch (ui_frame()->arg) {
 	case CONFIRM_CLEAR:
 		return TR(NAV_ASK_CLEAR_TRACK, "Clear the track log? The waypoints stay.");
@@ -3153,7 +3434,9 @@ static const char *confirm_body(void)
 	case CONFIRM_TRACK:
 		return TR(NAV_ASK_DELETE_TRACK, "Delete the track log? The waypoints stay.");
 	case CONFIRM_ALL:
-		return TR(NAV_ASK_DELETE_ALL, "Delete every waypoint, course and the whole track?");
+		return TR(NAV_ASK_DELETE_ALL, "Delete every waypoint and course, the whole track and the APRS tracks?");
+	case CONFIRM_APRS:
+		return TR(NAV_ASK_DELETE_APRS, "Delete the other stations' APRS tracks? Your own track stays.");
 	default: {
 		nav_wpt_t w;
 		sb_str(&b, TR(NAV_ASK_DELETE, "Delete waypoint "));

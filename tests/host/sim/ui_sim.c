@@ -2332,6 +2332,8 @@ bool ui_svc_position(ui_position_t *out)
 static struct {
 	bool ready, log_on, still;
 	uint8_t zoom, last_error, nc;
+	bool aprs_cleared;	// Memory > Delete APRS tracks
+	bool aprs_full;		// "nav:aprsfull": the APRS log past 99%
 	uint32_t serial, error_serial, marked_serial, points, leg_serial;
 	uint16_t marked, next_number, n;
 	nav_target_t target;
@@ -2431,6 +2433,9 @@ void ui_svc_nav_view(nav_view_t *out)
 	out->wpt_count = sim_nav.n;
 	out->points = sim_nav.points;
 	out->capacity = SIM_NAV_CAPACITY;
+	out->aprs_capacity = 30u * 170u;	// a 1 MB area's APRS log
+	out->aprs_points = sim_nav.aprs_cleared ? 0 : sim_nav.aprs_full ? 30u * 170u - 20u : 7u;
+	out->fix_ms = now_ms;
 	out->zoom = sim_nav.zoom;
 	out->set = sim_nav.set;
 	out->course_count = sim_nav.nc;
@@ -2619,6 +2624,42 @@ uint16_t ui_svc_nav_wpt_each(bool (*fn)(const nav_wpt_t *w, void *ctx), void *ct
 	}
 	return k;
 }
+
+// Other stations heard direct on APRS with the setting on: two near the radio, newest first. ZL1HIKE-7 walking
+// north-east (heard a minute ago), ZL2TRMP-9 to the south-west (20 minutes ago: dim on its page)
+uint32_t ui_svc_nav_aprs_each(uint32_t now, uint32_t back_s, bool (*fn)(const nav_aprs_pt_t *p, void *ctx), void *ctx)
+{
+	static const struct {
+		const char *call;
+		int16_t east, north;	// meters from the radio
+		uint32_t age_s;
+		uint16_t course;	// what it sent: ZL1HIKE-7 its course, the others none (their arrows from their tracks)
+	} pts[] = { { "ZL1HIKE-7", 600, 900, 60, 36 }, { "ZL1HIKE-7", 450, 650, 660, 30 },
+		    { "ZL2TRMP-9", -800, -300, 1200, NAV_COURSE_NONE }, { "ZL1HIKE-7", 250, 420, 1260, 30 },
+		    { "ZL2TRMP-9", -950, -520, 1800, NAV_COURSE_NONE },
+		    { "ZL3OLD-1", -1100, 600, 30u * 3600u, NAV_COURSE_NONE },	// a day and more ago, heard once
+		    };
+	(void)now;
+	ui_position_t pos;
+	if (!sim_nav.ready || !sim_nav.set.aprs || sim_nav.aprs_cleared || !ui_svc_position(&pos) || !pos.fix)
+		return 0;
+	uint32_t n = 0;
+	for (size_t i = 0; i < sizeof pts / sizeof pts[0]; i++) {
+		if (back_s != 0 && pts[i].age_s > back_s)
+			break;	// newest first: the rest older still
+		nav_aprs_pt_t p;
+		nav_move(pos.lat_e7, pos.lon_e7, pts[i].east * 10, pts[i].north * 10, &p.lat, &p.lon);
+		p.time = 850000000u - pts[i].age_s;
+		p.course = pts[i].course;
+		snprintf(p.call, sizeof p.call, "%s", pts[i].call);
+		n++;
+		if (!fn(&p, ctx))
+			break;
+	}
+	return n;
+}
+void ui_svc_nav_aprs_clear(void) { sim_nav.aprs_cleared = true; sim_nav.aprs_full = false; sim_nav.serial++; }
+bool ui_svc_nav_aprs_trim(void) { sim_nav.aprs_full = false; sim_nav.serial++; return true; }
 
 // The walk's points the track has (nav:trackfull counts many more than the walk drew)
 static uint32_t sim_nav_drawn(void)
@@ -3530,6 +3571,9 @@ static bool check(const char *kv, char *err, size_t len)
 		sim_nav.set.variation, sim_nav.set.track_up, sim_nav.set.utc_q);
 	else if (strcmp(key, "navlogm") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.log_m);
 	else if (strcmp(key, "navpan") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.pan);
+	else if (strcmp(key, "navaprs") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.aprs);
+	else if (strcmp(key, "navaprspts") == 0) snprintf(got, sizeof got, "%u",
+		sim_nav.aprs_cleared ? 0u : sim_nav.aprs_full ? 30u * 170u - 20u : 7u);
 #endif
 #if CONFIG_SATELLITE_TLE
 	else if (strcmp(key, "sattracking") == 0) snprintf(got, sizeof got, "%u", satellite_view.tracking.tracking);
@@ -4521,6 +4565,8 @@ static bool run_token(char *t, char *err, size_t len)
 		} else if (strcmp(arg, "full") == 0) {
 			while (sim_nav.n < SIM_NAV_WPTS)
 				sim_nav_wpt(NULL, -(int32_t)sim_nav.n * 7, (int32_t)sim_nav.n * 3, 40);
+		} else if (strcmp(arg, "aprsfull") == 0) {
+			sim_nav.aprs_full = true;
 		} else if (strcmp(arg, "trackfull") == 0) {
 			sim_nav.points = SIM_NAV_CAPACITY - 100u;	// past 99%
 		} else {

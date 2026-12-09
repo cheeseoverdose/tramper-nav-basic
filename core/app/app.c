@@ -47,6 +47,9 @@
 #endif
 #if CONFIG_NAVIGATE
 #include "navigate/navigate.h"
+#if CONFIG_APRS_RX
+#include "aprs/aprs.h"
+#endif
 #endif
 #include "FreeRTOS.h"
 #include "task.h"
@@ -133,6 +136,9 @@ static void startup_task(void *arg)
 #if CONFIG_NAVIGATE
 	navigate_set_lock(nav_lock, nav_unlock);
 	(void)navigate_init(hal_millis());	// the track log and waypoints (formats the area the first time)
+#if CONFIG_APRS_RX
+	aprs_set_direct_hook(navigate_aprs_heard);	// other stations heard direct on APRS, for the map
+#endif
 #endif
 	board.radio->init();
 	radio_core_start();

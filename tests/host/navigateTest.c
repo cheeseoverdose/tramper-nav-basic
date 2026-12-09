@@ -39,6 +39,13 @@ static const hal_flash_map_t map = {
 	.openfw_eeprom = 0, .openfw_flash = 0x08000u, .openfw_end = 0x10000u,
 	.navigate_addr = NAV_ADDR, .navigate_size = NAV_SECTORS * 4096u,
 };
+// A larger area, with room for the APRS log: 40 sectors, 4 of them the log's (an eighth of the rest)
+#define NAV_SECTORS_APRS	40u
+static const hal_flash_map_t map_aprs = {
+	.settings_addr = 0x01000u, .settings_size = 0x02000u, .journal_addr = 0x03000u,
+	.openfw_eeprom = 0, .openfw_flash = 0x08000u, .openfw_end = 0x10000u,
+	.navigate_addr = NAV_ADDR, .navigate_size = NAV_SECTORS_APRS * 4096u,
+};
 static band_t test_band = { .lo_hz = 10000000u, .hi_hz = 999999999u, .tx = true };
 const board_t board = { .name = "navigate-test", .bands = &test_band, .band_count = 1u, .flash = &sim_flash };
 
@@ -619,7 +626,7 @@ static void test_climb_and_settings(void)
 	}
 	CHECK(view().trip.ascent_m - up <= 10 && view().trip.descent_m - down <= 10);
 	// Settings and the zoom survive a restart; so do ascent and descent
-	nav_settings_t set = { true, 23, 52, true, 40, 7 };
+	nav_settings_t set = { true, 23, 52, true, 40, 7, false };
 	navigate_set_settings(&set);
 	navigate_set_zoom(NAV_ZOOM_AUTO);
 	navigate_poll(now);
@@ -788,6 +795,132 @@ static void test_clear_and_trim(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+typedef struct {
+	uint32_t n;
+	int32_t first_lat;
+	uint16_t first_course;
+	char first_call[NAV_APRS_CALL_LEN + 1];
+} aprs_seen_t;
+
+static bool see_aprs(const nav_aprs_pt_t *p, void *ctx)
+{
+	aprs_seen_t *a = ctx;
+	if (a->n++ == 0) {
+		a->first_lat = p->lat;
+		a->first_course = p->course;
+		snprintf(a->first_call, sizeof a->first_call, "%s", p->call);
+	}
+	return true;
+}
+
+static aprs_seen_t aprs_seen(void)
+{
+	aprs_seen_t a;
+	memset(&a, 0, sizeof a);
+	(void)navigate_aprs_each(now, NAV_APRS_SHOW_S, see_aprs, &a);
+	return a;
+}
+
+// Other stations heard direct on APRS: logged apart from the track with the setting on and a clock, read back newest
+// first for a day (or all), round their own ring, their oldest quarter trimmed, cleared on their own
+static void test_aprs_log(void)
+{
+	sim_flash_create(NAV_ADDR + NAV_SECTORS_APRS * 4096u, &map_aprs);
+	CHECK(storage_init());
+	CHECK(navigate_init(now));
+	nav_view_t v = view();
+	CHECK(v.aprs_capacity == 3u * 170u && v.aprs_points == 0 && v.capacity == 27u * 255u && !v.set.aprs);
+	// Off by default; on, nothing without a clock (no fix since start-up)
+	navigate_aprs_heard("ZL1ABC-7", LAT0, LON0, NAV_COURSE_NONE, now);
+	navigate_poll(now);
+	CHECK(view().aprs_points == 0);
+	nav_settings_t set = view().set;
+	set.aprs = true;
+	navigate_set_settings(&set);
+	navigate_aprs_heard("ZL1ABC-7", LAT0, LON0, NAV_COURSE_NONE, now);
+	navigate_poll(now);
+	CHECK(view().aprs_points == 0);
+	// A fix, then 600 positions a minute apart from three stations: every sector, newest first
+	nav_fix_t f = fix_at(0, 0, 0, 0);
+	feed(&f);
+	for (int32_t i = 0; i < 600; i++) {
+		char call[12];
+		snprintf(call, sizeof call, "ZL%dXYZ-%d", (int)(i % 3), 1 + (int)(i % 3));
+		now += 60000u;
+		navigate_aprs_heard(call, LAT0 + i * 100, LON0, NAV_COURSE_NONE, now);
+		navigate_poll(now);
+	}
+	aprs_seen_t a = aprs_seen();
+	CHECK(view().aprs_points == 600 && a.n == 600 && a.first_lat == LAT0 + 599 * 100 &&
+	      strcmp(a.first_call, "ZL2XYZ-3") == 0);
+	CHECK(view().points == 1);	// the track kept its own
+	// Round the ring: the oldest sector goes, every one but the newest is kept full
+	for (int32_t i = 600; i < 700; i++) {
+		now += 60000u;
+		navigate_aprs_heard("ZL1ABC", LAT0 + i * 100, LON0, NAV_COURSE_NONE, now);
+		navigate_poll(now);
+	}
+	a = aprs_seen();
+	CHECK(view().aprs_points == 530 && a.n == 530 && a.first_lat == LAT0 + 699 * 100);
+	// The oldest quarter: one of the three full sectors goes
+	CHECK(navigate_aprs_trim());
+	navigate_poll(now);
+	a = aprs_seen();
+	CHECK(view().aprs_points == 360 && a.n == 360 && a.first_lat == LAT0 + 699 * 100);
+	// A restart keeps them; they read back once a fix gives the clock again
+	navigate_flush(now);
+	CHECK(navigate_init(now) && view().aprs_points == 360 && view().set.aprs);
+	CHECK(aprs_seen().n == 0);
+	f = fix_at(0, 0, 0, 0);
+	feed(&f);
+	CHECK(aprs_seen().n == 360);
+	// A day on, none is new enough for the map; all of them are still there
+	now += 24u * 3600u * 1000u;
+	f = fix_at(0, 0, 0, 0);
+	feed(&f);
+	aprs_seen_t all;
+	memset(&all, 0, sizeof all);
+	(void)navigate_aprs_each(now, 0, see_aprs, &all);
+	CHECK(aprs_seen().n == 0 && view().aprs_points == 360 && all.n == 360);
+	// Off: nothing more is logged
+	set = view().set;
+	set.aprs = false;
+	navigate_set_settings(&set);
+	navigate_aprs_heard("ZL1ABC", LAT0, LON0, NAV_COURSE_NONE, now);
+	navigate_poll(now);
+	CHECK(view().aprs_points == 360);
+	// Cleared on their own: the track and the waypoints stay, and a restart doesn't bring them back
+	set.aprs = true;
+	navigate_set_settings(&set);
+	CHECK(wpt_at(0, 0, "HUT") != 0);
+	navigate_aprs_heard("ZL1ABC", LAT0, LON0, NAV_COURSE_NONE, now);
+	navigate_poll(now);
+	CHECK(aprs_seen().n == 1);
+	uint32_t track = view().points;
+	navigate_aprs_clear();
+	navigate_poll(now);
+	CHECK(view().aprs_points == 0 && aprs_seen().n == 0 && view().wpt_count == 1 && view().points == track);
+	navigate_flush(now);
+	CHECK(navigate_init(now) && view().aprs_points == 0);
+	navigate_aprs_heard("ZL1ABC", LAT0, LON0, NAV_COURSE_NONE, now);
+	navigate_poll(now);
+	CHECK(view().aprs_points == 0);	// no clock since the restart
+	f = fix_at(0, 0, 0, 0);
+	feed(&f);
+	navigate_aprs_heard("ZL1ABC", LAT0 + 5, LON0, NAV_COURSE_NONE, now);
+	navigate_poll(now);
+	a = aprs_seen();
+	CHECK(view().aprs_points == 1 && a.n == 1 && a.first_lat == LAT0 + 5 && a.first_course == NAV_COURSE_NONE);
+	// The course sent: in steps of 2 degrees, 360 north as 0
+	navigate_aprs_heard("ZL1ABC", LAT0 + 6, LON0, 89, now);
+	navigate_poll(now);
+	CHECK(aprs_seen().first_course == 88);
+	navigate_aprs_heard("ZL1ABC", LAT0 + 7, LON0, 360, now);
+	navigate_poll(now);
+	CHECK(aprs_seen().first_course == 0 && view().aprs_points == 3);
+	CHECK(sim_flash_violations() == 0);
+}
+
 static void test_sun(void)
 {
 	// against the double reference: every 9th day of 2026-2030 at latitudes to 60 degrees and every longitude band
@@ -849,6 +982,7 @@ int main(void)
 	test_climb_and_settings();
 	test_spacing();
 	test_clear_and_trim();
+	test_aprs_log();
 	test_sun();
 	sim_flash_free();
 	printf("navigateTest: %d checks, %d failures\n", checks, failures);

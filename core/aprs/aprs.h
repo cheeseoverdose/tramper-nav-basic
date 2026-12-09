@@ -145,6 +145,7 @@ typedef struct {
 	uint8_t type;		// aprs_type_t of the last packet
 	bool direct : 1;	// heard without a digipeater
 	bool has_pos : 1;
+	bool pos_direct : 1;	// the position came heard without a digipeater (a digipeater's copy of it leaves this)
 	char text[24];		// comment / status (truncated)
 } aprs_station_t;
 
@@ -205,6 +206,11 @@ void aprs_rx_stats(aprs_rx_stats_t *out);
 void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms);
 // A decoded AX.25 frame (without the FCS): from the demodulator, or the tests
 void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
+// Called with a station's position heard without a digipeater on RF (FM, not iGated, not DMR) when it moved or
+// APRS_DIRECT_REPEAT_MS after the last one, with the course it sent (1-360, or APRS_COURSE_NONE): navigation's map,
+// navigate_aprs_heard. The radio task, under the lock
+#define APRS_DIRECT_REPEAT_MS	600000u
+void aprs_set_direct_hook(void (*fn)(const char *call, int32_t lat, int32_t lon, uint16_t course, uint32_t now_ms));
 // A DMR caller's position (ETSI GPS Info) for the station list: named by its alias's callsign, else its DMR ID.
 // Any task. Not gated or sent anywhere: the list only
 void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, uint32_t now_ms);

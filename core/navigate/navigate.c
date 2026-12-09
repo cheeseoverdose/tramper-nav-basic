@@ -40,6 +40,13 @@
 #define PT_SIZE			16u
 #define PT_HDR			16u
 #define PTS_PER_SECTOR		((SECTOR - PT_HDR) / PT_SIZE)
+// The APRS log (2.5): the area's last sectors, an eighth of what the track would have, up to 32; none under 2
+#define APRS_MAGIC		0x52504154u	// "TAPR"
+#define AP_SIZE			24u
+#define AP_HDR			16u
+#define APS_PER_SECTOR		((SECTOR - AP_HDR) / AP_SIZE)
+#define APRS_SECTORS_MAX	32u
+#define APRS_Q			2u	// positions waiting for the housekeeping task
 #define PT_WRITTEN		0x7Eu		// a point's flags byte: bit 7 clear (an erased slot reads 0xFF)
 #define PT_SEG			0x01u
 
@@ -93,6 +100,10 @@ static struct {
 	uint16_t next_number;
 	uint8_t course_count;
 	uint16_t next_course;	// a new course's number (0: all taken)
+	// the APRS log, as the track: the sector written now, its sequence and used slots, where the log starts
+	uint32_t aprs_sectors;
+	bool a_have_cur;
+	uint32_t a_cur, a_cur_seq, a_cur_idx, a_start_seq, a_points;
 } st;
 
 // The course followed now: its waypoints that exist, in the order they are gone to (route_n under LOCK)
@@ -131,6 +142,11 @@ static struct {
 	bool req_clear, req_trip_reset;
 	bool req_wpt_clear, req_course_clear;	// every waypoint (and course), every course
 	bool req_track_trim, req_wpt_trim;	// the oldest quarter of the track, the oldest waypoints
+	bool req_aprs_clear, req_aprs_trim;
+	nav_aprs_pt_t aprs_q[APRS_Q];		// other stations' positions heard, for the log
+	uint8_t aprs_qn;
+	bool clock_ok;				// a fix with its time since start-up: clock_t at clock_ms
+	uint32_t clock_t, clock_ms;
 	bool req_course;		// write course_req
 	nav_course_t course_req;
 	uint16_t req_course_delete;
@@ -216,6 +232,7 @@ static bool f_erase(uint32_t a)
 
 static uint32_t sec_addr(uint32_t s) { return st.base + s * SECTOR; }
 static uint32_t trk_addr(uint32_t i) { return sec_addr(S_TRACK + i); }
+static uint32_t ap_addr(uint32_t i) { return sec_addr(S_TRACK + st.trk_sectors + i); }
 static uint32_t wpt_addr(uint32_t slot) { return sec_addr(S_WPT) + slot * WPT_SIZE; }
 
 static void set_error(uint8_t e)
@@ -277,32 +294,37 @@ static bool pt_decode(const uint8_t *p, nav_point_t *pt)
 	return true;
 }
 
-// A track sector's header: true with its sequence when it is one
-static bool trk_header(uint32_t i, uint32_t *seq)
+// A ring sector's header (the track's or the APRS log's): true with its sequence when it is one
+static bool ring_header(uint32_t a, uint32_t magic, uint32_t *seq)
 {
-	uint8_t h[PT_HDR];
-	if (!f_read(trk_addr(i), h, sizeof h) || get32(&h[0]) != TRK_MAGIC || get32(&h[8]) != ~get32(&h[4]))
+	uint8_t h[16];
+	if (!f_read(a, h, sizeof h) || get32(&h[0]) != magic || get32(&h[8]) != ~get32(&h[4]))
 		return false;
 	*seq = get32(&h[4]);
 	return true;
 }
 
-// The used slots of a track sector: the written ones come first, so the first blank slot ends them
-static uint32_t trk_used(uint32_t i)
+static bool trk_header(uint32_t i, uint32_t *seq) { return ring_header(trk_addr(i), TRK_MAGIC, seq); }
+
+// The used slots of a ring sector (n of size bytes after its header): the written ones come first, so the first blank
+// slot ends them
+static uint32_t ring_used(uint32_t a, uint32_t size, uint32_t n)
 {
-	uint32_t lo = 0, hi = PTS_PER_SECTOR;
+	uint32_t lo = 0, hi = n;
 	while (lo < hi) {
 		uint32_t mid = (lo + hi) / 2;
-		uint8_t p[PT_SIZE];
-		if (!f_read(trk_addr(i) + PT_HDR + mid * PT_SIZE, p, sizeof p))
+		uint8_t p[AP_SIZE];
+		if (!f_read(a + 16u + mid * size, p, size))
 			return mid;
-		if (blank(p, sizeof p))
+		if (blank(p, size))
 			hi = mid;
 		else
 			lo = mid + 1;
 	}
 	return lo;
 }
+
+static uint32_t trk_used(uint32_t i) { return ring_used(trk_addr(i), PT_SIZE, PTS_PER_SECTOR); }
 
 static uint32_t trk_prev(uint32_t i)
 {
@@ -440,6 +462,177 @@ bool navigate_track_oldest(nav_point_t *out)
 		sec = (sec + 1u) % st.trk_sectors;
 	}
 	return false;
+}
+
+// --- Other stations heard direct on APRS (2.5): a ring as the track's, of their own sectors ---
+
+// Now as nav_fix_t.time: the last fix's and the time since it came (false before the first fix); under LOCK
+static bool clock_now(uint32_t now_ms, uint32_t *t)
+{
+	if (!nv.clock_ok)
+		return false;
+	*t = nv.clock_t + (now_ms - nv.clock_ms) / 1000u;
+	return true;
+}
+
+static uint8_t ap_check(const uint8_t *r)
+{
+	uint8_t s = 0x5Au;
+	for (uint32_t i = 0; i < AP_SIZE - 1u; i++)
+		s = (uint8_t)(s + r[i]);
+	return s;
+}
+
+static void ap_encode(uint8_t *r, const nav_aprs_pt_t *p)
+{
+	put32(&r[0], (uint32_t)p->lat);
+	put32(&r[4], (uint32_t)p->lon);
+	put32(&r[8], p->time);
+	memset(&r[12], 0, NAV_APRS_CALL_LEN);
+	memcpy(&r[12], p->call, strnlen(p->call, NAV_APRS_CALL_LEN));
+	r[21] = 0x7Eu;
+	r[22] = p->course < 360u ? (uint8_t)(p->course / 2u) : 0xFFu;	// in steps of 2 degrees
+	r[23] = ap_check(r);
+}
+
+static bool ap_decode(const uint8_t *r, nav_aprs_pt_t *p)
+{
+	if (r[21] != 0x7Eu || r[23] != ap_check(r))
+		return false;
+	p->lat = (int32_t)get32(&r[0]);
+	p->lon = (int32_t)get32(&r[4]);
+	p->time = get32(&r[8]);
+	p->course = r[22] < 180u ? (uint16_t)(r[22] * 2u) : NAV_COURSE_NONE;
+	memcpy(p->call, &r[12], NAV_APRS_CALL_LEN);
+	p->call[NAV_APRS_CALL_LEN] = '\0';
+	return true;
+}
+
+static bool ap_header(uint32_t i, uint32_t *seq) { return ring_header(ap_addr(i), APRS_MAGIC, seq); }
+
+// The log's sector before i in the ring
+static uint32_t ap_prev(uint32_t i)
+{
+	return i == 0 ? st.aprs_sectors - 1u : i - 1u;
+}
+
+// Count the log's positions: the current sector's, then each older one in sequence down to a_start_seq
+static void ap_count(void)
+{
+	uint32_t n = 0;
+	if (st.a_have_cur && st.a_cur_seq >= st.a_start_seq) {
+		n = st.a_cur_idx;
+		uint32_t i = st.a_cur, seq = st.a_cur_seq;
+		for (uint32_t k = 1; k < st.aprs_sectors; k++) {
+			uint32_t s;
+			i = ap_prev(i);
+			if (seq == 0 || seq - 1u < st.a_start_seq || !ap_header(i, &s) || s != seq - 1u)
+				break;
+			seq = s;
+			n += APS_PER_SECTOR;
+		}
+	}
+	LOCK();
+	st.a_points = n;
+	UNLOCK();
+}
+
+// Append a position; opens (erases) the next sector of the ring when the current one is full
+static bool ap_append(const nav_aprs_pt_t *p)
+{
+	if (!st.a_have_cur || st.a_cur_idx >= APS_PER_SECTOR || st.a_cur_seq < st.a_start_seq) {
+		uint32_t next = st.a_have_cur ? (st.a_cur + 1u) % st.aprs_sectors : 0u;
+		uint32_t seq = st.a_have_cur ? st.a_cur_seq + 1u : 1u;
+		if (seq < st.a_start_seq)
+			seq = st.a_start_seq;
+		uint8_t h[AP_HDR];
+		memset(h, 0xFF, sizeof h);
+		put32(&h[0], APRS_MAGIC);
+		put32(&h[4], seq);
+		put32(&h[8], ~seq);
+		if (!f_erase(ap_addr(next)) || !f_write(ap_addr(next), h, sizeof h))
+			return false;
+		LOCK();
+		st.a_cur = next;
+		st.a_cur_seq = seq;
+		st.a_cur_idx = 0;
+		st.a_have_cur = true;
+		if (st.a_points > (st.aprs_sectors - 1u) * APS_PER_SECTOR)
+			st.a_points = (st.aprs_sectors - 1u) * APS_PER_SECTOR;	// the ring came round onto the oldest
+		UNLOCK();
+	}
+	uint8_t r[AP_SIZE];
+	ap_encode(r, p);
+	if (!f_write(ap_addr(st.a_cur) + AP_HDR + st.a_cur_idx * AP_SIZE, r, sizeof r))
+		return false;
+	LOCK();
+	st.a_cur_idx++;
+	st.a_points++;
+	UNLOCK();
+	return true;
+}
+
+void navigate_aprs_heard(const char *call, int32_t lat, int32_t lon, uint16_t course, uint32_t now_ms)
+{
+	LOCK();
+	uint32_t t;
+	if (st.ready && st.aprs_sectors != 0 && nv.set.aprs && call != NULL && call[0] != '\0' && nv.aprs_qn < APRS_Q &&
+	    clock_now(now_ms, &t)) {
+		nav_aprs_pt_t *p = &nv.aprs_q[nv.aprs_qn++];
+		p->lat = lat;
+		p->lon = lon;
+		p->time = t;
+		p->course = course >= 1u && course <= 360u ? (uint16_t)(course % 360u) : NAV_COURSE_NONE;
+		memset(p->call, 0, sizeof p->call);
+		memcpy(p->call, call, strnlen(call, NAV_APRS_CALL_LEN));
+	}
+	UNLOCK();
+}
+
+uint32_t navigate_aprs_each(uint32_t now_ms, uint32_t back_s, bool (*fn)(const nav_aprs_pt_t *p, void *ctx), void *ctx)
+{
+	LOCK();
+	uint32_t t = 0;
+	bool ok = st.ready && st.a_have_cur && st.a_cur_seq >= st.a_start_seq && clock_now(now_ms, &t);
+	uint32_t sec = st.a_cur, seq = st.a_cur_seq, used = st.a_cur_idx, start = st.a_start_seq;
+	UNLOCK();
+	if (!ok)
+		return 0;
+	uint32_t oldest = back_s != 0 && t > back_s ? t - back_s : 0u, n = 0;
+	uint8_t buf[4 * AP_SIZE];
+	for (uint32_t k = 0; k < st.aprs_sectors; k++) {
+		uint32_t hi = used;
+		while (hi > 0) {
+			uint32_t lo = hi > 4u ? hi - 4u : 0u;
+			if (!f_read(ap_addr(sec) + AP_HDR + lo * AP_SIZE, buf, (hi - lo) * AP_SIZE))
+				return n;
+			for (uint32_t i = hi; i-- > lo;) {
+				nav_aprs_pt_t p;
+				if (!ap_decode(&buf[(i - lo) * AP_SIZE], &p))
+					continue;
+				if (p.time < oldest)
+					return n;	// logged in time order: the rest is older still
+				n++;
+				if (!fn(&p, ctx))
+					return n;
+			}
+			hi = lo;
+		}
+		uint32_t s;
+		sec = ap_prev(sec);
+		if (seq == 0 || seq - 1u < start || !ap_header(sec, &s) || s != seq - 1u)
+			break;
+		seq = s;
+		used = APS_PER_SECTOR;
+	}
+	return n;
+}
+
+void navigate_aprs_clear(void)
+{
+	LOCK();
+	nv.req_aprs_clear = true;
+	UNLOCK();
 }
 
 // --- Waypoints ---
@@ -1379,8 +1572,10 @@ static void state_encode(uint8_t *r)
 	memcpy(&r[78], nv.target.course, strnlen(nv.target.course, NAV_NAME_LEN));
 	r[90] = nv.set.log_m;
 	r[91] = nv.set.pan;
+	r[96] = nv.set.aprs ? 1u : 0u;
 	UNLOCK();
 	put32(&r[52], st.start_seq);
+	put32(&r[92], st.a_start_seq);
 	put32(&r[STATE_SIZE - 4u], crc_of(r, STATE_SIZE - 4u));
 }
 
@@ -1397,6 +1592,8 @@ static bool state_decode(const uint8_t *r)
 	nv.set.utc_q = (int8_t)r[56];
 	nv.set.log_m = log_m_ok(r[90]) ? r[90] : NAV_LOG_M_DEFAULT;
 	nv.set.pan = pan_ok(r[91]) ? r[91] : NAV_PAN_DEFAULT;
+	nv.set.aprs = r[96] == 1u;	// 0xFF in a record from before it: off
+	st.a_start_seq = get32(&r[92]) == 0xFFFFFFFFu ? 0u : get32(&r[92]);
 	memset(&nv.target, 0, sizeof nv.target);
 	nv.target.kind = r[10] <= NAV_TARGET_TRACBACK ? r[10] : NAV_TARGET_NONE;
 	nv.target.number = get16(&r[12]);
@@ -1467,7 +1664,7 @@ static bool header_ok(void)
 {
 	uint8_t h[16];
 	return f_read(sec_addr(S_HEADER), h, sizeof h) && get32(&h[0]) == AREA_MAGIC && get32(&h[4]) == AREA_VERSION &&
-	       get32(&h[8]) == st.trk_sectors + S_TRACK && get32(&h[12]) == crc_of(h, 12);
+	       get32(&h[8]) == st.trk_sectors + S_TRACK + st.aprs_sectors && get32(&h[12]) == crc_of(h, 12);
 }
 
 // The first run (or a broken header): empty the header, state and waypoint sectors and write a header. The track
@@ -1475,12 +1672,18 @@ static bool header_ok(void)
 // because the track starts above the highest sequence there
 static bool format(void)
 {
-	uint32_t top = 0;
+	uint32_t top = 0, atop = 0;
 	for (uint32_t i = 0; i < st.trk_sectors; i++) {
 		uint32_t s;
 		if (trk_header(i, &s) && s > top)
 			top = s;
 	}
+	for (uint32_t i = 0; i < st.aprs_sectors; i++) {	// the APRS log too: what was in it stays out of the new one
+		uint32_t s;
+		if (ap_header(i, &s) && s > atop)
+			atop = s;
+	}
+	st.a_start_seq = atop + 1u;
 	for (uint32_t s = 0; s < S_TRACK; s++) {
 		if (!f_erase(sec_addr(s)))
 			return false;
@@ -1488,7 +1691,7 @@ static bool format(void)
 	uint8_t h[16];
 	put32(&h[0], AREA_MAGIC);
 	put32(&h[4], AREA_VERSION);
-	put32(&h[8], st.trk_sectors + S_TRACK);
+	put32(&h[8], st.trk_sectors + S_TRACK + st.aprs_sectors);
 	put32(&h[12], crc_of(h, 12));
 	st.start_seq = top + 1u;
 	st.state_slot = 0;
@@ -1530,7 +1733,15 @@ bool navigate_init(uint32_t now_ms)
 	    m->navigate_size > board.flash->size - m->navigate_addr)
 		return false;
 	st.base = m->navigate_addr;
-	st.trk_sectors = m->navigate_size / SECTOR - S_TRACK;
+	// The APRS log's sectors come off the track's end: an area from before it keeps its waypoints, and the track its
+	// points but those in them
+	uint32_t total = m->navigate_size / SECTOR;
+	st.aprs_sectors = (total - S_TRACK) / 8u;
+	if (st.aprs_sectors > APRS_SECTORS_MAX)
+		st.aprs_sectors = APRS_SECTORS_MAX;
+	if (st.aprs_sectors < 2u)
+		st.aprs_sectors = 0;
+	st.trk_sectors = total - S_TRACK - st.aprs_sectors;
 	if (!header_ok()) {
 		if (!format())
 			return false;
@@ -1549,6 +1760,18 @@ bool navigate_init(uint32_t now_ms)
 	if (st.have_cur)
 		st.cur_idx = trk_used(st.cur);
 	trk_count();
+	// The APRS log's newest sector, as the track's
+	for (uint32_t i = 0; i < st.aprs_sectors; i++) {
+		uint32_t s;
+		if (ap_header(i, &s) && (!st.a_have_cur || s > st.a_cur_seq)) {
+			st.a_have_cur = true;
+			st.a_cur = i;
+			st.a_cur_seq = s;
+		}
+	}
+	if (st.a_have_cur)
+		st.a_cur_idx = ring_used(ap_addr(st.a_cur), AP_SIZE, APS_PER_SECTOR);
+	ap_count();
 	survey_t s;
 	if (wpt_survey(&s)) {
 		st.wpt_count = s.count;
@@ -1592,6 +1815,11 @@ void navigate_fix(const nav_fix_t *f, uint32_t now_ms)
 	nv.pos = *f;
 	nv.fix_ms = now_ms;
 	nv.have_fix = true;
+	if (f->time != 0) {
+		nv.clock_ok = true;
+		nv.clock_t = f->time;
+		nv.clock_ms = now_ms;
+	}
 	nv.moving = f->speed_kmh != NAV_SPEED_NONE && f->speed_kmh >= 1u;
 	// The trip computer's clocks: the time since the last fix, moving or standing
 	if (nv.trip_ms != 0) {
@@ -1778,6 +2006,7 @@ bool navigate_wpt_clear(void) { return queue_request(&nv.req_wpt_clear); }
 bool navigate_course_clear(void) { return queue_request(&nv.req_course_clear); }
 bool navigate_track_trim(void) { return queue_request(&nv.req_track_trim); }
 bool navigate_wpt_trim(void) { return queue_request(&nv.req_wpt_trim); }
+bool navigate_aprs_trim(void) { return queue_request(&nv.req_aprs_trim); }
 
 bool navigate_wpt_rename(uint16_t number, const char *name)
 {
@@ -1975,6 +2204,8 @@ void navigate_view(nav_view_t *out)
 	out->wpt_count = st.wpt_count;
 	out->points = st.points;
 	out->capacity = st.ready ? capacity() : 0;
+	out->aprs_points = st.a_points;
+	out->aprs_capacity = st.ready && st.aprs_sectors != 0 ? (st.aprs_sectors - 1u) * APS_PER_SECTOR : 0u;
 	out->zoom = nv.zoom;
 	out->set = nv.set;
 	out->course_count = st.course_count;
@@ -2160,6 +2391,37 @@ static void do_track_trim(void)
 	UNLOCK();
 }
 
+// The APRS log's oldest quarter goes, as the track's: whole sectors, at least one, never the one being filled
+static void do_aprs_trim(void)
+{
+	LOCK();
+	bool ok = st.a_have_cur && st.a_cur_seq >= st.a_start_seq;
+	uint32_t sec = st.a_cur, seq = st.a_cur_seq, start = st.a_start_seq;
+	UNLOCK();
+	if (!ok)
+		return;
+	uint32_t oldest = seq;
+	for (uint32_t k = 1; k < st.aprs_sectors; k++) {
+		uint32_t s, prev = ap_prev(sec);
+		if (oldest == 0 || oldest - 1u < start || !ap_header(prev, &s) || s != oldest - 1u)
+			break;
+		sec = prev;
+		oldest = s;
+	}
+	uint32_t full = seq - oldest, drop = (full + 1u) / 4u;
+	if (full == 0)
+		return;
+	drop = drop == 0 ? 1u : drop > full ? full : drop;
+	LOCK();
+	st.a_start_seq = oldest + drop;
+	nv.state_dirty = true;
+	UNLOCK();
+	ap_count();
+	LOCK();
+	nv.serial++;
+	UNLOCK();
+}
+
 // The oldest waypoint (by when it was marked, then by number), one pass over the slots
 typedef struct {
 	bool any;
@@ -2209,7 +2471,32 @@ void navigate_poll(uint32_t now_ms)
 	nv.req_delete = nv.req_rename = nv.req_course_delete = nv.req_goto_course = 0;
 	nv.req_clear = nv.req_trip_reset = nv.req_tracback = nv.route_rebuild = false;
 	nv.req_wpt_clear = nv.req_course_clear = nv.req_track_trim = nv.req_wpt_trim = false;
+	bool aprs_clear = nv.req_aprs_clear, aprs_trim = nv.req_aprs_trim;
+	nav_aprs_pt_t aq[APRS_Q];
+	uint8_t an = nv.aprs_qn;
+	memcpy(aq, nv.aprs_q, sizeof aq);
+	nv.req_aprs_clear = nv.req_aprs_trim = false;
+	nv.aprs_qn = 0;
 	UNLOCK();
+	if (aprs_clear) {
+		LOCK();
+		if (st.a_have_cur) {
+			st.a_start_seq = st.a_cur_seq + 1u;
+			st.a_cur_idx = APS_PER_SECTOR;	// the next position opens a new sector, the log's first
+		}
+		st.a_points = 0;
+		nv.state_dirty = true;
+		nv.serial++;
+		UNLOCK();
+	}
+	for (uint8_t k = 0; k < an && !st.failed; k++) {
+		bool ok = ap_append(&aq[k]);
+		LOCK();
+		if (!ok)
+			set_error(NAV_ERR_STORE);
+		nv.serial++;
+		UNLOCK();
+	}
 	if (mark)
 		do_mark();
 	if (del != 0)
@@ -2226,6 +2513,8 @@ void navigate_poll(uint32_t now_ms)
 		do_wpt_trim();
 	if (track_trim)
 		do_track_trim();
+	if (aprs_trim)
+		do_aprs_trim();
 	if (go_course != 0) {
 		LOCK();
 		target_clear();

@@ -4883,6 +4883,21 @@ msgid "Track"
 msgstr "Trazado"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_TRACK_UP"
+msgid "Track up"
+msgstr "Rumbo arriba"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_NORTH_UP"
+msgid "North up"
+msgstr "Norte arriba"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_EMPTY_APRS"
+msgid "No one heard direct yet"
+msgstr "Nadie oído directo aún"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_TITLE_PREFIX"
 msgid "Nav"
 msgstr "Nav"
@@ -4963,6 +4978,11 @@ msgid "Reset trip"
 msgstr "Reiniciar trayecto"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_OLD_APRS"
+msgid "Old APRS tracks"
+msgstr "Trazados APRS antiguos"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_SATELLITES"
 msgid "Satellites"
 msgstr "Satélites"
@@ -5001,6 +5021,21 @@ msgstr "Registro activado"
 msgctxt "NAV_TOAST_LOG_OFF"
 msgid "Track log off"
 msgstr "Registro desactivado"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_APRS_OFF"
+msgid "APRS stations off"
+msgstr "Estaciones APRS apagadas"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_OLD_APRS_ON"
+msgid "All APRS tracks shown"
+msgstr "Todos los trazados APRS"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_OLD_APRS_OFF"
+msgid "APRS tracks of the last day"
+msgstr "Trazados APRS del último día"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_GOING_TO"
@@ -5163,6 +5198,11 @@ msgid "Track spacing"
 msgstr "Espaciado del trazado"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_APRS_STATIONS"
+msgid "APRS stations"
+msgstr "Estaciones APRS"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_VALUE_MAGNETIC"
 msgid "Magnetic"
 msgstr "Magnético"
@@ -5173,19 +5213,19 @@ msgid "True"
 msgstr "Verdadero"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_VALUE_TRACK_UP"
-msgid "Track up"
-msgstr "Rumbo arriba"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_VALUE_NORTH_UP"
-msgid "North up"
-msgstr "Norte arriba"
-
-#: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_TRUE_NORTH"
 msgid "North is true north: no variation"
 msgstr "El norte es el verdadero: sin declinación"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NO_APRS_LOG"
+msgid "No room for APRS here"
+msgstr "Sin espacio para APRS"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_APRS_ON"
+msgid "APRS stations on the map"
+msgstr "Estaciones APRS en el mapa"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_HINT_CHANGE"
@@ -5196,6 +5236,11 @@ msgstr "Arr Ab cambiar  OK fin"
 msgctxt "NAV_VALUE_FREE"
 msgid " free"
 msgstr " libres"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_APRS_TRACKS"
+msgid "APRS tracks"
+msgstr "Trazados APRS"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_DELETE_WAYPOINTS"
@@ -5211,6 +5256,11 @@ msgstr "Borrar rutas"
 msgctxt "NAV_ROW_DELETE_TRACK"
 msgid "Delete track"
 msgstr "Borrar trazado"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_APRS"
+msgid "Delete APRS tracks"
+msgstr "Borrar trazados APRS"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_HINT_MEMORY"
@@ -5233,6 +5283,11 @@ msgid "Delete old waypoints"
 msgstr "Borrar puntos antiguos"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE_OLD_APRS"
+msgid "Delete old APRS"
+msgstr "Borrar APRS antiguo"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_DELETE_ALL"
 msgid "Delete all"
 msgstr "Borrar todo"
@@ -5241,6 +5296,11 @@ msgstr "Borrar todo"
 msgctxt "NAV_INFO_OVERWRITES_OLD_TRACK"
 msgid "Overwrites old track"
 msgstr "Sobrescribe lo antiguo"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_INFO_OVERWRITES_OLD_APRS"
+msgid "Overwrites old APRS"
+msgstr "Sobrescribe APRS antiguo"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_INFO_MARKING_STOPS"
@@ -5256,6 +5316,11 @@ msgstr "Trazado antiguo borrado"
 msgctxt "NAV_TOAST_OLD_WAYPOINTS_DELETED"
 msgid "Old waypoints deleted"
 msgstr "Puntos antiguos borrados"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_OLD_APRS_DELETED"
+msgid "Old APRS tracks deleted"
+msgstr "Trazados APRS antiguos borrados"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_BODY_TRACK_FULL"
@@ -5333,6 +5398,11 @@ msgid "All deleted"
 msgstr "Todo borrado"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_APRS_DELETED"
+msgid "APRS tracks deleted"
+msgstr "Trazados APRS borrados"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_DELETED"
 msgid "Waypoint deleted"
 msgstr "Punto borrado"
@@ -5374,8 +5444,13 @@ msgstr "¿Borrar el trazado? Los puntos se quedan."
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_ASK_DELETE_ALL"
-msgid "Delete every waypoint, course and the whole track?"
-msgstr "¿Borrar todos los puntos, las rutas y todo el trazado?"
+msgid "Delete every waypoint and course, the whole track and the APRS tracks?"
+msgstr "¿Borrar todos los puntos y rutas, todo el trazado y los trazados APRS?"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE_APRS"
+msgid "Delete the other stations' APRS tracks? Your own track stays."
+msgstr "¿Borrar los trazados APRS de las otras estaciones? Su trazado se queda."
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_ASK_DELETE"
