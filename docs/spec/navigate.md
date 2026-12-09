@@ -122,6 +122,7 @@ and written a few bytes at a time, never as one 128-byte buffer: the UI reads th
 | 68 | 6 | TracBack: the track point gone to (sector sequence, slot) |
 | 74 | 4 | The way on from it to the end, meters |
 | 78 | 12 | The course's name |
+| 90 | 1 | The track log's spacing, meters (15 to 50; 0xFF in a record from before it: 15) |
 | 124 | 4 | CRC-32 of bytes 0 to 123 |
 
 A sector header is `TTRK`, the sequence number and its complement. The newest sector has the highest sequence. When the
@@ -135,7 +136,7 @@ A fix is used when it is new (its UTC time moved) and no older than 5 s.
 
 | Rule | Value |
 |---|---|
-| A point is logged | 15 m or more from the last one and 2 s or more after it |
+| A point is logged | the spacing set (Track spacing: 15 to 50 m in steps of 5, 15 by default) or more from the last one, and 2 s or more after it |
 | New segment | the first point after start-up or after 60 s without a fix |
 | Moving | the GPS speed is 1 km/h or more |
 | Odometer | advances in steps of 3 m while moving and 10 m standing, so GPS wander adds nothing |
@@ -179,7 +180,7 @@ A course's next point and its end, and the end of TracBack, are told wherever th
 | `nav-course` | Follow, Follow in reverse, Add waypoint, Rename, Delete, then its waypoints in order with the way from the one before | digits or OK; OK on a waypoint: its actions |
 | `nav-course-pt` | Move up, Move down, Take out of the course, Go to | digits or OK |
 | `nav-pick` | The waypoints, nearest first, to add one to the course | OK: add it at the end |
-| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone | OK: change; on the variation and the time zone Up / Down change and OK ends |
+| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone, Track spacing | OK: change; on the variation, the time zone and the spacing Up / Down change and OK ends |
 | `nav-confirm` | Yes / No for Clear track, Reset trip and Delete; No is first | |
 
 The map is centered on the radio (else the end of the track, else the target), north up or, with Track up, turned so
@@ -221,9 +222,9 @@ levels above the pages. Two side key functions: Mark waypoint and Map (the map; 
 | Waypoints | 500, numbers 1 to 999 |
 | Courses | 40, numbers 1 to 99, 50 waypoints each |
 | Name | 10 characters |
-| Track | (sectors - 9) x 255 points always held: a 1 MB area holds 62 985, about 940 km at 15 m |
+| Track | (sectors - 9) x 255 points always held: a 1 MB area holds 62 985, about 940 km at 15 m apart and 3 100 km at 50 m |
 | RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the basemap's grid cursors (28 bytes) |
-| Basemap | program flash: the blob (`nav_basemap_size`, 65 KB as built: 42 KB of lines, 15 KB of them tracks, 12 KB of points, 10 KB of grid) and about 3 KB of code |
+| Basemap | program flash: the blob (`nav_basemap_size`, 81 KB as built: 59 KB of lines, 31 KB of them tracks, 12 KB of points, 10 KB of grid) and about 3 KB of code |
 
 ## 7. Basemap
 
@@ -240,7 +241,7 @@ its islands: a box from 172.55° E to 178.70° E and 34.35° S to 41.70° S, les
 | Height bands, peak heights | the same DEM, at 0.0025° for the bands and 8 m for a peak (the highest within 150 m of the named point) | CC BY 4.0 |
 | Peaks, hills, mountains and volcanoes from 400 m; towns, cities and villages | the New Zealand Gazetteer (Toitū Te Whenua LINZ) | CC BY 4.0 |
 | Huts and bivvies (the list has no open or closed: all of them, each name once) | DOC Huts (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
-| Tramping tracks and routes (DOC's grades Intermediate, Advanced and Expert: 4,200 km; the walks graded Easiest and Easy are left out to fit) | DOC Walking Experiences, its routes layer (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
+| Tracks: walks (DOC's grades Easiest and Easy), tramping tracks and routes (Intermediate, Advanced, Expert), 5,100 km in the region | DOC Walking Experiences, its routes layer (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
 
 `tools/fetch_basemap_data.py` fetches them and `tools/gen_basemap.py` builds the blob; the Map data workflow
 (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which `gen_basemap.py --c-from` turns into
@@ -300,7 +301,7 @@ crowd sooner. The reader stops at the first chunk or point of a finer class than
 | 0 | all scales | all scales | coast of islands from 50 km²; lakes from 300 km² | the larger towns |
 | 1 | 50 km and in | 20 km and in | the other islands from 1 km²; other lakes; the main rivers and the highways | towns; peaks from 1500 m |
 | 2 | 10 km and in | 5 km and in | the other rivers and roads; tramping tracks and routes | smaller towns and cities; peaks from 900 m; huts |
-| 3 | 2 km and in | 1 km and in | walks (Easiest, Easy), when a build keeps them | villages; peaks from 400 m; bivvies |
+| 3 | 2 km and in | 1 km and in | walks (Easiest, Easy) | villages; peaks from 400 m; bivvies |
 
 Within a kind, the more important point first (a town by its size, a peak by its height), a point nearer than the
 class allows to one already placed moves to the next class, or out: towns 30, 12, 3 and 0.8 km apart for classes 0
