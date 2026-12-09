@@ -393,9 +393,9 @@ class Dem:
 			return None
 		return float(self.np.nanmax(w))
 
-	def grid(self, m, reg, cell_m):
-		"""Height bands on a grid of about cell_m meters over the region: a cell is sea when under half its
-		pixels are land, else its band is the band of its land's mean height"""
+	def cell_heights(self, m, reg, cell_m):
+		"""A grid of about cell_m meters over the region, row 0 the southernmost: each cell's land's mean height,
+		or -1 where under half its pixels are land (the sea) or it is outside the region"""
 		np = self.np
 		w, s, e, n = reg.bounds
 		mid = math.radians((s + n) / 2)
@@ -407,8 +407,7 @@ class Dem:
 			die('the grid starts at the origin')
 		rows = (s1 + cell_lat - 1) // cell_lat
 		cols = (w1 + cell_lon - 1) // cell_lon
-		bands = []
-		edges = np.array(BAND_EDGES, dtype='float32')
+		heights = []
 		from shapely.geometry import box
 		from shapely.prepared import prep
 		preg = prep(reg)
@@ -419,7 +418,7 @@ class Dem:
 			lat0 = m.olat + r * dlat
 			for c in range(cols):
 				lon0 = m.olon + c * dlon
-				band = 0
+				h = -1.0
 				if preg.intersects(box(lon0, lat0, lon0 + dlon, lat0 + dlat)):
 					c0 = int((lon0 - self.t.c) / self.t.a)
 					c1 = int((lon0 + dlon - self.t.c) / self.t.a)
@@ -431,9 +430,17 @@ class Dem:
 					if win.size:
 						land = win[~np.isnan(win) & (win > 0)]
 						if land.size * 2 >= win.size:
-							band = 1 + int(np.searchsorted(edges, float(land.mean()), side='right'))
-				row.append(band)
-			bands.append(row)
+							h = float(land.mean())
+				row.append(h)
+			heights.append(row)
+		return cols, rows, cell_lat, cell_lon, heights
+
+	def grid(self, m, reg, cell_m):
+		"""Height bands on a grid of about cell_m meters over the region: a cell is sea when under half its
+		pixels are land, else its band is the band of its land's mean height"""
+		cols, rows, cell_lat, cell_lon, heights = self.cell_heights(m, reg, cell_m)
+		edges = self.np.array(BAND_EDGES, dtype='float32')
+		bands = [[0 if h < 0 else 1 + int(self.np.searchsorted(edges, h, side='right')) for h in row] for row in heights]
 		m.grid = (cols, rows, cell_lat, cell_lon, bands)
 
 
@@ -688,6 +695,8 @@ def main():
 	ap.add_argument('--c', help='write the C source here')
 	ap.add_argument('--c-from', help='a blob to write as the C source (no layers built)')
 	ap.add_argument('--list', action='store_true', help='print every point')
+	ap.add_argument('--dump-cells', help='write the grid\'s cells\' mean heights (meters, -1 the sea; row 0 the '
+			'southernmost) here as a NumPy int16 array and stop: for tuning the bands and the grid')
 	ap.add_argument('--source', action='append', default=[], help='a source for the C source\'s header (again for '
 			'more; default: the usual four)')
 	a = ap.parse_args()
@@ -697,11 +706,19 @@ def main():
 			die('%s is not a basemap' % a.c_from)
 		write_c(data, a.c, a.source or SOURCES)
 		return
-	if not a.ne:
-		die('--ne is needed')
 	reg = region()
 	w, s, e, n = reg.bounds
 	m = Map(s, w)
+	if a.dump_cells:
+		if not a.dem:
+			die('--dump-cells needs --dem')
+		dem = Dem(a.dem)
+		cols, rows, cell_lat, cell_lon, heights = dem.cell_heights(m, reg, a.cell_m)
+		dem.np.save(a.dump_cells, dem.np.rint(dem.np.array(heights)).astype('int16'))
+		print('basemap: %d x %d cells of %d x %d steps written to %s' % (cols, rows, cell_lat, cell_lon, a.dump_cells))
+		return
+	if not a.ne:
+		die('--ne is needed')
 	tol = {'coast': a.coast_tol, 'lake': a.line_tol * 0.8, 'river': a.line_tol * 1.2, 'road': a.line_tol * 1.2}
 	add_natural_earth(m, a.ne, reg, tol, coast=not a.land)
 	if a.land:

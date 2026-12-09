@@ -9,7 +9,9 @@
                  LINZ, CC BY 4.0), each tile read at an eighth of its resolution
   land.tif       where that DEM has land (1) and sea (0), 0.0008 degree (about 80 m): the coast
   peaks.csv      the Gazetteer's peaks, hills, mountains and volcanoes in the region with heights read from the 8 m
-                 tiles (the highest within 150 m)
+                 tiles (the highest within 150 m; the 64 m height where the time for the 8 m reads ran out)
+  summits.csv    the high points of the DEM, named or not: each with its prominence (how far it stands above the col
+                 that joins it to higher ground), its height and place read again from the 8 m tiles where time allows
   towns.csv      the Gazetteer's towns and cities in the region (New Zealand Gazetteer, Toitu Te Whenua LINZ, CC BY 4.0)
   huts.geojson   DOC Huts (Department of Conservation, CC BY 4.0), from DOC's open data services
   tracks.geojson DOC's walking and tramping tracks in the region (DOC Walking Experiences, else DOC Tracks; Department
@@ -54,8 +56,10 @@ LAND_RES = 0.0008			# the land mask's
 DECIMATE = 8				# 8 m tiles read at 64 m
 PEAK_TYPES = ('peak', 'mountain', 'volcano', 'hill')
 TOWN_TYPES = ('town', 'city')
-PEAK_MIN_M = 300			# peaks lower than this on the coarse DEM aren't read again at 8 m
-PEAK_FINE = 500				# nor more than this many, the highest on it
+PEAK_MIN_M = 100			# named peaks lower than this on the coarse DEM are left out
+SUMMIT_MIN_PROM = 30			# meters: a high point stands at least this far above its col (on the coarse DEM)
+SUMMIT_MAX = 12000			# the most high points kept, the most prominent
+FINE_BUDGET_S = 1800			# seconds for the 8 m reads: the named peaks, then the high points, the higher first
 
 sources = []
 
@@ -213,34 +217,58 @@ def coarse_height(mosaic, t, lon, lat):
 	return None if win.size == 0 or np.all(np.isnan(win)) else float(np.nanmax(win))
 
 
-def fine_heights(peaks, tiles):
-	"""The highest 8 m pixel within 150 m of each peak: [(peak, height)]"""
+def fine_points(points, tiles, deadline, half_px=19, move=False):
+	"""The highest 8 m pixel within half_px pixels of each point (key, lon, lat), the points in order of importance:
+	{key: (height, lon, lat)}, the place the point's own unless move (then the pixel's, if it isn't on the window's
+	edge: a slope up to higher ground beyond). Each tile is opened once and read for all its points, the tiles with the
+	more important points first, until the deadline (time.monotonic())"""
+	import time
+	import numpy as np
 	import rasterio
 	from rasterio.warp import transform as wtransform
 	from rasterio.windows import Window
-	out = []
 	by_crs = {}
 	for href, crs, b in tiles:
 		by_crs.setdefault(crs, []).append((href, b))
-	with env():
-		srcs = {}
-		for crs, ts in by_crs.items():
-			xs, ys = wtransform('EPSG:4326', crs, [p[3] for p in peaks], [p[2] for p in peaks])
-			for p, x, y in zip(peaks, xs, ys):
-				for href, b in ts:
-					if not (b[0] <= x <= b[2] and b[1] <= y <= b[3]):
-						continue
-					src = srcs.get(href)
-					if src is None:
-						src = srcs[href] = rasterio.open(href)
-					r, c = src.index(x, y)
-					win = Window(c - 19, r - 19, 39, 39).intersection(Window(0, 0, src.width, src.height))
-					a = src.read(1, window=win, masked=True)
-					if a.count() > 0:
-						out.append((p, int(round(float(a.max())))))
+	jobs = {}	# href: [(rank, key, x, y, lon, lat)]
+	for crs, ts in by_crs.items():
+		xs, ys = wtransform('EPSG:4326', crs, [p[1] for p in points], [p[2] for p in points])
+		for rank, (p, x, y) in enumerate(zip(points, xs, ys)):
+			for href, b in ts:
+				if b[0] <= x <= b[2] and b[1] <= y <= b[3]:
+					jobs.setdefault(href, []).append((rank, p[0], x, y, p[1], p[2]))
 					break
-		for src in srcs.values():
-			src.close()
+	out, taken = {}, set()
+	with env():
+		for href in sorted(jobs, key=lambda h: min(j[0] for j in jobs[h])):
+			if time.monotonic() > deadline:
+				break
+			with rasterio.open(href) as src:
+				crs = src.crs
+				for rank, key, x, y, lon, lat in jobs[href]:
+					if key in taken:
+						continue	# on two tiles' edges: read once
+					r, c = src.index(x, y)
+					full = Window(c - half_px, r - half_px, 2 * half_px + 1, 2 * half_px + 1)
+					win = full.intersection(Window(0, 0, src.width, src.height))
+					a = src.read(1, window=win, masked=True)
+					if a.count() == 0:
+						continue
+					taken.add(key)
+					h = float(a.max())
+					if move:
+						i, j = np.unravel_index(int(np.argmax(a.filled(-1e9))), a.shape)
+						edge = min(i, j, a.shape[0] - 1 - i, a.shape[1] - 1 - j) < 2
+						if not edge:
+							px, py = src.xy(win.row_off + i, win.col_off + j)
+							(lon,), (lat,) = wtransform(crs, 'EPSG:4326', [px], [py])
+						else:	# the highest pixel near the middle, where the point is
+							m = half_px // 2
+							ci, cj = r - win.row_off, c - win.col_off
+							a2 = a[max(0, ci - m):ci + m + 1, max(0, cj - m):cj + m + 1]
+							if a2.count() > 0:
+								h = float(a2.max())
+					out[key] = (int(round(h)), lon, lat)
 	return out
 
 
@@ -294,32 +322,114 @@ def place_names():
 	return out
 
 
-def peaks_and_towns(out, tiles, mosaic, t):
+def peaks_and_towns(out, tiles, mosaic, t, deadline):
+	import time
 	names = place_names()
 	peaks, towns = [], []
 	for name, typ, lat, lon in names:
 		if typ.lower() in PEAK_TYPES:
 			h = coarse_height(mosaic, t, lon, lat)
 			if h is not None and h >= PEAK_MIN_M:
-				peaks.append((name, typ, lat, lon))
+				peaks.append((name, typ, lat, lon, h))
 		elif typ.lower() in TOWN_TYPES:
 			towns.append((name, typ, lat, lon))
-	peaks.sort(key=lambda p: -coarse_height(mosaic, t, p[3], p[2]))
-	log('names: %d peaks from %d m on the coarse DEM (the highest %d read at 8 m), %d towns' % (len(peaks), PEAK_MIN_M,
-	    PEAK_FINE, len(towns)))
-	heights = fine_heights(peaks[:PEAK_FINE], tiles)
+	peaks.sort(key=lambda p: -p[4])
+	t0 = time.monotonic()
+	fine = fine_points([(i, p[3], p[2]) for i, p in enumerate(peaks)], tiles, deadline)
+	log('names: %d peaks from %d m on the coarse DEM, %d read at 8 m in %.0f s, %d towns' % (len(peaks), PEAK_MIN_M,
+	    len(fine), time.monotonic() - t0, len(towns)))
+	heights = []
 	with open(os.path.join(out, 'peaks.csv'), 'w', newline='', encoding='utf-8') as f:
 		wr = csv.writer(f)
-		wr.writerow(['name', 'feat_type', 'crd_latitude', 'crd_longitude', 'height'])
-		for (name, typ, lat, lon), h in heights:
-			wr.writerow([name, typ, '%.6f' % lat, '%.6f' % lon, h])
+		wr.writerow(['name', 'feat_type', 'crd_latitude', 'crd_longitude', 'height', 'fine'])
+		for i, (name, typ, lat, lon, h) in enumerate(peaks):
+			if i in fine:
+				h = fine[i][0]
+			heights.append((name, int(round(h))))
+			wr.writerow([name, typ, '%.6f' % lat, '%.6f' % lon, int(round(h)), 1 if i in fine else 0])
 	with open(os.path.join(out, 'towns.csv'), 'w', newline='', encoding='utf-8') as f:
 		wr = csv.writer(f)
 		wr.writerow(['name', 'feat_type', 'crd_latitude', 'crd_longitude'])
 		for name, typ, lat, lon in towns:
 			wr.writerow([name, typ, '%.6f' % lat, '%.6f' % lon])
 	top = sorted(heights, key=lambda x: -x[1])[:20]
-	log('names: %d peaks with 8 m heights; highest %s' % (len(heights), ', '.join('%s %d' % (p[0], h) for p, h in top)))
+	log('names: highest %s' % ', '.join('%s %d' % x for x in top))
+
+
+def prominence(h):
+	"""Every high point of a height grid (NaN or <= 0: sea) and its prominence, by flooding down from the top: pixels
+	taken highest first join the land already taken next to them; where two pieces meet, the one with the lower top
+	ends there, its prominence its top less this pixel's height. [(prominence, row, col)]"""
+	import numpy as np
+	rows, cols = h.shape
+	flat = np.nan_to_num(h, nan=-1.0).ravel()
+	idx = np.flatnonzero(flat > 0)
+	order = idx[np.argsort(-flat[idx], kind='stable')].tolist()
+	H = flat.tolist()
+	parent = {}
+	top = {}	# a piece's root: its highest pixel
+	out = []
+
+	def find(x):
+		r = x
+		while parent[r] != r:
+			r = parent[r]
+		while parent[x] != r:
+			parent[x], x = r, parent[x]
+		return r
+	for p in order:
+		r, c = divmod(p, cols)
+		roots = set()
+		for dr in (-1, 0, 1):
+			rr = r + dr
+			if rr < 0 or rr >= rows:
+				continue
+			for dc in (-1, 0, 1):
+				cc = c + dc
+				if (dr or dc) and 0 <= cc < cols:
+					q = rr * cols + cc
+					if q in parent:
+						roots.add(find(q))
+		if not roots:
+			parent[p] = p
+			top[p] = p
+			continue
+		best = max(roots, key=lambda k: H[top[k]])
+		for k in roots:
+			if k != best:
+				out.append((H[top[k]] - H[p], top[k]))
+				parent[k] = best
+		parent[p] = best
+	for k in {find(q) for q in list(top)}:
+		out.append((H[top[k]], top[k]))		# an island's highest point: all of it
+	return [(pr, q // cols, q % cols) for pr, q in out]
+
+
+def summits(out, tiles, mosaic, t, deadline):
+	"""The DEM's high points from SUMMIT_MIN_PROM m of prominence, the SUMMIT_MAX most prominent, their heights and
+	places read again at 8 m as time allows"""
+	import time
+	t0 = time.monotonic()
+	pts = [p for p in prominence(mosaic) if p[0] >= SUMMIT_MIN_PROM]
+	pts.sort(key=lambda p: -p[0])
+	pts = pts[:SUMMIT_MAX]
+	rows = []
+	for pr, r, c in pts:
+		lon, lat = t.c + (c + 0.5) * t.a, t.f + (r + 0.5) * t.e
+		if inside(lon, lat):
+			rows.append((pr, lon, lat, float(mosaic[r, c])))
+	log('summits: %d from %d m of prominence in %.0f s' % (len(rows), SUMMIT_MIN_PROM, time.monotonic() - t0))
+	t0 = time.monotonic()
+	fine = fine_points([(i, p[1], p[2]) for i, p in enumerate(rows)], tiles, deadline, half_px=24, move=True)
+	log('summits: %d read at 8 m in %.0f s' % (len(fine), time.monotonic() - t0))
+	with open(os.path.join(out, 'summits.csv'), 'w', newline='', encoding='utf-8') as f:
+		wr = csv.writer(f)
+		wr.writerow(['latitude', 'longitude', 'height', 'prominence', 'fine'])
+		for i, (pr, lon, lat, h) in enumerate(rows):
+			if i in fine:
+				h, lon, lat = fine[i]
+			wr.writerow(['%.6f' % lat, '%.6f' % lon, int(round(h)), int(round(pr)), 1 if i in fine else 0])
+	sources.append('summits.csv: from dem.tif\'s tiles (Toitu Te Whenua LINZ, CC BY 4.0)')
 
 
 def query_layer(url, box=None):
@@ -487,10 +597,16 @@ def main():
 	except Exception as e:	# noqa: BLE001
 		log('tracks: FAILED: %s' % e)
 	tiles, mosaic, t = dem(out)
+	import time
+	deadline = time.monotonic() + FINE_BUDGET_S
 	try:
-		peaks_and_towns(out, tiles, mosaic, t)
+		peaks_and_towns(out, tiles, mosaic, t, deadline)
 	except Exception as e:	# noqa: BLE001
 		log('names: FAILED: %s' % e)
+	try:
+		summits(out, tiles, mosaic, t, deadline)
+	except Exception as e:	# noqa: BLE001
+		log('summits: FAILED: %s' % e)
 	with open(os.path.join(out, 'sources.txt'), 'w', encoding='utf-8') as f:
 		f.write('\n'.join(sources) + '\n')
 	log('sources:\n  ' + '\n  '.join(sources))

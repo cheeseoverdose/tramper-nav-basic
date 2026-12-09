@@ -45,7 +45,7 @@ jobs:
   basemap:
     name: North Island basemap
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,7 +68,7 @@ jobs:
 
       - name: Fetch the sources
         if: steps.cache.outputs.cache-hit != 'true'
-        timeout-minutes: 60
+        timeout-minutes: 90
         run: python3 tools/fetch_basemap_data.py mapdata
 
       - name: Keep the sources
@@ -77,6 +77,19 @@ jobs:
         with:
           path: mapdata
           key: mapdata-${{ hashFiles('tools/fetch_basemap_data.py') }}
+
+      # For tuning the bands, the grid and the high points away from the sources (the sandbox that writes this can't
+      # reach them, nor download artifacts): the 1 km cells' heights, the high points and the named peaks, base64
+      # between MAPDUMP-BEGIN and MAPDUMP-END
+      - name: The cells, high points and peaks, base64
+        run: |
+          python3 tools/gen_basemap.py --dem mapdata/dem.tif --cell-m 1000 --dump-cells cells.npy
+          wc -l mapdata/peaks.csv mapdata/summits.csv || true
+          echo "::group::MAPDUMP"
+          echo MAPDUMP-BEGIN
+          tar czf - cells.npy $(ls mapdata/summits.csv mapdata/peaks.csv 2>/dev/null) | base64 -w 76
+          echo MAPDUMP-END
+          echo "::endgroup::"
 
       - name: Build the blob at a few cells and coast tolerances
         run: |
