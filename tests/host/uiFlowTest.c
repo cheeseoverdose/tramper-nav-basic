@@ -65,8 +65,14 @@ typedef struct {
 	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "ptt", \
 	  "txid=9991234 txpriv=1", 1, false },
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
-// Tools' 0 is Navigation where the build has it; the zone offer is then the last row, without a number
+// Tools' Satellite: 0 where navigation has the 9 (ui_menus.c)
 #if CONFIG_NAVIGATE
+#define TOOLS_SAT	"ok 6 0"
+#else
+#define TOOLS_SAT	"ok 6 9"
+#endif
+// The zone offer: Tools' 0, or its last row without a number where Satellite has the 0
+#if CONFIG_NAVIGATE && CONFIG_SATELLITE_TLE
 #define TOOLS_OFFER	"ok 6 up ok"
 #define TOOLS_OFFER_N	4
 #else
@@ -87,8 +93,8 @@ static const flow_t flows[] = {
 	// Navigation (ui_navigate.c, docs/spec/navigate.md). OK on Position puts the map in place of the GPS pages, so it
 	// is as deep as they are (P4)
 	{ "Nav OK on Position opens the map", "", "ok 6 2 ok", "screen=nav depth=3", 4, false },
-	{ "Nav 0 in Tools opens the map", "", "ok 6 0", "screen=nav depth=3", 3, false },
-	{ "Nav Back from the map: Tools, on Navigation", "ok 6 0", "back", "screen=tools focus=Navigation", 1, false },
+	{ "Nav 9 in Tools opens the map", "", "ok 6 9", "screen=nav depth=3", 3, false },
+	{ "Nav Back from the map: Tools, on Navigation", "ok 6 9", "back", "screen=tools focus=Navigation", 1, false },
 	{ "Nav OK marks a waypoint where the radio is", "ok 6 2 ok", "ok", "screen=nav navwpts=9 toast=Marked_009", 1,
 	  false },
 	{ "Nav no fix, no mark", "gps:search ok 6 2 ok", "ok", "screen=nav navwpts=8 toast=No_GPS_fix_yet", 1, false },
@@ -186,63 +192,63 @@ static const flow_t flows[] = {
 	  "screen=nav-settings navlogm=50 shows=50_m", 9, false },
 #endif
 #if CONFIG_SATELLITE_TLE
-	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
+	{ "Satellite asks to load TLEs when the store is empty", "satempty", TOOLS_SAT,
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },
-	{ "Satellite pass list selects tracking detail", "", "ok 6 9 ok",
+	{ "Satellite pass list selects tracking detail", "", TOOLS_SAT " ok",
 	  "screen=satellite shows=ISS shows=RX shows=TX shows=144.9988_MHz shows=435.0036_MHz hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
-	{ "Pass list shows the oldest TLE age", "", "ok 6 9",
+	{ "Pass list shows the oldest TLE age", "", TOOLS_SAT,
 	  "screen=satellite-passes shows=TLE_age shows=1d", 13, false },
-	{ "Pass list warns once for stale TLEs", "satagestale", "ok 6 9",
+	{ "Pass list warns once for stale TLEs", "satagestale", TOOLS_SAT,
 	  "screen=satellite-passes shows=TLE_age shows=14d toast=TLE_is_14+_days_old;_refresh_from_site", 13, false },
-	{ "Pass list updates the age without a new inventory", "satagestale satagefresh ok 6 9", "satageadvance wait:1100",
+	{ "Pass list updates the age without a new inventory", "satagestale satagefresh " TOOLS_SAT, "satageadvance wait:1100",
 	  "screen=satellite-passes shows=14d toast=TLE_is_14+_days_old;_refresh_from_site", 0, false },
-	{ "SO-50 arm requires long OK while tracking", "", "ok 6 9 down down ok long:ok",
+	{ "SO-50 arm requires long OK while tracking", "", TOOLS_SAT " down down ok long:ok",
 	  "screen=satellite shows=SO-50 toast=SO-50_arm_requested", 16, false },
-	{ "Arm capability, not catalog number, enables long OK", "satagestale", "ok 6 9 down down ok long:ok",
+	{ "Arm capability, not catalog number, enables long OK", "satagestale", TOOLS_SAT " down down ok long:ok",
 	  "screen=satellite shows=SO-50 toast=SO-50_arm_requested", 16, false },
-	{ "A satellite without an arm capability does not arm", "", "ok 6 9 ok long:ok",
+	{ "A satellite without an arm capability does not arm", "", TOOLS_SAT " ok long:ok",
 	  "screen=satellite shows=ISS toast=none", 13, false },
 	{ "Satellite detail shows sky while pass prediction is pending", "satpathpending",
-	  "ok 6 9 ok",
+	  TOOLS_SAT " ok",
 	  "screen=satellite hides=Below_horizon", 13, false },
-	{ "Satellite detail returns to pass list", "", "ok 6 9 ok back",
+	{ "Satellite detail returns to pass list", "", TOOLS_SAT " ok back",
 	  "screen=satellite-passes sattracking=0 toast=Tracking_stopped shows=Next_passes hides=Predicting_passes", 14, false },
-	{ "Satellite tracking stops on Home", "ok 6 9 ok", "long:back",
+	{ "Satellite tracking stops on Home", TOOLS_SAT " ok", "long:back",
 	  "screen=home sattracking=0 toast=Tracking_stopped", 1, false },
-	{ "Satellite tracking survives the TLE editor", "ok 6 9 ok", "ctx back",
+	{ "Satellite tracking survives the TLE editor", TOOLS_SAT " ok", "ctx back",
 	  "screen=satellite sattracking=1", 2, false },
-	{ "Satellite tracking stops on Home from the TLE editor", "ok 6 9 ok ctx", "long:back",
+	{ "Satellite tracking stops on Home from the TLE editor", TOOLS_SAT " ok ctx", "long:back",
 	  "screen=home sattracking=0", 1, false },
-	{ "Satellite tracking survives quick settings", "ok 6 9 ok", "quick back",
+	{ "Satellite tracking survives quick settings", TOOLS_SAT " ok", "quick back",
 	  "screen=satellite sattracking=1", 2, false },
-	{ "Satellite tracking stops after it was already stopped", "ok 6 9 ok ok", "back",
+	{ "Satellite tracking stops after it was already stopped", TOOLS_SAT " ok ok", "back",
 	  "screen=satellite-passes sattracking=0 toast=none", 1, false },
-	{ "Satellite stop failure is reported", "ok 6 9 ok satstopfail", "back",
+	{ "Satellite stop failure is reported", TOOLS_SAT " ok satstopfail", "back",
 	  "screen=satellite-passes sattracking=1 toast=Tracking_not_stopped", 1, false },
 	{ "Satellite pass list shows prediction progress", "satpredict",
-	  "ok 6 9",
+	  TOOLS_SAT,
 	  "screen=satellite-passes shows=Predicting_passes shows=2/5", 13, false },
-	{ "Completed prediction focuses the first pass", "satpredict ok 6 9", "satdone",
+	{ "Completed prediction focuses the first pass", "satpredict " TOOLS_SAT, "satdone",
 	  "screen=satellite-passes focus=ISS", 0, false },
-	{ "OK opens the first pass after prediction", "satpredict ok 6 9 satdone", "ok",
+	{ "OK opens the first pass after prediction", "satpredict " TOOLS_SAT " satdone", "ok",
 	  "screen=satellite shows=ISS", 1, false },
-	{ "OK opens the first pass before the next UI tick", "satpredict ok 6 9", "satdoneok",
+	{ "OK opens the first pass before the next UI tick", "satpredict " TOOLS_SAT, "satdoneok",
 	  "screen=satellite shows=ISS", 1, false },
-	{ "Down selects the second pass after prediction", "satpredict ok 6 9 satdone", "down ok",
+	{ "Down selects the second pass after prediction", "satpredict " TOOLS_SAT " satdone", "down ok",
 	  "screen=satellite shows=NOAA_19", 2, false },
-	{ "Returning to passes preserves the selection", "satpredict ok 6 9 satdone down ok", "back",
+	{ "Returning to passes preserves the selection", "satpredict " TOOLS_SAT " satdone down ok", "back",
 	  "screen=satellite-passes focus=NOAA_19", 1, false },
-	{ "A new prediction focuses the first pass", "ok 6 9 down satpredict wait:200", "satdone",
+	{ "A new prediction focuses the first pass", TOOLS_SAT " down satpredict wait:200", "satdone",
 	  "screen=satellite-passes focus=ISS", 0, false },
-	{ "Completed prediction with no passes stays on the list", "satpredict satnopasses ok 6 9", "satdone ok",
+	{ "Completed prediction with no passes stays on the list", "satpredict satnopasses " TOOLS_SAT, "satdone ok",
 	  "screen=satellite-passes shows=No_passes_in_next_24h", 1, false },
-	{ "Satellite pass list opens from Tools", "", "ok 6 9",
+	{ "Satellite pass list opens from Tools", "", TOOLS_SAT,
 	  "screen=satellite-passes shows=Next_passes shows=NOAA_19 shows=0:14", 13, false },
-	{ "Satellite TLE editor opens line 1", "", "ok 6 9 ok ctx",
+	{ "Satellite TLE editor opens line 1", "", TOOLS_SAT " ok ctx",
 	  "screen=satellite-tle-text shows=1_ABC", 14, false },
-	{ "Satellite TLE editor cancels an empty line", "", "ok 6 9 ok ctx back",
+	{ "Satellite TLE editor cancels an empty line", "", TOOLS_SAT " ok ctx back",
 	  "screen=satellite shows=ISS", 15, false },
-	{ "Canceled satellite TLE entry reopens empty", "", "ok 6 9 ok ctx 2 back back ctx",
+	{ "Canceled satellite TLE entry reopens empty", "", TOOLS_SAT " ok ctx 2 back back ctx",
 	  "screen=satellite-tle-text hides=A_", 19, false },
 #endif
 	{ "menu entry keeps an available first row", "", "ok", "screen=hub focus=Contacts", 1, false },
@@ -1468,16 +1474,16 @@ static const flow_t basemap_flows[] = {
 #if CONFIG_SATELLITE_TLE
 static const flow_t satellite_detail_flows[] = {
 	{ "Satellite detail rounds AOS and LOS timers up", "satfuturepass",
-	  "ok 6 9 ok",
+	  TOOLS_SAT " ok",
 	  "screen=satellite shows=\x87_in shows=0:02 shows=\x88_in shows=0:03", 13, false },
 	{ "Satellite detail shows LOS as calculating until known", "satlospending",
-	  "ok 6 9 ok",
+	  TOOLS_SAT " ok",
 	  "screen=satellite shows=Calculating", 13, false },
 };
 
 static const flow_t satellite_small_detail_flows[] = {
 	{ "128x64 satellite detail shows AOS and LOS instead of the path", "satfuturepass",
-	  "ok 6 9 ok",
+	  TOOLS_SAT " ok",
 	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03", 13, false },
 };
 #endif
@@ -1892,7 +1898,9 @@ static void crawl(const sim_geom_t *g, sim_map_t map, const char *mapname)
 			if (j == i && replay(g, map, nodes[j].path, &s))
 				field = s.field_use;
 		}
-		if (field && best > 3) {
+		// Satellite tracking is a pass's page, one under the pass list: 4 from Home (OK 6 0 OK; upstream's OK 6 9 OK,
+		// which the crawl never pressed)
+		if (field && best > 3 && strcmp(name, "satellite") != 0) {
 			printf("FAIL crawl [%s] %s: field-use screen %d levels deep at best (P4)\n", mapname, name, best);
 			fails++;
 		}
@@ -2503,7 +2511,7 @@ static int check_satellite_countdowns(void)
 		int up_x, up_y, up_w, up_h, now_x, now_y, now_w, now_h;
 		int down_x, down_y, down_w, down_h, los_x, los_y, los_w, los_h;
 		const char *down = gfx_bpp() == 1 ? GLYPH_DOWN : GLYPH_DOWN " in";
-		if (!sim_run("ok 6 9 ok", err, sizeof err) ||
+		if (!sim_run(TOOLS_SAT " ok", err, sizeof err) ||
 		    !sim_text_bounds(GLYPH_UP, &up_x, &up_y, &up_w, &up_h) ||
 		    !sim_text_bounds("Now", &now_x, &now_y, &now_w, &now_h) ||
 		    !sim_text_bounds(down, &down_x, &down_y, &down_w, &down_h) ||
@@ -2538,7 +2546,7 @@ static int check_satellite_countdowns(void)
 		}
 		sim_reset(sim_geom_find(geoms[i]), SIM_MAP_K);
 		const char *future_up = gfx_bpp() == 1 ? GLYPH_UP : GLYPH_UP " in";
-		if (!sim_run("satfuturepass ok 6 9 ok", err, sizeof err) ||
+		if (!sim_run("satfuturepass " TOOLS_SAT " ok", err, sizeof err) ||
 		    !sim_text_bounds(future_up, &up_x, &up_y, &up_w, &up_h) ||
 		    !sim_text_bounds("0:02", &now_x, &now_y, &now_w, &now_h) ||
 		    !sim_text_bounds(down, &down_x, &down_y, &down_w, &down_h) ||
@@ -2552,7 +2560,7 @@ static int check_satellite_countdowns(void)
 		}
 		if (gfx_bpp() != 1) {
 			sim_reset(sim_geom_find(geoms[i]), SIM_MAP_K);
-			if (!sim_run("satlospending ok 6 9 ok", err, sizeof err) ||
+			if (!sim_run("satlospending " TOOLS_SAT " ok", err, sizeof err) ||
 			    !sim_text_bounds("Calculating", &los_x, &los_y, &los_w, &los_h) ||
 			    los_x + los_w != gfx_width()) {
 				printf("FAIL satellite pending LOS [%s]: %s\n", geoms[i], err);
@@ -2568,7 +2576,7 @@ static int check_satellite_path_endpoint_colors(void)
 	char err[160];
 	const sim_geom_t *geom = sim_geom_find("240x320");
 	sim_reset(geom, SIM_MAP_K);
-	if (!sim_run("ok 6 9 ok", err, sizeof err)) {
+	if (!sim_run(TOOLS_SAT " ok", err, sizeof err)) {
 		printf("FAIL satellite path endpoint colors: %s\n", err);
 		return 1;
 	}

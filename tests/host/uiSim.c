@@ -36,6 +36,13 @@
 #define LONG_SMS "Your_Special_Configuration_is:_Active_SMS:_LONG_SMS_Delay:_2.5_s_Retries:_3_Language:_English_" \
 	"Time_zone:_UTC_Units:_metric_Echo:_off_Thanks."
 
+// Tools' Satellite: 0 where navigation has the 9 (ui_menus.c)
+#if CONFIG_NAVIGATE
+#define TOOLS_SAT	"ok 6 0"
+#else
+#define TOOLS_SAT	"ok 6 9"
+#endif
+
 // Screens for the gallery: a name and the script that reaches it from Home (zone 0, channel 3, a DMR channel)
 static const struct { const char *name, *script; } gallery[] = {
 	{ "boot", "splash" },
@@ -146,10 +153,10 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 	{ "tools", "ok 6" },
 #if CONFIG_SATELLITE_TLE
-	{ "satellite_passes", "ok 6 9" },
-	{ "satellite", "ok 6 9 ok" },
-	{ "satellite_passes_predicting", "satpredict ok 6 9" },
-	{ "satellite_tle_text", "ok 6 9 ok ctx" },
+	{ "satellite_passes", TOOLS_SAT },
+	{ "satellite", TOOLS_SAT " ok" },
+	{ "satellite_passes_predicting", "satpredict " TOOLS_SAT },
+	{ "satellite_tle_text", TOOLS_SAT " ok ctx" },
 #endif
 	{ "home_gps_off", "gps:off" },		// the status strip's GPS dish: off (hollow)
 	{ "home_gps_search", "gps:search" },	// on, no fix (solid)
@@ -285,7 +292,7 @@ static const struct { const char *name, *script; } audit_extra[] = {
 	{ "settings_advanced", "ok 7 up ok" DOWN12 },
 	{ "about_scrolled", "ok 7 up ok ok" DOWN12 DOWN12 },
 	{ "codeplug", "ok 7 up ok down ok" },
-	{ "battery", "ok 6 9" },
+	{ "battery", TOOLS_SAT },
 	{ "my_radio", "ok 7 0 ok" },
 	{ "caller_actions", "call:9991234,91,g wait:11000 ctx" DOWN12 },
 	{ "contact_actions", "ok 1 5 6 ctx" DOWN12 },
@@ -357,7 +364,7 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_aprs_station_evicted", "ok 6 8 up ok ok aprs:evict down" },
 	{ "w_usb", "ok 6 4" },
 	{ "w_sfr", "ok 6 5" },
-	{ "w_satellite", "ok 6 9" },
+	{ "w_satellite", TOOLS_SAT },
 	{ "w_my_radio", "ok 7 0 ok" },
 	{ "w_codeplug", "ok 7 up ok down ok" },
 	{ "w_settings_number", "ok 7 3 ok up" },

@@ -1717,8 +1717,8 @@ static void zoom_step(int dir)
 	ui_dirty();
 }
 
-// The map moved off the radio: 2 4 6 8 move it on a quarter of the plot, OK goes to the crosshair at its center, a
-// long OK marks a waypoint there, 5 or Back put it back on the radio
+// The map moved off the radio: 2 4 6 8 move it on half the scale bar (a round distance at every scale), OK goes to the
+// crosshair at its center, a long OK marks a waypoint there, 5 or Back put it back on the radio
 static bool pan_key(const input_event_t *ev)
 {
 	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT;
@@ -1732,8 +1732,8 @@ static bool pan_key(const input_event_t *ev)
 	else if (press && ev->action == ACT_DIGIT_6)
 		dx = 1;
 	if (dx != 0 || dy != 0) {
-		// a quarter of the plot's width, in meters at the scale drawn
-		int32_t step_dm = (int32_t)((uint64_t)zoom_m[zoom_shown] * 10u * (uint32_t)gfx_width() / 4u / BAR_PX);
+		// half the scale bar, in decimeters: 250 m at the 500 m scale
+		int32_t step_dm = (int32_t)(zoom_m[zoom_shown] * 5u);
 		nav_move(pan_lat, pan_lon, dx * step_dm, dy * step_dm, &pan_lat, &pan_lon);
 		ui_dirty();
 		return true;

@@ -6428,20 +6428,21 @@ void ui_crash_tick(uint32_t now_ms)
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
-// Tramper Nav Basic: Navigation is 0 (also OK on Position, and a side key); the zone offer, shown only while another
-// radio's zone waits, comes after it with no digit (its banner opens it too). A build without navigation gives the
-// offer its 0 back
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_NAVIGATE, T_ZONE_OFFER,
+// Tramper Nav Basic: Navigation is 9 (also OK on Position, and a side key) and Satellite 0. The zone offer, shown only
+// while another radio's zone waits, has the 0 in a build without satellite, else no digit (its banner opens it too). A
+// build without navigation keeps the numbers above: Satellite 9, the offer 0
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_NAVIGATE, T_SATELLITE, T_ZONE_OFFER,
 	T_COUNT };
 
 // A tool's number on the keypad (10: 0; 0: none)
 static uint16_t tool_number(uint16_t i)
 {
-	if (i == T_NAVIGATE)
-		return 10u;
-	if (i == T_ZONE_OFFER)
-		return CONFIG_NAVIGATE ? 0u : 10u;
-	return (uint16_t)(i + 1u);
+	switch (i) {
+	case T_NAVIGATE: return 9u;
+	case T_SATELLITE: return CONFIG_NAVIGATE ? 10u : 9u;
+	case T_ZONE_OFFER: return CONFIG_NAVIGATE && CONFIG_SATELLITE_TLE ? 0u : 10u;
+	default: return (uint16_t)(i + 1u);
+	}
 }
 
 // A tool this build doesn't have is left out of the list
@@ -6456,19 +6457,24 @@ static bool tool_shown(uint16_t i)
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
+static bool tools_zero;		// a tool on 0 the hint names (not the zone offer's)
 
 static uint16_t tools_count(void)
 {
 	uint16_t n = 0, last = 0;
+	bool zero = false;
 	for (uint16_t i = 0; i < T_COUNT; i++) {
 		if (tool_shown(i)) {
 			n++;
 			uint16_t num = tool_number(i);
 			if (num >= 1u && num <= 9u && num > last)
 				last = num;
+			if (num == 10u && i != T_ZONE_OFFER)
+				zero = true;
 		}
 	}
 	tools_last = last;
+	tools_zero = zero;
 	return n;
 }
 
@@ -6481,8 +6487,8 @@ static const char *tools_hint(void)
 	sb_init(&b, hint, sizeof hint);
 	sb_str(&b, "1-");
 	sb_chr(&b, (char)('0' + last));	// "1-9": the zone offer's 0 isn't named
-	if (CONFIG_NAVIGATE)
-		sb_str(&b, " 0");	// navigation's is
+	if (tools_zero)
+		sb_str(&b, " 0");	// satellite's is, where navigation took its 9
 	sb_str(&b, TR(TOOLS_HINT_OPEN_BACK, " open  Back"));
 	return hint;
 }
@@ -6502,7 +6508,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(TITLE_POSITION, "Position"), TRN(TITLE_HOTSPOT, "Hotspot"),
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
-					 TRN(SATELLITE_2, "Satellite"), TRN(NAV_TITLE_NAVIGATION, "Navigation"),
+					 TRN(NAV_TITLE_NAVIGATION, "Navigation"), TRN(SATELLITE_2, "Satellite"),
 					 TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
