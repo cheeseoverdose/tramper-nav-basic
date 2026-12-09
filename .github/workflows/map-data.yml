@@ -4,8 +4,8 @@
 # The navigation map's built-in basemap (docs/spec/navigate.md 7), built from its public sources: Natural Earth (public
 # domain), LINZ's national 8 m DEM and the New Zealand Gazetteer (Toitu Te Whenua LINZ, CC BY 4.0) and DOC's huts and
 # tracks (Department of Conservation, CC BY 4.0). tools/fetch_basemap_data.py fetches them, tools/gen_basemap.py builds the
-# blob at a few grid cells and coast tolerances and keeps the one asked for (Actions > Map data > Run workflow; 1500 m
-# and 0.002 degree on a push). The blob is the artifact basemap and, base64 between BASEMAP-BEGIN and BASEMAP-END, in
+# blob with a few track tolerances and grades and keeps the one asked for (Actions > Map data > Run workflow; on a push
+# 1500 m cells, the coast within 0.002 degree, the tramping tracks and routes within 0.0006). The blob is the artifact basemap and, base64 between BASEMAP-BEGIN and BASEMAP-END, in
 # the log: turn it into the source the firmware builds with
 #
 #   gen_basemap.py --c-from basemap.bin --c core/navigate/basemap_data.c
@@ -32,7 +32,7 @@ on:
         default: '0.0006'
       track_grades:
         description: The track grades to keep, comma separated (all when empty)
-        default: ''
+        default: 'Intermediate,Advanced,Expert'
 
 permissions:
   contents: read
@@ -102,6 +102,7 @@ jobs:
           cell="${cell:-1500}"
           tol="${tol:-0.002}"
           ttol="${ttol:-0.0006}"
+          [ "${{ github.event_name }}" = workflow_dispatch ] || grades="$tramping"
           g=""
           [ -z "$grades" ] || g="--track-grades $grades"
           python3 tools/gen_basemap.py $args --cell-m "$cell" --coast-tol "$tol" --track-tol "$ttol" $g --bin basemap.bin --list
