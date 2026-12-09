@@ -5,7 +5,8 @@
 
 On a radio with a GPS receiver, the radio keeps a track log of where you have been, stores waypoints and courses
 through them, points the way to a waypoint or back along your track, and shows your trip, the day's sunrise and
-sunset and an elevation profile. There is no map data: the map page is a blank plot of your track and waypoints.
+sunset and an elevation profile. The map page is a plot of your track and waypoints, over the North Island of New
+Zealand when the firmware carries its basemap (see [Basemap](#basemap)).
 
 ## Open the navigation pages
 
@@ -43,6 +44,28 @@ needle at the top right points north. **Up** zooms in and **Down** zooms out, fr
 Press **5** on the map for a crosshair. **2**, **4**, **6** and **8** move it; the top lines show how far and which
 way it is from you, and its coordinates. **OK** goes to it, holding **OK** marks a waypoint there, **5** or **Back**
 puts the map back on you.
+
+### Basemap
+
+Firmware built with the basemap (`CONFIG_NAV_BASEMAP`) draws the North Island of New Zealand and its islands under your
+track. More appears as you zoom in: the coast, large lakes and the main cities at every scale; highways, rivers and
+towns from 50 km; peaks over 1500 m from 20 km; roads and smaller towns from 10 km; huts and peaks over 900 m from
+5 km; villages from 2 km; bivvies and peaks from 400 m at 1 km and in.
+
+| On the map | Is |
+|---|---|
+| Blue line | Coast, lake or river |
+| Solid gray line | Highway |
+| Dashed gray line | Other road |
+| Ring | Town |
+| Triangle | Peak, with its height in meters |
+| House | DOC hut or bivvy |
+| Shading, green to gray | The height of the land: under 300 m, 300 to 700 m, 700 to 1200 m, above 1200 m (Dark and Light themes) |
+
+The basemap is an overview, not a topographic map: the coast and rivers can be a few hundred meters out, a peak's
+height up to about 20 m low, and there are no tracks. Carry a map and compass in the hills. Its sources are on the
+About page: Natural Earth, Toitū Te Whenua LINZ (elevation and the New Zealand Gazetteer) and the Department of
+Conservation (DOC Huts), under CC BY 4.0 except Natural Earth (public domain).
 
 ## Go to a waypoint
 

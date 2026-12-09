@@ -3,10 +3,12 @@
 
 # Navigation
 
-Basic handheld GPS navigation in the style of the older outdoor receivers and GPS watches: no map data, only a blank
-plot with the track log, the waypoints, courses through them and the way to a target, a trip computer with the day's
-sunrise and sunset, and an elevation profile. `CONFIG_NAVIGATE` ([build configuration](../build-config.md)), on by
-default with `CONFIG_GPS`. Which radios have it: [feature matrix](../feature-matrix.md).
+Basic handheld GPS navigation in the style of the older outdoor receivers and GPS watches: a plot with the track log,
+the waypoints, courses through them and the way to a target, a trip computer with the day's sunrise and sunset, and an
+elevation profile. `CONFIG_NAVIGATE` ([build configuration](../build-config.md)), on by default with `CONFIG_GPS`.
+Which radios have it: [feature matrix](../feature-matrix.md). The plot is blank unless the image carries a basemap
+(`CONFIG_NAV_BASEMAP`, [section 7](#7-basemap)): one region's coast, lakes, rivers, roads, towns, peaks, huts and
+height bands under it.
 
 | Part | Files |
 |---|---|
@@ -14,7 +16,8 @@ default with `CONFIG_GPS`. Which radios have it: [feature matrix](../feature-mat
 | Track log, waypoints, courses, targets, trip computer, the flash area | `core/navigate/navigate.c`, `navigate.h` |
 | Fixes from the position service, once a second | `core/navigate/navigate_glue.c` |
 | Screens | `core/ui/ui_navigate.c`, through `ui_svc_nav_*` (`core/ui/ui_svc_nav.c`) |
-| Tests | `tests/host/navigateTest.c`, the `Nav` flows of `tests/host/uiFlowTest.c` |
+| Basemap: reader, data, generator | `core/navigate/basemap.c`, `basemap.h`, `basemap_data.c` (generated); `tools/gen_basemap.py`, `tools/fetch_basemap_data.py`, the Map data workflow |
+| Tests | `tests/host/navigateTest.c`, `tests/host/basemapTest.c`, the `Nav` flows of `tests/host/uiFlowTest.c` |
 
 ## 1. Geometry
 
@@ -185,9 +188,10 @@ the way the radio goes (or last went) is up; a needle shows north. It has 12 sca
 target), and Up / Down leave it for a scale of their own. It draws the newest 2048 track points from the flash on
 every frame, waypoints as squares with their names (a name is left out where it would cover another text, the radio or
 the crosshair), a course's points joined, a dashed line to the point gone to, and the radio as an arrow along its
-course (a dot and ring standing still). 5 shows a crosshair, north up: 2 4 6 8 move it a quarter of the plot, the
-header gives its distance and bearing from the radio and its coordinates, OK goes to it, a long OK marks a waypoint
-there, 5 or Back ends.
+course (a dot and ring standing still). With a basemap, its layers are under all of that
+([section 7.4](#74-drawing)). 5 shows a crosshair, north up: 2 4 6 8 move it a quarter of the plot, the header gives
+its distance and bearing from the radio and its coordinates, OK goes to it, a long OK marks a waypoint there, 5 or
+Back ends.
 
 The radio has no compass: the pointer's arrow is the bearing to the target less the course over ground, so it needs
 movement. Standing still the page shows the bearing in degrees. "Arrived" within 20 m. Time to go uses the speed made
@@ -218,4 +222,95 @@ levels above the pages. Two side key functions: Mark waypoint and Map (the map; 
 | Courses | 40, numbers 1 to 99, 50 waypoints each |
 | Name | 10 characters |
 | Track | (sectors - 9) x 255 points always held: a 1 MB area holds 62 985, about 940 km at 15 m |
-| RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes) |
+| RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the basemap's grid cursors (28 bytes) |
+| Basemap | program flash: the blob (`nav_basemap_size`, 50 KB as built: 28 KB of lines, 12 KB of points, 10 KB of grid) and about 3 KB of code |
+
+## 7. Basemap
+
+`CONFIG_NAV_BASEMAP`, off by default; a board's `config.mk` turns it on with navigation. A blob in the program flash
+(`nav_basemap`, `core/navigate/basemap_data.c`), read in place. The one built is the North Island of New Zealand and
+its islands: a box from 172.55° E to 178.70° E and 34.35° S to 41.70° S, less the top of the South Island.
+
+### 7.1 Sources
+
+| Layer | Source | License |
+|---|---|---|
+| Lakes, rivers, roads (highways and others), the larger towns | Natural Earth 10 m | public domain |
+| The coast | the land of the New Zealand Contour-Interpolated 8m DEM (Toitū Te Whenua LINZ), at about 80 m | CC BY 4.0 |
+| Height bands, peak heights | the same DEM, at 0.0025° for the bands and 8 m for a peak (the highest within 150 m of the named point) | CC BY 4.0 |
+| Peaks, hills, mountains and volcanoes from 400 m; towns and cities | the New Zealand Gazetteer (Toitū Te Whenua LINZ) | CC BY 4.0 |
+| Huts | DOC Huts (Department of Conservation Te Papa Atawhai) | CC BY 4.0 |
+
+`tools/fetch_basemap_data.py` fetches them and `tools/gen_basemap.py` builds the blob; the Map data workflow
+(`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which `gen_basemap.py --c-from` turns into
+`basemap_data.c`. Names lose their macrons (the fonts are Latin-1) and run to 20 characters; "Mount" and a hut's "Hut"
+go. A peak's height is the DEM's: interpolated from 20 m contours, it can be up to about 20 m under the summit. The
+About page credits the sources.
+
+### 7.2 Format
+
+Little-endian, fields at any alignment. Positions are steps from the origin (the region's south-west corner).
+
+| Offset | Size | Header field |
+|---|---|---|
+| 0 | 4 | Magic `0x4D424E54` ("TNBM") |
+| 4 | 1 | Version, 1 |
+| 5 | 1 | Flags: bit 0 the height grid is there |
+| 6 | 2 | Header size, 64 |
+| 8 | 4 | Origin latitude, 1e-7 degree |
+| 12 | 4 | Origin longitude, 1e-7 degree |
+| 16 | 2 | Step, 1e-7 degree (2000: 22 m north to south) |
+| 18 | 2 | Grid columns |
+| 20 | 2 | Grid rows |
+| 22 | 2 | Cell height, steps |
+| 24 | 2 | Cell width, steps |
+| 26 | 2 | Reserved |
+| 28 | 8 | Lines: offset, length |
+| 36 | 8 | Points: offset, length |
+| 44 | 4 | Grid offset |
+| 48 | 12 | Band floors, meters, 6 x u16 (`0xFFFF` unused): band 2 starts at the first |
+| 60 | 4 | Reserved |
+
+Lines are chunks of up to 64 vertices; a longer line goes on in the next chunk from the last vertex. A chunk: kind
+(low 4 bits: coast, lake, river, highway, road) and class (high 4 bits), vertex count, the deltas' length (u16), the
+box (south, west, north, east, u16 steps each), the first vertex (latitude, longitude), then the other vertices as
+latitude and longitude deltas, each a zig-zag varint (7 bits a byte, the top bit set when more follow). Chunks are
+sorted by class.
+
+A point: kind (low 4 bits: town, peak, hut) and class, latitude and longitude (u16 steps), a peak's height (u16,
+meters), the name (ASCII, NUL-terminated). Points are sorted by class, then kind, a peak by height.
+
+The grid: one u16 per row, the row's offset from the end of that index, then the rows from the south, each as runs
+(a byte: band in the top 3 bits, the run's length less 1 in the low 5; 5, 6 and 7 in the top bits are bands 0, 1 and 2
+for 32 times the length, the long runs of sea and plain). Band 0 is sea or outside the region; 1 to 4 are land under
+300 m, 300 to 700, 700 to 1200, and above. A cell is sea when less than half of it is land, else it has the
+band of its land's mean height.
+
+### 7.3 Classes
+
+A class says from which scale a feature is drawn: lines and towns a scale further out than peaks and huts, which
+crowd sooner. The reader stops at the first chunk or point of a finer class than asked for.
+
+| Class | Lines and towns | Peaks and huts | Lines | Points |
+|---|---|---|---|---|
+| 0 | all scales | all scales | coast of islands from 50 km²; lakes from 300 km² | the larger towns |
+| 1 | 50 km and in | 20 km and in | the other islands from 1 km²; other lakes; the main rivers and the highways | towns; peaks from 1500 m |
+| 2 | 10 km and in | 5 km and in | the other rivers and roads | smaller towns and cities; peaks from 900 m; huts |
+| 3 | 2 km and in | 1 km and in | | villages; peaks from 400 m; bivvies |
+
+Within a kind, the more important point first (a town by its size, a peak by its height), a point nearer than the
+class allows to one already placed moves to the next class, or out: towns 30, 12, 3 and 0.8 km apart for classes 0
+to 3, peaks 8, 2 and 0.4 km for 1 to 3, huts 0.8 and 0.15 km for 2 and 3. Natural Earth's two peaks stand for the
+Gazetteer's summits within 1.5 km of them.
+
+### 7.4 Drawing
+
+Under the track, in this order: the height bands, then the lines, then the points' symbols (a town a ring, a peak a
+triangle, a hut a house), then the waypoints, then the points' names where they fit (the waypoints' names first). The
+bands are shaded in 2 x 2 pixel blocks, each the band at its center from the four nearest cells' bands weighed by
+distance, so their edges run smooth across cells; on the Dark and Light themes only (not High contrast, Night or a
+monochrome panel). Water is blue (the foreground on plain displays), roads are dim, highways solid and other roads
+dashed. A peak's name has its height.
+
+`basemap_band` keeps a cursor in each of two rows: a screen line reads two grid rows, mostly left to right, so a lookup
+starts where the last one in its row ended.
