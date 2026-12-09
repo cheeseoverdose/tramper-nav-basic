@@ -20,6 +20,22 @@ does stays as it is. [Navigation guide](docs/user/24-navigation.md) · [Spec](do
 | Storage | The 1 MB of data flash at 0xE00000, which RadioFoundry gave to the DMR ID database: the database has 1 MB less room |
 | Status | Tested in the host simulator and unit tests, not yet on a radio |
 
+### Limitations
+
+| Area | Limit |
+|---|---|
+| Language | **English only.** Spanish was taken out to make room for the North Island map; RadioFoundry's Italian, French and Chinese are off on this radio's build already |
+| Navigation | Not yet run on a radio. One GPS position a second, fixed: the radio can't send the GPS module commands. No compass, so the pointer needs you to be moving. The map is an overview of the North Island only (coast, lakes, rivers, roads, towns, peaks, DOC huts and tracks), not a topographic map |
+| GPS | RadioFoundry has seen the module's data on a DM-32UV, but not yet a fix outdoors |
+| DMR voice | Needs the voice codec from Baofeng's own firmware file (`DM32.01.01.049.bin`), which the installer takes from it: the codec isn't part of this firmware |
+| DMR, not yet checked on this radio | Emergency, basic privacy, talker alias, text and data messages, roaming, scan, trunking, MMDVM single frequency repeating, the network services over PPP and control station mode. They are built in and host tested only. A DMR receive fault after hours of uptime was seen once (cause unknown). As a split duplex repeater, the transmit half of a pair hasn't been tried |
+| DMR ID database | 1 MB less room: navigation uses that flash (above) |
+| FM | Transmit deviation at 12.5 kHz is still low. No VOX: reading the microphone level isn't written for this radio. Air band AM receive doesn't work on the newer RF section (diagnostics line ending `rf B`) |
+| Connections | No USB on this radio: the programming cable's serial port carries the hotspot, the debug link and the network (PPP). No USB network mode, and no USRP network voice (the cable is too slow) |
+
+The full list of what RadioFoundry has checked on the DM-32UV is in
+[Radios](docs/user/23-radios.md#baofeng-dm-32uv) and the [feature matrix](docs/feature-matrix.md).
+
 RadioFoundry's README follows.
 
 ---
