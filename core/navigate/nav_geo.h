@@ -31,4 +31,11 @@ uint16_t nav_bearing_d10(int32_t east, int32_t north);
 // sqrt of a 64-bit value, rounded down
 uint32_t nav_isqrt64(uint64_t v);
 
+// Sunrise and sunset at a place (NOAA's sunrise equation, to about a minute away from the polar circles) on the day
+// whose mean solar noon there is nearest to when (as nav_fix_t.time: seconds since 2000-01-01 00:00 UTC; pass local
+// noon for a day on the clock). NAV_SUN_UP: the sun stays up all that day, NAV_SUN_DOWN: it stays down; rise and set
+// are set only with NAV_SUN_OK
+enum { NAV_SUN_OK, NAV_SUN_UP, NAV_SUN_DOWN };
+int nav_sun_times(uint32_t when, int32_t lat_e7, int32_t lon_e7, uint32_t *rise, uint32_t *set);
+
 #endif

@@ -4,6 +4,7 @@
 // the ring coming round, a clear, a restart), the trip computer, waypoints (marks, renames, deletes, the slots
 // compacted when full) and power cuts in the middle of a write.
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 #include <stdlib.h>
 #include "board.h"
@@ -381,12 +382,356 @@ static void test_cuts(void)
 	}
 }
 
+// Mark a waypoint at a place (east, north meters from the origin), written at once; its number
+static uint16_t wpt_at(int32_t e, int32_t n, const char *name)
+{
+	int32_t lat, lon;
+	nav_move(LAT0, LON0, e * 10, n * 10, &lat, &lon);
+	uint16_t number = navigate_mark_at(lat, lon, name);
+	navigate_poll(now);
+	return number;
+}
+
+static uint16_t course_of(const char *name, const uint16_t *pts, uint8_t count, uint16_t number)
+{
+	nav_course_t c;
+	memset(&c, 0, sizeof c);
+	c.number = number;
+	snprintf(c.name, sizeof c.name, "%s", name);
+	c.count = count;
+	memcpy(c.points, pts, count * sizeof pts[0]);
+	uint16_t got = navigate_course_save(&c);
+	navigate_poll(now);
+	return got;
+}
+
+static bool count_route(int32_t lat, int32_t lon, int16_t alt, void *ctx)
+{
+	(void)lat;
+	(void)lon;
+	(void)alt;
+	(*(int *)ctx)++;
+	return true;
+}
+
+static bool count_course(const nav_course_brief_t *c, void *ctx)
+{
+	(void)c;
+	(*(int *)ctx)++;
+	return true;
+}
+
+static void test_courses(void)
+{
+	fresh();
+	uint16_t a = wpt_at(0, 0, "CAR"), b = wpt_at(500, 0, "BRIDGE"), c = wpt_at(1000, 300, "HUT");
+	CHECK(a != 0 && b != 0 && c != 0 && view().wpt_count == 3);
+	uint16_t pts[3] = { a, b, c };
+	uint16_t n1 = course_of("TO HUT", pts, 3, 0);
+	CHECK(n1 == 1 && view().course_count == 1);
+	nav_course_t got;
+	CHECK(navigate_course_find(n1, &got) && got.count == 3 && got.points[2] == c && strcmp(got.name, "TO HUT") == 0);
+	CHECK(navigate_course_at(got.slot, &got) && got.number == n1);
+	// An edit keeps the number; the old record goes
+	uint16_t two[2] = { a, c };
+	CHECK(course_of("SHORT", two, 2, n1) == n1);
+	CHECK(view().course_count == 1 && navigate_course_find(n1, &got) && got.count == 2 && strcmp(got.name, "SHORT") == 0);
+	int n = 0;
+	CHECK(navigate_course_each(count_course, &n) == 1 && n == 1);
+	// Edits wear through the 64 slots: compaction through the journal keeps them coming
+	for (int i = 0; i < 150; i++) {
+		CHECK(course_of("SHORT", two, 2, n1) == n1);
+	}
+	CHECK(view().course_count == 1 && view().error_serial == 0);
+	// Up to NAV_COURSE_MAX, then full; a delete makes room and its number comes back
+	for (int i = 1; i < NAV_COURSE_MAX; i++)
+		CHECK(course_of("C", pts, 3, 0) != 0);
+	CHECK(view().course_count == NAV_COURSE_MAX);
+	CHECK(course_of("ONE MORE", pts, 3, 0) == 0 && view().last_error == NAV_ERR_COURSES_FULL);
+	CHECK(navigate_course_delete(5));
+	navigate_poll(now);
+	CHECK(view().course_count == NAV_COURSE_MAX - 1 && !navigate_course_find(5, &got));
+	CHECK(course_of("AGAIN", pts, 3, 0) == 5);
+	// A restart finds them all
+	CHECK(navigate_init(now) && view().course_count == NAV_COURSE_MAX);
+	CHECK(navigate_course_find(n1, &got) && strcmp(got.name, "SHORT") == 0);
+	nav_course_brief_t br;
+	CHECK(navigate_course_brief_at(got.slot, &br) && br.number == n1 && br.count == 2 && strcmp(br.name, "SHORT") == 0);
+	// A waypoint deleted leaves every course; the next new one, which gets its number, joins none
+	CHECK(navigate_wpt_delete(c));
+	navigate_poll(now);
+	CHECK(navigate_course_find(n1, &got) && got.count == 1 && got.points[0] == a);
+	CHECK(navigate_course_find(2, &got) && got.count == 2 && got.points[0] == a && got.points[1] == b);
+	CHECK(navigate_init(now));	// (the lowest free number is worked out again: c's)
+	CHECK(wpt_at(70, 70, "NEW") == c);
+	CHECK(navigate_course_find(2, &got) && got.count == 2 && view().course_count == NAV_COURSE_MAX);
+	CHECK(sim_flash_violations() == 0);
+	// A cut while a course is written leaves the old one or the new one, and the store carries on
+	for (uint32_t cut = 1; cut < 24; cut++) {
+		fresh();
+		uint16_t p1 = wpt_at(0, 0, "P"), p2 = wpt_at(100, 0, "Q");
+		uint16_t two2[2] = { p1, p2 };
+		uint16_t num = course_of("OLD", two2, 2, 0);
+		nav_course_t cc;
+		memset(&cc, 0, sizeof cc);
+		cc.number = num;
+		snprintf(cc.name, sizeof cc.name, "NEW");
+		cc.count = 1;
+		cc.points[0] = p2;
+		CHECK(navigate_course_save(&cc) == num);
+		sim_flash_cut_after(cut);
+		navigate_poll(now);
+		sim_flash_power_on();
+		CHECK(storage_init());
+		CHECK(navigate_init(now));
+		CHECK(navigate_course_find(num, &got) &&
+		      ((strcmp(got.name, "OLD") == 0 && got.count == 2) || (strcmp(got.name, "NEW") == 0 && got.count == 1)));
+		CHECK(course_of("MORE", two2, 2, 0) != 0 && view().course_count >= 2);
+	}
+}
+
+static void walk_to(int32_t e0, int32_t n0, int32_t e1, int32_t n1, int32_t step)
+{
+	int32_t steps = (abs(e1 - e0) > abs(n1 - n0) ? abs(e1 - e0) : abs(n1 - n0)) / step;
+	for (int32_t i = 0; i <= steps; i++) {
+		nav_fix_t f = fix_at(e0 + (e1 - e0) * i / (steps ? steps : 1), n0 + (n1 - n0) * i / (steps ? steps : 1), 4, 90);
+		feed(&f);
+	}
+}
+
+static void test_follow(void)
+{
+	fresh();
+	uint16_t a = wpt_at(200, 0, "A"), b = wpt_at(600, 0, "B"), c = wpt_at(1000, 400, "C");
+	uint16_t pts[3] = { a, b, c };
+	uint16_t course = course_of("ABC", pts, 3, 0);
+	nav_fix_t f = fix_at(0, 0, 0, 0);
+	feed(&f);
+	CHECK(navigate_goto_course(course, false));
+	navigate_poll(now);
+	nav_view_t v = view();
+	CHECK(v.target.kind == NAV_TARGET_COURSE && v.target.leg == 0 && v.target.legs == 3 && strcmp(v.target.name, "A") == 0);
+	CHECK(strcmp(v.target.course, "ABC") == 0 && !v.target.done);
+	// the way after A: A-B 400 m, B-C 566 m
+	CHECK(v.target.rest_m >= 960 && v.target.rest_m <= 970);
+	int route = 0;
+	CHECK(navigate_route_each(count_route, &route) == 3 && route == 3);
+	// Walk to A: the next point is B
+	walk_to(0, 0, 200, 0, 5);
+	v = view();
+	CHECK(v.target.leg == 1 && strcmp(v.target.name, "B") == 0 && v.target.rest_m >= 560 && v.target.rest_m <= 570);
+	// Pass B 80 m off to the north, already nearer C than B is: on to C
+	walk_to(200, 0, 600, 80, 5);
+	walk_to(600, 80, 680, 120, 5);
+	v = view();
+	CHECK(v.target.leg == 2 && strcmp(v.target.name, "C") == 0 && v.target.rest_m == 0);
+	walk_to(680, 120, 1000, 400, 5);
+	v = view();
+	CHECK(v.target.done && v.target.kind == NAV_TARGET_COURSE);
+	(void)route;
+	// Reverse: from C
+	CHECK(navigate_goto_course(course, true));
+	navigate_poll(now);
+	v = view();
+	CHECK(v.target.reverse && v.target.leg == 0 && strcmp(v.target.name, "C") == 0 && !v.target.done);
+	// A restart keeps the course and its point; a deleted waypoint drops out of it
+	walk_to(1000, 400, 1000, 400, 5);	// at C: on to B
+	CHECK(strcmp(view().target.name, "B") == 0);
+	now += 3000u;
+	navigate_poll(now);
+	CHECK(navigate_init(now));
+	navigate_poll(now);
+	v = view();
+	CHECK(v.target.kind == NAV_TARGET_COURSE && v.target.leg == 1 && strcmp(v.target.name, "B") == 0 && v.target.reverse);
+	CHECK(navigate_wpt_delete(b));
+	navigate_poll(now);
+	navigate_poll(now);
+	v = view();
+	CHECK(v.target.kind == NAV_TARGET_COURSE && v.target.legs == 2 && v.target.leg == 1 && strcmp(v.target.name, "A") == 0);
+	// Deleting the course stops it
+	CHECK(navigate_course_delete(course));
+	navigate_poll(now);
+	CHECK(view().target.kind == NAV_TARGET_NONE);
+}
+
+static void test_tracback(void)
+{
+	fresh();
+	// 1 km east, then a bend 300 m north
+	walk_to(0, 0, 1000, 0, 2);
+	walk_to(1000, 0, 1000, 300, 2);
+	uint32_t pts = view().points;
+	CHECK(pts >= 75);
+	CHECK(navigate_tracback());
+	navigate_poll(now);
+	nav_view_t v = view();
+	CHECK(v.target.kind == NAV_TARGET_TRACBACK && !v.target.done);
+	// the first point back is 60 m or more away, along the northward leg
+	int32_t e, n;
+	nav_fix_t here = fix_at(1000, 300, 0, 0);
+	CHECK(nav_distance_m(here.lat, here.lon, v.target.lat, v.target.lon) >= 60);
+	nav_offset_dm(LAT0, LON0, v.target.lat, v.target.lon, &e, &n);
+	CHECK(abs(e - 10000) < 100 && n < 2500 && n > 2000);
+	// the way back measured, a pass at a time: about 1.3 km less the first step
+	for (int i = 0; i < 4 && view().target.rest_m == UINT32_MAX; i++)
+		navigate_poll(now);
+	v = view();
+	CHECK(v.target.rest_m >= 1150 && v.target.rest_m <= 1250);
+	// Walk back along it: each point reached gives the next, and the start ends it
+	walk_to(1000, 300, 1000, 0, 2);
+	v = view();
+	nav_offset_dm(LAT0, LON0, v.target.lat, v.target.lon, &e, &n);
+	// the corner reached: the point gone to is on the east leg, 60 m or more from the last one, and the way on is
+	// about its distance from the start
+	CHECK(e < 9800 && e > 8500 && abs(n) < 100 && !v.target.done);
+	CHECK(abs((int32_t)v.target.rest_m - e / 10) < 30);
+	walk_to(1000, 0, 0, 0, 2);
+	CHECK(view().target.done);
+	// No fix, no TracBack
+	quiet(10);
+	CHECK(!navigate_tracback() && view().last_error == NAV_ERR_NO_FIX);
+}
+
+static void test_climb_and_settings(void)
+{
+	fresh();
+	// up 100 m over 200 fixes, with 3 m of wander; then down 60 m
+	for (int i = 0; i <= 200; i++) {
+		nav_fix_t f = fix_at(i, 0, 3, 90);
+		f.alt_m = (int16_t)(100 + i / 2 + ((i % 3) - 1) * 3);
+		feed(&f);
+	}
+	nav_view_t v = view();
+	CHECK(v.trip.ascent_m >= 80 && v.trip.ascent_m <= 105 && v.trip.descent_m <= 10);
+	for (int i = 0; i <= 120; i++) {
+		nav_fix_t f = fix_at(200 + i, 0, 3, 90);
+		f.alt_m = (int16_t)(200 - i / 2);
+		feed(&f);
+	}
+	v = view();
+	CHECK(v.trip.descent_m >= 45 && v.trip.descent_m <= 65);
+	// standing with ±4 m of wander adds nothing
+	uint32_t up = view().trip.ascent_m, down = view().trip.descent_m;
+	for (int i = 0; i < 300; i++) {
+		nav_fix_t f = fix_at(320, 0, 0, 0);
+		f.alt_m = (int16_t)(140 + ((i * 7) % 9) - 4);
+		feed(&f);
+	}
+	CHECK(view().trip.ascent_m - up <= 10 && view().trip.descent_m - down <= 10);
+	// Settings and the zoom survive a restart; so do ascent and descent
+	nav_settings_t set = { true, 23, 52, true };
+	navigate_set_settings(&set);
+	navigate_set_zoom(NAV_ZOOM_AUTO);
+	navigate_poll(now);
+	now += 3000u;
+	navigate_poll(now);
+	uint32_t asc = view().trip.ascent_m;
+	CHECK(navigate_init(now));
+	v = view();
+	CHECK(v.set.magnetic && v.set.variation == 23 && v.set.utc_q == 52 && v.set.track_up && v.zoom == NAV_ZOOM_AUTO);
+	CHECK(v.trip.ascent_m == asc);
+	navigate_trip_reset();
+	navigate_poll(now);
+	CHECK(view().trip.ascent_m == 0 && view().trip.descent_m == 0);
+	// A mark at a point needs no fix
+	quiet(10);
+	CHECK(wpt_at(50, 50, "THERE") != 0 && view().wpt_count == 1);
+}
+
+// The sunrise equation in double, as a reference for the integer one
+static int sun_ref(double when, double lat, double lon, double *rise, double *set)
+{
+	const double rad = M_PI / 180.0;
+	double t = when / 86400.0 - 0.5, n = floor(t + lon / 360.0 + 0.5), noon = n - lon / 360.0;
+	double m = fmod(357.5291 + 0.98560028 * noon, 360.0);
+	double c = 1.9148 * sin(m * rad) + 0.02 * sin(2 * m * rad) + 0.0003 * sin(3 * m * rad);
+	double l = fmod(m + c + 180.0 + 102.9372, 360.0);
+	double transit = noon + 0.0053 * sin(m * rad) - 0.0069 * sin(2 * l * rad);
+	double sd = sin(l * rad) * sin(23.4397 * rad), cd = cos(asin(sd));
+	double cw = (sin(-0.833 * rad) - sin(lat * rad) * sd) / (cos(lat * rad) * cd);
+	if (cw <= -1.0)
+		return NAV_SUN_UP;
+	if (cw >= 1.0)
+		return NAV_SUN_DOWN;
+	double w = acos(cw) / rad;
+	*rise = (transit - w / 360.0 + 0.5) * 86400.0;
+	*set = (transit + w / 360.0 + 0.5) * 86400.0;
+	return NAV_SUN_OK;
+}
+
+// Seconds since 2000-01-01 00:00 UTC
+static uint32_t utc(int y, int mo, int d, int h, int mi)
+{
+	static const int before[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+	uint32_t days = 0;
+	for (int i = 2000; i < y; i++)
+		days += (i % 4 == 0 && (i % 100 != 0 || i % 400 == 0)) ? 366u : 365u;
+	days += (uint32_t)before[mo - 1] + (uint32_t)d - 1u;
+	if (mo > 2 && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0))
+		days++;
+	return days * 86400u + (uint32_t)h * 3600u + (uint32_t)mi * 60u;
+}
+
+static void test_sun(void)
+{
+	// against the double reference: every 9th day of 2026-2030 at latitudes to 60 degrees and every longitude band
+	uint32_t worst = 0;
+	int checked = 0;
+	for (uint32_t day = 0; day < 5u * 365u; day += 9u) {
+		for (int lat = -60; lat <= 60; lat += 15) {
+			for (int lon = -180; lon < 180; lon += 45) {
+				uint32_t when = utc(2026, 1, 1, 0, 0) + day * 86400u + (uint32_t)((lon + 180) * 97);
+				int32_t la = lat * 10000000 + 1234567, lo = lon * 10000000 + 7654321;
+				double rr, sr;
+				uint32_t r, s2;
+				int want = sun_ref(when, la / 1e7, lo / 1e7, &rr, &sr), got = nav_sun_times(when, la, lo, &r, &s2);
+				CHECK(want == got);
+				if (want != NAV_SUN_OK || got != NAV_SUN_OK)
+					continue;
+				uint32_t e1 = (uint32_t)fabs(r - rr), e2 = (uint32_t)fabs(s2 - sr);
+				worst = e1 > worst ? e1 : worst;
+				worst = e2 > worst ? e2 : worst;
+				checked++;
+			}
+		}
+	}
+	printf("sun: %d days and places, worst %u s from the double reference\n", checked, (unsigned)worst);
+	CHECK(checked > 1000 && worst <= 60);
+	// Real places, against published times (to the minute): Wellington's longest day 2026 is 15 h 09 min of daylight,
+	// its earliest sunrise 05:41 NZDT on December 9, its latest sunset 20:57 NZDT on January 2 (UTC+13)
+	const int32_t wlat = -412865000, wlon = 1747762000;
+	uint32_t r, s2;
+	CHECK(nav_sun_times(utc(2026, 12, 22, 12, 0) - 13u * 3600u, wlat, wlon, &r, &s2) == NAV_SUN_OK);
+	CHECK(abs((int32_t)(s2 - r) - (15 * 3600 + 9 * 60)) <= 180);
+	CHECK(nav_sun_times(utc(2026, 12, 9, 12, 0) - 13u * 3600u, wlat, wlon, &r, &s2) == NAV_SUN_OK);
+	CHECK(abs((int32_t)(r - (utc(2026, 12, 9, 5, 41) - 13u * 3600u))) <= 180);
+	CHECK(nav_sun_times(utc(2027, 1, 2, 12, 0) - 13u * 3600u, wlat, wlon, &r, &s2) == NAV_SUN_OK);
+	CHECK(abs((int32_t)(s2 - (utc(2027, 1, 2, 20, 57) - 13u * 3600u))) <= 180);
+	// Greenwich at the March equinox 2026 (sunrise 06:03, sunset 18:12 UTC)
+	CHECK(nav_sun_times(utc(2026, 3, 20, 12, 0), 514769000, 0, &r, &s2) == NAV_SUN_OK);
+	CHECK(abs((int32_t)(r - utc(2026, 3, 20, 6, 3))) <= 180 && abs((int32_t)(s2 - utc(2026, 3, 20, 18, 12))) <= 180);
+	// Tromso in midwinter: no sunrise; in midsummer: no sunset
+	CHECK(nav_sun_times(utc(2026, 12, 21, 11, 0), 696492000, 189553000, &r, &s2) == NAV_SUN_DOWN);
+	CHECK(nav_sun_times(utc(2026, 6, 21, 11, 0), 696492000, 189553000, &r, &s2) == NAV_SUN_UP);
+	// The day: at 00:30 NZDT the solar day there is still the one before (its mean noon is nearer); the clock's day
+	// comes from passing its noon
+	uint32_t r2, s3;
+	CHECK(nav_sun_times(utc(2026, 12, 21, 0, 30) - 13u * 3600u, wlat, wlon, &r, &s2) == NAV_SUN_OK);
+	CHECK(nav_sun_times(utc(2026, 12, 21, 12, 0) - 13u * 3600u, wlat, wlon, &r2, &s3) == NAV_SUN_OK);
+	CHECK(r2 - r > 86000u && r2 - r < 86800u && s2 < utc(2026, 12, 21, 0, 30) - 13u * 3600u);
+}
+
 int main(void)
 {
 	test_geo();
 	test_track();
 	test_waypoints();
 	test_cuts();
+	test_courses();
+	test_follow();
+	test_tracback();
+	test_climb_and_settings();
+	test_sun();
 	sim_flash_free();
 	printf("navigateTest: %d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

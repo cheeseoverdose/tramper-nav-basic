@@ -148,3 +148,84 @@ uint16_t nav_bearing(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2)
 	nav_offset_dm(lat1, lon1, lat2, lon2, &e, &n);
 	return (uint16_t)(((uint32_t)nav_bearing_d10(e, n) + 5u) / 10u % 360u);
 }
+
+// --- The sun (NOAA's sunrise equation, docs/spec/navigate.md): angles in 1e-4 degree, times in 1e-5 day ---
+
+#define U4_TURN		3600000
+#define DAY_U		100000LL	// 1e-5 day units in a day
+
+// cos of an angle in 1e-4 degree, x 16384, interpolated between whole degrees (good to about one part in 16384)
+static int32_t cos_u4(int64_t a)
+{
+	a %= U4_TURN;
+	if (a < 0)
+		a += U4_TURN;
+	if (a > U4_TURN / 2)
+		a = U4_TURN - a;
+	int32_t sign = 1;
+	if (a > U4_TURN / 4) {
+		a = U4_TURN / 2 - a;
+		sign = -1;
+	}
+	int32_t deg = (int32_t)(a / 10000), frac = (int32_t)(a % 10000);
+	if (deg >= 90)
+		return 0;
+	return sign * (int32_t)(cos_tab[deg] - ((int32_t)(cos_tab[deg] - cos_tab[deg + 1]) * frac) / 10000);
+}
+
+static int32_t sin_u4(int64_t a)
+{
+	return cos_u4(a - U4_TURN / 4);
+}
+
+// acos of x 16384 (clamped to +-16384), in 1e-4 degree: cos falls from 0 to 180 degrees, so a binary search
+static int32_t acos_u4(int32_t c)
+{
+	int32_t lo = 0, hi = U4_TURN / 2;
+	while (hi - lo > 1) {
+		int32_t mid = (lo + hi) / 2;
+		if (cos_u4(mid) > c)
+			lo = mid;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
+int nav_sun_times(uint32_t when, int32_t lat_e7, int32_t lon_e7, uint32_t *rise, uint32_t *set)
+{
+	// days since 2000-01-01 12:00 UTC (J2000), in 1e-5 day; the longitude as a part of a day
+	int64_t t = (int64_t)when * DAY_U / 86400 - DAY_U / 2;
+	int64_t lon_u = (int64_t)lon_e7 * DAY_U / ((int64_t)360 * E7);
+	// the day whose mean solar noon at this longitude is nearest to when, and that noon (UTC)
+	int64_t local = t + lon_u, n = local >= 0 ? (local + DAY_U / 2) / DAY_U : -((-local + DAY_U / 2) / DAY_U);
+	int64_t noon = n * DAY_U - lon_u;
+	// the mean anomaly and the ecliptic longitude
+	int64_t m = (3575291 + noon * 98560028LL / 1000000000LL) % U4_TURN;	// 357.5291 + 0.98560028 a day
+	if (m < 0)
+		m += U4_TURN;
+	int32_t sm = sin_u4(m);
+	int64_t c = (19148LL * sm + 200LL * sin_u4(2 * m) + 3LL * sin_u4(3 * m)) / 16384;
+	int64_t lambda = (m + c + U4_TURN / 2 + 1029372) % U4_TURN;
+	// solar noon, the declination, then the hour angle of sunrise and sunset (the sun's center 0.833 degree below
+	// the horizon: refraction and its radius)
+	int64_t transit = noon + (530LL * sm - 690LL * sin_u4(2 * lambda)) / 16384;
+	int32_t sd = (int32_t)((int64_t)sin_u4(lambda) * sin_u4(234397) / 16384);
+	int32_t cd = (int32_t)nav_isqrt64((uint64_t)((int64_t)16384 * 16384 - (int64_t)sd * sd));
+	int64_t lat_u4 = (int64_t)lat_e7 / 1000;
+	int64_t num = (int64_t)sin_u4(-8330) * 16384 - (int64_t)sin_u4(lat_u4) * sd;
+	int64_t den = (int64_t)cos_u4(lat_u4) * cd;
+	if (den <= 0)
+		return num < 0 ? NAV_SUN_UP : NAV_SUN_DOWN;	// a pole
+	if (num <= -den)
+		return NAV_SUN_UP;
+	if (num >= den)
+		return NAV_SUN_DOWN;
+	int64_t w = acos_u4((int32_t)(num * 16384 / den));	// 1e-4 degree
+	int64_t half = w * DAY_U / U4_TURN;
+	// 1e-5 day since J2000 to seconds since 2000-01-01 00:00 UTC
+	int64_t r = (transit - half + DAY_U / 2) * 86400 / DAY_U, s2 = (transit + half + DAY_U / 2) * 86400 / DAY_U;
+	*rise = r > 0 ? (uint32_t)r : 0;
+	*set = s2 > 0 ? (uint32_t)s2 : 0;
+	return NAV_SUN_OK;
+}

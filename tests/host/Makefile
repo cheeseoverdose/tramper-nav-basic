@@ -1504,12 +1504,12 @@ run-settings: settingsTest spiNorTest spiNandTest nandSectorsTest
 	./nandSectorsTest
 .PHONY: run-settings
 
-# Navigation (core/navigate, docs/spec/navigate.md): the geometry, the track log, the trip computer, waypoints, power
-# cuts in the middle of a write
+# Navigation (core/navigate, docs/spec/navigate.md): the geometry, the sun, the track log, the trip computer, waypoints,
+# courses, TracBack, power cuts in the middle of a write. libm only for the test's double reference of the sun
 TESTS   += navigateTest
 NAVT    := $(CORE)/navigate/navigate.c $(CORE)/navigate/nav_geo.c $(CORE)/storage/storage.c sim/sim_flash.c
 navigateTest: navigateTest.c $(NAVT) $(wildcard $(CORE)/navigate/*.h $(CORE)/storage/*.h) sim/sim_flash.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_NAVIGATE=1 -o $@ navigateTest.c $(NAVT)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_NAVIGATE=1 -o $@ navigateTest.c $(NAVT) -lm
 
 run: run-navigate
 run-navigate: navigateTest

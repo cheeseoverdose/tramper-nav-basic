@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Tramper Nav Basic Authors
-// Basic eTrex-style navigation (docs/spec/navigate.md): a track log, waypoints, a go-to target and a trip computer,
-// kept in the board's navigation area of the data flash (hal_flash_map_t.navigate_*).
+// Basic eTrex-style navigation (docs/spec/navigate.md): a track log, waypoints, courses, a go-to target (a waypoint, a
+// point, a course followed point by point, or TracBack back along the track) and a trip computer, kept in the board's
+// navigation area of the data flash (hal_flash_map_t.navigate_*).
 //
 // Two sides. The housekeeping task feeds GPS fixes (navigate_fix) and runs what the UI asked for (navigate_poll):
 // every flash write and erase happens there. Other tasks (the UI) read a copy of the state (navigate_view), read
@@ -22,7 +23,13 @@
 #define NAV_COURSE_NONE		0xFFFFu
 #define NAV_ZOOM_COUNT		12	// the map's scales (ui_navigate.c has the meters)
 #define NAV_ZOOM_DEFAULT	4
+#define NAV_ZOOM_AUTO		NAV_ZOOM_COUNT	// nav_view_t.zoom: the map picks the scale that shows the target
 #define NAV_FIX_STALE_MS	5000u	// the last fix counts this long
+#define NAV_COURSE_MAX		40	// courses kept
+#define NAV_COURSE_POINTS	50	// waypoints a course
+#define NAV_COURSE_NUMBER_MAX	99
+#define NAV_UTC_NONE		INT8_MAX	// nav_settings_t.utc_q: not set
+#define NAV_REST_UNKNOWN	UINT32_MAX	// nav_target_t.rest_m: not known yet (TracBack measures it a pass at a time)
 
 // One GPS fix
 typedef struct {
@@ -49,23 +56,59 @@ typedef struct {
 	bool seg_start;		// the first point after a gap: no line joins it to the point before
 } nav_point_t;
 
+// A course: waypoints to go to in turn (eTrex routes): their numbers, so a rename shows and a deleted one is left out
+typedef struct {
+	uint16_t number;	// 1..NAV_COURSE_NUMBER_MAX: the course's identity
+	char name[NAV_NAME_LEN + 1];
+	uint8_t count;
+	uint16_t points[NAV_COURSE_POINTS];	// waypoint numbers, start to end
+	uint16_t slot;		// where a read found it
+} nav_course_t;
+
+// A course as a list shows it (navigate_course_each)
+typedef struct {
+	uint16_t number;
+	char name[NAV_NAME_LEN + 1];
+	uint8_t count;
+	uint16_t slot;
+} nav_course_brief_t;
+
 typedef struct {
 	uint32_t odo_m;		// distance moved
 	uint32_t moving_s, stopped_s;	// with a fix, moving (1 km/h or more) or not
 	uint16_t max_kmh;
 	int16_t alt_max, alt_min;	// NAV_ALT_NONE until a fix has a height
+	uint32_t ascent_m, descent_m;	// climbed and come down: GPS heights, smoothed, counted in steps of 10 m
 } nav_trip_t;
 
-enum { NAV_TARGET_NONE, NAV_TARGET_WPT, NAV_TARGET_POINT };
+enum { NAV_TARGET_NONE, NAV_TARGET_WPT, NAV_TARGET_POINT, NAV_TARGET_COURSE, NAV_TARGET_TRACBACK };
 typedef struct {
 	uint8_t kind;		// NAV_TARGET_*
-	uint16_t number;	// NAV_TARGET_WPT: the waypoint
-	char name[NAV_NAME_LEN + 1];
-	int32_t lat, lon;
+	uint16_t number;	// WPT: the waypoint; COURSE: the course
+	char name[NAV_NAME_LEN + 1];	// the point gone to now
+	int32_t lat, lon;	// ... where it is
+	int16_t alt_m;		// ... its height (NAV_ALT_NONE)
+	// COURSE and TRACBACK: the point gone to now moves on as each is reached
+	char course[NAV_NAME_LEN + 1];	// COURSE: its name
+	bool reverse;		// COURSE: followed from its end to its start
+	bool done;		// the last point is reached
+	uint8_t leg, legs;	// COURSE: the point gone to now (0 .. legs - 1) of the course's points that exist
+	uint32_t rest_m;	// the way on from the point gone to now to the end, along the course or the track
+				// (NAV_REST_UNKNOWN while TracBack measures it)
+	uint32_t tb_seq;	// TRACBACK: the track point gone to now: its sector's sequence ...
+	uint16_t tb_idx;	// ... and its slot
 } nav_target_t;
 
+typedef struct {
+	bool magnetic;		// bearings and headings shown from magnetic north
+	int8_t variation;	// magnetic: degrees east of true north (west negative)
+	int8_t utc_q;		// local time's offset from UTC in quarter hours (sunrise, sunset); NAV_UTC_NONE: not set
+	bool track_up;		// the map turns with the course
+} nav_settings_t;
+
 // Why a request failed
-enum { NAV_OK, NAV_ERR_NO_FIX, NAV_ERR_FULL, NAV_ERR_BUSY, NAV_ERR_STORE, NAV_ERR_NOT_FOUND, NAV_ERR_OFF };
+enum { NAV_OK, NAV_ERR_NO_FIX, NAV_ERR_FULL, NAV_ERR_BUSY, NAV_ERR_STORE, NAV_ERR_NOT_FOUND, NAV_ERR_OFF,
+	NAV_ERR_COURSES_FULL };
 
 typedef struct {
 	bool ready;		// the flash area is there and usable
@@ -79,7 +122,10 @@ typedef struct {
 	uint16_t wpt_count;
 	uint32_t points;	// track points since the track was last cleared
 	uint32_t capacity;	// track points the area holds
-	uint8_t zoom;		// the map's scale, 0 .. NAV_ZOOM_COUNT - 1
+	uint8_t zoom;		// the map's scale, 0 .. NAV_ZOOM_COUNT - 1, or NAV_ZOOM_AUTO
+	nav_settings_t set;
+	uint8_t course_count;
+	uint32_t leg_serial;	// moves when a course or TracBack reaches its point gone to (or its end)
 	uint32_t serial;	// moves when anything a screen shows changes
 	uint8_t last_error;	// NAV_ERR_* of the newest request that failed
 	uint32_t error_serial;	// moves with each failure
@@ -104,6 +150,9 @@ void navigate_view(nav_view_t *out);
 // Mark the current position as a new waypoint, named after its number when name is NULL or empty. Returns the number
 // it gets, 0 with no fix, no area or the waypoints full (the view's last_error says which)
 uint16_t navigate_mark(const char *name);
+// The same at a point (the map's crosshair); needs no fix
+uint16_t navigate_mark_at(int32_t lat, int32_t lon, const char *name);
+// A waypoint goes, out of every course too
 bool navigate_wpt_delete(uint16_t number);
 bool navigate_wpt_rename(uint16_t number, const char *name);
 bool navigate_goto_wpt(uint16_t number);
@@ -113,6 +162,14 @@ void navigate_track_clear(void);
 void navigate_trip_reset(void);
 void navigate_set_log(bool on);
 void navigate_set_zoom(uint8_t zoom);
+void navigate_set_settings(const nav_settings_t *s);
+// Follow a course, point by point, from its start (or its end, reverse); false when it has no waypoint left
+bool navigate_goto_course(uint16_t number, bool reverse);
+// Back along the track, point by point, to its oldest; false with no fix or no track
+bool navigate_tracback(void);
+// Write a course (number 0: a new one, which gets the next free number). Returns its number; 0 busy, full or no area
+uint16_t navigate_course_save(const nav_course_t *c);
+bool navigate_course_delete(uint16_t number);
 
 // --- Reading (any task; reads the flash) ---
 bool navigate_wpt_find(uint16_t number, nav_wpt_t *out);
@@ -122,8 +179,18 @@ bool navigate_wpt_at(uint16_t slot, nav_wpt_t *out);
 uint16_t navigate_wpt_each(bool (*fn)(const nav_wpt_t *w, void *ctx), void *ctx);
 // Track points, newest first, at most max, until fn returns false. Returns how many it gave
 uint32_t navigate_track_each(uint32_t max, bool (*fn)(const nav_point_t *p, void *ctx), void *ctx);
-// The oldest point of the track (TracBack's start); false when the track is empty
+// The oldest point of the track (Back to start); false when the track is empty
 bool navigate_track_oldest(nav_point_t *out);
+bool navigate_course_find(uint16_t number, nav_course_t *out);
+// The course in a slot a read gave; false when it isn't one now
+bool navigate_course_at(uint16_t slot, nav_course_t *out);
+// The same without its points (a list's row)
+bool navigate_course_brief_at(uint16_t slot, nav_course_brief_t *out);
+// Every course, in no particular order, until fn returns false. Returns how many it gave
+uint8_t navigate_course_each(bool (*fn)(const nav_course_brief_t *c, void *ctx), void *ctx);
+// The course followed now: its points that exist, in the order they are gone to, until fn returns false (none when
+// not following one). Returns how many it gave
+uint8_t navigate_route_each(bool (*fn)(int32_t lat, int32_t lon, int16_t alt, void *ctx), void *ctx);
 
 // The firmware's glue (navigate_glue.c): the board GPS from the position service into navigate_fix, then
 // navigate_poll. The housekeeping loop calls it every pass

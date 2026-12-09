@@ -8,7 +8,7 @@
 //          newest with a good CRC counts. Full: erased and started again
 //   2-5    waypoints: 512 slots of 32 bytes. A slot is empty (all 0xFF), used (0xA5) or deleted (0x00): a delete
 //          programs one byte, and a sector full of deleted slots is rewritten through the storage journal
-//   6-7    spare
+//   6-7    courses: 64 slots of 128 bytes, kept as the waypoints are (a change writes a new slot and deletes the old)
 //   8-     the track ring: each sector a 16-byte header (magic, sequence number) and 255 points of 16 bytes. The
 //          newest sector has the highest sequence; the oldest is erased when the ring comes round to it
 //
@@ -27,13 +27,15 @@
 #define S_STATE			1u
 #define S_WPT			2u
 #define WPT_SECTORS		4u
+#define S_COURSE		6u
+#define COURSE_SECTORS		2u
 #define S_TRACK			8u
 #define MIN_TRACK_SECTORS	4u
 
 #define AREA_MAGIC		0x31564E54u	// "TNV1"
 #define AREA_VERSION		1u
 #define TRK_MAGIC		0x4B525454u	// "TTRK"
-#define STATE_MAGIC		0x54534E54u	// "TNST"
+#define STATE_MAGIC		0x32534E54u	// "TNS2": the 128-byte record (the first build's 64-byte "TNST" ones are skipped)
 
 #define PT_SIZE			16u
 #define PT_HDR			16u
@@ -48,7 +50,11 @@
 #define W_USED			0xA5u
 #define W_DELETED		0x00u
 
-#define STATE_SIZE		64u
+#define STATE_SIZE		128u
+
+#define COURSE_SIZE		128u
+#define COURSES_PER_SECTOR	(SECTOR / COURSE_SIZE)
+#define COURSE_SLOTS		(COURSE_SECTORS * COURSES_PER_SECTOR)
 #define STATES_PER_SECTOR	(SECTOR / STATE_SIZE)
 
 #define LOG_MIN_M		15u		// a track point once this far from the last one ...
@@ -59,6 +65,12 @@
 #define TRIP_DT_MAX_MS		5000u		// longer between fixes counts as this much
 #define SAVE_SOON_MS		2000u		// a setting or the target changed: saved this long after
 #define SAVE_TRIP_MS		600000u		// the trip computer: saved this often while it changes
+#define CLIMB_STEP_M		10		// ascent and descent count in steps of this (GPS heights wander)
+#define COURSE_ARRIVE_M		40u		// a course point is reached this close ...
+#define COURSE_PASS_M		120u		// ... or passed this close, once the next one is nearer than it is to it
+#define TB_ARRIVE_M		30u		// TracBack: a track point is reached this close
+#define TB_STEP_M		60u		// TracBack's next point back is at least this far on
+#define TB_MEASURE_PTS		2048u		// TracBack measures the way back this many points a pass
 
 static void nolock(void) { }
 static void (*lock_fn)(void) = nolock;
@@ -80,7 +92,18 @@ static struct {
 	uint32_t state_slot, state_seq;
 	uint16_t wpt_count;
 	uint16_t next_number;
+	uint8_t course_count;
+	uint16_t next_course;	// a new course's number (0: all taken)
 } st;
+
+// The course followed now: its waypoints that exist, in the order they are gone to (route_n under LOCK)
+typedef struct {
+	int32_t lat, lon;
+	int16_t alt;
+	uint16_t number;	// the waypoint
+} route_pt_t;
+static route_pt_t route[NAV_COURSE_POINTS];
+static uint8_t route_n;
 
 // The navigation state (LOCK for any field another task reads)
 static struct {
@@ -107,6 +130,24 @@ static struct {
 	uint16_t req_rename;
 	char rename[NAV_NAME_LEN + 1];
 	bool req_clear, req_trip_reset;
+	bool req_course;		// write course_req
+	nav_course_t course_req;
+	uint16_t req_course_delete;
+	uint16_t req_goto_course;
+	bool goto_reverse;
+	bool req_tracback;
+	bool route_rebuild;		// the course followed (or a waypoint of it) changed, or a restart: build route[] again
+	bool leg_name;			// the course point gone to moved on: its waypoint's name
+	// TracBack's way back, measured a pass at a time: from where it stopped (m_seq, m_idx) to the track's oldest
+	bool tb_measuring;
+	uint32_t m_seq, m_idx, m_sum, tb_stepped;
+	int32_t m_lat, m_lon;
+	// settings
+	nav_settings_t set;
+	// ascent and descent: the smoothed height (16ths of a meter) and where the last step was counted from
+	bool alt_have;
+	int32_t alt_f16, alt_ref;
+	uint32_t leg_serial;		// moves when a course or TracBack point is reached
 	// saving: a change marks state_dirty; the poll notes when it saw it (dirty_seen) and saves SAVE_SOON_MS later
 	bool state_dirty, dirty_seen, trip_dirty;
 	uint32_t dirty_ms, trip_saved_ms;
@@ -642,6 +683,641 @@ static bool wpt_kill(uint32_t slot)
 	return f_write(wpt_addr(slot), &z, 1u);
 }
 
+// --- Courses (sectors 6-7), kept as the waypoints are ---
+//
+// A slot of 128 bytes: 0 state (as a waypoint's), 1 the count, 2-3 the number, 4-15 the name, 16-17 the check (the
+// sum of bytes 1-127 but 16-17, XOR 0x5AA5), 18-117 the waypoint numbers, start to end, 118-127 0xFF. Read and written
+// a piece at a time, never as a whole record: the UI reads courses on its small stack, and the housekeeping task
+// writes them under the radio core's set-up, its deepest path
+
+#define CRS_HDR		18u
+#define CRS_PTS_END	(CRS_HDR + 2u * NAV_COURSE_POINTS)
+#define CRS_CHUNK	32u
+
+static uint32_t crs_addr(uint32_t slot) { return sec_addr(S_COURSE) + slot * COURSE_SIZE; }
+
+// A course slot's state: its header into h (CRS_HDR bytes) and, checking the rest a piece at a time, its points as
+// stored into pts when not NULL (2 * NAV_COURSE_POINTS bytes). CRS_USED: it holds a course; CRS_BLANK: never written
+enum { CRS_USED, CRS_BLANK, CRS_WASTE, CRS_FAIL };
+static int crs_read(uint32_t slot, uint8_t *h, uint8_t *pts)
+{
+	uint32_t a = crs_addr(slot);
+	if (!f_read(a, h, CRS_HDR))
+		return CRS_FAIL;
+	bool blank = true;
+	uint16_t sum = 0;
+	for (uint32_t i = 0; i < CRS_HDR; i++) {
+		blank = blank && h[i] == 0xFFu;
+		if (i != 0 && i != 16 && i != 17)
+			sum = (uint16_t)(sum + h[i]);
+	}
+	if (!blank && (h[0] != W_USED || h[1] > NAV_COURSE_POINTS))
+		return CRS_WASTE;	// a deleted or torn one: the rest needs no reading
+	uint8_t buf[CRS_CHUNK];
+	for (uint32_t off = CRS_HDR; off < COURSE_SIZE; off += CRS_CHUNK) {
+		uint32_t n = COURSE_SIZE - off < CRS_CHUNK ? COURSE_SIZE - off : CRS_CHUNK;
+		if (!f_read(a + off, buf, n))
+			return CRS_FAIL;
+		for (uint32_t i = 0; i < n; i++) {
+			blank = blank && buf[i] == 0xFFu;
+			sum = (uint16_t)(sum + buf[i]);
+			if (pts != NULL && off + i < CRS_PTS_END)
+				pts[off + i - CRS_HDR] = buf[i];
+		}
+	}
+	if (blank)
+		return CRS_BLANK;
+	return (uint16_t)(sum ^ 0x5AA5u) == get16(&h[16]) ? CRS_USED : CRS_WASTE;
+}
+
+static void crs_brief(const uint8_t *h, uint32_t slot, nav_course_brief_t *b)
+{
+	b->number = get16(&h[2]);
+	memcpy(b->name, &h[4], NAV_NAME_LEN);
+	b->name[NAV_NAME_LEN] = '\0';
+	b->count = h[1];
+	b->slot = (uint16_t)slot;
+}
+
+// A course slot into out, its points read straight into out->points and put in order there
+static bool crs_load(uint32_t slot, nav_course_t *out)
+{
+	uint8_t h[CRS_HDR];
+	uint8_t *raw = (uint8_t *)out->points;
+	if (crs_read(slot, h, raw) != CRS_USED)
+		return false;
+	nav_course_brief_t b;
+	crs_brief(h, slot, &b);
+	out->number = b.number;
+	memcpy(out->name, b.name, sizeof out->name);
+	out->count = b.count;
+	out->slot = b.slot;
+	for (uint32_t i = 0; i < NAV_COURSE_POINTS; i++)
+		out->points[i] = i < b.count ? (uint16_t)(raw[2 * i] | (raw[2 * i + 1] << 8)) : 0;
+	return true;
+}
+
+// Write a course into a blank slot: the points, then the header, its state byte last (a cut leaves no course)
+static bool crs_put(uint32_t slot, const nav_course_t *c)
+{
+	uint32_t a = crs_addr(slot);
+	uint8_t count = c->count <= NAV_COURSE_POINTS ? c->count : NAV_COURSE_POINTS;
+	uint8_t h[CRS_HDR];
+	memset(h, 0, sizeof h);
+	h[0] = W_USED;
+	h[1] = count;
+	put16(&h[2], c->number);
+	memcpy(&h[4], c->name, strnlen(c->name, NAV_NAME_LEN));
+	uint16_t sum = (uint16_t)((COURSE_SIZE - CRS_PTS_END) * 0xFFu);	// the tail stays erased
+	for (uint32_t i = 1; i < 16; i++)
+		sum = (uint16_t)(sum + h[i]);
+	uint8_t buf[CRS_CHUNK];
+	for (uint32_t off = 0; off < 2u * NAV_COURSE_POINTS; off += CRS_CHUNK) {
+		uint32_t n = 2u * NAV_COURSE_POINTS - off < CRS_CHUNK ? 2u * NAV_COURSE_POINTS - off : CRS_CHUNK;
+		for (uint32_t i = 0; i < n; i += 2) {
+			uint32_t k = (off + i) / 2u;
+			put16(&buf[i], k < count ? c->points[k] : 0xFFFFu);
+			sum = (uint16_t)(sum + buf[i] + buf[i + 1]);
+		}
+		if (!f_write(a + CRS_HDR + off, buf, n))
+			return false;
+	}
+	put16(&h[16], (uint16_t)(sum ^ 0x5AA5u));
+	return f_write(a + 1u, &h[1], CRS_HDR - 1u) && f_write(a, &h[0], 1u);
+}
+
+uint8_t navigate_course_each(bool (*fn)(const nav_course_brief_t *c, void *ctx), void *ctx)
+{
+	if (!st.ready)
+		return 0;
+	uint8_t n = 0;
+	for (uint32_t i = 0; i < COURSE_SLOTS; i++) {
+		uint8_t h[CRS_HDR];
+		if (crs_read(i, h, NULL) != CRS_USED)
+			continue;
+		nav_course_brief_t b;
+		crs_brief(h, i, &b);
+		n++;
+		if (!fn(&b, ctx))
+			break;
+	}
+	return n;
+}
+
+// The slot holding course number; false when none does
+static bool crs_locate(uint16_t number, uint32_t *slot)
+{
+	if (!st.ready || number == 0)
+		return false;
+	for (uint32_t i = 0; i < COURSE_SLOTS; i++) {
+		uint8_t h[CRS_HDR];
+		if (crs_read(i, h, NULL) == CRS_USED && get16(&h[2]) == number) {
+			*slot = i;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool navigate_course_find(uint16_t number, nav_course_t *out)
+{
+	uint32_t slot;
+	return crs_locate(number, &slot) && crs_load(slot, out);
+}
+
+bool navigate_course_at(uint16_t slot, nav_course_t *out)
+{
+	return st.ready && slot < COURSE_SLOTS && crs_load(slot, out);
+}
+
+bool navigate_course_brief_at(uint16_t slot, nav_course_brief_t *out)
+{
+	uint8_t h[CRS_HDR];
+	if (!st.ready || slot >= COURSE_SLOTS || crs_read(slot, h, NULL) != CRS_USED)
+		return false;
+	crs_brief(h, slot, out);
+	return true;
+}
+
+typedef struct {
+	uint8_t count;
+	uint32_t free_slot;		// the first blank slot, COURSE_SLOTS for none
+	uint8_t used[(NAV_COURSE_NUMBER_MAX + 8) / 8];
+	uint8_t waste[COURSE_SECTORS];
+} crs_survey_t;
+
+static bool crs_survey(crs_survey_t *s)
+{
+	memset(s, 0, sizeof *s);
+	s->free_slot = COURSE_SLOTS;
+	for (uint32_t i = 0; i < COURSE_SLOTS; i++) {
+		uint8_t h[CRS_HDR];
+		int k = crs_read(i, h, NULL);
+		if (k == CRS_FAIL)
+			return false;
+		if (k == CRS_USED) {
+			uint16_t number = get16(&h[2]);
+			s->count++;
+			if (number <= NAV_COURSE_NUMBER_MAX)
+				s->used[number / 8u] |= (uint8_t)(1u << (number % 8u));
+		} else if (k == CRS_BLANK) {
+			if (s->free_slot == COURSE_SLOTS)
+				s->free_slot = i;
+		} else {
+			s->waste[i / COURSES_PER_SECTOR]++;
+		}
+	}
+	return true;
+}
+
+// The lowest free course number, 0 when all are taken
+static uint16_t crs_free_number(const crs_survey_t *s)
+{
+	for (uint16_t n = 1; n <= NAV_COURSE_NUMBER_MAX; n++) {
+		if ((s->used[n / 8u] & (1u << (n % 8u))) == 0)
+			return n;
+	}
+	return 0;
+}
+
+static void crs_counts(void)
+{
+	crs_survey_t s;
+	if (!crs_survey(&s))
+		return;
+	LOCK();
+	st.course_count = s.count;
+	st.next_course = crs_free_number(&s);
+	UNLOCK();
+}
+
+static bool crs_valid(const uint8_t *r)
+{
+	uint16_t sum = 0;
+	for (uint32_t i = 1; i < COURSE_SIZE; i++) {
+		if (i != 16 && i != 17)
+			sum = (uint16_t)(sum + r[i]);
+	}
+	return r[0] == W_USED && r[1] <= NAV_COURSE_POINTS && get16(&r[16]) == (uint16_t)(sum ^ 0x5AA5u);
+}
+
+// The sector with the most deleted or torn slots rewritten without them (through the storage journal, its buffer)
+static uint8_t crs_compact(const crs_survey_t *s)
+{
+	uint32_t best = COURSE_SECTORS, most = 0;
+	for (uint32_t i = 0; i < COURSE_SECTORS; i++) {
+		if (s->waste[i] > most) {
+			most = s->waste[i];
+			best = i;
+		}
+	}
+	if (best == COURSE_SECTORS)
+		return NAV_ERR_COURSES_FULL;
+	uint8_t *buf = storage_buffer_acquire();
+	if (buf == NULL)
+		return NAV_ERR_BUSY;
+	uint32_t a = sec_addr(S_COURSE + best);
+	bool ok = f_read(a, buf, SECTOR);
+	if (ok) {
+		for (uint32_t i = 0; i < COURSES_PER_SECTOR; i++) {
+			if (!crs_valid(&buf[i * COURSE_SIZE]))
+				memset(&buf[i * COURSE_SIZE], 0xFF, COURSE_SIZE);
+		}
+		ok = storage_sector_write(a, buf);
+	}
+	storage_buffer_release();
+	return ok ? NAV_OK : NAV_ERR_STORE;
+}
+
+// A course into a blank slot (compacting first when there is none)
+static uint8_t crs_store(const nav_course_t *c)
+{
+	crs_survey_t s;
+	if (!crs_survey(&s))
+		return NAV_ERR_STORE;
+	if (s.free_slot == COURSE_SLOTS) {
+		uint8_t e = crs_compact(&s);
+		if (e != NAV_OK)
+			return e;
+		if (!crs_survey(&s) || s.free_slot == COURSE_SLOTS)
+			return NAV_ERR_COURSES_FULL;
+	}
+	return crs_put(s.free_slot, c) ? NAV_OK : NAV_ERR_STORE;
+}
+
+static bool crs_kill(uint32_t slot)
+{
+	uint8_t z = W_DELETED;
+	return f_write(crs_addr(slot), &z, 1u);
+}
+
+// A deleted waypoint leaves every course: its number goes to the next new waypoint, which no course chose
+static nav_course_t crs_scratch;	// the housekeeping task's: a course record is too large for its stack
+static uint8_t crs_drop_wpt(uint16_t number)
+{
+	for (uint32_t i = 0; i < COURSE_SLOTS; i++) {
+		if (!crs_load(i, &crs_scratch))
+			continue;
+		uint8_t n = 0;
+		for (uint8_t k = 0; k < crs_scratch.count; k++) {
+			if (crs_scratch.points[k] != number)
+				crs_scratch.points[n++] = crs_scratch.points[k];
+		}
+		if (n == crs_scratch.count)
+			continue;
+		crs_scratch.count = n;
+		// the new record first, then the old one goes (a compaction keeps every used slot where it is)
+		uint8_t e = crs_store(&crs_scratch);
+		if (e != NAV_OK)
+			return e;
+		if (!crs_kill(i))
+			return NAV_ERR_STORE;
+	}
+	return NAV_OK;
+}
+
+// --- Following a course: route[] holds its waypoints that exist, in the order gone to ---
+
+static bool route_fill(const nav_wpt_t *w, void *ctx)
+{
+	const nav_course_t *c = ctx;
+	for (uint32_t i = 0; i < c->count; i++) {
+		if (c->points[i] == w->number) {
+			route[i].lat = w->lat;
+			route[i].lon = w->lon;
+			route[i].alt = w->alt_m;
+			route[i].number = w->number;
+		}
+	}
+	return true;
+}
+
+// Build route[] from a course (reverse: from its end); how many points it has
+static uint8_t route_build(nav_course_t *c, bool reverse)
+{
+	LOCK();
+	route_n = 0;
+	UNLOCK();
+	for (uint32_t i = 0; i < NAV_COURSE_POINTS; i++)
+		route[i].number = 0;
+	(void)navigate_wpt_each(route_fill, c);
+	uint8_t n = 0;
+	for (uint32_t i = 0; i < c->count; i++) {
+		if (route[i].number != 0)
+			route[n++] = route[i];
+	}
+	for (uint32_t i = 0; reverse && i < n / 2u; i++) {
+		route_pt_t t = route[i];
+		route[i] = route[n - 1u - i];
+		route[n - 1u - i] = t;
+	}
+	LOCK();
+	route_n = n;
+	UNLOCK();
+	return n;
+}
+
+// The way along route[] from point leg to its end
+static uint32_t route_rest(uint8_t leg)
+{
+	uint32_t m = 0;
+	for (uint32_t i = leg; i + 1u < route_n; i++)
+		m += nav_distance_m(route[i].lat, route[i].lon, route[i + 1u].lat, route[i + 1u].lon);
+	return m;
+}
+
+// Go to point leg of route[]: its waypoint's name and the way on from it worked out here, outside the lock (the
+// housekeeping task, the only one that changes route[])
+static void route_go(uint8_t leg, bool done)
+{
+	char name[NAV_NAME_LEN + 1];
+	nav_wpt_t w;
+	if (leg < route_n && navigate_wpt_find(route[leg].number, &w))
+		name_copy(name, w.name);
+	else
+		number_name(name, leg < route_n ? route[leg].number : 0);
+	uint32_t rest = done ? 0 : route_rest(leg);
+	LOCK();
+	if (nv.target.kind == NAV_TARGET_COURSE && leg < route_n) {
+		nv.target.leg = leg;
+		nv.target.legs = route_n;
+		nv.target.done = done;
+		nv.target.lat = route[leg].lat;
+		nv.target.lon = route[leg].lon;
+		nv.target.alt_m = route[leg].alt;
+		name_copy(nv.target.name, name);
+		nv.target.rest_m = rest;
+		nv.state_dirty = true;
+		nv.serial++;
+	}
+	UNLOCK();
+}
+
+static void target_clear(void)
+{
+	memset(&nv.target, 0, sizeof nv.target);
+	nv.target.alt_m = NAV_ALT_NONE;
+	route_n = 0;
+	nv.tb_measuring = false;
+	nv.state_dirty = true;
+	nv.serial++;
+}
+
+// Start (or, after a change, rebuild) the course followed: the point gone to stays the same waypoint where it can
+static void course_start(uint16_t number, bool reverse, bool keep)
+{
+	nav_course_t c;
+	LOCK();
+	uint8_t leg = nv.target.leg;
+	uint16_t want = keep && leg < route_n ? route[leg].number : 0;
+	bool done = keep && nv.target.done;
+	UNLOCK();
+	uint8_t n = navigate_course_find(number, &c) ? route_build(&c, reverse) : 0;
+	LOCK();
+	if (n == 0) {
+		if (keep || nv.target.kind == NAV_TARGET_COURSE)
+			target_clear();
+		set_error(NAV_ERR_NOT_FOUND);
+		UNLOCK();
+		return;
+	}
+	uint8_t at = keep ? (leg < n ? leg : (uint8_t)(n - 1u)) : 0;
+	for (uint8_t i = 0; want != 0 && i < n; i++) {
+		if (route[i].number == want) {
+			at = i;
+			break;
+		}
+	}
+	nv.target.kind = NAV_TARGET_COURSE;
+	nv.target.number = number;
+	nv.target.reverse = reverse;
+	name_copy(nv.target.course, c.name);
+	UNLOCK();
+	route_go(at, done && at == n - 1u);
+}
+
+// --- TracBack: back along the track, point by point ---
+
+// The ring's sector holding the track sector with sequence seq, while the ring still has it
+static bool trk_sec_of(uint32_t seq, uint32_t *sec)
+{
+	LOCK();
+	bool ok = st.have_cur && seq <= st.cur_seq && st.cur_seq - seq < st.trk_sectors && seq >= st.start_seq;
+	uint32_t cur = st.cur, cur_seq = st.cur_seq;
+	UNLOCK();
+	if (!ok)
+		return false;
+	*sec = (cur + st.trk_sectors - (cur_seq - seq)) % st.trk_sectors;
+	uint32_t s;
+	return trk_header(*sec, &s) && s == seq;
+}
+
+// Track points from (seq, idx), that one first, back to the track's oldest, until fn returns false
+typedef bool (*trk_back_fn)(uint32_t seq, uint32_t idx, const nav_point_t *p, void *ctx);
+static void trk_back(uint32_t seq, uint32_t idx, trk_back_fn fn, void *ctx)
+{
+	uint32_t sec;
+	if (idx >= PTS_PER_SECTOR || !trk_sec_of(seq, &sec))
+		return;
+	uint8_t buf[8 * PT_SIZE];
+	for (;;) {
+		uint32_t hi = idx + 1u;
+		while (hi > 0) {
+			uint32_t lo = hi > 8u ? hi - 8u : 0u;
+			if (!f_read(trk_addr(sec) + PT_HDR + lo * PT_SIZE, buf, (hi - lo) * PT_SIZE))
+				return;
+			for (uint32_t i = hi; i-- > lo;) {
+				nav_point_t p;
+				if (pt_decode(&buf[(i - lo) * PT_SIZE], &p) && !fn(seq, i, &p, ctx))
+					return;
+			}
+			hi = lo;
+		}
+		LOCK();
+		uint32_t start = st.start_seq;
+		UNLOCK();
+		uint32_t s;
+		if (seq == 0 || seq - 1u < start)
+			return;
+		sec = trk_prev(sec);
+		if (!trk_header(sec, &s) || s != seq - 1u)
+			return;
+		seq = s;
+		idx = PTS_PER_SECTOR - 1u;
+	}
+}
+
+// One step back: from a point (or the radio), the first point back that is TB_STEP_M or more away from it, else the
+// oldest; with the way along the track walked to get there
+typedef struct {
+	int32_t from_lat, from_lon;
+	bool skip_first;		// the walk starts at the point stepped from: not a candidate
+	bool any, found;
+	int32_t prev_lat, prev_lon;
+	uint32_t along;
+	uint32_t seq, idx;
+	nav_point_t p;
+} tb_step_t;
+
+static bool tb_visit(uint32_t seq, uint32_t idx, const nav_point_t *p, void *ctx)
+{
+	tb_step_t *t = ctx;
+	if (t->any)
+		t->along += nav_distance_m(t->prev_lat, t->prev_lon, p->lat, p->lon);
+	bool first = !t->any;
+	t->any = true;
+	t->prev_lat = p->lat;
+	t->prev_lon = p->lon;
+	if (first && t->skip_first)
+		return true;
+	t->seq = seq;
+	t->idx = idx;
+	t->p = *p;
+	if (nav_distance_m(t->from_lat, t->from_lon, p->lat, p->lon) >= TB_STEP_M) {
+		t->found = true;
+		return false;
+	}
+	return true;	// on: the oldest is the answer when none is far enough
+}
+
+static void tb_set(const tb_step_t *t, bool done)
+{
+	nv.target.kind = NAV_TARGET_TRACBACK;
+	nv.target.number = 0;
+	nv.target.lat = t->p.lat;
+	nv.target.lon = t->p.lon;
+	nv.target.alt_m = t->p.alt_m;
+	nv.target.tb_seq = t->seq;
+	nv.target.tb_idx = (uint16_t)t->idx;
+	nv.target.done = done;
+	nv.state_dirty = true;
+	nv.serial++;
+}
+
+// Start TracBack from the radio's position: the first point back far enough, then the way from it to the start is
+// measured a pass at a time (navigate_poll)
+static void tracback_start(void)
+{
+	LOCK();
+	bool ok = nv.have_fix && st.have_cur && st.cur_seq >= st.start_seq && st.points > 0;
+	tb_step_t t;
+	memset(&t, 0, sizeof t);
+	t.from_lat = nv.pos.lat;
+	t.from_lon = nv.pos.lon;
+	uint32_t seq = st.cur_seq, idx = st.cur_idx;
+	if (idx > PTS_PER_SECTOR)
+		idx = PTS_PER_SECTOR;
+	if (idx == 0) {
+		// the newest sector has no point yet: from the end of the one before
+		ok = ok && seq > st.start_seq;
+		seq--;
+		idx = PTS_PER_SECTOR;
+	}
+	idx--;
+	UNLOCK();
+	if (!ok) {
+		LOCK();
+		set_error(nv.have_fix ? NAV_ERR_NOT_FOUND : NAV_ERR_NO_FIX);
+		UNLOCK();
+		return;
+	}
+	trk_back(seq, idx, tb_visit, &t);
+	LOCK();
+	if (!t.any) {
+		set_error(NAV_ERR_NOT_FOUND);
+	} else {
+		memset(&nv.target, 0, sizeof nv.target);
+		tb_set(&t, false);
+		nv.target.rest_m = NAV_REST_UNKNOWN;
+		nv.tb_measuring = true;
+		nv.m_seq = t.seq;
+		nv.m_idx = t.idx;
+		nv.m_lat = t.p.lat;
+		nv.m_lon = t.p.lon;
+		nv.m_sum = 0;
+		nv.tb_stepped = 0;
+		route_n = 0;
+	}
+	UNLOCK();
+}
+
+// The point gone to is reached: the next one back
+static void tracback_step(void)
+{
+	LOCK();
+	tb_step_t t;
+	memset(&t, 0, sizeof t);
+	t.from_lat = nv.target.lat;
+	t.from_lon = nv.target.lon;
+	t.skip_first = true;
+	uint32_t seq = nv.target.tb_seq, idx = nv.target.tb_idx;
+	UNLOCK();
+	trk_back(seq, idx, tb_visit, &t);
+	LOCK();
+	if (nv.target.kind == NAV_TARGET_TRACBACK) {
+		if (!t.any || (t.seq == seq && t.idx == idx) || (!t.found && t.along == 0)) {
+			nv.target.done = true;	// nothing further back: the start
+			nv.target.rest_m = 0;
+		} else {
+			tb_set(&t, false);
+			nv.tb_stepped += t.along;
+			if (!nv.tb_measuring)
+				nv.target.rest_m = nv.m_sum > nv.tb_stepped ? nv.m_sum - nv.tb_stepped : 0;
+		}
+		nv.leg_serial++;
+		nv.state_dirty = true;
+		nv.serial++;
+	}
+	UNLOCK();
+}
+
+typedef struct {
+	int32_t lat, lon;
+	uint32_t sum, n, seq, idx;
+	bool end;
+} tb_measure_t;
+
+static bool tb_measure_visit(uint32_t seq, uint32_t idx, const nav_point_t *p, void *ctx)
+{
+	tb_measure_t *m = ctx;
+	if (m->n++ >= TB_MEASURE_PTS) {
+		m->end = false;
+		return false;	// this pass's share: on from here next pass
+	}
+	m->sum += nav_distance_m(m->lat, m->lon, p->lat, p->lon);
+	m->lat = p->lat;
+	m->lon = p->lon;
+	m->seq = seq;
+	m->idx = idx;
+	return true;
+}
+
+// TracBack's way back to the start, TB_MEASURE_PTS points a pass, so a long track costs no long pause
+static void tracback_measure(void)
+{
+	LOCK();
+	bool on = nv.tb_measuring && nv.target.kind == NAV_TARGET_TRACBACK;
+	tb_measure_t m = { nv.m_lat, nv.m_lon, 0, 0, nv.m_seq, nv.m_idx, true };
+	UNLOCK();
+	if (!on)
+		return;
+	trk_back(m.seq, m.idx, tb_measure_visit, &m);
+	LOCK();
+	if (nv.tb_measuring && nv.target.kind == NAV_TARGET_TRACBACK) {
+		nv.m_sum += m.sum;
+		nv.m_lat = m.lat;
+		nv.m_lon = m.lon;
+		nv.m_seq = m.seq;
+		nv.m_idx = m.idx;
+		if (m.end) {
+			nv.tb_measuring = false;
+			nv.target.rest_m = nv.m_sum > nv.tb_stepped ? nv.m_sum - nv.tb_stepped : 0;
+			nv.serial++;
+		}
+	}
+	UNLOCK();
+}
+
 // --- The state log ---
 
 static uint32_t crc_of(const uint8_t *p, uint32_t n)
@@ -649,16 +1325,22 @@ static uint32_t crc_of(const uint8_t *p, uint32_t n)
 	return storage_crc32(0, p, n);
 }
 
+// The state record (128 bytes): 0 magic, 4 sequence, 8 flags (bit 0 log on, 1 magnetic, 2 track up, 3 reverse,
+// 4 done), 9 zoom, 10 target kind, 11 variation, 12 target number, 14 target name, 26 its lat, 30 lon, 34 odometer,
+// 38 moving s, 42 stopped s, 46 max km/h, 48 max and 50 min height, 52 the track's start sequence, 56 UTC offset,
+// 57 course leg, 58 target height, 60 ascent, 64 descent, 68 TracBack's point (sequence, 72 slot), 74 the way on,
+// 78 the course's name; 124 CRC
 static void state_encode(uint8_t *r)
 {
 	memset(r, 0xFF, STATE_SIZE);
 	put32(&r[0], STATE_MAGIC);
 	put32(&r[4], st.state_seq);
 	LOCK();
-	r[8] = (uint8_t)(0xFEu | (nv.log_on ? 1u : 0u));
+	r[8] = (uint8_t)(0xE0u | (nv.log_on ? 1u : 0u) | (nv.set.magnetic ? 2u : 0u) | (nv.set.track_up ? 4u : 0u) |
+			 (nv.target.reverse ? 8u : 0u) | (nv.target.done ? 16u : 0u));
 	r[9] = nv.zoom;
 	r[10] = nv.target.kind;
-	r[11] = 0;
+	r[11] = (uint8_t)nv.set.variation;
 	put16(&r[12], nv.target.number);
 	memset(&r[14], 0, 12);
 	memcpy(&r[14], nv.target.name, strnlen(nv.target.name, NAV_NAME_LEN));
@@ -670,30 +1352,54 @@ static void state_encode(uint8_t *r)
 	put16(&r[46], nv.trip.max_kmh);
 	put16(&r[48], (uint16_t)nv.trip.alt_max);
 	put16(&r[50], (uint16_t)nv.trip.alt_min);
+	r[56] = (uint8_t)nv.set.utc_q;
+	r[57] = nv.target.leg;
+	put16(&r[58], (uint16_t)nv.target.alt_m);
+	put32(&r[60], nv.trip.ascent_m);
+	put32(&r[64], nv.trip.descent_m);
+	put32(&r[68], nv.target.tb_seq);
+	put16(&r[72], nv.target.tb_idx);
+	put32(&r[74], nv.target.rest_m);
+	memset(&r[78], 0, 12);
+	memcpy(&r[78], nv.target.course, strnlen(nv.target.course, NAV_NAME_LEN));
 	UNLOCK();
 	put32(&r[52], st.start_seq);
-	put32(&r[60], crc_of(r, 60));
+	put32(&r[STATE_SIZE - 4u], crc_of(r, STATE_SIZE - 4u));
 }
 
 static bool state_decode(const uint8_t *r)
 {
-	if (get32(&r[0]) != STATE_MAGIC || get32(&r[60]) != crc_of(r, 60))
+	if (get32(&r[0]) != STATE_MAGIC || get32(&r[STATE_SIZE - 4u]) != crc_of(r, STATE_SIZE - 4u))
 		return false;
 	st.state_seq = get32(&r[4]);
 	nv.log_on = (r[8] & 1u) != 0;
-	nv.zoom = r[9] < NAV_ZOOM_COUNT ? r[9] : NAV_ZOOM_DEFAULT;
-	nv.target.kind = r[10] <= NAV_TARGET_POINT ? r[10] : NAV_TARGET_NONE;
+	nv.set.magnetic = (r[8] & 2u) != 0;
+	nv.set.track_up = (r[8] & 4u) != 0;
+	nv.zoom = r[9] <= NAV_ZOOM_AUTO ? r[9] : NAV_ZOOM_DEFAULT;
+	nv.set.variation = (int8_t)r[11];
+	nv.set.utc_q = (int8_t)r[56];
+	memset(&nv.target, 0, sizeof nv.target);
+	nv.target.kind = r[10] <= NAV_TARGET_TRACBACK ? r[10] : NAV_TARGET_NONE;
 	nv.target.number = get16(&r[12]);
 	memcpy(nv.target.name, &r[14], NAV_NAME_LEN);
-	nv.target.name[NAV_NAME_LEN] = '\0';
 	nv.target.lat = (int32_t)get32(&r[26]);
 	nv.target.lon = (int32_t)get32(&r[30]);
+	nv.target.alt_m = (int16_t)get16(&r[58]);
+	nv.target.reverse = (r[8] & 8u) != 0;
+	nv.target.done = (r[8] & 16u) != 0;
+	nv.target.leg = r[57];
+	nv.target.tb_seq = get32(&r[68]);
+	nv.target.tb_idx = get16(&r[72]);
+	nv.target.rest_m = get32(&r[74]);
+	memcpy(nv.target.course, &r[78], NAV_NAME_LEN);
 	nv.trip.odo_m = get32(&r[34]);
 	nv.trip.moving_s = get32(&r[38]);
 	nv.trip.stopped_s = get32(&r[42]);
 	nv.trip.max_kmh = get16(&r[46]);
 	nv.trip.alt_max = (int16_t)get16(&r[48]);
 	nv.trip.alt_min = (int16_t)get16(&r[50]);
+	nv.trip.ascent_m = get32(&r[60]);
+	nv.trip.descent_m = get32(&r[64]);
 	st.start_seq = get32(&r[52]);
 	return true;
 }
@@ -782,6 +1488,7 @@ static void trip_clear(void)
 	nv.trip.alt_max = nv.trip.alt_min = NAV_ALT_NONE;
 	nv.anchor = false;
 	nv.ms_acc = 0;
+	nv.alt_have = false;
 }
 
 bool navigate_init(uint32_t now_ms)
@@ -790,6 +1497,9 @@ bool navigate_init(uint32_t now_ms)
 	memset(&nv, 0, sizeof nv);
 	nv.log_on = true;
 	nv.zoom = NAV_ZOOM_DEFAULT;
+	nv.set.utc_q = NAV_UTC_NONE;
+	nv.target.alt_m = NAV_ALT_NONE;
+	route_n = 0;
 	trip_clear();
 	nv.trip_saved_ms = now_ms;
 	const hal_flash_map_t *m = storage_map();
@@ -824,6 +1534,19 @@ bool navigate_init(uint32_t now_ms)
 		st.next_number = free_number(&s);
 	}
 	st.ready = true;
+	crs_counts();
+	// a course followed before the restart: its route again (the poll), TracBack's way back measured again
+	if (nv.target.kind == NAV_TARGET_COURSE)
+		nv.route_rebuild = true;
+	if (nv.target.kind == NAV_TARGET_TRACBACK && !nv.target.done) {
+		nv.tb_measuring = true;
+		nv.m_seq = nv.target.tb_seq;
+		nv.m_idx = nv.target.tb_idx;
+		nv.m_lat = nv.target.lat;
+		nv.m_lon = nv.target.lon;
+		nv.m_sum = nv.tb_stepped = 0;
+		nv.target.rest_m = NAV_REST_UNKNOWN;
+	}
 	nv.serial++;
 	return true;
 }
@@ -881,8 +1604,51 @@ void navigate_fix(const nav_fix_t *f, uint32_t now_ms)
 			nv.trip.alt_max = f->alt_m;
 		if (nv.trip.alt_min == NAV_ALT_NONE || f->alt_m < nv.trip.alt_min)
 			nv.trip.alt_min = f->alt_m;
+		// Ascent and descent from the height smoothed (a quarter of each change a fix), counted once it has moved
+		// CLIMB_STEP_M from where the last count left it: a GPS height wanders a few meters even standing still
+		int32_t a16 = (int32_t)f->alt_m * 16;
+		if (!nv.alt_have) {
+			nv.alt_have = true;
+			nv.alt_f16 = a16;
+			nv.alt_ref = f->alt_m;
+		} else {
+			nv.alt_f16 += (a16 - nv.alt_f16) / 4;
+		}
+		int32_t h = nv.alt_f16 / 16;
+		if (h - nv.alt_ref >= CLIMB_STEP_M) {
+			nv.trip.ascent_m += (uint32_t)(h - nv.alt_ref);
+			nv.alt_ref = h;
+		} else if (nv.alt_ref - h >= CLIMB_STEP_M) {
+			nv.trip.descent_m += (uint32_t)(nv.alt_ref - h);
+			nv.alt_ref = h;
+		}
 	}
 	nv.trip_dirty = true;
+	// A course: on to its next point once this one is reached, or passed close by (nearer the next one than it is)
+	uint8_t next_leg = 0xFFu;
+	bool course_end = false;
+	if (nv.target.kind == NAV_TARGET_COURSE && !nv.target.done && nv.target.leg < route_n) {
+		uint8_t leg = nv.target.leg;
+		uint32_t d = nav_distance_m(f->lat, f->lon, route[leg].lat, route[leg].lon);
+		bool more = leg + 1u < route_n, reached = d < COURSE_ARRIVE_M;
+		if (!reached && more && d < COURSE_PASS_M)
+			reached = nav_distance_m(f->lat, f->lon, route[leg + 1u].lat, route[leg + 1u].lon) <
+				  nav_distance_m(route[leg].lat, route[leg].lon, route[leg + 1u].lat, route[leg + 1u].lon);
+		if (reached) {
+			if (more)
+				next_leg = (uint8_t)(leg + 1u);
+			else
+				course_end = true;
+		}
+	}
+	if (course_end) {
+		nv.target.done = true;
+		nv.target.rest_m = 0;
+		nv.leg_serial++;
+		nv.state_dirty = true;
+	}
+	bool tb = nv.target.kind == NAV_TARGET_TRACBACK && !nv.target.done &&
+		  nav_distance_m(f->lat, f->lon, nv.target.lat, nv.target.lon) < TB_ARRIVE_M;
 	// The track log: a point once moved far enough, the first one after start-up or a gap starting a segment
 	bool log = false, seg = false;
 	if (nv.log_on && st.ready && !st.failed) {
@@ -895,6 +1661,14 @@ void navigate_fix(const nav_fix_t *f, uint32_t now_ms)
 	}
 	nv.serial++;
 	UNLOCK();
+	if (next_leg != 0xFFu) {
+		route_go(next_leg, false);
+		LOCK();
+		nv.leg_serial++;
+		UNLOCK();
+	}
+	if (tb)
+		tracback_step();
 	if (!log)
 		return;
 	nav_point_t p = { f->lat, f->lon, f->alt_m, f->time, seg };
@@ -916,10 +1690,10 @@ void navigate_fix(const nav_fix_t *f, uint32_t now_ms)
 
 // --- Requests ---
 
-uint16_t navigate_mark(const char *name)
+static uint16_t mark(bool here, int32_t lat, int32_t lon, const char *name)
 {
 	LOCK();
-	uint8_t e = !st.ready ? NAV_ERR_OFF : !nv.have_fix ? NAV_ERR_NO_FIX : st.failed ? NAV_ERR_STORE :
+	uint8_t e = !st.ready ? NAV_ERR_OFF : here && !nv.have_fix ? NAV_ERR_NO_FIX : st.failed ? NAV_ERR_STORE :
 		    nv.req_mark ? NAV_ERR_BUSY : st.wpt_count >= NAV_WPT_MAX || st.next_number == 0 ? NAV_ERR_FULL : NAV_OK;
 	uint16_t number = 0;
 	if (e == NAV_OK) {
@@ -930,10 +1704,10 @@ uint16_t navigate_mark(const char *name)
 			name_copy(nv.mark.name, name);
 		else
 			number_name(nv.mark.name, number);
-		nv.mark.lat = nv.pos.lat;
-		nv.mark.lon = nv.pos.lon;
-		nv.mark.alt_m = nv.pos.alt_m;
-		nv.mark.time = nv.pos.time;
+		nv.mark.lat = here ? nv.pos.lat : lat;
+		nv.mark.lon = here ? nv.pos.lon : lon;
+		nv.mark.alt_m = here ? nv.pos.alt_m : NAV_ALT_NONE;
+		nv.mark.time = nv.have_fix ? nv.pos.time : 0;
 		nv.req_mark = true;
 		// the next one's number: the one after, wrapping; navigate_poll finds a free one if that is taken
 		st.next_number = (uint16_t)(number % NAV_NUMBER_MAX + 1u);
@@ -943,6 +1717,16 @@ uint16_t navigate_mark(const char *name)
 	}
 	UNLOCK();
 	return number;
+}
+
+uint16_t navigate_mark(const char *name)
+{
+	return mark(true, 0, 0, name);
+}
+
+uint16_t navigate_mark_at(int32_t lat, int32_t lon, const char *name)
+{
+	return mark(false, lat, lon, name);
 }
 
 bool navigate_wpt_delete(uint16_t number)
@@ -971,16 +1755,16 @@ bool navigate_wpt_rename(uint16_t number, const char *name)
 	return ok;
 }
 
-static void target_set(uint8_t kind, uint16_t number, const char *name, int32_t lat, int32_t lon)
+static void target_set(uint8_t kind, uint16_t number, const char *name, int32_t lat, int32_t lon, int16_t alt)
 {
 	LOCK();
+	target_clear();
 	nv.target.kind = kind;
 	nv.target.number = number;
 	name_copy(nv.target.name, name);
 	nv.target.lat = lat;
 	nv.target.lon = lon;
-	nv.state_dirty = true;
-	nv.serial++;
+	nv.target.alt_m = alt;
 	UNLOCK();
 }
 
@@ -993,18 +1777,108 @@ bool navigate_goto_wpt(uint16_t number)
 		UNLOCK();
 		return false;
 	}
-	target_set(NAV_TARGET_WPT, w.number, w.name, w.lat, w.lon);
+	target_set(NAV_TARGET_WPT, w.number, w.name, w.lat, w.lon, w.alt_m);
 	return true;
 }
 
 void navigate_goto_point(int32_t lat, int32_t lon, const char *name)
 {
-	target_set(NAV_TARGET_POINT, 0, name, lat, lon);
+	target_set(NAV_TARGET_POINT, 0, name, lat, lon, NAV_ALT_NONE);
 }
 
 void navigate_stop(void)
 {
-	target_set(NAV_TARGET_NONE, 0, NULL, 0, 0);
+	target_set(NAV_TARGET_NONE, 0, NULL, 0, 0, NAV_ALT_NONE);
+}
+
+bool navigate_goto_course(uint16_t number, bool reverse)
+{
+	LOCK();
+	bool ok = st.ready && number != 0 && nv.req_goto_course == 0;
+	if (ok) {
+		nv.req_goto_course = number;
+		nv.goto_reverse = reverse;
+	} else {
+		set_error(st.ready ? NAV_ERR_BUSY : NAV_ERR_OFF);
+	}
+	UNLOCK();
+	return ok;
+}
+
+bool navigate_tracback(void)
+{
+	LOCK();
+	uint8_t e = !st.ready ? NAV_ERR_OFF : !nv.have_fix ? NAV_ERR_NO_FIX : st.points == 0 ? NAV_ERR_NOT_FOUND : NAV_OK;
+	if (e == NAV_OK)
+		nv.req_tracback = true;
+	else
+		set_error(e);
+	UNLOCK();
+	return e == NAV_OK;
+}
+
+uint16_t navigate_course_save(const nav_course_t *c)
+{
+	LOCK();
+	uint8_t e = !st.ready ? NAV_ERR_OFF : st.failed ? NAV_ERR_STORE : nv.req_course ? NAV_ERR_BUSY :
+		    c->number == 0 && (st.course_count >= NAV_COURSE_MAX || st.next_course == 0) ? NAV_ERR_COURSES_FULL : NAV_OK;
+	uint16_t number = 0;
+	if (e == NAV_OK) {
+		nv.course_req = *c;
+		if (nv.course_req.count > NAV_COURSE_POINTS)
+			nv.course_req.count = NAV_COURSE_POINTS;
+		if (c->number == 0) {
+			nv.course_req.number = st.next_course;
+			st.next_course = 0;	// until the poll has written it and counted again
+		}
+		number = nv.course_req.number;
+		nv.req_course = true;
+	} else {
+		set_error(e);
+	}
+	UNLOCK();
+	return number;
+}
+
+bool navigate_course_delete(uint16_t number)
+{
+	LOCK();
+	bool ok = st.ready && number != 0 && nv.req_course_delete == 0;
+	if (ok)
+		nv.req_course_delete = number;
+	else
+		set_error(st.ready ? NAV_ERR_BUSY : NAV_ERR_OFF);
+	UNLOCK();
+	return ok;
+}
+
+uint8_t navigate_route_each(bool (*fn)(int32_t lat, int32_t lon, int16_t alt, void *ctx), void *ctx)
+{
+	uint8_t n = 0;
+	for (uint8_t i = 0; i < NAV_COURSE_POINTS; i++) {
+		LOCK();
+		bool ok = nv.target.kind == NAV_TARGET_COURSE && i < route_n;
+		int32_t lat = route[i].lat, lon = route[i].lon;
+		int16_t alt = route[i].alt;
+		UNLOCK();
+		if (!ok)
+			break;
+		n++;
+		if (!fn(lat, lon, alt, ctx))
+			break;
+	}
+	return n;
+}
+
+void navigate_set_settings(const nav_settings_t *set)
+{
+	LOCK();
+	if (memcmp(&nv.set, set, sizeof nv.set) != 0) {
+		nv.set = *set;
+		nv.state_dirty = true;
+		nv.serial++;
+	}
+	UNLOCK();
 }
 
 void navigate_track_clear(void)
@@ -1036,7 +1910,7 @@ void navigate_set_log(bool on)
 void navigate_set_zoom(uint8_t zoom)
 {
 	LOCK();
-	if (zoom < NAV_ZOOM_COUNT && zoom != nv.zoom) {
+	if (zoom <= NAV_ZOOM_AUTO && zoom != nv.zoom) {
 		nv.zoom = zoom;
 		nv.state_dirty = true;
 		nv.serial++;
@@ -1059,6 +1933,9 @@ void navigate_view(nav_view_t *out)
 	out->points = st.points;
 	out->capacity = st.ready ? capacity() : 0;
 	out->zoom = nv.zoom;
+	out->set = nv.set;
+	out->course_count = st.course_count;
+	out->leg_serial = nv.leg_serial;
 	out->serial = nv.serial;
 	out->last_error = nv.last_error;
 	out->error_serial = nv.error_serial;
@@ -1090,17 +1967,21 @@ static void do_mark(void)
 	UNLOCK();
 }
 
+// A waypoint goes: out of every course first, so a cut in between leaves it in none rather than its number in a course
+// (where the next new waypoint, which gets the number, would take its place)
 static void do_delete(uint16_t number)
 {
 	find_t f;
-	uint8_t e = wpt_locate(number, &f) ? (wpt_kill(f.slot) ? NAV_OK : NAV_ERR_STORE) : NAV_ERR_NOT_FOUND;
+	uint8_t e = wpt_locate(number, &f) ? crs_drop_wpt(number) : NAV_ERR_NOT_FOUND;
+	if (e == NAV_OK && !wpt_kill(f.slot))
+		e = NAV_ERR_STORE;
 	LOCK();
 	if (e == NAV_OK) {
 		st.wpt_count--;
-		if (nv.target.kind == NAV_TARGET_WPT && nv.target.number == number) {
-			memset(&nv.target, 0, sizeof nv.target);
-			nv.state_dirty = true;
-		}
+		if (nv.target.kind == NAV_TARGET_WPT && nv.target.number == number)
+			target_clear();
+		if (nv.target.kind == NAV_TARGET_COURSE)
+			nv.route_rebuild = true;
 		nv.serial++;
 	} else {
 		set_error(e);
@@ -1127,6 +2008,47 @@ static void do_rename(uint16_t number, const char *name)
 			name_copy(nv.target.name, name);
 			nv.state_dirty = true;
 		}
+		if (nv.target.kind == NAV_TARGET_COURSE)
+			nv.route_rebuild = true;	// a waypoint of it: its new slot, maybe its name
+		nv.serial++;
+	} else {
+		set_error(e);
+	}
+	UNLOCK();
+}
+
+// The UI's course (nv.course_req, which it leaves alone while req_course is set) written: the new record first, then
+// the old one goes. A cut in between leaves both, never neither (a compaction keeps every used slot where it is)
+static void do_course_save(void)
+{
+	const nav_course_t *c = &nv.course_req;
+	uint32_t old;
+	bool had = crs_locate(c->number, &old);
+	uint8_t e = crs_store(c);
+	if (e == NAV_OK && had && !crs_kill(old))
+		e = NAV_ERR_STORE;
+	crs_counts();
+	LOCK();
+	nv.req_course = false;
+	if (e == NAV_OK) {
+		if (nv.target.kind == NAV_TARGET_COURSE && nv.target.number == c->number)
+			nv.route_rebuild = true;
+		nv.serial++;
+	} else {
+		set_error(e);
+	}
+	UNLOCK();
+}
+
+static void do_course_delete(uint16_t number)
+{
+	uint32_t slot;
+	uint8_t e = crs_locate(number, &slot) ? (crs_kill(slot) ? NAV_OK : NAV_ERR_STORE) : NAV_ERR_NOT_FOUND;
+	crs_counts();
+	LOCK();
+	if (e == NAV_OK) {
+		if (nv.target.kind == NAV_TARGET_COURSE && nv.target.number == number)
+			target_clear();
 		nv.serial++;
 	} else {
 		set_error(e);
@@ -1144,8 +2066,11 @@ void navigate_poll(uint32_t now_ms)
 	char name[NAV_NAME_LEN + 1];
 	memcpy(name, nv.rename, sizeof name);
 	bool clear = nv.req_clear, reset = nv.req_trip_reset;
-	nv.req_delete = nv.req_rename = 0;
-	nv.req_clear = nv.req_trip_reset = false;
+	bool course = nv.req_course, tracback = nv.req_tracback, rebuild = nv.route_rebuild;
+	uint16_t course_del = nv.req_course_delete, go_course = nv.req_goto_course;
+	bool go_reverse = nv.goto_reverse;
+	nv.req_delete = nv.req_rename = nv.req_course_delete = nv.req_goto_course = 0;
+	nv.req_clear = nv.req_trip_reset = nv.req_tracback = nv.route_rebuild = false;
 	UNLOCK();
 	if (mark)
 		do_mark();
@@ -1153,6 +2078,27 @@ void navigate_poll(uint32_t now_ms)
 		do_delete(del);
 	if (ren != 0)
 		do_rename(ren, name);
+	if (course)
+		do_course_save();
+	if (course_del != 0)
+		do_course_delete(course_del);
+	if (go_course != 0) {
+		LOCK();
+		target_clear();
+		UNLOCK();
+		course_start(go_course, go_reverse, false);
+	} else if (rebuild) {
+		LOCK();
+		bool on = nv.target.kind == NAV_TARGET_COURSE;
+		uint16_t number = nv.target.number;
+		bool reverse = nv.target.reverse;
+		UNLOCK();
+		if (on)
+			course_start(number, reverse, true);
+	}
+	if (tracback)
+		tracback_start();
+	tracback_measure();
 	if (clear) {
 		LOCK();
 		if (st.have_cur) {
