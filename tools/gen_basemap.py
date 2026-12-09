@@ -432,14 +432,21 @@ def add_gazetteer(m, paths, reg, dem, peaks_max):
 		elif t in ('town', 'city', 'village'):
 			towns[ascii_name(name)] = (lon, lat, name, t)
 	have = {p[5] for p in m.points}
+	# Natural Earth's peaks stand for the Gazetteer's summits within 1.5 km of them (Ruapehu's Tahurangi and the rest)
+	ne_peaks = [(p[2], p[3]) for p in m.points if p[0] == P_PEAK]
+	def near_ne(lon, lat):
+		la, lo = m.steps(lon, lat)
+		cos = math.cos(math.radians(lat))
+		return any(((a - la) * 22.24 * UNIT_E7 / 2000) ** 2 + ((b - lo) * 22.24 * cos * UNIT_E7 / 2000) ** 2 < 1500 ** 2
+			   for a, b in ne_peaks)
 	# peaks from 400 m by height (the 8 m DEM's, else this DEM's): class 1 from 1500 m, 2 from 900 m, else 3, and the
 	# spacing (generalize) moves the ones too near a higher peak to a closer zoom
 	for key, (lon, lat, name, t, h) in peaks.items():
 		if h is None and dem:
 			h = dem.at(lon, lat)
-		if h is None or h < 400 or key in have:
-			continue
 		name = name.replace('Mount ', '').replace('Mt ', '').replace('Maunga ', '')
+		if h is None or h < 400 or ascii_name(name) in have or near_ne(lon, lat):
+			continue
 		m.add_point(P_PEAK, 1 if h >= 1500 else 2 if h >= 900 else 3, lon, lat, name, h, prio=h)
 	# towns and cities from 5 km in, villages from 1 km; Natural Earth's first
 	for key, (lon, lat, name, t) in sorted(towns.items()):
