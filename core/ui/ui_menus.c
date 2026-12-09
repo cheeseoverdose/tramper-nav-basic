@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The list screens and the screen table (information-architecture.md 4, 6, 8): the Hub with its six destinations,
 // actions on a station, Contacts, Messages, Recent, Channels, Tools, Settings grouped by intent, the talk target
 // picker, information pages and the one confirmation (factory reset, P7).
@@ -61,6 +62,10 @@ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_
 extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
 #endif
 extern const ui_scr_def_t ui_gps_screen;	// ui_gps.c
+#if CONFIG_NAVIGATE
+extern const ui_scr_def_t ui_nav_screen, ui_nav_menu_screen, ui_nav_wpts_screen, ui_nav_wpt_screen,
+	ui_nav_confirm_screen;	// ui_navigate.c
+#endif
 #if CONFIG_SATELLITE_TLE
 extern const ui_scr_def_t ui_satellite_screen;	// ui_satellite.c
 extern const ui_scr_def_t ui_satellite_passes_screen;	// ui_satellite.c
@@ -2205,6 +2210,14 @@ void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void))
 #endif
 #if CONFIG_APRS_AFSK
 static void ui_text_open_to(char *target, uint8_t max) { text_open(target, max, SCR_APRS_TO); }
+#endif
+#if CONFIG_NAVIGATE && CONFIG_CHANNEL_EDIT
+// A waypoint's name (ui_navigate.c): the name editor, then done
+void ui_menus_name_text(char *target, uint8_t max, void (*done)(void))
+{
+	text_open(target, max, SCR_TEXT);
+	text_done = done;
+}
 #endif
 
 static void text_enter(void)
@@ -6408,7 +6421,9 @@ void ui_crash_tick(uint32_t now_ms)
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_COUNT };
+// Navigation comes after the zone offer's 0 and has no digit (it is also OK on Position, and a side key)
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_NAVIGATE,
+	T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -6417,7 +6432,8 @@ static bool tool_shown(uint16_t i)
 	if (i == T_ZONE_OFFER)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
-	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE);
+	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
+	       (i != T_NAVIGATE || CONFIG_NAVIGATE);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -6463,7 +6479,8 @@ static void tools_item(uint16_t row, ui_item_t *it)
 	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(TITLE_POSITION, "Position"), TRN(TITLE_HOTSPOT, "Hotspot"),
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
-					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
+					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
+					 TRN(NAV_TITLE_NAVIGATION, "Navigation") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
@@ -6484,6 +6501,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 			it->flags |= UI_ITEM_DIM;
 		break;
 	case T_POSITION:
+	case T_NAVIGATE:
 		if (!(feats() & UI_FEAT_GPS))
 			it->flags |= UI_ITEM_DIM;
 		break;
@@ -6554,6 +6572,9 @@ static void tools_select(uint16_t row, bool hold)
 	case T_APRS: ui_push(SCR_APRS, 0); break;
 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
+#if CONFIG_NAVIGATE
+	case T_NAVIGATE: ui_push(SCR_NAV, 0); break;
+#endif
 	default: break;
 	}
 }
@@ -6661,6 +6682,9 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_DUAL_WATCH
 					 KEYFN_AB, KEYFN_DUAL_WATCH,
 #endif
+#if CONFIG_NAVIGATE
+					 KEYFN_NAV_MARK, KEYFN_NAV_MAP,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
@@ -6684,6 +6708,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_DUAL_WATCH
 					     TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),
 #endif
+#if CONFIG_NAVIGATE
+					     TRN(KEYFN_VALUE_MARK_WAYPOINT, "Mark waypoint"), TRN(KEYFN_VALUE_NAV_MAP, "Map"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -6700,6 +6727,9 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #endif
 #if CONFIG_DUAL_WATCH
 					KEYFN_AB, KEYFN_DUAL_WATCH,
+#endif
+#if CONFIG_NAVIGATE
+					KEYFN_NAV_MARK, KEYFN_NAV_MAP,
 #endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -6722,6 +6752,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #endif
 #if CONFIG_DUAL_WATCH
 					    TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),
+#endif
+#if CONFIG_NAVIGATE
+					    TRN(KEYFN_VALUE_MARK_WAYPOINT, "Mark waypoint"), TRN(KEYFN_VALUE_NAV_MAP, "Map"),
 #endif
 };
 #endif
@@ -8301,6 +8334,10 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_GPS_SKY
 	[SCR_GPS] = &ui_gps_screen,
+#endif
+#if CONFIG_NAVIGATE
+	[SCR_NAV] = &ui_nav_screen, [SCR_NAV_MENU] = &ui_nav_menu_screen, [SCR_NAV_WPTS] = &ui_nav_wpts_screen,
+	[SCR_NAV_WPT] = &ui_nav_wpt_screen, [SCR_NAV_CONFIRM] = &ui_nav_confirm_screen,
 #endif
 #if CONFIG_SATELLITE_TLE
 	[SCR_SATELLITE_PASSES] = &ui_satellite_passes_screen,

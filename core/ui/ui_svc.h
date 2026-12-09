@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // What the UI needs from packages it doesn't own, as thin calls. ui_svc_stub.c defines every one weakly with a
 // harmless "not in this build" behavior, so the UI builds and runs alone; the owning package defines the real one
 // (a strong definition replaces the weak one at link time). docs/spec/ui.md lists who owns what.
@@ -17,6 +18,9 @@
 #include "codeplug/zone_edit.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
+#endif
+#if CONFIG_NAVIGATE
+#include "navigate/navigate.h"
 #endif
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
@@ -238,6 +242,26 @@ typedef struct {
 bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off)
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
+#endif
+#if CONFIG_NAVIGATE
+// Navigation (core/navigate, ui_svc_nav.c; docs/spec/navigate.md): the calls of navigate.h, for the screens. The
+// requests queue for the housekeeping task and never wait for the flash; the reads read it
+void ui_svc_nav_view(nav_view_t *out);
+uint16_t ui_svc_nav_mark(const char *name);
+bool ui_svc_nav_wpt_delete(uint16_t number);
+bool ui_svc_nav_wpt_rename(uint16_t number, const char *name);
+bool ui_svc_nav_goto_wpt(uint16_t number);
+void ui_svc_nav_goto_point(int32_t lat, int32_t lon, const char *name);
+void ui_svc_nav_stop(void);
+void ui_svc_nav_track_clear(void);
+void ui_svc_nav_trip_reset(void);
+void ui_svc_nav_set_log(bool on);
+void ui_svc_nav_set_zoom(uint8_t zoom);
+bool ui_svc_nav_wpt_find(uint16_t number, nav_wpt_t *out);
+bool ui_svc_nav_wpt_at(uint16_t slot, nav_wpt_t *out);
+uint16_t ui_svc_nav_wpt_each(bool (*fn)(const nav_wpt_t *w, void *ctx), void *ctx);
+uint32_t ui_svc_nav_track_each(uint32_t max, bool (*fn)(const nav_point_t *p, void *ctx), void *ctx);
+bool ui_svc_nav_track_oldest(nav_point_t *out);
 #endif
 #if CONFIG_SATELLITE_TLE
 uint8_t ui_svc_satellite_count(void);

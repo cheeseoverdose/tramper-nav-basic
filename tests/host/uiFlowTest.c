@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The automated UI checks of docs/ux/usability-tests.md 2, in the host simulator:
 // - press budgets: each task flow of docs/ux/task-flows.md as a script on the reference key maps, at most its budget
 //   (impossible on a key map that should have it = failure);
@@ -28,6 +29,13 @@
 #else
 #define ADV_BELOW_DIAG		""
 #define ADV_BELOW_DIAG_N	0
+#endif
+
+// Navigation's two side key functions (Mark waypoint, Map) are last in the lists: a wrap goes past them
+#if CONFIG_NAVIGATE
+#define NAV_KEYFNS	" ok ok"
+#else
+#define NAV_KEYFNS	""
 #endif
 
 static int fails, flows_run;
@@ -59,6 +67,47 @@ typedef struct {
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 static const flow_t flows[] = {
+#if CONFIG_NAVIGATE
+	// Navigation (ui_navigate.c, docs/spec/navigate.md). OK on Position puts the map in place of the GPS pages, so it
+	// is as deep as they are (P4)
+	{ "Nav OK on Position opens the map", "", "ok 6 2 ok", "screen=nav depth=3", 4, false },
+	{ "Nav OK marks a waypoint where the radio is", "ok 6 2 ok", "ok", "screen=nav navwpts=9 toast=Marked_009", 1,
+	  false },
+	{ "Nav no fix, no mark", "gps:search ok 6 2 ok", "ok", "screen=nav navwpts=8 toast=No_GPS_fix_yet", 1, false },
+	{ "Nav all waypoints used, no mark", "nav:full ok 6 2 ok", "ok", "screen=nav toast=Waypoints_full", 1, false },
+	{ "Nav without its storage, no mark", "nav:off ok 6 2 ok", "ok", "screen=nav navwpts=8 toast=No_navigation_storage",
+	  1, false },
+#if CONFIG_CHANNEL_EDIT
+	{ "Nav long OK names the waypoint, then marks it", "ok 6 2 ok", "long:ok 8 6 6 6 7 ok",
+	  "screen=nav navwpts=9 toast=Marked_TOP", 7, false },
+#endif
+	{ "Nav Up zooms in", "ok 6 2 ok", "up", "screen=nav navzoom=3", 1, false },
+	{ "Nav # opens its menu", "ok 6 2 ok", "ctx", "screen=nav-menu focus=Waypoints depth=4", 1, false },
+	{ "Nav Back from the waypoints: the map", "ok 6 2 ok ctx 1", "back", "screen=nav depth=3", 1, false },
+	{ "Nav the waypoints, nearest first", "ok 6 2 ok ctx", "1", "screen=nav-wpts focus=LOOKOUT", 1, false },
+	{ "Nav go to a waypoint: the pointer page", "ok 6 2 ok ctx 1", "down down ok",
+	  "screen=nav depth=3 navtarget=HUT toast=Going_to_HUT", 3, false },
+	{ "Nav a waypoint's page", "ok 6 2 ok ctx 1", "ctx", "screen=nav-wpt focus=Go_to", 1, false },
+#if CONFIG_CHANNEL_EDIT
+	{ "Nav rename a waypoint: back on the list", "ok 6 2 ok ctx 1 ctx", "2 back back back back 8 ok",
+	  "screen=nav-wpts toast=Renamed focus=LOOT", 7, false },
+#endif
+	{ "Nav delete asks first, No focused", "ok 6 2 ok ctx 1 ctx", "3", "screen=nav-confirm focus=No navwpts=8", 1,
+	  false },
+	{ "Nav delete: No keeps it", "ok 6 2 ok ctx 1 ctx 3", "ok", "screen=nav-wpts navwpts=8", 1, false },
+	{ "Nav delete a waypoint", "ok 6 2 ok ctx 1 ctx 3", "down ok", "screen=nav-wpts navwpts=7 toast=Waypoint_deleted",
+	  2, false },
+	{ "Nav back to the start", "ok 6 2 ok ctx", "3", "screen=nav depth=3 navtarget=Start toast=Going_back", 1, false },
+	{ "Nav stop navigation", "nav:target ok 6 2 ok ctx", "4", "screen=nav-menu navtarget=none toast=Navigation_stopped",
+	  1, false },
+	{ "Nav the track log off", "ok 6 2 ok ctx", "5", "screen=nav-menu navlog=0 toast=Track_log_off", 1, false },
+	{ "Nav clear the track asks first", "ok 6 2 ok ctx", "6", "screen=nav-confirm focus=No navpoints=320", 1, false },
+	{ "Nav clear the track: back on the map", "ok 6 2 ok ctx 6", "down ok",
+	  "screen=nav depth=3 navpoints=0 toast=Track_cleared", 2, false },
+	{ "Nav reset the trip", "ok 6 2 ok ctx 7", "down ok", "screen=nav navodo=0 toast=Trip_reset", 2, false },
+	{ "Nav Satellites: the GPS pages in place of the map", "ok 6 2 ok ctx", "8", "screen=gps depth=3", 1, false },
+	{ "Nav and OK there back to the map", "ok 6 2 ok ctx 8", "ok", "screen=nav depth=3", 1, false },
+#endif
 #if CONFIG_SATELLITE_TLE
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },
@@ -1412,8 +1461,8 @@ static const flow_t flows_k[] = {
 	  "set47=17 shows=VFO/Channel", 1, false },
 	{ "K top key hold: call back last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=12 shows=Call_back",
 	  1, false },
-	{ "K top key hold wraps to default", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=0", 1,
-	  false },
+	{ "K top key hold wraps to default", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" NAV_KEYFNS, "ok",
+	  "set47=0", 1, false },
 	{ "K top key hold: TG name / number after call back", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=19 shows=TG_name", 1, false },
 	{ "K a key set to power", "", "powerkey", "power=5", 1, false },

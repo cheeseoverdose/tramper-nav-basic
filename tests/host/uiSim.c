@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The UI host simulator's command line (docs/spec/ui.md 7):
 //
 //   uiSim [--geom 160x120i5|160x128|128x64|240x320|WxH[iN|m]] [--map K|M|V|F|P] [--scale N] [--out FILE.png]
@@ -157,6 +158,23 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "gps_sky", "ok 6 2 2" },
 	{ "gps_signal", "ok 6 2 3" },
 	{ "gps_grid", "ok 6 2 4" },
+#if CONFIG_NAVIGATE
+	{ "nav_map", "ok 6 2 ok" },
+	{ "nav_map_target", "nav:target ok 6 2 ok" },
+	{ "nav_map_no_fix", "gps:search ok 6 2 ok" },
+	{ "nav_map_empty", "nav:empty ok 6 2 ok" },
+	{ "nav_pointer", "nav:target ok 6 2 ok 2" },
+	{ "nav_pointer_still", "nav:target nav:still ok 6 2 ok 2" },
+	{ "nav_pointer_no_target", "ok 6 2 ok 2" },
+	{ "nav_trip", "ok 6 2 ok 3" },
+	{ "nav_menu", "ok 6 2 ok ctx" },
+	{ "nav_waypoints", "ok 6 2 ok ctx 1" },
+	{ "nav_waypoints_empty", "nav:empty ok 6 2 ok ctx 1" },
+	{ "nav_waypoint", "ok 6 2 ok ctx 1 ctx" },
+	{ "nav_clear_track", "ok 6 2 ok ctx 6" },
+	{ "nav_delete_waypoint", "ok 6 2 ok ctx 1 ctx 3" },
+	{ "nav_off", "nav:off ok 6 2 ok" },
+#endif
 	{ "hotspot_info", "ok 6 3" },
 	{ "diagnostics", "ok 6 7" },
 	{ "roaming", "ok 6 6 1 wait:4000" },

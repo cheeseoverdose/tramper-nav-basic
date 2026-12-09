@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // Inside the UI: the navigation stack, the screen table and the helpers the screens share (ui_app.c, ui_menus.c,
 // ui_find.c). Not for other packages.
 #ifndef UI_NAV_H
@@ -49,6 +50,11 @@ typedef enum {
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
+#if CONFIG_NAVIGATE
+	// Navigation (ui_navigate.c, docs/spec/navigate.md 6): the map, pointer and trip pages; their menu; the
+	// waypoints nearest first; one waypoint's actions (arg = its number); a yes / no for what can't be undone (arg)
+	SCR_NAV, SCR_NAV_MENU, SCR_NAV_WPTS, SCR_NAV_WPT, SCR_NAV_CONFIRM,
+#endif
 	SCR_COUNT
 } ui_scr_t;
 
@@ -79,6 +85,16 @@ typedef struct {
 #if CONFIG_SATELLITE_TLE
 void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void));
 void ui_satellite_passes_tick(void);
+#endif
+#if CONFIG_NAVIGATE
+// Navigation (ui_navigate.c): a side key's Mark and Map, and once a pass for its toasts (a Mark written, a failure)
+void ui_navigate_mark_key(void);
+void ui_navigate_map_key(void);
+bool ui_navigate_tick(void);
+#if CONFIG_CHANNEL_EDIT
+// The name editor (SCR_TEXT, ui_menus.c) on target (max characters); done runs once the text is kept
+void ui_menus_name_text(char *target, uint8_t max, void (*done)(void));
+#endif
 #endif
 
 // A filtered list's raw row and its label (NULL: empty); false stops the pass

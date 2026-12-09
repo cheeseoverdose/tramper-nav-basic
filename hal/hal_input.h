@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // Input: the board reports which physical keys are down and how far the encoder moved; core/input turns that
 // into logical actions with gestures through the board's key map (docs/ux/information-architecture.md section 2)
 #ifndef HAL_INPUT_H
@@ -29,6 +30,8 @@ typedef enum {
 	ACT_SCAN_SKIP,		// skip the channel that stopped the scan, until the scan stops (a side key function)
 	ACT_MONITOR_TOGGLE,	// latch the monitor on / off, as quick tile 5 does (a side key function)
 	ACT_SPLIT,		// repeat, talkaround, reverse in turn on a duplex channel (a side key function)
+	ACT_NAV_MARK,		// mark the position as a waypoint (a side key function, CONFIG_NAVIGATE)
+	ACT_NAV_MAP,		// the navigation pages: open them, or the next page there (a side key function)
 	// A home key with a function set (board.home_keys, keyassign.h): the UI turns it into that function on Home and
 	// back into the key's own action elsewhere. The gesture says press or long press
 	ACT_HOME_KEY_1, ACT_HOME_KEY_2, ACT_HOME_KEY_3, ACT_HOME_KEY_4,

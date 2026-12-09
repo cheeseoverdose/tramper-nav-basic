@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // Tools > Position with CONFIG_GPS_SKY (docs/spec/ui.md 2.3): the board GPS on four pages, Up / Down (the knob, the
 // digits 1-4) to turn them. Status: the fix, satellites, position, altitude, speed, dilution, time. Sky: where each
 // satellite is (a polar plot, north up), filled when the fix uses it. Signal: each satellite with a signal as a bar. Grid:
@@ -483,13 +484,25 @@ static void gps_draw(void)
 		default: draw_status(&p, y); break;
 		}
 	}
+#if CONFIG_NAVIGATE
+	ui_draw_bottom(&ui_st, TR(GPS_HINT_MAP, "Up Down page  OK map"));
+#else
 	ui_draw_bottom(&ui_st, TR(GPS_HINT, "Up Down page  Back"));
+#endif
 	ui_draw_banner(&ui_st);
 }
 
 static bool gps_key(const input_event_t *ev)
 {
 	int dir = 0;
+#if CONFIG_NAVIGATE
+	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
+		// The navigation pages (ui_navigate.c) in place of these, at the same level (P4); their menu comes back
+		ui_pop();
+		ui_push(SCR_NAV, 0);
+		return true;
+	}
+#endif
 	if (ev->action == ACT_ENC_STEP) {
 		dir = ev->value > 0 ? 1 : ev->value < 0 ? -1 : 0;
 	} else if (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT) {

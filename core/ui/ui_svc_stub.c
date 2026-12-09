@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // Weak stand-ins for everything in ui_svc.h that another package owns. Each reports "not available", except the
 // settings store, which keeps values in RAM so the Settings screens work before storage-cps lands. A package that
 // owns one of these defines it without the weak attribute and the linker takes that one.
@@ -106,6 +107,35 @@ WEAK uint8_t ui_svc_ars_state(void) { return UI_ARS_OFF; }
 WEAK bool ui_svc_position(ui_position_t *out) { (void)out; return false; }
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 WEAK bool ui_svc_position_save_gps(void) { return false; }
+#endif
+#if CONFIG_NAVIGATE
+// Navigation without its package: no area, nothing marked, nothing logged
+WEAK void ui_svc_nav_view(nav_view_t *out)
+{
+	memset(out, 0, sizeof *out);
+	out->zoom = NAV_ZOOM_DEFAULT;
+}
+WEAK uint16_t ui_svc_nav_mark(const char *name) { (void)name; return 0; }
+WEAK bool ui_svc_nav_wpt_delete(uint16_t number) { (void)number; return false; }
+WEAK bool ui_svc_nav_wpt_rename(uint16_t number, const char *name) { (void)number; (void)name; return false; }
+WEAK bool ui_svc_nav_goto_wpt(uint16_t number) { (void)number; return false; }
+WEAK void ui_svc_nav_goto_point(int32_t lat, int32_t lon, const char *name) { (void)lat; (void)lon; (void)name; }
+WEAK void ui_svc_nav_stop(void) { }
+WEAK void ui_svc_nav_track_clear(void) { }
+WEAK void ui_svc_nav_trip_reset(void) { }
+WEAK void ui_svc_nav_set_log(bool on) { (void)on; }
+WEAK void ui_svc_nav_set_zoom(uint8_t zoom) { (void)zoom; }
+WEAK bool ui_svc_nav_wpt_find(uint16_t number, nav_wpt_t *out) { (void)number; (void)out; return false; }
+WEAK bool ui_svc_nav_wpt_at(uint16_t slot, nav_wpt_t *out) { (void)slot; (void)out; return false; }
+WEAK uint16_t ui_svc_nav_wpt_each(bool (*fn)(const nav_wpt_t *w, void *ctx), void *ctx) { (void)fn; (void)ctx; return 0; }
+WEAK uint32_t ui_svc_nav_track_each(uint32_t max, bool (*fn)(const nav_point_t *p, void *ctx), void *ctx)
+{
+	(void)max;
+	(void)fn;
+	(void)ctx;
+	return 0;
+}
+WEAK bool ui_svc_nav_track_oldest(nav_point_t *out) { (void)out; return false; }
 #endif
 #if CONFIG_SATELLITE_TLE
 WEAK uint8_t ui_svc_satellite_count(void) { return 0; }

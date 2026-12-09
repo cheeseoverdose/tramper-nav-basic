@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The UI's behavior (docs/ux/information-architecture.md, docs/spec/ui.md): the navigation stack, the keys with
 // one meaning everywhere (P3), Home, quick settings, banners and interruptions, key lock, Recent. No RTOS: ui.c
 // runs it in the UI task and the host simulator runs it on a PC.
@@ -2303,6 +2304,14 @@ void ui_app_key(const input_event_t *ev)
 		case ACT_SPLIT:
 			ui_split_key();
 			return;
+#if CONFIG_NAVIGATE
+		case ACT_NAV_MARK:
+			ui_navigate_mark_key();
+			return;
+		case ACT_NAV_MAP:
+			ui_navigate_map_key();
+			return;
+#endif
 #if CONFIG_DUAL_WATCH
 		case ACT_DUAL_WATCH:
 			ui_dual_key();
@@ -2554,6 +2563,10 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 #endif
 #if CONFIG_CRASH_SCREEN
 	ui_crash_tick(now_ms);
+#endif
+#if CONFIG_NAVIGATE
+	if (ui_navigate_tick())
+		dirty = true;
 #endif
 #if CONFIG_DMR_TRUNK
 	if (stack[sp].scr == SCR_INCOMING_CALL) {

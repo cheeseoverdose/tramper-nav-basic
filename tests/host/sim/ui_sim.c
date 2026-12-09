@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The UI host simulator (ui_sim.h). Everything core/ui needs from the firmware is simulated here: the board
 // descriptor, hal_millis, the radio core (radio_get_view / radio_req_*), the codeplug, the host link and the
 // services other packages own (ui_svc.h; the settings store is the weak one from ui_svc_stub.c).
 //
 // Script tokens (separated by spaces):
 //   up down left right ok back quick ctx 0..9 tt mon user1..user4 emerg enc+ enc-   a short press (counted);
-//   powerkey zone+ zone- scankey skipkey monkey splitkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
+//   powerkey zone+ zone- scankey skipkey monkey splitkey lockkey cbkey homekey dualkey abkey markkey mapkey: what a
+//                       reassigned side key sends
 //   long:<key>          a long press (counted)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
@@ -2309,6 +2311,247 @@ bool ui_svc_position(ui_position_t *out)
 	return true;
 }
 
+#if CONFIG_NAVIGATE
+// Navigation (ui_navigate.c): a morning's walk from the south-west to where ui_svc_position puts the radio, walking
+// north-east at 4 km/h, with a break in the track (no fix for a while), and eight waypoints along and off it. The
+// tokens: nav:empty nothing yet, nav:target going to the hut, nav:still standing, nav:off no storage, nav:full every
+// waypoint used
+#include "navigate/nav_geo.h"
+#define SIM_NAV_POINTS	320u
+#define SIM_NAV_WPTS	NAV_WPT_MAX
+static struct {
+	bool ready, log_on, still;
+	uint8_t zoom, last_error;
+	uint32_t serial, error_serial, marked_serial, points;
+	uint16_t marked, next_number, n;
+	nav_target_t target;
+	nav_trip_t trip;
+	nav_point_t trk[SIM_NAV_POINTS];	// newest first
+	nav_wpt_t w[SIM_NAV_WPTS];
+} sim_nav;
+
+static void sim_nav_wpt(const char *name, int32_t east_m, int32_t north_m, int16_t alt)
+{
+	nav_wpt_t *w = &sim_nav.w[sim_nav.n];
+	memset(w, 0, sizeof *w);
+	w->number = sim_nav.next_number++;
+	snprintf(w->name, sizeof w->name, "%s", name != NULL ? name : "");
+	if (name == NULL)
+		snprintf(w->name, sizeof w->name, "%03u", w->number);
+	nav_move(423601000, -710589000, east_m * 10, north_m * 10, &w->lat, &w->lon);
+	w->alt_m = alt;
+	w->time = 850000000u + sim_nav.n * 600u;
+	w->slot = sim_nav.n++;
+}
+
+static void sim_nav_reset(void)
+{
+	memset(&sim_nav, 0, sizeof sim_nav);
+	sim_nav.ready = sim_nav.log_on = true;
+	sim_nav.zoom = NAV_ZOOM_DEFAULT;
+	sim_nav.next_number = 1;
+	sim_nav.trip = (nav_trip_t){ 5230u, 4520u, 1260u, 7u, 61, 12 };
+	// Back from the radio, a point every 15 m, the way bending to and fro; no fix for a while 120 points back
+	int32_t e = 0, n = 0;
+	for (uint32_t k = 0; k < SIM_NAV_POINTS; k++) {
+		nav_point_t *p = &sim_nav.trk[k];
+		nav_move(423601000, -710589000, e * 10, n * 10, &p->lat, &p->lon);
+		p->alt_m = (int16_t)(43 - (int32_t)k / 10);
+		p->time = 850000000u - k * 12u;
+		p->seg_start = k == 119u || k == SIM_NAV_POINTS - 1u;
+		int deg = 45 + nav_sin_q14((int)(k * 7u)) * 50 / 16384;
+		e -= 15 * nav_sin_q14(deg) / 16384;
+		n -= 15 * nav_cos_q14(deg) / 16384;
+		if (k == 119u)
+			e -= 120;	// the gap
+	}
+	sim_nav.points = SIM_NAV_POINTS;
+	sim_nav_wpt("CAR", -1350, -2050, 12);
+	sim_nav_wpt("BRIDGE", -900, -1500, 18);
+	sim_nav_wpt("HUT", 420, 610, 52);
+	sim_nav_wpt("LOOKOUT", 260, -160, 61);
+	sim_nav_wpt("SPRING", -400, -700, 30);
+	sim_nav_wpt(NULL, -150, -420, 37);
+	sim_nav_wpt("CAMP", 1900, 2400, 75);
+	sim_nav_wpt("TRIG", -3200, 5200, 140);
+}
+
+static void sim_nav_fail(uint8_t e)
+{
+	sim_nav.last_error = e;
+	sim_nav.error_serial++;
+}
+
+void ui_svc_nav_view(nav_view_t *out)
+{
+	ui_position_t p;
+	memset(out, 0, sizeof *out);
+	(void)ui_svc_position(&p);
+	out->ready = sim_nav.ready;
+	out->log_on = sim_nav.log_on;
+	out->fix = p.fix && sim_nav.ready;
+	out->pos.lat = p.lat_e7;
+	out->pos.lon = p.lon_e7;
+	out->pos.alt_m = (int16_t)p.alt_m;
+	out->pos.speed_kmh = sim_nav.still ? 0u : p.speed_kmh;
+	out->pos.course = sim_nav.still ? NAV_COURSE_NONE : p.course;
+	out->pos.time = 850000000u;
+	out->moving = out->fix && !sim_nav.still;
+	out->target = sim_nav.target;
+	out->trip = sim_nav.trip;
+	out->wpt_count = sim_nav.n;
+	out->points = sim_nav.points;
+	out->capacity = 7u * 255u * 32u;
+	out->zoom = sim_nav.zoom;
+	out->serial = sim_nav.serial;
+	out->last_error = sim_nav.last_error;
+	out->error_serial = sim_nav.error_serial;
+	out->marked = sim_nav.marked;
+	out->marked_serial = sim_nav.marked_serial;
+}
+
+uint16_t ui_svc_nav_mark(const char *name)
+{
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	if (!v.ready) {
+		sim_nav_fail(NAV_ERR_OFF);
+		return 0;
+	}
+	if (!v.fix) {
+		sim_nav_fail(NAV_ERR_NO_FIX);
+		return 0;
+	}
+	if (sim_nav.n >= SIM_NAV_WPTS) {
+		sim_nav_fail(NAV_ERR_FULL);
+		return 0;
+	}
+	sim_nav_wpt(name != NULL && name[0] != '\0' ? name : NULL, 0, 0, 43);
+	sim_nav.marked = sim_nav.w[sim_nav.n - 1u].number;
+	sim_nav.marked_serial++;
+	sim_nav.serial++;
+	return sim_nav.marked;
+}
+
+static int sim_nav_index(uint16_t number)
+{
+	for (uint16_t i = 0; i < sim_nav.n; i++)
+		if (sim_nav.w[i].number == number)
+			return i;
+	return -1;
+}
+
+bool ui_svc_nav_wpt_delete(uint16_t number)
+{
+	int i = sim_nav_index(number);
+	if (i < 0) {
+		sim_nav_fail(NAV_ERR_NOT_FOUND);
+		return false;
+	}
+	memmove(&sim_nav.w[i], &sim_nav.w[i + 1], (size_t)(sim_nav.n - i - 1) * sizeof sim_nav.w[0]);
+	sim_nav.n--;
+	for (uint16_t k = 0; k < sim_nav.n; k++)
+		sim_nav.w[k].slot = k;
+	if (sim_nav.target.kind == NAV_TARGET_WPT && sim_nav.target.number == number)
+		sim_nav.target.kind = NAV_TARGET_NONE;
+	sim_nav.serial++;
+	return true;
+}
+
+bool ui_svc_nav_wpt_rename(uint16_t number, const char *name)
+{
+	int i = sim_nav_index(number);
+	if (i < 0) {
+		sim_nav_fail(NAV_ERR_NOT_FOUND);
+		return false;
+	}
+	snprintf(sim_nav.w[i].name, sizeof sim_nav.w[i].name, "%s", name);
+	if (sim_nav.target.kind == NAV_TARGET_WPT && sim_nav.target.number == number)
+		snprintf(sim_nav.target.name, sizeof sim_nav.target.name, "%s", name);
+	sim_nav.serial++;
+	return true;
+}
+
+bool ui_svc_nav_goto_wpt(uint16_t number)
+{
+	int i = sim_nav_index(number);
+	if (i < 0) {
+		sim_nav_fail(NAV_ERR_NOT_FOUND);
+		return false;
+	}
+	sim_nav.target.kind = NAV_TARGET_WPT;
+	sim_nav.target.number = number;
+	snprintf(sim_nav.target.name, sizeof sim_nav.target.name, "%s", sim_nav.w[i].name);
+	sim_nav.target.lat = sim_nav.w[i].lat;
+	sim_nav.target.lon = sim_nav.w[i].lon;
+	sim_nav.serial++;
+	return true;
+}
+
+void ui_svc_nav_goto_point(int32_t lat, int32_t lon, const char *name)
+{
+	sim_nav.target.kind = NAV_TARGET_POINT;
+	sim_nav.target.number = 0;
+	snprintf(sim_nav.target.name, sizeof sim_nav.target.name, "%s", name);
+	sim_nav.target.lat = lat;
+	sim_nav.target.lon = lon;
+	sim_nav.serial++;
+}
+
+void ui_svc_nav_stop(void) { sim_nav.target.kind = NAV_TARGET_NONE; sim_nav.serial++; }
+void ui_svc_nav_track_clear(void) { sim_nav.points = 0; sim_nav.serial++; }
+void ui_svc_nav_trip_reset(void) { memset(&sim_nav.trip, 0, sizeof sim_nav.trip); sim_nav.trip.alt_max = sim_nav.trip.alt_min = NAV_ALT_NONE; sim_nav.serial++; }
+void ui_svc_nav_set_log(bool on) { sim_nav.log_on = on; sim_nav.serial++; }
+void ui_svc_nav_set_zoom(uint8_t zoom) { if (zoom < NAV_ZOOM_COUNT) sim_nav.zoom = zoom; sim_nav.serial++; }
+
+bool ui_svc_nav_wpt_find(uint16_t number, nav_wpt_t *out)
+{
+	int i = sim_nav_index(number);
+	if (i < 0)
+		return false;
+	*out = sim_nav.w[i];
+	return true;
+}
+
+bool ui_svc_nav_wpt_at(uint16_t slot, nav_wpt_t *out)
+{
+	if (slot >= sim_nav.n)
+		return false;
+	*out = sim_nav.w[slot];
+	return true;
+}
+
+uint16_t ui_svc_nav_wpt_each(bool (*fn)(const nav_wpt_t *w, void *ctx), void *ctx)
+{
+	uint16_t k = 0;
+	while (k < sim_nav.n) {
+		nav_wpt_t w = sim_nav.w[k++];
+		if (!fn(&w, ctx))
+			break;
+	}
+	return k;
+}
+
+uint32_t ui_svc_nav_track_each(uint32_t max, bool (*fn)(const nav_point_t *p, void *ctx), void *ctx)
+{
+	uint32_t k = 0, n = sim_nav.points < max ? sim_nav.points : max;
+	while (k < n) {
+		nav_point_t p = sim_nav.trk[k++];
+		if (!fn(&p, ctx))
+			break;
+	}
+	return k;
+}
+
+bool ui_svc_nav_track_oldest(nav_point_t *out)
+{
+	if (sim_nav.points == 0)
+		return false;
+	*out = sim_nav.trk[sim_nav.points - 1u];
+	return true;
+}
+#endif
+
 #if CONFIG_SATELLITE_TLE
 static uint8_t sim_satellite_selected;
 static bool sim_satellite_predicting;
@@ -2701,6 +2944,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_DMR_AES
 	sim_aes_keys = false;
 #endif
+#if CONFIG_NAVIGATE
+	sim_nav_reset();
+#endif
 #if CONFIG_SATELLITE_TLE
 	sim_satellite_predicting = false;
 	sim_satellite_no_passes = false;
@@ -2857,6 +3103,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "skipkey", ACT_SCAN_SKIP },
 	{ "monkey", ACT_MONITOR_TOGGLE },
 	{ "splitkey", ACT_SPLIT },
+	{ "markkey", ACT_NAV_MARK }, { "mapkey", ACT_NAV_MAP },	// navigation's side key functions
 	{ "volkey", ACT_VOLUME },
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
@@ -2866,7 +3113,8 @@ static bool on_map(uint8_t action, bool lng)
 {
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
-	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_SPLIT)
+	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_SPLIT || action == ACT_NAV_MARK ||
+	    action == ACT_NAV_MAP)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -2975,6 +3223,15 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "vfo") == 0) snprintf(got, sizeof got, "%u", view.vfo);
 	else if (strcmp(key, "freq") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.rx_hz);
 	else if (strcmp(key, "txfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.tx_hz);
+#if CONFIG_NAVIGATE
+	else if (strcmp(key, "navwpts") == 0) snprintf(got, sizeof got, "%u", sim_nav.n);
+	else if (strcmp(key, "navpoints") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_nav.points);
+	else if (strcmp(key, "navlog") == 0) snprintf(got, sizeof got, "%u", sim_nav.log_on);
+	else if (strcmp(key, "navzoom") == 0) snprintf(got, sizeof got, "%u", sim_nav.zoom);
+	else if (strcmp(key, "navtarget") == 0) snprintf(got, sizeof got, "%s",
+		sim_nav.target.kind == NAV_TARGET_NONE ? "none" : sim_nav.target.name);
+	else if (strcmp(key, "navodo") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_nav.trip.odo_m);
+#endif
 #if CONFIG_SATELLITE_TLE
 	else if (strcmp(key, "sattracking") == 0) snprintf(got, sizeof got, "%u", satellite_view.tracking.tracking);
 #endif
@@ -3932,6 +4189,31 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+#if CONFIG_NAVIGATE
+	if (strcmp(t, "nav") == 0 && arg != NULL) {	// nav:empty|target|still|off|full (above sim_nav_reset)
+		if (strcmp(arg, "empty") == 0) {
+			sim_nav.points = 0;
+			sim_nav.n = 0;
+			memset(&sim_nav.trip, 0, sizeof sim_nav.trip);
+			sim_nav.trip.alt_max = sim_nav.trip.alt_min = NAV_ALT_NONE;
+		} else if (strcmp(arg, "target") == 0) {
+			(void)ui_svc_nav_goto_wpt(3);	// HUT
+		} else if (strcmp(arg, "still") == 0) {
+			sim_nav.still = true;
+		} else if (strcmp(arg, "off") == 0) {
+			sim_nav.ready = false;
+		} else if (strcmp(arg, "full") == 0) {
+			while (sim_nav.n < SIM_NAV_WPTS)
+				sim_nav_wpt(NULL, -(int32_t)sim_nav.n * 7, (int32_t)sim_nav.n * 3, 40);
+		} else {
+			snprintf(err, len, "bad nav:%s", arg);
+			return false;
+		}
+		sim_nav.serial++;
+		advance(200);
+		return true;
+	}
+#endif
 #if CONFIG_SATELLITE_TLE
 	if (strcmp(t, "satempty") == 0) {
 		sim_satellite_empty = true;

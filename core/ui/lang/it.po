@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "non impostato"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "No"
@@ -977,7 +977,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA su USB"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_screens.c
 msgctxt "VALUE_ON"
 msgid "On"
 msgstr "Sì"
@@ -1541,6 +1541,11 @@ msgstr "Niente GPS, o spento"
 msgctxt "GPS_FIX_SETTINGS_LOCATION"
 msgid "Settings > Location"
 msgstr "Impostazioni > Posizione"
+
+#: core/ui/ui_gps.c
+msgctxt "GPS_HINT_MAP"
+msgid "Up Down page  OK map"
+msgstr "Su Giù pagina  OK mappa"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_HINT"
@@ -2767,7 +2772,7 @@ msgctxt "ZONE_TITLE_DELETE"
 msgid "Delete Zone"
 msgstr "Elimina zona"
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_navigate.c
 msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
 msgid "OK choose  Back cancel"
 msgstr "OK scegli  Indietro annulla"
@@ -3582,6 +3587,11 @@ msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "Doppio ascolto"
 
+#: core/ui/ui_menus.c core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_NAVIGATION"
+msgid "Navigation"
+msgstr "Navigazione"
+
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_VALUE_USB_NETWORK"
 msgid "Network"
@@ -3771,6 +3781,16 @@ msgstr "Richiama"
 msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
 msgstr "Nome / numero TG"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MARK_WAYPOINT"
+msgid "Mark waypoint"
+msgstr "Segna punto"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_NAV_MAP"
+msgid "Map"
+msgstr "Mappa"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
@@ -4611,6 +4631,346 @@ msgstr "Codeplug precedente"
 msgctxt "POS_LABEL_LATITUDE"
 msgid "Latitude"
 msgstr "Latitudine"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_MAP"
+msgid "Map"
+msgstr "Mappa"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_POINTER"
+msgid "Pointer"
+msgstr "Freccia"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_TRIP"
+msgid "Trip"
+msgstr "Viaggio"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NO_FIX"
+msgid "No GPS fix yet"
+msgstr "Ancora nessuna posizione GPS"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_FULL"
+msgid "Waypoints full"
+msgstr "Memoria punti piena"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_BUSY"
+msgid "Busy, try again"
+msgstr "Occupato, riprova"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NOT_FOUND"
+msgid "Waypoint not found"
+msgstr "Punto non trovato"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NO_STORAGE"
+msgid "No navigation storage"
+msgstr "Nessuna memoria di navigazione"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_STORAGE_FAILED"
+msgid "Navigation storage failed"
+msgstr "Errore memoria di navigazione"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_MARKED"
+msgid "Marked "
+msgstr "Segnato "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_TRACK"
+msgid "Track "
+msgstr "Traccia "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_TRACK_OFF"
+msgid "Track off "
+msgstr "Traccia ferma "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_POINTS"
+msgid " points"
+msgstr " punti"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_EMPTY_MAP"
+msgid "Nothing to show yet"
+msgstr "Ancora niente da mostrare"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_TIME_TO_GO"
+msgid "Time to go"
+msgstr "Tempo residuo"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_HEADING"
+msgid "Heading"
+msgstr "Rotta"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_DISTANCE"
+msgid "Distance"
+msgstr "Distanza"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_BEARING"
+msgid "Bearing"
+msgstr "Rilevamento"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_SPEED"
+msgid "Speed"
+msgstr "Velocità"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NO_FIX_SHORT"
+msgid "No fix"
+msgstr "Senza fix"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_STATE_ARRIVED"
+msgid "Arrived"
+msgstr "Arrivato"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_MOVE_FOR_ARROW"
+msgid "Walk for the arrow"
+msgstr "Cammina per la freccia"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_NO_TARGET"
+msgid "No target"
+msgstr "Nessuna meta"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_TRIP_ODO"
+msgid "Trip odometer"
+msgstr "Odometro"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_MAX_SPEED"
+msgid "Max speed"
+msgstr "Velocità max"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_MOVING_TIME"
+msgid "Moving time"
+msgstr "Tempo in moto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_STOPPED"
+msgid "Stopped"
+msgstr "Fermo"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_MOVING_AVG"
+msgid "Moving avg"
+msgstr "Media in moto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_OVERALL_AVG"
+msgid "Overall avg"
+msgstr "Media totale"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_ELEVATION"
+msgid "Elevation"
+msgstr "Quota"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_MAX_ELEVATION"
+msgid "Max elevation"
+msgstr "Quota max"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_PREFIX"
+msgid "Nav"
+msgstr "Nav"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_MAP"
+msgid "Up Dn zoom  OK mark  # menu"
+msgstr "Su Giù zoom  OK segna  # menu"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_PAGE"
+msgid "< > page  OK mark  # menu"
+msgstr "< > pagina  OK segna  # menu"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_WAYPOINTS"
+msgid "Waypoints"
+msgstr "Punti"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_MARK"
+msgid "Mark waypoint"
+msgstr "Segna punto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_BACK_TO_START"
+msgid "Back to start"
+msgstr "Torna alla partenza"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_STOP"
+msgid "Stop navigation"
+msgstr "Ferma navigazione"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_TRACK_LOG"
+msgid "Track log"
+msgstr "Registra traccia"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_CLEAR_TRACK"
+msgid "Clear track"
+msgstr "Cancella traccia"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_RESET_TRIP"
+msgid "Reset trip"
+msgstr "Azzera viaggio"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_SATELLITES"
+msgid "Satellites"
+msgstr "Satelliti"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_NO_TRACK"
+msgid "No track yet"
+msgstr "Ancora nessuna traccia"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_NAME_START"
+msgid "Start"
+msgstr "Partenza"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_GOING_START"
+msgid "Going back to the start"
+msgstr "Ritorno alla partenza"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_STOPPED"
+msgid "Navigation stopped"
+msgstr "Navigazione fermata"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_LOG_ON"
+msgid "Track log on"
+msgstr "Registrazione attiva"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_LOG_OFF"
+msgid "Track log off"
+msgstr "Registrazione spenta"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_GOING_TO"
+msgid "Going to "
+msgstr "Verso "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_WAYPOINTS"
+msgid "OK go to  # more  Back"
+msgstr "OK vai  # altro  Indietro"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_EMPTY_WAYPOINTS"
+msgid "No waypoints yet. OK on the map marks one."
+msgstr "Ancora nessun punto. OK sulla mappa ne segna uno."
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_GO_TO"
+msgid "Go to"
+msgstr "Vai a"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_RENAME"
+msgid "Rename"
+msgstr "Rinomina"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE"
+msgid "Delete"
+msgstr "Elimina"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_LATITUDE"
+msgid "Latitude"
+msgstr "Latitudine"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_LONGITUDE"
+msgid "Longitude"
+msgstr "Longitudine"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_RENAMED"
+msgid "Renamed"
+msgstr "Rinominato"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_WAYPOINT"
+msgid "Waypoint"
+msgstr "Punto"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_YES_CLEAR"
+msgid "Yes, clear"
+msgstr "Sì, cancella"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_YES_RESET"
+msgid "Yes, reset"
+msgstr "Sì, azzera"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_YES_DELETE"
+msgid "Yes, delete"
+msgstr "Sì, elimina"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_NO_KEEP"
+msgid "No, keep it"
+msgstr "No, tienilo"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_TRACK_CLEARED"
+msgid "Track cleared"
+msgstr "Traccia cancellata"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_TRIP_RESET"
+msgid "Trip reset"
+msgstr "Viaggio azzerato"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_DELETED"
+msgid "Waypoint deleted"
+msgstr "Punto eliminato"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_CLEAR_TRACK"
+msgid "Clear the track log? The waypoints stay."
+msgstr "Cancellare la traccia? I punti restano."
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_RESET_TRIP"
+msgid "Reset the trip computer to zero?"
+msgstr "Azzerare il viaggio?"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE"
+msgid "Delete waypoint "
+msgstr "Eliminare il punto "
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LONGITUDE"

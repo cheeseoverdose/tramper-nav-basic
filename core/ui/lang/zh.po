@@ -94,7 +94,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "未设置"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "关"
@@ -979,7 +979,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "USB NMEA"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_screens.c
 msgctxt "VALUE_ON"
 msgid "On"
 msgstr "开"
@@ -1543,6 +1543,11 @@ msgstr "无 GPS 或已关闭"
 msgctxt "GPS_FIX_SETTINGS_LOCATION"
 msgid "Settings > Location"
 msgstr "设置 > 位置"
+
+#: core/ui/ui_gps.c
+msgctxt "GPS_HINT_MAP"
+msgid "Up Down page  OK map"
+msgstr "上下翻页  OK 导航"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_HINT"
@@ -2769,7 +2774,7 @@ msgctxt "ZONE_TITLE_DELETE"
 msgid "Delete Zone"
 msgstr "删除区域"
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_navigate.c
 msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
 msgid "OK choose  Back cancel"
 msgstr "OK 选  返回取消"
@@ -3584,6 +3589,11 @@ msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "双守候"
 
+#: core/ui/ui_menus.c core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_NAVIGATION"
+msgid "Navigation"
+msgstr "导航"
+
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_VALUE_USB_NETWORK"
 msgid "Network"
@@ -3773,6 +3783,16 @@ msgstr "回呼"
 msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
 msgstr "TG 名称/号码"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MARK_WAYPOINT"
+msgid "Mark waypoint"
+msgstr "标记航点"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_NAV_MAP"
+msgid "Map"
+msgstr "导航"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
@@ -4613,6 +4633,346 @@ msgstr "旧电台频率"
 msgctxt "POS_LABEL_LATITUDE"
 msgid "Latitude"
 msgstr "纬度"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_MAP"
+msgid "Map"
+msgstr "总览"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_POINTER"
+msgid "Pointer"
+msgstr "方位"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_TRIP"
+msgid "Trip"
+msgstr "统计"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NO_FIX"
+msgid "No GPS fix yet"
+msgstr "尚无 GPS 定位"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_FULL"
+msgid "Waypoints full"
+msgstr "航点已满"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_BUSY"
+msgid "Busy, try again"
+msgstr "忙，请重试"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NOT_FOUND"
+msgid "Waypoint not found"
+msgstr "未找到航点"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NO_STORAGE"
+msgid "No navigation storage"
+msgstr "无导航存储"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_STORAGE_FAILED"
+msgid "Navigation storage failed"
+msgstr "导航存储失败"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_MARKED"
+msgid "Marked "
+msgstr "已标记 "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_TRACK"
+msgid "Track "
+msgstr "路线 "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_TRACK_OFF"
+msgid "Track off "
+msgstr "路线关闭 "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_POINTS"
+msgid " points"
+msgstr " 点"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_EMPTY_MAP"
+msgid "Nothing to show yet"
+msgstr "尚无可显示内容"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_TIME_TO_GO"
+msgid "Time to go"
+msgstr "所需时间"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_HEADING"
+msgid "Heading"
+msgstr "移动方位"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_DISTANCE"
+msgid "Distance"
+msgstr "距离"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_BEARING"
+msgid "Bearing"
+msgstr "方位"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_SPEED"
+msgid "Speed"
+msgstr "速度"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NO_FIX_SHORT"
+msgid "No fix"
+msgstr "无定位"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_STATE_ARRIVED"
+msgid "Arrived"
+msgstr "已到达"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_MOVE_FOR_ARROW"
+msgid "Walk for the arrow"
+msgstr "移动时显示"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_NO_TARGET"
+msgid "No target"
+msgstr "无目标"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_TRIP_ODO"
+msgid "Trip odometer"
+msgstr "总距离"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_MAX_SPEED"
+msgid "Max speed"
+msgstr "最高速度"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_MOVING_TIME"
+msgid "Moving time"
+msgstr "移动时间"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_STOPPED"
+msgid "Stopped"
+msgstr "停止时间"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_MOVING_AVG"
+msgid "Moving avg"
+msgstr "移动平均"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_OVERALL_AVG"
+msgid "Overall avg"
+msgstr "总平均"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_ELEVATION"
+msgid "Elevation"
+msgstr "海拔"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_MAX_ELEVATION"
+msgid "Max elevation"
+msgstr "最高海拔"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_PREFIX"
+msgid "Nav"
+msgstr "导航"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_MAP"
+msgid "Up Dn zoom  OK mark  # menu"
+msgstr "上下缩放  OK标记  #菜单"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_PAGE"
+msgid "< > page  OK mark  # menu"
+msgstr "< > 翻页  OK标记  #菜单"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_WAYPOINTS"
+msgid "Waypoints"
+msgstr "航点"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_MARK"
+msgid "Mark waypoint"
+msgstr "标记航点"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_BACK_TO_START"
+msgid "Back to start"
+msgstr "返回起点"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_STOP"
+msgid "Stop navigation"
+msgstr "停止导航"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_TRACK_LOG"
+msgid "Track log"
+msgstr "路线记录"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_CLEAR_TRACK"
+msgid "Clear track"
+msgstr "清除路线"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_RESET_TRIP"
+msgid "Reset trip"
+msgstr "重置统计"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_SATELLITES"
+msgid "Satellites"
+msgstr "卫星"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_NO_TRACK"
+msgid "No track yet"
+msgstr "尚无路线"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_NAME_START"
+msgid "Start"
+msgstr "起点"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_GOING_START"
+msgid "Going back to the start"
+msgstr "正在返回起点"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_STOPPED"
+msgid "Navigation stopped"
+msgstr "导航已停止"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_LOG_ON"
+msgid "Track log on"
+msgstr "路线记录已开启"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_LOG_OFF"
+msgid "Track log off"
+msgstr "路线记录已关闭"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_GOING_TO"
+msgid "Going to "
+msgstr "前往 "
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_HINT_WAYPOINTS"
+msgid "OK go to  # more  Back"
+msgstr "OK前往  #更多  返回"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_EMPTY_WAYPOINTS"
+msgid "No waypoints yet. OK on the map marks one."
+msgstr "尚无航点。在总览页按 OK 标记。"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_GO_TO"
+msgid "Go to"
+msgstr "前往"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_RENAME"
+msgid "Rename"
+msgstr "重命名"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_DELETE"
+msgid "Delete"
+msgstr "删除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_LATITUDE"
+msgid "Latitude"
+msgstr "纬度"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_LABEL_LONGITUDE"
+msgid "Longitude"
+msgstr "经度"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_RENAMED"
+msgid "Renamed"
+msgstr "已重命名"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_WAYPOINT"
+msgid "Waypoint"
+msgstr "航点"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_YES_CLEAR"
+msgid "Yes, clear"
+msgstr "是，清除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_YES_RESET"
+msgid "Yes, reset"
+msgstr "是，重置"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_YES_DELETE"
+msgid "Yes, delete"
+msgstr "是，删除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_NO_KEEP"
+msgid "No, keep it"
+msgstr "否，保留"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_TRACK_CLEARED"
+msgid "Track cleared"
+msgstr "路线已清除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_TRIP_RESET"
+msgid "Trip reset"
+msgstr "统计已重置"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_DELETED"
+msgid "Waypoint deleted"
+msgstr "航点已删除"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_CLEAR_TRACK"
+msgid "Clear the track log? The waypoints stay."
+msgstr "清除路线记录？航点保留。"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_RESET_TRIP"
+msgid "Reset the trip computer to zero?"
+msgstr "重置全部统计？"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ASK_DELETE"
+msgid "Delete waypoint "
+msgstr "删除航点 "
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LONGITUDE"
