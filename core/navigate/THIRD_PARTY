@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The Tramper Nav Basic Authors
+# The built-in basemap's sources (core/navigate/basemap_data.c, docs/spec/navigate.md 7.1), shown on Settings >
+# Advanced > About (tools/gen_about.py). The data's notice: LICENSES/CC-BY-4.0.txt; the full credits are in
+# docs/spec/navigate.md 7.1
+Map, Toitu Te Whenua LINZ: CC BY 4.0
+Map, DOC Te Papa Atawhai: CC BY 4.0
+Map, Natural Earth: public domain

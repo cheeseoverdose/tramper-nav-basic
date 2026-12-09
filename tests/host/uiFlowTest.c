@@ -1418,6 +1418,22 @@ static const flow_t flows[] = {
 #endif
 };
 
+#if CONFIG_NAV_BASEMAP
+// The basemap under the track (docs/spec/navigate.md 7) on a 240x320 panel with a bezel: the walk below Whakapapa, a
+// hut from 5 km, Ruapehu from 20 km (and the hut no longer), Taupo from 50 km. Names are left out where they don't fit,
+// so one display, the gallery's
+static const flow_t basemap_flows[] = {
+	{ "Nav the basemap: a hut at 5 km", "nav:nz ok 6 2 ok", "down down down", "screen=nav shows=Whakapapaiti", 3,
+	  false },
+	{ "Nav the basemap: a peak at 20 km", "nav:nz ok 6 2 ok", "down down down down down",
+	  "screen=nav shows=Ruapehu_2797 hides=Whakapapaiti", 5, false },
+	{ "Nav the basemap: a town at 50 km", "nav:nz ok 6 2 ok", "down down down down down down",
+	  "screen=nav shows=Taupo", 6, false },
+	{ "Nav the basemap: none at Boston", "ok 6 2 ok", "down down down down down down",
+	  "screen=nav hides=Taupo hides=Ruapehu_2797", 6, false },
+};
+#endif
+
 #if CONFIG_SATELLITE_TLE
 static const flow_t satellite_detail_flows[] = {
 	{ "Satellite detail rounds AOS and LOS timers up", "satfuturepass",
@@ -2566,6 +2582,10 @@ int main(void)
 		for (size_t i = 0; i < sizeof flows / sizeof flows[0]; i++)
 			run_flow(&flows[i], g, runs[r].map, runs[r].name);
 	}
+#if CONFIG_NAV_BASEMAP
+	for (size_t i = 0; i < sizeof basemap_flows / sizeof basemap_flows[0]; i++)
+		run_flow(&basemap_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
+#endif
 #if CONFIG_SATELLITE_TLE
 	const sim_geom_t *satellite_geom = sim_geom_find("240x320");
 	for (size_t i = 0; i < sizeof satellite_detail_flows / sizeof satellite_detail_flows[0]; i++)

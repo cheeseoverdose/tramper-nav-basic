@@ -3,7 +3,8 @@
 #
 # Tramper Nav Basic's firmware, built on every push and on demand (Actions > Build firmware > Run workflow): every
 # radio on the C-SKY toolchain (tools/ci.sh --toolchain csky: the registry's boards, default and maximal builds, zero
-# warnings, the stack check, the size report), each again with CONFIG_NAVIGATE=n, and the navigation and UI host tests.
+# warnings, the stack check, the size report), each again with CONFIG_NAVIGATE=n (and CONFIG_NAV_BASEMAP=n where the
+# basemap is on), and the navigation and UI host tests.
 # The images are the artifact tramper-nav-basic-firmware, one rfoundry_<radio>.bin a radio: install yours with the
 # RadioFoundry web installer's "Build it yourself" (Firmware file). RadioFoundry's own CI (ci.yml) stays off in this
 # fork: it waits for a repository variable.
@@ -89,23 +90,31 @@ jobs:
           done
           if [ -f build/ci/size-report.md ]; then cat build/ci/size-report.md; fi
 
-      - name: Each again with navigation off
+      - name: Each again with navigation off, and with the basemap off where it is on
         env:
           RUN: ${{ steps.image.outputs.run }}
         run: |
+          off() {	# off BOARD NAME VAR=n
+            $RUN make BOARD="$1" "$3" BUILD="build/t-$2-$1" -j"$(nproc)" > "build/ci/$1-$2.log" 2>&1 ||
+              { tail -40 "build/ci/$1-$2.log"; exit 1; }
+            if grep -E "warning:" "build/ci/$1-$2.log"; then exit 1; fi
+            echo "$1: builds with $3"
+            rm -rf "build/t-$2-$1" 2>/dev/null || true
+          }
           for bin in build/ci/*-default.bin; do
             b=$(basename "$bin" -default.bin)
-            $RUN make BOARD="$b" CONFIG_NAVIGATE=n BUILD="build/t-navoff-$b" -j"$(nproc)" > "build/ci/$b-navoff.log" 2>&1 ||
-              { tail -40 "build/ci/$b-navoff.log"; exit 1; }
-            if grep -E "warning:" "build/ci/$b-navoff.log"; then exit 1; fi
-            echo "$b: builds with navigation off"
+            off "$b" navoff CONFIG_NAVIGATE=n
+            if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx NAV_BASEMAP=y; then
+              off "$b" mapoff CONFIG_NAV_BASEMAP=n
+            fi
           done
 
       - name: Host tests (navigation and the UI)
         run: |
-          make -C tests/host -j"$(nproc)" navigateTest keyassignTest gfxTest uiFlowTest uiSim
+          make -C tests/host -j"$(nproc)" navigateTest basemapTest keyassignTest gfxTest uiFlowTest uiSim
           cd tests/host
           ./navigateTest
+          ./basemapTest
           ./keyassignTest
           ./gfxTest
           ./uiFlowTest | tail -3

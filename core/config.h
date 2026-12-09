@@ -394,6 +394,11 @@
 #ifndef CONFIG_NAVIGATE
 #define CONFIG_NAVIGATE			CONFIG_GPS
 #endif
+// The navigation map's built-in basemap: an overview map of one region in the program flash (core/navigate/basemap.c,
+// docs/spec/navigate.md 7). Needs NAVIGATE
+#ifndef CONFIG_NAV_BASEMAP
+#define CONFIG_NAV_BASEMAP		0
+#endif
 #ifndef CONFIG_NET_KISS
 #define CONFIG_NET_KISS			(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
 #endif
@@ -589,6 +594,9 @@
 #endif
 #if CONFIG_GPS_SKY && !CONFIG_GPS
 #error "CONFIG_GPS_SKY needs CONFIG_GPS"
+#endif
+#if CONFIG_NAV_BASEMAP && !CONFIG_NAVIGATE
+#error "CONFIG_NAV_BASEMAP needs CONFIG_NAVIGATE"
 #endif
 #if CONFIG_NAVIGATE && !CONFIG_GPS
 #error "CONFIG_NAVIGATE needs CONFIG_GPS"

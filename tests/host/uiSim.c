@@ -178,6 +178,13 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "nav_map_track_up", "nav:course ok 6 2 ok ctx 0 3 back" },
 	{ "nav_map_auto_zoom", "nav:course ok 6 2 ok ctx 0 4 back" },
 	{ "nav_map_pan", "ok 6 2 ok 5 6 6 8" },
+#if CONFIG_NAV_BASEMAP
+	// the basemap: the walk again below Whakapapa on Ruapehu, at 500 m, 5 km, 20 km and 100 km
+	{ "nav_map_basemap", "nav:nz ok 6 2 ok" },
+	{ "nav_map_basemap_5km", "nav:nz ok 6 2 ok down down down" },
+	{ "nav_map_basemap_20km", "nav:nz ok 6 2 ok down down down down down" },
+	{ "nav_map_basemap_100km", "nav:nz ok 6 2 ok down down down down down down down" },
+#endif
 	{ "nav_pointer_course", "nav:course ok 6 2 ok 2" },
 	{ "nav_pointer_tracback", "nav:tracback ok 6 2 ok 2" },
 	{ "nav_elevation", "ok 6 2 ok 4" },

@@ -66,9 +66,10 @@
 //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
 //   color:<name>        the highlight color (sim_color_find); strip:on|off  the filled status bar (Settings > Display)
 //   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast, night)
-//   nav:empty|target|course|tracback|still|off|full   navigation (CONFIG_NAVIGATE): nothing stored yet / going to
+//   nav:empty|target|course|tracback|still|off|full|nz   navigation (CONFIG_NAVIGATE): nothing stored yet / going to
 //                       the hut / following a course (the hut next) / TracBack / standing still / no storage area /
-//                       every waypoint used. Without it: a walk's track, eight waypoints, two courses
+//                       every waypoint used / the radio in the North Island (the basemap; put it first). Without it:
+//                       a walk's track, eight waypoints, two courses
 //   splash              draw the boot screen (put it last: nothing redraws over it); splash:N with its trail N
 //                       stretches walked (of UI_SPLASH_STEPS: the start-up animation's frames), splash:loader the stub's
 //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
@@ -2296,15 +2297,18 @@ static const ui_gps_sat_t sim_sats[] = {
 enum { SIM_GPS_NONE, SIM_GPS_SEARCH, SIM_GPS_FIX };
 static uint8_t sim_gps;
 static const hal_gps_t sim_gps_hal;	// every hook NULL: fitted, always on
+// Where the GPS puts the radio: Boston, or in the North Island with nav:nz (the navigation map's basemap)
+static int32_t sim_lat = 423601000, sim_lon = -710589000;
+static int16_t sim_alt = 43;
 
 bool ui_svc_position(ui_position_t *out)
 {
 	memset(out, 0, sizeof(*out));
 	out->fix = sim_gps != SIM_GPS_SEARCH;
 	out->sats = 9;
-	out->lat_e7 = 423601000;
-	out->lon_e7 = -710589000;
-	out->alt_m = 43;
+	out->lat_e7 = sim_lat;
+	out->lon_e7 = sim_lon;
+	out->alt_m = sim_alt;
 	out->alt_ok = true;
 	out->mode = 3;
 	out->in_view = SIM_SATS;
@@ -2356,7 +2360,7 @@ static void sim_nav_wpt(const char *name, int32_t east_m, int32_t north_m, int16
 	snprintf(w->name, sizeof w->name, "%s", name != NULL ? name : "");
 	if (name == NULL)
 		snprintf(w->name, sizeof w->name, "%03u", w->number);
-	nav_move(423601000, -710589000, east_m * 10, north_m * 10, &w->lat, &w->lon);
+	nav_move(sim_lat, sim_lon, east_m * 10, north_m * 10, &w->lat, &w->lon);
 	w->alt_m = alt;
 	w->time = 850000000u + sim_nav.n * 600u;
 	w->slot = sim_nav.n++;
@@ -2373,7 +2377,7 @@ static void sim_nav_reset(void)
 	int32_t e = 0, n = 0;
 	for (uint32_t k = 0; k < SIM_NAV_POINTS; k++) {
 		nav_point_t *p = &sim_nav.trk[k];
-		nav_move(423601000, -710589000, e * 10, n * 10, &p->lat, &p->lon);
+		nav_move(sim_lat, sim_lon, e * 10, n * 10, &p->lat, &p->lon);
 		p->alt_m = (int16_t)(43 - (int32_t)k / 10);
 		p->time = 850000000u - k * 12u;
 		p->seg_start = k == 119u || k == SIM_NAV_POINTS - 1u;
@@ -3165,6 +3169,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_DMR_AES
 	sim_aes_keys = false;
 #endif
+	sim_lat = 423601000;
+	sim_lon = -710589000;
+	sim_alt = 43;
 #if CONFIG_NAVIGATE
 	sim_nav_reset();
 #endif
@@ -4429,7 +4436,7 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #if CONFIG_NAVIGATE
-	if (strcmp(t, "nav") == 0 && arg != NULL) {	// nav:empty|target|course|tracback|still|off|full (above)
+	if (strcmp(t, "nav") == 0 && arg != NULL) {	// nav:empty|target|course|tracback|still|off|full|nz (above)
 		if (strcmp(arg, "empty") == 0) {
 			sim_nav.points = 0;
 			sim_nav.n = 0;
@@ -4442,6 +4449,12 @@ static bool run_token(char *t, char *err, size_t len)
 			sim_route_go(4);
 		} else if (strcmp(arg, "tracback") == 0) {
 			(void)ui_svc_nav_tracback();
+		} else if (strcmp(arg, "nz") == 0) {
+			// the walk again, below Whakapapa on Ruapehu, in the North Island's basemap
+			sim_lat = -392000000;
+			sim_lon = 1755400000;
+			sim_alt = 1120;
+			sim_nav_reset();
 		} else if (strcmp(arg, "still") == 0) {
 			sim_nav.still = true;
 		} else if (strcmp(arg, "off") == 0) {

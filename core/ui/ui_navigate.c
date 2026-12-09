@@ -23,6 +23,9 @@
 #include "fmt.h"
 #include "i18n.h"
 #include "navigate/nav_geo.h"
+#if CONFIG_NAV_BASEMAP
+#include "navigate/basemap.h"
+#endif
 
 enum { PG_MAP, PG_POINTER, PG_TRIP, PG_ELEV, PG_COUNT };
 static const tr_id_t page_names[PG_COUNT] = { TRN(NAV_TITLE_MAP, "Map"), TRN(NAV_TITLE_POINTER, "Pointer"),
@@ -591,14 +594,21 @@ static struct {
 } taken[TAKEN_MAX];
 static uint8_t n_taken;
 
-static bool take(int x, int y, int w, int h)
+// Whether a box meets none of the first n places taken
+static bool untaken_n(int x, int y, int w, int h, uint8_t n)
 {
-	if (x < clip_x0 || y < clip_y0 || x + w > clip_x1 + 1 || y + h > clip_y1 + 1 || n_taken == TAKEN_MAX)
-		return false;
-	for (uint8_t i = 0; i < n_taken; i++) {
+	for (uint8_t i = 0; i < n; i++) {
 		if (x < taken[i].x + taken[i].w && taken[i].x < x + w && y < taken[i].y + taken[i].h && taken[i].y < y + h)
 			return false;
 	}
+	return true;
+}
+
+static bool take(int x, int y, int w, int h)
+{
+	if (x < clip_x0 || y < clip_y0 || x + w > clip_x1 + 1 || y + h > clip_y1 + 1 || n_taken == TAKEN_MAX ||
+	    !untaken_n(x, y, w, h, n_taken))
+		return false;
 	taken[n_taken].x = (int16_t)x;
 	taken[n_taken].y = (int16_t)y;
 	taken[n_taken].w = (int16_t)w;
@@ -623,6 +633,7 @@ typedef struct {
 	const proj_t *pj;
 	const nav_target_t *t;
 	color_t c;
+	bool labels;	// the second pass: the names, over every square (a square drawn after a name would cut it)
 } wpt_draw_t;
 
 static bool wpt_draw(const nav_wpt_t *w, void *ctx)
@@ -636,9 +647,12 @@ static bool wpt_draw(const nav_wpt_t *w, void *ctx)
 	bool hl = (d->t->kind == NAV_TARGET_WPT && w->number == d->t->number) ||
 		  (d->t->kind == NAV_TARGET_COURSE && w->lat == d->t->lat && w->lon == d->t->lon);
 	int s = hl ? 4 : 3;
-	gfx_fill((int)x - s, (int)y - s, 2 * s + 1, 2 * s + 1, d->c);
-	if (hl)
-		gfx_rect((int)x - s - 2, (int)y - s - 2, 2 * s + 5, 2 * s + 5, d->c);
+	if (!d->labels) {
+		gfx_fill((int)x - s, (int)y - s, 2 * s + 1, 2 * s + 1, d->c);
+		if (hl)
+			gfx_rect((int)x - s - 2, (int)y - s - 2, 2 * s + 5, 2 * s + 5, d->c);
+		return true;
+	}
 	// The name to the right, else to the left, where no other text is
 	const font_t *f = ui_layout.tiny;
 	int tw = gfx_text_width(f, w->name), ty = (int)y - f->h / 2;
@@ -670,6 +684,197 @@ static void marker(int x, int y, const nav_view_t *v, int rot)
 		circle(x, y, 6, v->fix ? ui_col.fg : ui_col.dim);
 	}
 }
+
+#if CONFIG_NAV_BASEMAP
+// --- The basemap (navigate/basemap.h): the region's height bands, water, roads, towns, peaks and huts under the
+// track, more of it the closer the scale ---
+
+// The finest class a scale shows (docs/spec/navigate.md 7.3): lines and towns a scale further out than peaks and huts
+static uint8_t bm_class(uint32_t bar_m, bool marks)
+{
+	if (marks)
+		return bar_m >= 50000u ? 0 : bar_m >= 10000u ? 1 : bar_m >= 2000u ? 2 : 3;
+	return bar_m >= 100000u ? 0 : bar_m >= 20000u ? 1 : bar_m >= 5000u ? 2 : 3;
+}
+
+// The height bands only on the color themes but High contrast (and not on Night's reds)
+static bool bm_tints(void)
+{
+	return !plain() && ui_theme_get() != UI_THEME_HIGH_CONTRAST;
+}
+
+static color_t bm_band_color(uint8_t band)
+{
+	// dark: low green to high gray, dim enough that the track and the names stay the brightest; light: pale
+	static const color_t dark[] = { RGB565(0x14, 0x2C, 0x18), RGB565(0x28, 0x34, 0x14), RGB565(0x3C, 0x32, 0x1C),
+		RGB565(0x56, 0x50, 0x4A) };
+	static const color_t light[] = { RGB565(0xDC, 0xEE, 0xD4), RGB565(0xEC, 0xEA, 0xC8), RGB565(0xE6, 0xD2, 0xAE),
+		RGB565(0xDE, 0xDA, 0xD6) };
+	uint8_t i = band - 1u < 4u ? (uint8_t)(band - 1u) : 3u;
+	return light_bg() ? light[i] : dark[i];
+}
+
+static color_t bm_water(void)
+{
+	return plain() ? ui_col.fg : light_bg() ? RGB565(0x20, 0x60, 0xC8) : RGB565(0x40, 0x90, 0xF0);
+}
+
+// Where a screen point (dx right, dy down of the plot's center) is on the grid, cells x 65536
+static void bm_grid_at(const proj_t *pj, const bm_grid_t *g, int dx, int dy, int64_t *col, int64_t *row)
+{
+	int64_t e1 = (int64_t)dx * pj->bar_m * 10 / BAR_PX, n1 = -(int64_t)dy * pj->bar_m * 10 / BAR_PX;
+	// the plot's turn undone
+	int64_t e = (e1 * pj->rc + n1 * pj->rs) / 16384, n = (n1 * pj->rc - e1 * pj->rs) / 16384;
+	int32_t lat, lon;
+	nav_move(pj->lat, pj->lon, (int32_t)e, (int32_t)n, &lat, &lon);
+	*col = ((int64_t)lon - g->lon0) * 65536 / g->cell_lon;
+	*row = ((int64_t)lat - g->lat0) * 65536 / g->cell_lat;
+}
+
+// The band at a grid point (cells x 65536, from the first cell's center): the four nearest cells' bands
+// interpolated, so the edges between bands run smooth across the cells rather than along them
+static uint8_t bm_band_at(int64_t col, int64_t row)
+{
+	int32_t i = (int32_t)(col >> 16), j = (int32_t)(row >> 16);
+	uint32_t fx = (uint32_t)(col & 0xFFFF) >> 8, fy = (uint32_t)(row & 0xFFFF) >> 8;
+	uint32_t top = basemap_band(i, j) * (256u - fx) + basemap_band(i + 1, j) * fx;
+	uint32_t bot = basemap_band(i, j + 1) * (256u - fx) + basemap_band(i + 1, j + 1) * fx;
+	return (uint8_t)((top * (256u - fy) + bot * fy + 32768u) >> 16);
+}
+
+// The height bands, a 2 x 2 pixel block at a time, as runs of one color along each line
+static void __attribute__((noinline)) bm_ground(const proj_t *pj, int w, int y0, int y1)
+{
+	bm_grid_t g;
+	if (!bm_tints() || !basemap_grid(&g))
+		return;
+	// the grid at the center and 64 pixels right of and below it: the steps a pixel
+	int64_t c0, r0, c1, r1, c2, r2;
+	bm_grid_at(pj, &g, 0, 0, &c0, &r0);
+	bm_grid_at(pj, &g, 64, 0, &c1, &r1);
+	bm_grid_at(pj, &g, 0, 64, &c2, &r2);
+	int64_t cx = (c1 - c0) / 64, rx = (r1 - r0) / 64, cy = (c2 - c0) / 64, ry = (r2 - r0) / 64;
+	for (int y = y0; y <= y1; y += 2) {
+		// a block's band at its center; cell centers at +0.5
+		int64_t col = c0 + cx * (1 - pj->cx) + cy * (y + 1 - pj->cy) - 32768;
+		int64_t row = r0 + rx * (1 - pj->cx) + ry * (y + 1 - pj->cy) - 32768;
+		int run = 0;
+		uint8_t band = bm_band_at(col, row);
+		for (int x = 2; x <= w; x += 2) {
+			col += 2 * cx;
+			row += 2 * rx;
+			uint8_t b = x < w ? bm_band_at(col, row) : 0xFFu;
+			if (b == band)
+				continue;
+			if (band != 0)
+				gfx_fill(run, y, x - run, y + 1 <= y1 ? 2 : 1, bm_band_color(band));
+			run = x;
+			band = b;
+		}
+	}
+}
+
+typedef struct {
+	const proj_t *pj;
+	color_t water, road;
+	bool plain;	// one color: every line of the basemap dashed, so the track's is the solid one
+	bool have;
+	int32_t x, y;
+} bm_lines_t;
+
+static bool bm_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void *ctx)
+{
+	bm_lines_t *l = ctx;
+	int32_t x, y;
+	project(l->pj, lat, lon, &x, &y);
+	if (!first && l->have)
+		seg(l->x, l->y, x, y, kind <= BM_RIVER ? l->water : l->road, kind == BM_ROAD || l->plain);
+	l->have = true;
+	l->x = x;
+	l->y = y;
+	return true;
+}
+
+// The box the plot can show (any turn): its center and half its diagonal round it
+static void bm_box(const proj_t *pj, int half_px, bm_box_t *b)
+{
+	int32_t r = (int32_t)((int64_t)half_px * pj->bar_m * 10 / BAR_PX);
+	nav_move(pj->lat, pj->lon, -r, -r, &b->lat0, &b->lon0);
+	nav_move(pj->lat, pj->lon, r, r, &b->lat1, &b->lon1);
+}
+
+static void __attribute__((noinline)) bm_lines(const proj_t *pj, const bm_box_t *box, uint8_t cls)
+{
+	bm_lines_t l;
+	memset(&l, 0, sizeof l);
+	l.pj = pj;
+	l.water = bm_water();
+	l.road = ui_col.dim;
+	l.plain = plain();
+	basemap_lines(box, cls, bm_vertex, &l);
+}
+
+typedef struct {
+	const proj_t *pj;
+	bool labels;	// the second pass: names, where there is room
+	uint8_t kept;	// the places kept clear before any name (the scale, north, the radio, the crosshair)
+	uint8_t marks;	// the finest class of peak and hut
+} bm_points_t;
+
+// A town is a ring, a peak a triangle, a hut a house; then, in a second pass after the waypoints' names, their names.
+// A symbol's name is left out with it, and so is one that would cover the scale, north, the radio or the crosshair
+static bool bm_point(const bm_point_t *p, void *ctx)
+{
+	const bm_points_t *d = ctx;
+	if (p->kind != BM_TOWN && p->cls > d->marks)
+		return true;
+	int32_t x32, y32;
+	project(d->pj, p->lat, p->lon, &x32, &y32);
+	if (x32 < clip_x0 - 4 || x32 > clip_x1 + 4 || y32 < clip_y0 - 4 || y32 > clip_y1 + 4)
+		return true;
+	int x = (int)x32, y = (int)y32;
+	if (!untaken_n(x - 4, y - 4, 9, 9, d->kept))
+		return true;	// under the scale, north, the radio or the crosshair: left out, its name too
+	if (!d->labels) {
+		if (p->kind == BM_TOWN) {
+			circle(x, y, 2, ui_col.fg);
+		} else if (p->kind == BM_PEAK) {
+			tri(x, y - 3, x - 3, y + 2, x + 3, y + 2, ui_col.dim);
+		} else {
+			tri(x, y - 4, x - 4, y, x + 4, y, ui_col.fg);	// the roof
+			gfx_fill(x - 2, y, 5, 3, ui_col.fg);
+		}
+		return true;
+	}
+	char t[32];	// a name of up to 24 characters and a peak's height
+	sbuf_t b;
+	sb_init(&b, t, sizeof t);
+	sb_str(&b, p->name);
+	if (p->kind == BM_PEAK && p->height != 0) {
+		sb_chr(&b, ' ');
+		sb_u32(&b, p->height, 1);
+	}
+	// to the right, the left, above or below, the first place a pixel clear of any other name all round
+	const font_t *f = ui_layout.tiny;
+	int tw = gfx_text_width(f, t);
+	for (int i = 0; i < 4; i++) {
+		int lx = i == 0 ? x + 6 : i == 1 ? x - 6 - tw : x - tw / 2;
+		int ly = i < 2 ? y - f->h / 2 : i == 2 ? y - 5 - f->h : y + 5;
+		if (take(lx - 1, ly - 1, tw + 2, f->h + 2)) {
+			gfx_text(f, lx, ly, t, p->kind == BM_PEAK ? ui_col.dim : ui_col.fg);
+			break;
+		}
+	}
+	return true;
+}
+
+static void __attribute__((noinline)) bm_points(const proj_t *pj, const bm_box_t *box, uint32_t bar_m, bool labels,
+						 uint8_t kept)
+{
+	bm_points_t d = { pj, labels, kept, bm_class(bar_m, true) };
+	basemap_points(box, bm_class(bar_m, false), bm_point, &d);
+}
+#endif
 
 #define MAP_MIN_PLOT	48	// the plot's least height under a two-line header (half that under one line)
 
@@ -831,6 +1036,13 @@ static void draw_map(const nav_view_t *v, int y)
 	n_taken = 0;
 	(void)take(nx - 7, ny - 1, 15, nh + 3 + f->h);
 	(void)take(sx, sy - f->h, bar + 4 + sw, f->h + 3);
+#if CONFIG_NAV_BASEMAP
+	// The basemap under the rest: its height bands, water and roads
+	bm_box_t bmb;
+	bm_box(&pj, (w + bottom - y) * 3 / 4, &bmb);
+	bm_ground(&pj, w, y, bottom);
+	bm_lines(&pj, &bmb, bm_class(bar_m, false));
+#endif
 	// The track, newest first
 	trk_draw_t t;
 	memset(&t, 0, sizeof t);
@@ -865,8 +1077,17 @@ static void draw_map(const nav_view_t *v, int y)
 		keep_clear((int)rx - 10, (int)ry - 10, 21, 21);
 	if (panning)
 		keep_clear(pj.cx - 8, pj.cy - 8, 17, 17);
-	wpt_draw_t wd = { &pj, &v->target, wpt_color() };
+#if CONFIG_NAV_BASEMAP
+	uint8_t kept = n_taken;
+	bm_points(&pj, &bmb, bar_m, false, kept);	// the basemap's places under the waypoints, their names after
+#endif
+	wpt_draw_t wd = { &pj, &v->target, wpt_color(), false };
 	(void)ui_svc_nav_wpt_each(wpt_draw, &wd);
+	wd.labels = true;
+	(void)ui_svc_nav_wpt_each(wpt_draw, &wd);
+#if CONFIG_NAV_BASEMAP
+	bm_points(&pj, &bmb, bar_m, true, kept);
+#endif
 	if (v->fix)
 		marker((int)rx, (int)ry, v, rot);
 	if (panning) {
