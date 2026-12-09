@@ -65,22 +65,30 @@ typedef struct {
 	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "ptt", \
 	  "txid=9991234 txpriv=1", 1, false },
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
-// The hub's last row: Navigation (0) where the build has it, else Settings; and up from the first row to Settings
+// Tools' 0 is Navigation where the build has it; the zone offer is then the last row, without a number
 #if CONFIG_NAVIGATE
-#define HUB_LAST	"focus=Navigation"
-#define HUB_UP_SETTINGS	"up up"
+#define TOOLS_OFFER	"ok 6 up ok"
+#define TOOLS_OFFER_N	4
 #else
-#define HUB_LAST	"focus=Settings"
-#define HUB_UP_SETTINGS	"up"
+#define TOOLS_OFFER	"ok 6 0"
+#define TOOLS_OFFER_N	3
 #endif
+// Navigation's pages turn with Left / Right, and with the knob on a radio without them (NEXT, PREV)
+#define NAV_PAGE_FLOWS(NEXT, PREV) \
+	{ "Nav the elevation page: back one from the map", "ok 6 2 ok", PREV, "screen=nav shows=Ascent shows=Descent", \
+	  1, false }, \
+	{ "Nav the trip page has the daylight left", "ok 6 2 ok", NEXT " " NEXT, "screen=nav shows=Daylight", 2, false }, \
+	{ "Nav Down turns the pages off the map", "ok 6 2 ok " NEXT, "down", "screen=nav shows=Daylight", 1, false }, \
+	{ "Nav another page and back: on the radio again", "ok 6 2 ok 6", NEXT " " PREV, "screen=nav hides=Crosshair", \
+	  2, false },
 
 static const flow_t flows[] = {
 #if CONFIG_NAVIGATE
 	// Navigation (ui_navigate.c, docs/spec/navigate.md). OK on Position puts the map in place of the GPS pages, so it
 	// is as deep as they are (P4)
 	{ "Nav OK on Position opens the map", "", "ok 6 2 ok", "screen=nav depth=3", 4, false },
-	{ "Nav 0 in the menu opens the map", "", "ok 0", "screen=nav depth=2", 2, false },
-	{ "Nav Back from the map: the menu, on Navigation", "ok 0", "back", "screen=hub focus=Navigation", 1, false },
+	{ "Nav 0 in Tools opens the map", "", "ok 6 0", "screen=nav depth=3", 3, false },
+	{ "Nav Back from the map: Tools, on Navigation", "ok 6 0", "back", "screen=tools focus=Navigation", 1, false },
 	{ "Nav OK marks a waypoint where the radio is", "ok 6 2 ok", "ok", "screen=nav navwpts=9 toast=Marked_009", 1,
 	  false },
 	{ "Nav no fix, no mark", "gps:search ok 6 2 ok", "ok", "screen=nav navwpts=8 toast=No_GPS_fix_yet", 1, false },
@@ -122,14 +130,15 @@ static const flow_t flows[] = {
 	  "screen=nav depth=3 navkind=4 toast=Back_along_the_track", 1, false },
 	{ "Nav TracBack needs a fix", "gps:search ok 6 2 ok ctx", "4", "screen=nav-menu navkind=0 toast=No_GPS_fix_yet", 1,
 	  false },
-	{ "Nav the elevation page", "ok 6 2 ok", "4", "screen=nav shows=Ascent shows=Descent", 1, false },
-	{ "Nav the trip page has the daylight left", "ok 6 2 ok", "3", "screen=nav shows=Daylight", 1, false },
-	{ "Nav 5 pans the map", "ok 6 2 ok", "5 6 6", "screen=nav shows=Crosshair", 3, false },
-	{ "Nav OK goes to the crosshair", "ok 6 2 ok 5 6 8", "ok",
+	{ "Nav a digit doesn't turn the page", "ok 6 2 ok", "3", "screen=nav hides=Daylight shows=zoom", 1, false },
+	{ "Nav 6 pans the map east", "ok 6 2 ok", "6 6", "screen=nav shows=Crosshair", 2, false },
+	{ "Nav 5 on the map, centered already: stays", "ok 6 2 ok", "5", "screen=nav hides=Crosshair", 1, false },
+	{ "Nav OK goes to the crosshair", "ok 6 2 ok 6 8", "ok",
 	  "screen=nav navtarget=Map_point toast=Going_to_the_map_point", 1, false },
-	{ "Nav a long OK marks a waypoint at the crosshair", "ok 6 2 ok 5 4", "long:ok",
+	{ "Nav a long OK marks a waypoint at the crosshair", "ok 6 2 ok 4", "long:ok",
 	  "screen=nav navwpts=9 toast=Marked_009", 1, false },
-	{ "Nav 5 again ends the crosshair", "ok 6 2 ok 5", "5", "screen=nav hides=Crosshair", 1, false },
+	{ "Nav 5 puts the map back on the radio", "ok 6 2 ok 2 2", "5", "screen=nav hides=Crosshair", 1, false },
+	{ "Nav Back puts the map back on the radio first", "ok 6 2 ok 8", "back", "screen=nav hides=Crosshair", 1, false },
 	// Courses: the list (New course first), following one, its page, its waypoints
 	{ "Nav the courses", "ok 6 2 ok ctx", "2", "screen=nav-courses focus=New_course navcourses=2", 1, false },
 	{ "Nav follow a course from the list", "ok 6 2 ok ctx 2", "down ok",
@@ -447,8 +456,8 @@ static const flow_t flows[] = {
 	{ "zone offer banner hidden with Back", "zoneoffer:9991234", "back", "banner=none screen=home", 1, false },
 	{ "zone offer banner goes with the offer", "zoneoffer:9991234 wait:5000", "zoneexpire", "banner=none", 0, false },
 	{ "zone offer banner hidden with Back on a menu", "zoneoffer:9991234 ok", "back", "banner=none screen=hub", 1, false },
-	{ "zone offer banner goes when Tools opens the offer", "zoneoffer:9991234", "ok 6 0", "banner=none shows=Import", 3,
-	  false },
+	{ "zone offer banner goes when Tools opens the offer", "zoneoffer:9991234", TOOLS_OFFER, "banner=none shows=Import",
+	  TOOLS_OFFER_N, false },
 	// Trunked channels whose system isn't set up here: dimmed in the preview, said after the import (and in the offer's
 	// text, where the screen has room for it)
 	{ "zone offer preview marks a trunked channel", "zoneoffer:9991234 ctx 2", "up", "shows=ystem", 1, false },
@@ -1435,6 +1444,12 @@ static const flow_t flows[] = {
 };
 
 #if CONFIG_NAV_BASEMAP
+#if CONFIG_NAVIGATE
+// The pages turned with Left / Right (key map M), and with the knob (K and V have no Left / Right)
+static const flow_t nav_page_flows_lr[] = { NAV_PAGE_FLOWS("right", "left") };
+static const flow_t nav_page_flows_knob[] = { NAV_PAGE_FLOWS("enc+", "enc-") };
+#endif
+
 // The basemap under the track (docs/spec/navigate.md 7) on a 240x320 panel with a bezel: the walk below Whakapapa, a
 // hut from 5 km, Ruapehu from 20 km (and the hut no longer), Taupo from 50 km. Names are left out where they don't fit,
 // so one display, the gallery's
@@ -1685,7 +1700,7 @@ static const flow_t flows_k[] = {
 	  "talk=3100 pos=4 screen=home", 1, false },
 	{ "N encoder: down a list", "ok", "enc+ enc+", "focus=Recent", 2, false },
 	{ "N encoder: back up a list", "ok enc+ enc+", "enc-", "focus=Messages", 1, false },
-	{ "N encoder: wraps up to the last row", "ok", "enc-", HUB_LAST, 1, false },
+	{ "N encoder: wraps up to the last row", "ok", "enc-", "focus=Settings", 1, false },
 	{ "N encoder: a number goes up", "ok 7 2 ok", "enc+", "focus=Brightness", 1, false },
 	{ "P auto power off warns", "ok 7 7 down ok long:back", "wait:1741000", "banner=Switching_off poweroff=0", 0,
 	  false },
@@ -1717,8 +1732,7 @@ static const flow_t flows_f[] = {
 	  "writes=1 toast=Saved_channel_3", 1, true },
 #endif
 	// No programmable keys: the Keys group ends at its three general rows (ui.md 3.1)
-	{ "F no key rows without keys", "ok " HUB_UP_SETTINGS " ok up up up up up ok", "down down down",
-	  "focus=Long hides=Key_1", 3, false },
+	{ "F no key rows without keys", "ok up ok up up up up up ok", "down down down", "focus=Long hides=Key_1", 3, false },
 #if CONFIG_ZONE_EDIT
 	// No CONTEXT: long OK opens a zone's list in Zones and Channel actions in the list (information-architecture 7.5)
 	{ "F 23 move the channel in use down", "", "ok down down down down ok long:ok long:ok down ok",
@@ -2598,6 +2612,11 @@ int main(void)
 		const sim_geom_t *g = sim_geom_find(runs[r].geom);
 		for (size_t i = 0; i < sizeof flows / sizeof flows[0]; i++)
 			run_flow(&flows[i], g, runs[r].map, runs[r].name);
+#if CONFIG_NAVIGATE
+		const flow_t *pf = runs[r].map == SIM_MAP_M ? nav_page_flows_lr : nav_page_flows_knob;
+		for (size_t i = 0; i < sizeof nav_page_flows_lr / sizeof nav_page_flows_lr[0]; i++)
+			run_flow(&pf[i], g, runs[r].map, runs[r].name);
+#endif
 	}
 #if CONFIG_NAV_BASEMAP
 	for (size_t i = 0; i < sizeof basemap_flows / sizeof basemap_flows[0]; i++)

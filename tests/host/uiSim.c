@@ -130,7 +130,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "zone_offer", "zoneoffer:9991234 ctx" },
 	{ "zone_offer_preview", "zoneoffer:9991234 ctx 2" },
 	{ "zone_offer_ch", "zoneoffer:9991234,c ctx" },
-	{ "tools_zone_offer", "zoneoffer:9991234 back ok 6 down down down down down down down down down" },	// Tools > Zones/Chs Received
+	{ "tools_zone_offer", "zoneoffer:9991234 back ok 6 up" },	// Tools > Zones/Chs Received, the last row
 	{ "zone_offer_channel", "zoneoffer:9991234,c ctx 1" },
 	{ "zone_imported", "zoneoffer:9991234 ctx 1 wait:300" },
 #if CONFIG_ZONE_EDIT
@@ -163,10 +163,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "nav_map_target", "nav:target ok 6 2 ok" },
 	{ "nav_map_no_fix", "gps:search ok 6 2 ok" },
 	{ "nav_map_empty", "nav:empty ok 6 2 ok" },
-	{ "nav_pointer", "nav:target ok 6 2 ok 2" },
-	{ "nav_pointer_still", "nav:target nav:still ok 6 2 ok 2" },
-	{ "nav_pointer_no_target", "ok 6 2 ok 2" },
-	{ "nav_trip", "ok 6 2 ok 3" },
+	{ "nav_pointer", "nav:target ok 6 2 ok enc+" },
+	{ "nav_pointer_still", "nav:target nav:still ok 6 2 ok enc+" },
+	{ "nav_pointer_no_target", "ok 6 2 ok enc+" },
+	{ "nav_trip", "ok 6 2 ok enc+ enc+" },
 	{ "nav_menu", "ok 6 2 ok ctx" },
 	{ "nav_waypoints", "ok 6 2 ok ctx 1" },
 	{ "nav_waypoints_empty", "nav:empty ok 6 2 ok ctx 1" },
@@ -177,7 +177,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "nav_map_course", "nav:course ok 6 2 ok" },
 	{ "nav_map_track_up", "nav:course ok 6 2 ok ctx 0 3 back" },
 	{ "nav_map_auto_zoom", "nav:course ok 6 2 ok ctx 0 4 back" },
-	{ "nav_map_pan", "ok 6 2 ok 5 6 6 8" },
+	{ "nav_map_pan", "ok 6 2 ok 6 6 8" },
 #if CONFIG_NAV_BASEMAP
 	// the basemap: the walk again below Whakapapa on Ruapehu, at 500 m, 5 km, 20 km and 100 km
 	{ "nav_map_basemap", "nav:nz ok 6 2 ok" },
@@ -185,10 +185,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "nav_map_basemap_20km", "nav:nz ok 6 2 ok down down down down down" },
 	{ "nav_map_basemap_100km", "nav:nz ok 6 2 ok down down down down down down down" },
 #endif
-	{ "nav_pointer_course", "nav:course ok 6 2 ok 2" },
-	{ "nav_pointer_tracback", "nav:tracback ok 6 2 ok 2" },
-	{ "nav_elevation", "ok 6 2 ok 4" },
-	{ "nav_elevation_course", "nav:course ok 6 2 ok 4" },
+	{ "nav_pointer_course", "nav:course ok 6 2 ok enc+" },
+	{ "nav_pointer_tracback", "nav:tracback ok 6 2 ok enc+" },
+	{ "nav_elevation", "ok 6 2 ok enc-" },
+	{ "nav_elevation_course", "nav:course ok 6 2 ok enc-" },
 	{ "nav_courses", "ok 6 2 ok ctx 2" },
 	{ "nav_course", "ok 6 2 ok ctx 2 down ctx" },
 	{ "nav_course_waypoint", "ok 6 2 ok ctx 2 down ctx up ok" },

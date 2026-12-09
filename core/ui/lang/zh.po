@@ -1564,11 +1564,6 @@ msgctxt "TITLE_ZONES"
 msgid "Zones"
 msgstr "区域"
 
-#: core/ui/ui_menus.c core/ui/ui_navigate.c
-msgctxt "NAV_TITLE_NAVIGATION"
-msgid "Navigation"
-msgstr "导航"
-
 #: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
 msgid " new"
@@ -1583,11 +1578,6 @@ msgstr "扫描中"
 msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
 msgid "Channels: not in this build"
 msgstr "信道：本版本无"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_HUB_OPEN_NAV"
-msgid "1-7 0 open  Back"
-msgstr "1-7 0 打开  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_OPEN_BACK"
@@ -3594,6 +3584,11 @@ msgctxt "TITLE_DIAGNOSTICS"
 msgid "Diagnostics"
 msgstr "诊断"
 
+#: core/ui/ui_menus.c core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_NAVIGATION"
+msgid "Navigation"
+msgstr "导航"
+
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
@@ -4891,8 +4886,8 @@ msgstr "导航"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_HINT_PAN"
-msgid "2468 move  OK go to  5 done"
-msgstr "2468移动  OK前往  5结束"
+msgid "OK go to  5 center"
+msgstr "OK前往  5复位"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_HINT_MAP"

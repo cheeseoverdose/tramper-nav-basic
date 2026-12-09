@@ -87,21 +87,17 @@ void item_num_set(ui_item_t *it, uint16_t n)
 
 // ======================= Hub =======================
 
-// Tramper Nav Basic: Navigation is the hub's last row, on 0 (it is also Tools > Navigation)
-enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS,
-	HUB_NAVIGATION };
+enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS };
 
 static bool hub_has_last(void)
 {
 	return !ui_has_action(ACT_CONTEXT);	// few-key boards: "Last caller" stands in for CONTEXT (7.5)
 }
 
-static uint16_t hub_count(void) { return (uint16_t)((hub_has_last() ? 8u : 7u) + (CONFIG_NAVIGATE ? 1u : 0u)); }
+static uint16_t hub_count(void) { return hub_has_last() ? 8 : 7; }
 
 static uint8_t hub_entry(uint16_t i)
 {
-	if (i >= (hub_has_last() ? 8u : 7u))
-		return HUB_NAVIGATION;
 	return (uint8_t)(hub_has_last() ? i : i + 1u);
 }
 
@@ -109,13 +105,10 @@ static void hub_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
-		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings"),
-		TRN(NAV_TITLE_NAVIGATION, "Navigation") };
+		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings") };
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
-	item_num(it, e == HUB_NAVIGATION ? 10u : e);	// the 10th digit: 0
-	if (e == HUB_NAVIGATION && !(ui_svc_features() & UI_FEAT_GPS))
-		it->flags |= UI_ITEM_DIM;	// as in Tools: the pages say what is missing
+	item_num(it, e);
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	if (e == HUB_MESSAGES && ui_st.unread) {
@@ -138,12 +131,6 @@ static void hub_select(uint16_t i, bool hold)
 				       SCR_TOOLS, SCR_SETTINGS };
 	(void)hold;
 	uint8_t e = hub_entry(i);
-	if (e == HUB_NAVIGATION) {
-#if CONFIG_NAVIGATE
-		ui_push(SCR_NAV, 0);
-#endif
-		return;
-	}
 	if (e == HUB_LAST_CALLER) {
 		if (ui_recent_count() == 0) {
 			ui_toast(TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
@@ -163,8 +150,7 @@ static void hub_select(uint16_t i, bool hold)
 }
 
 static const ui_scr_def_t hub_screen = {
-	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = CONFIG_NAVIGATE ?
-		TRN(HINT_HUB_OPEN_NAV, "1-7 0 open  Back") : TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
+	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
 	.count = hub_count, .item = hub_item, .select = hub_select,
 };
 
@@ -6442,16 +6428,28 @@ void ui_crash_tick(uint32_t now_ms)
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
-// Navigation comes after the zone offer's 0 and has no digit (it is also OK on Position, and a side key)
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_NAVIGATE,
+// Tramper Nav Basic: Navigation is 0 (also OK on Position, and a side key); the zone offer, shown only while another
+// radio's zone waits, comes after it with no digit (its banner opens it too). A build without navigation gives the
+// offer its 0 back
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_NAVIGATE, T_ZONE_OFFER,
 	T_COUNT };
+
+// A tool's number on the keypad (10: 0; 0: none)
+static uint16_t tool_number(uint16_t i)
+{
+	if (i == T_NAVIGATE)
+		return 10u;
+	if (i == T_ZONE_OFFER)
+		return CONFIG_NAVIGATE ? 0u : 10u;
+	return (uint16_t)(i + 1u);
+}
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
 {
 #if CONFIG_ZONE_SHARE
 	if (i == T_ZONE_OFFER)
-		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
+		return offer_waiting();	// only while another radio's zone waits
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
 	       (i != T_NAVIGATE || CONFIG_NAVIGATE);
@@ -6465,7 +6463,9 @@ static uint16_t tools_count(void)
 	for (uint16_t i = 0; i < T_COUNT; i++) {
 		if (tool_shown(i)) {
 			n++;
-			last = (uint16_t)(i + 1u);
+			uint16_t num = tool_number(i);
+			if (num >= 1u && num <= 9u && num > last)
+				last = num;
 		}
 	}
 	tools_last = last;
@@ -6480,7 +6480,9 @@ static const char *tools_hint(void)
 	sbuf_t b;
 	sb_init(&b, hint, sizeof hint);
 	sb_str(&b, "1-");
-	sb_chr(&b, (char)('0' + (last < 9 ? last : 9)));	// "1-9": the zone offer's 0 isn't named
+	sb_chr(&b, (char)('0' + last));	// "1-9": the zone offer's 0 isn't named
+	if (CONFIG_NAVIGATE)
+		sb_str(&b, " 0");	// navigation's is
 	sb_str(&b, TR(TOOLS_HINT_OPEN_BACK, " open  Back"));
 	return hint;
 }
@@ -6500,13 +6502,13 @@ static void tools_item(uint16_t row, ui_item_t *it)
 	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(TITLE_POSITION, "Position"), TRN(TITLE_HOTSPOT, "Hotspot"),
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
-					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
-					 TRN(NAV_TITLE_NAVIGATION, "Navigation") };
+					 TRN(SATELLITE_2, "Satellite"), TRN(NAV_TITLE_NAVIGATION, "Navigation"),
+					 TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
 	str_copy(it->label, sizeof it->label, tr(names[i]));
-	item_num(it, (uint16_t)(i + 1u));	// the tool's own number, not its row (see the enum)
+	item_num(it, tool_number(i));	// the tool's own number, not its row (see the enum)
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	switch (i) {

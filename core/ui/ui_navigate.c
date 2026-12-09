@@ -53,7 +53,7 @@ static uint16_t name_number;		// ... the waypoint a rename is for
 static uint16_t confirm_number;		// the waypoint or course Delete asks about
 static int16_t heading_last = -1;	// Track up: the way the radio last went (standing still keeps it)
 static uint8_t zoom_shown = NAV_ZOOM_DEFAULT;	// the scale the map drew at last (Auto's choice)
-static bool panning;			// the map's crosshair moves (5), north up
+static bool panning;			// the map moved off the radio (2 4 6 8), north up, a crosshair at its center
 static int32_t pan_lat, pan_lon;	// ... where it is
 
 // The course open (its page, a point's actions, the waypoint picker): its copy, written back whole by each edit, and
@@ -1702,7 +1702,7 @@ static void nav_draw(void)
 		default: draw_map(&v, y); break;
 		}
 	}
-	ui_draw_bottom(&ui_st, panning ? TR(NAV_HINT_PAN, "2468 move  OK go to  5 done") :
+	ui_draw_bottom(&ui_st, panning ? TR(NAV_HINT_PAN, "OK go to  5 center") :
 		page == PG_MAP ? TR(NAV_HINT_MAP, "Up Dn zoom  OK mark  # menu") :
 		TR(NAV_HINT_PAGE, "< > page  OK mark  # menu"));
 	ui_draw_banner(&ui_st);
@@ -1717,8 +1717,8 @@ static void zoom_step(int dir)
 	ui_dirty();
 }
 
-// The crosshair's keys (5 on the map): 2 4 6 8 move it a quarter of the plot, OK goes to it, a long OK marks a
-// waypoint there, 5 or Back ends
+// The map moved off the radio: 2 4 6 8 move it on a quarter of the plot, OK goes to the crosshair at its center, a
+// long OK marks a waypoint there, 5 or Back put it back on the radio
 static bool pan_key(const input_event_t *ev)
 {
 	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT;
@@ -1740,10 +1740,6 @@ static bool pan_key(const input_event_t *ev)
 	}
 	if (press && (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN)) {
 		zoom_step(ev->action == ACT_NAV_UP ? -1 : 1);
-		return true;
-	}
-	if (ev->action == ACT_ENC_STEP) {
-		zoom_step(ev->value > 0 ? 1 : -1);
 		return true;
 	}
 	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
@@ -1783,17 +1779,18 @@ static bool nav_key(const input_event_t *ev)
 			zoom_step(ev->action == ACT_NAV_UP ? -1 : 1);	// up: closer
 			return true;
 		}
-	} else if (ev->gesture == GESTURE_PRESS && ev->action >= ACT_DIGIT_1 && ev->action < ACT_DIGIT_1 + PG_COUNT) {
-		page = (uint8_t)(ev->action - ACT_DIGIT_1);
-		panning = false;
-		ui_dirty();
-		return true;
-	} else if (ev->gesture == GESTURE_PRESS && ev->action == ACT_DIGIT_5 && page == PG_MAP) {
+	} else if (press && page == PG_MAP && (ev->action == ACT_DIGIT_2 || ev->action == ACT_DIGIT_4 ||
+						ev->action == ACT_DIGIT_6 || ev->action == ACT_DIGIT_8)) {
+		// 2 4 6 8 move the map off the radio, from where it is centered now (5 puts it back)
 		nav_view_t v;
 		ui_svc_nav_view(&v);
-		panning = v.ready && map_center(&v, &pan_lat, &pan_lon);
-		ui_dirty();
+		if (v.ready && map_center(&v, &pan_lat, &pan_lon)) {
+			panning = true;
+			(void)pan_key(ev);
+		}
 		return true;
+	} else if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
+		return true;	// the pages turn with Left / Right; on the map 5 is already on the radio
 	} else if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
 		mark(NULL);
 		return true;
