@@ -34,6 +34,7 @@ typedef enum {
 	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
+	BEEP_BOOT,		// power-up: the opening of the national anthem under the splash (the UI asks for it)
 	BEEP_COUNT
 } beep_t;
 
@@ -48,6 +49,9 @@ typedef struct {
 
 // A segment with this hz is a linear sweep from BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ over its length, phase continuous
 #define BEEP_HZ_SWEEP		1u
+// A flag in a step's hz: BEEP_FADE lets the step die away to silence over its length
+#define BEEP_FADE		0x4000u
+#define BEEP_HZ_MASK		0x3FFFu
 #define BEEP_SWEEP_LO_HZ	150u
 #define BEEP_SWEEP_HI_HZ	3800u	// the 8 kHz stream's band, short of its 4 kHz edge
 
@@ -76,6 +80,7 @@ typedef struct {
 	uint32_t len;		// samples in the step
 	uint32_t phase, step, dstep;
 	int32_t amp;		// Q15 of full scale
+	bool fade;		// the step dies away (BEEP_FADE)
 } beep_gen_t;
 void beep_gen_start(beep_gen_t *g, const beep_seg_t *s, uint8_t n, int32_t amp_q15);
 // Fill count samples; the unplayed rest is zero. True while the sequence still has samples after this call

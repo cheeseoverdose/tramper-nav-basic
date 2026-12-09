@@ -256,10 +256,10 @@ int ui_list_rows(const ui_list_t *l);
 // The list's body fits above its rows as ui_draw_list draws it, without being shortened
 bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 
-// The boot screen (ui_splash.c): a topographic map with a trail to its summit, the name, the owner's two boot text lines
-// (empty: left out), board and version. ui_draw_splash draws it whole; at start-up ui_draw_splash_start draws it with
-// the trail still to walk and ui_splash_walk(1..UI_SPLASH_STEPS) walks it a stretch at a time (the last puts a flag on
-// the summit)
+// The boot screen (ui_splash.c): a wolf over a red disc, NATE DOG stenciled on a plate under it, board and version and
+// the owner's two boot text lines (empty: left out) small along the top. ui_draw_splash draws it whole; at start-up
+// ui_draw_splash_start draws it with no bullet holes yet and ui_splash_walk(1..UI_SPLASH_STEPS) puts them in one at a
+// time
 #define UI_SPLASH_STEPS	20
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);
 void ui_draw_splash_start(const char *board_name, const char *version, const char *line1, const char *line2);

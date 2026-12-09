@@ -120,7 +120,8 @@ static void ui_task(void *arg)
 	}
 	ui_app_init();
 	set_backlight(ui_app_brightness());
-	// The splash's second: the trail walks itself up to the summit a stretch at a time (ui_splash.c)
+	ui_svc_beep(UI_BEEP_BOOT);	// the ricochet under the splash (Tone volume 0: none)
+	// The splash's second: the bullet holes go into the plate one at a time (ui_splash.c)
 	uint32_t splash_t0 = hal_millis();
 	for (int i = 1; i <= UI_SPLASH_STEPS; i++) {
 		if (have_fb) {

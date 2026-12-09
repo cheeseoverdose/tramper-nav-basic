@@ -7,7 +7,7 @@ blank map of them, a pointer to a waypoint and a trip computer, and a boot scree
 does stays as it is. [Navigation guide](docs/user/24-navigation.md) · [Spec](docs/spec/navigate.md)
 
 <p>
-<img src="docs/ux/screens/240x320i10x5/boot.png" width="200" alt="Boot screen: a topographic map with a trail to the summit">
+<img src="docs/ux/screens/240x320i10x5/boot.png" width="200" alt="Boot screen: a snarling wolf over a red disc, NATE DOG stenciled on a bullet-holed plate">
 <img src="docs/ux/screens/240x320i10x5/nav_map.png" width="200" alt="Map page: the track, waypoints and the radio">
 <img src="docs/ux/screens/240x320i10x5/nav_pointer.png" width="200" alt="Pointer page: the way to a waypoint">
 <img src="docs/ux/screens/240x320i10x5/nav_trip.png" width="200" alt="Trip computer">

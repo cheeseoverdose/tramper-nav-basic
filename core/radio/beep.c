@@ -43,6 +43,11 @@ static const beep_seg_t p_system_back[] = { { 1000, 60 }, { 0, 60 }, { 1400, 60 
 static const beep_seg_t p_call_alert[] = { { 1400, 40 }, { 1100, 40 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
 					   { 1100, 40 }, { 0, 200 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
 					   { 1100, 40 }, { 1400, 40 }, { 1100, 40 } };
+// Power-up, under the splash: the first eight notes of "God Defend New Zealand" (John Joseph Woods, 1876), an octave
+// up where a small speaker carries them, at 136 beats a minute: G F# G D | B B A G (four quarters | a quarter, two
+// eighths, a half), the notes running into each other but for a breath between the two Bs, the last dying away (3.5 s)
+static const beep_seg_t p_boot[] = { { 784, 440 }, { 740, 440 }, { 784, 440 }, { 587, 440 }, { 988, 425 }, { 0, 15 },
+				     { 988, 220 }, { 880, 220 }, { BEEP_FADE | 784, 880 } };
 // The speaker test (tests/hil/test_speaker.py): silence with the route up (a pop or a click there is the route's, not
 // the sweep's), the sweep, a short tail
 static const beep_seg_t p_sweep[] = { { 0, 400 }, { BEEP_HZ_SWEEP, 4000 }, { 0, 200 } };
@@ -67,6 +72,7 @@ static const struct {
 	[BEEP_SWEEP] = PAT(p_sweep),
 	[BEEP_SYSTEM_BACK] = PAT(p_system_back),
 	[BEEP_CALL_ALERT] = PAT(p_call_alert),
+	[BEEP_BOOT] = PAT(p_boot),
 };
 
 // One period of a sine, Q15
@@ -289,11 +295,13 @@ void beep_service(bool shared, uint32_t now_ms)
 static void gen_load(beep_gen_t *g)
 {
 	const beep_seg_t *s = &g->seg[g->i];
+	uint32_t hz = s->hz & BEEP_HZ_MASK;
 	g->len = g->left = (uint32_t)s->ms * (AUDIO_RATE_HZ / 1000);
 	// Phase step: hz / rate of a 2^32 turn
-	g->step = (uint32_t)(((uint64_t)s->hz << 32) / AUDIO_RATE_HZ);
+	g->step = (uint32_t)(((uint64_t)hz << 32) / AUDIO_RATE_HZ);
 	g->dstep = 0;
-	if (s->hz == BEEP_HZ_SWEEP && g->len != 0) {
+	g->fade = (s->hz & BEEP_FADE) != 0;
+	if (hz == BEEP_HZ_SWEEP && g->len != 0) {
 		g->step = (uint32_t)(((uint64_t)BEEP_SWEEP_LO_HZ << 32) / AUDIO_RATE_HZ);
 		g->dstep = (uint32_t)((((uint64_t)(BEEP_SWEEP_HI_HZ - BEEP_SWEEP_LO_HZ) << 32) / AUDIO_RATE_HZ) / g->len);
 	}
@@ -334,6 +342,9 @@ static bool beep_gen_next(beep_gen_t *g, int32_t *v)
 		int32_t amp = g->amp;
 		if (edge < RAMP_SAMPLES) {
 			amp = amp * (int32_t)edge / RAMP_SAMPLES;
+		}
+		if (g->fade) {
+			amp = (int32_t)((int64_t)amp * g->left / g->len);	// BEEP_FADE: dying away
 		}
 		// Linear interpolation between table entries (top 6 bits index, next 10 the fraction)
 		uint32_t idx = g->phase >> 26;

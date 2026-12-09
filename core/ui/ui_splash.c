@@ -1,172 +1,97 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 The Tramper Nav Basic Authors
-// The boot splash: a topographic map of a made-up range, north up. The land is tinted by height (bush, beech forest,
-// scrub, tussock, scree, snow) with a contour every 100 m, every 500 m in brown as a printed map has them, a tarn in its
-// basin, a hut, the map grid and its north arrow, and the trail from the road end past the tarn and the hut to the
-// summit. Under it a title block: the name, the owner's two lines (the CPS boot text: as large as fits, never
-// dropped), the board and the version. At start-up the trail walks itself up over the splash's second (ui.c:
-// ui_splash_walk) and a flag goes up on the summit.
+// The boot splash: an 8-bit gray wolf facing the viewer, snarling, over a dark red disc, and NATE DOG stenciled in yellow
+// on a steel plate along the bottom. At start-up the plate takes its bullet holes one at a time over the splash's
+// second (ui.c: ui_splash_walk), each chipping the paint down to bare metal, while the radio plays a ricochet
+// (BEEP_BOOT). Above the wolf, small: board and version, and the owner's two boot text lines when the codeplug has them.
 //
-// Everything is worked out per pixel from a height function on a 1024 grid, so it scales to every display class with
-// no bitmap; fifteen colors fit the 16-entry palette of a 4 bpp panel. A 1 bpp panel gets the 500 m contours, the
-// trail and the summit in ink. A display too short for a map (128x64, or the owner's lines on a small one) gets a
-// small mountain beside the name.
+// The wolf is an original 64 x 64 picture with its outline, kept as runs of its left half and mirrored; its fur gets
+// a grizzle (an ordered mix with the next darker tone) as it is drawn, so the halves don't look alike. It is drawn at
+// a whole scale, or at half size on a display too small for it. The letters are polygons on a unit grid scaled to the
+// width. Fourteen colors fit the 16-entry palette of a 4 bpp panel; a 1 bpp panel gets the wolf in ink with its gray
+// dithered, no disc, and the letters in ink on paper.
 #include <string.h>
 #include "ui_screens.h"
 #include "fmt.h"
 
-// The name: "Tramper" in the accent color, "Nav" in the text color, "BASIC" spaced out under them
-#define WORD_1		"Tramper"
-#define WORD_2		"Nav"
-#define WORD		WORD_1 " " WORD_2
-#define WORD_SUB	"B A S I C"
+#define WOLF_N		66	// the picture with its outline
+#define WOLF_HALF	33	// columns kept: the rest mirror them
 
-static const color_t AMBER = RGB565(255, 179, 71), TRAIL = RGB565(255, 112, 32), ROOF = RGB565(214, 48, 36),
-	WATER = RGB565(46, 112, 168), CONTOUR = RGB565(10, 16, 14), INDEX = RGB565(168, 124, 76),
-	WHITE = RGB565(255, 255, 255);
-// The height bands, low to high, and each band's top in meters
-static const color_t TINT[6] = { RGB565(18, 38, 30), RGB565(26, 56, 40), RGB565(52, 70, 44), RGB565(88, 76, 54),
-	RGB565(124, 118, 112), RGB565(232, 238, 244) };
-static const int16_t TINT_TOP[5] = { 600, 1000, 1400, 1800, 2300 };
+// The wolf's colors by index: clear, outline, dark, mid and light fur, pale fur, white, gum pink, the mouth, amber,
+// dark amber, tan, dark tan
+enum { W_CLEAR, W_K, W_D, W_M, W_L, W_P, W_W, W_R, W_MOUTH, W_Y, W_YD, W_T, W_TD, W_COLORS };
+static const color_t WOLF_COLOR[W_COLORS] = { 0, RGB565(14, 14, 20), RGB565(52, 56, 72), RGB565(100, 106, 124),
+	RGB565(160, 166, 182), RGB565(222, 224, 232), RGB565(255, 255, 255), RGB565(204, 92, 104), RGB565(70, 8, 18),
+	RGB565(255, 184, 28), RGB565(196, 104, 8), RGB565(150, 100, 70), RGB565(92, 60, 46) };
+static const color_t BG = RGB565(10, 12, 18);
+#define PAINT		WOLF_COLOR[W_Y]
+#define PLATE		WOLF_COLOR[W_D]
+#define METAL		WOLF_COLOR[W_L]
+#define SHINE		WOLF_COLOR[W_P]
+#define INK		WOLF_COLOR[W_K]
 
-// The range on the 1024 grid (x east, y south): hills of height a meters that fall to half at r
-static const struct {
-	int16_t x, y, r, a;
-} hills[] = {
-	{ 700, 250, 170, 1700 },	// the summit
-	{ 290, 210, 150, 1200 },	// the west peak
-	{ 500, 230, 120, 600 },		// the ridge between them
-	{ 900, 650, 200, 800 },		// the hills to the east
-	{ 180, 620, 120, 500 },		// a bush spur
-	{ 500, 610, 70, -300 },		// the tarn's basin
+// Each row of the left half as runs: color index << 4 | length - 1
+static const uint8_t wolf[] = {
+	0x0F, 0x0F, 0x00, 0x0B, 0x10, 0x0F, 0x03, 0x0A, 0x10, 0x30, 0x10, 0x0F, 0x02, 0x0A, 0x10, 0x20,
+	0x30, 0x10, 0x0F, 0x01, 0x0A, 0x10, 0x21, 0x10, 0x0F, 0x01, 0x09, 0x10, 0x30, 0x21, 0x30, 0x10,
+	0x0F, 0x00, 0x09, 0x10, 0x23, 0x30, 0x10, 0x0F, 0x09, 0x10, 0x20, 0x50, 0x22, 0x10, 0x0F, 0x09,
+	0x10, 0x20, 0x51, 0x21, 0x30, 0x10, 0x0E, 0x08, 0x10, 0x30, 0x20, 0x51, 0x22, 0x30, 0x10, 0x0D,
+	0x08, 0x10, 0xC0, 0x20, 0x52, 0x21, 0x30, 0x10, 0x0D, 0x08, 0x10, 0xC0, 0x20, 0xB0, 0x51, 0x22,
+	0x30, 0x10, 0x0C, 0x08, 0x10, 0xC0, 0x50, 0xB1, 0x51, 0x22, 0x30, 0x10, 0x0B, 0x07, 0x10, 0x30,
+	0xC0, 0x50, 0xB1, 0x52, 0x21, 0x30, 0x10, 0x0B, 0x07, 0x10, 0xC0, 0x20, 0x50, 0xB2, 0x51, 0x22,
+	0x30, 0x10, 0x0A, 0x07, 0x10, 0xC0, 0x20, 0x50, 0xB2, 0x52, 0x21, 0x31, 0x10, 0x09, 0x07, 0x10,
+	0xC0, 0x20, 0x50, 0xB3, 0x50, 0x21, 0x33, 0x10, 0x08, 0x06, 0x10, 0x30, 0xC0, 0x20, 0xB3, 0x51,
+	0x21, 0x34, 0x10, 0x07, 0x06, 0x10, 0x30, 0xC0, 0x20, 0xB3, 0x50, 0x21, 0x36, 0x10, 0x06, 0x06,
+	0x10, 0x30, 0x21, 0xB2, 0x51, 0x21, 0x37, 0x13, 0x02, 0x06, 0x10, 0x30, 0x20, 0x50, 0xB2, 0x50,
+	0x2E, 0x12, 0x06, 0x10, 0x30, 0x20, 0x50, 0xB1, 0x51, 0x2E, 0x12, 0x06, 0x10, 0x30, 0x20, 0x53,
+	0x2F, 0x12, 0x06, 0x10, 0x30, 0x20, 0x53, 0x2F, 0x12, 0x06, 0x10, 0x25, 0x55, 0x29, 0x12, 0x05,
+	0x10, 0x30, 0x24, 0x31, 0x56, 0x27, 0x12, 0x05, 0x10, 0x30, 0x23, 0x32, 0x57, 0x27, 0x11, 0x05,
+	0x10, 0x30, 0x21, 0x32, 0x10, 0x31, 0x58, 0x25, 0x11, 0x05, 0x10, 0x30, 0x20, 0x33, 0x16, 0x32,
+	0x50, 0x26, 0x11, 0x05, 0x10, 0x35, 0x18, 0x32, 0x25, 0x11, 0x04, 0x10, 0x39, 0x16, 0x32, 0x24,
+	0x11, 0x04, 0x10, 0x36, 0x40, 0x32, 0x90, 0x60, 0x91, 0x13, 0x30, 0x24, 0x11, 0x03, 0x10, 0x35,
+	0x43, 0x31, 0x10, 0x91, 0x16, 0x23, 0x11, 0x03, 0x10, 0x32, 0x48, 0x30, 0x10, 0xA0, 0x11, 0x91,
+	0x11, 0x30, 0x23, 0x11, 0x02, 0x10, 0x31, 0x4A, 0xB0, 0x12, 0xA1, 0x11, 0x31, 0xB0, 0x23, 0x10,
+	0x02, 0x10, 0x31, 0x4B, 0xBB, 0x21, 0x10, 0x03, 0x10, 0x30, 0x47, 0x50, 0x43, 0xBD, 0x03, 0x10,
+	0x30, 0x44, 0x54, 0x42, 0xBD, 0x03, 0x10, 0x42, 0x58, 0x41, 0x50, 0xB7, 0xC2, 0xB1, 0x03, 0x10,
+	0x42, 0x58, 0x41, 0x52, 0x32, 0xB1, 0xC0, 0xB2, 0xC1, 0x03, 0x10, 0x42, 0x59, 0x40, 0x55, 0xB2,
+	0xC2, 0xB1, 0x02, 0x10, 0x30, 0x40, 0x30, 0x40, 0x5F, 0x50, 0xB0, 0xC1, 0xB2, 0xC1, 0x01, 0x10,
+	0x32, 0x40, 0x31, 0x5F, 0xB1, 0xC2, 0xB2, 0x00, 0x10, 0x33, 0x42, 0x30, 0x5B, 0x20, 0x51, 0xC1,
+	0xB2, 0xC2, 0x01, 0x12, 0x30, 0x42, 0x5A, 0x20, 0x52, 0xB7, 0x10, 0x04, 0x10, 0x42, 0x5E, 0x14,
+	0x41, 0x11, 0x03, 0x10, 0x31, 0x42, 0x5B, 0x20, 0x50, 0x12, 0x41, 0x13, 0x03, 0x10, 0x32, 0x41,
+	0x59, 0x20, 0x52, 0xB0, 0x12, 0x30, 0x13, 0x02, 0x10, 0x35, 0x40, 0x5C, 0x30, 0x17, 0x01, 0x10,
+	0x35, 0x41, 0x5A, 0x10, 0x50, 0x30, 0x17, 0x02, 0x15, 0x30, 0x41, 0x50, 0x43, 0x53, 0x13, 0x31,
+	0x15, 0x06, 0x10, 0x32, 0x45, 0x52, 0x1C, 0x06, 0x10, 0x34, 0x45, 0x12, 0x30, 0x70, 0x30, 0x17,
+	0x05, 0x10, 0x34, 0x46, 0x30, 0x50, 0x62, 0x71, 0x30, 0x15, 0x04, 0x10, 0x3B, 0x61, 0x50, 0x62,
+	0x78, 0x05, 0x15, 0x35, 0x50, 0x30, 0x50, 0x62, 0x80, 0x61, 0x80, 0x61, 0x80, 0x61, 0x0A, 0x10,
+	0x37, 0x50, 0x62, 0x80, 0x60, 0x50, 0x80, 0x60, 0x50, 0x80, 0x60, 0x50, 0x09, 0x10, 0x39, 0x50,
+	0x62, 0x86, 0x70, 0x09, 0x10, 0x30, 0x13, 0x34, 0x50, 0x60, 0x80, 0x50, 0x60, 0x76, 0x0A, 0x10,
+	0x03, 0x10, 0x33, 0x50, 0x60, 0x80, 0x50, 0x60, 0x76, 0x0F, 0x10, 0x32, 0x10, 0x60, 0x80, 0x50,
+	0x61, 0x80, 0x60, 0x70, 0x60, 0x70, 0x60, 0x70, 0x0F, 0x10, 0x30, 0x11, 0x00, 0x15, 0x50, 0x70,
+	0x50, 0x70, 0x50, 0x70, 0x0F, 0x00, 0x10, 0x03, 0x10, 0x50, 0x32, 0x15, 0x0F, 0x06, 0x10, 0x58,
+	0x0F, 0x07, 0x10, 0x57, 0x0F, 0x08, 0x17,
 };
-#define TARN_X		500
-#define TARN_Y		610
-#define TARN_RX		64
-#define TARN_RY		38
-#define HUT_X		652
-#define HUT_Y		548
-#define SUMMIT_X	700
-#define SUMMIT_Y	252
 
-// The trail on the grid, from the road end to the summit
-static const int16_t trail[][2] = {
-	{ 70, 985 }, { 120, 930 }, { 190, 905 }, { 250, 850 }, { 285, 790 }, { 345, 745 }, { 405, 700 }, { 418, 655 },
-	{ 418, 605 }, { 448, 560 }, { 525, 535 }, { 585, 522 }, { 640, 470 }, { 600, 420 }, { 660, 390 }, { 625, 340 },
-	{ 690, 305 }, { 700, 268 },
-};
-#define TRAIL_N		(sizeof trail / sizeof trail[0])
-
-#define SPLASH_MAX_W	320	// the widest panel whose contours look at the row above (wider: the extra columns don't)
-#define MAP_MIN_H	40	// a map shorter than this is no map: the small mountain instead
-
-// What the walk needs from the drawing it goes on
-static struct {
-	int16_t w, h;		// the map: the screen's top w x h (0: none)
-	uint8_t tw;		// the trail's width
-	bool mono;
-	uint16_t dash;		// the trail's pixels so far (the dashes go on where the last stretch ended)
-	int32_t done;		// how far along the trail it is drawn (grid units)
-	int16_t last_x, last_y;	// the last pixel drawn
-} sm;
-
-// The height in meters at a point of the grid
-static int32_t terrain(int32_t X, int32_t Y)
+// The grizzle: the next darker tone for fur (dark, mid, light, pale, tan), on a 4 x 4 order mixed with a hash
+static uint8_t grizzle(int x, int y, uint8_t c)
 {
-	int32_t h = 200 + (1024 - Y) * 3 / 10 + X / 10;	// the land rises to the north-east
-	for (unsigned i = 0; i < sizeof hills / sizeof hills[0]; i++) {
-		int32_t dx = X - hills[i].x, dy = Y - hills[i].y, r2 = (int32_t)hills[i].r * hills[i].r;
-		h += hills[i].a * r2 / (r2 + dx * dx + dy * dy);
-	}
-	return h;
+	static const uint8_t darker[W_COLORS] = { 0, W_K, W_K, W_D, W_M, W_L, W_W, W_R, W_MOUTH, W_Y, W_YD, W_TD, W_TD };
+	static const uint8_t order[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+	if (c != W_D && c != W_M && c != W_L && c != W_P && c != W_T)
+		return c;
+	unsigned h = (unsigned)(x * 7 + y * 13 + (x * y) % 5) % 16u;
+	return (order[y & 3][x & 3] + h) % 16u < 2u ? darker[c] : c;
 }
 
-static bool in_tarn(int32_t X, int32_t Y)
-{
-	int32_t dx = X - TARN_X, dy = Y - TARN_Y;
-	if (dx < -TARN_RX || dx > TARN_RX || dy < -TARN_RY || dy > TARN_RY)
-		return false;
-	return dx * dx * (TARN_RY * TARN_RY) + dy * dy * (TARN_RX * TARN_RX) <= TARN_RX * TARN_RX * TARN_RY * TARN_RY;
-}
+static bool mono;
 
-static color_t tint(int32_t e)
+// A 1 bpp panel: the outline, the dark fur and the mouth in ink, the mid fur half and half, the rest paper
+static color_t wolf_color(uint8_t c, int x, int y)
 {
-	unsigned i = 0;
-	while (i < 5 && e >= TINT_TOP[i])
-		i++;
-	return TINT[i];
-}
-
-static int to_x(int32_t X)
-{
-	return (int)(X * sm.w / 1024);
-}
-
-static int to_y(int32_t Y)
-{
-	return (int)(Y * sm.h / 1024);
-}
-
-// The land, the tarn and the contours on rows 0 to h - 1, the box (bx, by, bw x bh) left out: it is drawn over them.
-// The contours are where a pixel's 100 m level differs from the one left of it or above it (the row above keeps 4
-// bits of its levels a column); every fifth is brown, the rest a dark line. On 1 bpp only the brown ones, in ink
-static void draw_land(int w, int h, int bx, int by, int bw, int bh)
-{
-	uint8_t above[SPLASH_MAX_W / 2];
-	memset(above, 0, sizeof above);
-	color_t paper = ui_col.bg, ink = ui_col.fg;
-	for (int y = 0; y < h; y++) {
-		bool in_box_rows = y >= by && y < by + bh;
-		bool after_box = y == by + bh;		// the row above was skipped where the box is
-		int32_t Y = (int32_t)(2 * y + 1) * 512 / sm.h;
-		int run_x = 0, left = -1;
-		color_t run_c = paper;
-		for (int x = 0; x < w; x++) {
-			bool boxed = in_box_rows && x >= bx && x < bx + bw;
-			color_t c = paper;
-			if (boxed) {
-				left = -1;
-			} else {
-				int32_t X = (int32_t)(2 * x + 1) * 512 / sm.w;
-				int32_t e = terrain(X, Y);
-				int lv = e >= 0 ? (int)(e / 100) : 0;
-				int up = lv;
-				bool have_up = y > 0 && x < SPLASH_MAX_W && !(after_box && x >= bx && x < bx + bw);
-				if (have_up) {
-					int d = (((above[x >> 1] >> ((x & 1) * 4)) & 15) - (lv & 15)) & 15;
-					up = lv + (d >= 8 ? d - 16 : d);
-				}
-				int edge = 0;
-				if (left >= 0 && left != lv)
-					edge = left > lv ? left : lv;
-				if (up != lv && (up > lv ? up : lv) > edge)
-					edge = up > lv ? up : lv;
-				if (x < SPLASH_MAX_W)
-					above[x >> 1] = (uint8_t)((above[x >> 1] & ((x & 1) ? 0x0Fu : 0xF0u)) |
-						((unsigned)(lv & 15) << ((x & 1) * 4)));
-				left = lv;
-				if (sm.mono)
-					c = edge != 0 && edge % 5 == 0 ? ink : paper;
-				else if (in_tarn(X, Y))
-					c = WATER;
-				else if (edge != 0)
-					c = edge % 5 == 0 ? INDEX : CONTOUR;
-				else
-					c = tint(e);
-			}
-			if (x == 0) {
-				run_c = c;
-			} else if (c != run_c) {
-				if (!(in_box_rows && run_x >= bx && run_x < bx + bw))
-					gfx_hline(run_x, y, x - run_x, run_c);
-				run_x = x;
-				run_c = c;
-			}
-		}
-		if (!(in_box_rows && run_x >= bx && run_x < bx + bw))
-			gfx_hline(run_x, y, w - run_x, run_c);
-	}
+	if (!mono)
+		return WOLF_COLOR[c];
+	bool ink = c == W_K || c == W_D || c == W_MOUTH || c == W_TD || c == W_YD || (c == W_M && ((x + y) & 1));
+	return ink ? ui_col.fg : ui_col.bg;
 }
 
 static void fill_tri(int x0, int y0, int x1, int y1, int x2, int y2, color_t c)
@@ -212,307 +137,261 @@ static void line(int x0, int y0, int x1, int y1, color_t c)
 	}
 }
 
-// The trail from one pixel to the next: dashes of the trail color on a dark casing (it reads on every tint), five on and
-// three off, counted on from the stretch before. The casing never covers a dash already drawn
-static void trail_line(int x0, int y0, int x1, int y1)
+static int isqrt(int v)
 {
-	int dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
-	int dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1;
-	int err = dx + dy, tw = sm.tw, half = tw / 2;
-	for (;;) {
-		if (x0 != sm.last_x || y0 != sm.last_y) {
-			if (!sm.mono) {
-				for (int py = y0 - half - 1; py <= y0 - half + tw; py++)
-					for (int px = x0 - half - 1; px <= x0 - half + tw; px++)
-						if (gfx_get_pixel(px, py) != TRAIL)
-							gfx_pixel(px, py, CONTOUR);
+	int r = 0;
+	while ((r + 1) * (r + 1) <= v)
+		r++;
+	return r;
+}
+
+static void disc(int cx, int cy, int r, color_t c)
+{
+	for (int dy = -r; dy <= r; dy++) {
+		int dx = isqrt(r * r - dy * dy);
+		gfx_hline(cx - dx, cy + dy, 2 * dx + 1, c);
+	}
+}
+
+// The wolf at x0, y0, s pixels a pixel (0: half size, every other pixel)
+static void draw_wolf(int x0, int y0, int s)
+{
+	const uint8_t *p = wolf;
+	uint8_t row[WOLF_HALF];
+	int step = s > 0 ? 1 : 2, ps = s > 0 ? s : 1;
+	for (int y = 0; y < WOLF_N; y++) {
+		for (int x = 0; x < WOLF_HALF;) {
+			uint8_t b = *p++;
+			for (int n = (b & 15) + 1; n > 0 && x < WOLF_HALF; n--)
+				row[x++] = (uint8_t)(b >> 4);
+		}
+		if (y % step != 0)
+			continue;
+		int py = y0 + y / step * ps, run_x = 0;
+		color_t run_c = 0;
+		bool run_on = false;
+		for (int x = 0; x <= WOLF_N; x += step) {
+			bool on = false;
+			color_t c = 0;
+			if (x < WOLF_N) {
+				uint8_t k = row[x < WOLF_HALF ? x : WOLF_N - 1 - x];
+				on = k != W_CLEAR;
+				if (on)
+					c = wolf_color(mono ? k : grizzle(x, y, k), x, y);
 			}
-			if (sm.dash % 8 < 5)
-				gfx_fill(x0 - half, y0 - half, tw, tw, sm.mono ? ui_col.fg : TRAIL);
-			sm.dash++;
-			sm.last_x = (int16_t)x0;
-			sm.last_y = (int16_t)y0;
-		}
-		if (x0 == x1 && y0 == y1)
-			break;
-		int e2 = 2 * err;
-		if (e2 >= dy) {
-			err += dy;
-			x0 += sx;
-		}
-		if (e2 <= dx) {
-			err += dx;
-			y0 += sy;
+			int px = x0 + x / step * ps;
+			if (run_on && (!on || c != run_c)) {
+				gfx_fill(run_x, py, px - run_x, ps, run_c);
+				run_on = false;
+			}
+			if (on && !run_on) {
+				run_on = true;
+				run_x = px;
+				run_c = c;
+			}
 		}
 	}
 }
 
-// A trail length on the grid: the longer side plus 0.41 of the shorter (close to the straight line, no root)
-static int32_t oct(int32_t dx, int32_t dy)
-{
-	dx = dx < 0 ? -dx : dx;
-	dy = dy < 0 ? -dy : dy;
-	return dx > dy ? dx + dy * 41 / 100 : dy + dx * 41 / 100;
-}
+// The stencil letters, on a grid of tenths of a unit, 12 units high. A glyph: its width, its count of shapes, then
+// each shape: CUT (the plate's color, after the paint) or paint, and its point count (0: a rectangle x0 y0 x1 y1),
+// then the points of a convex polygon
+#define CUT		0x80u
+#define RECT		0u
+static const uint8_t g_n[] = { 100, 5, RECT, 0, 0, 30, 120, RECT, 70, 0, 100, 120, 4, 5, 0, 38, 0, 95, 120, 62, 120,
+	CUT | RECT, 30, 0, 38, 64, CUT | RECT, 62, 56, 70, 120 };
+static const uint8_t g_a[] = { 100, 5, 4, 34, 0, 66, 0, 30, 120, 0, 120, 4, 34, 0, 66, 0, 100, 120, 70, 120, RECT, 20,
+	70, 80, 94, CUT | RECT, 46, 0, 54, 46, CUT | 3, 50, 34, 62, 70, 38, 70 };
+static const uint8_t g_t[] = { 90, 2, RECT, 0, 0, 90, 30, RECT, 30, 38, 60, 120 };
+static const uint8_t g_e[] = { 80, 4, RECT, 0, 0, 30, 120, RECT, 38, 0, 80, 30, RECT, 38, 46, 74, 74, RECT, 38, 90, 80,
+	120 };
+static const uint8_t g_d[] = { 100, 3, RECT, 0, 0, 30, 120, 6, 38, 0, 70, 0, 100, 30, 100, 90, 70, 120, 38, 120,
+	CUT | RECT, 38, 30, 70, 90 };
+#define OCTAGON	8, 30, 0, 70, 0, 100, 30, 100, 90, 70, 120, 30, 120, 0, 90, 0, 30
+static const uint8_t g_o[] = { 100, 4, OCTAGON, CUT | RECT, 30, 30, 70, 90, CUT | RECT, 46, 0, 54, 30, CUT | RECT, 46, 90,
+	54, 120 };
+static const uint8_t g_g[] = { 100, 5, OCTAGON, CUT | RECT, 30, 30, 70, 90, CUT | RECT, 46, 0, 54, 30, CUT | RECT, 70,
+	30, 100, 56, RECT, 54, 58, 70, 82 };
+static const uint8_t *const name[] = { g_n, g_a, g_t, g_e, NULL, g_d, g_o, g_g };	// NATE DOG
+#define NAME_N		(sizeof name / sizeof name[0])
+#define GAP		12	// between letters, tenths
+#define SPACE		40	// the space
 
-static int32_t trail_len(void)
-{
-	int32_t s = 0;
-	for (unsigned i = 1; i < TRAIL_N; i++)
-		s += oct(trail[i][0] - trail[i - 1][0], trail[i][1] - trail[i - 1][1]);
-	return s;
-}
+// Where the letters and the plate are: a tenth of a unit is k / 256 pixels
+static struct {
+	int16_t x0, y0, k;	// the name's left and top
+	int16_t box[NAME_N][2];	// each letter's left and width (pixels; width 0: the space)
+	uint8_t holes;		// bullet holes drawn so far
+	bool shown;		// the plate is on the screen
+} sp;
 
-// The trail from a to b (grid units along it)
-static void walk(int32_t a, int32_t b)
+static int lx(int a) { return a * sp.k / 256; }
+
+static void glyph(const uint8_t *g, int x, int y, color_t paint, color_t plate)
 {
-	int32_t s = 0;
-	for (unsigned i = 1; i < TRAIL_N && s < b; i++) {
-		int32_t ax = trail[i - 1][0], ay = trail[i - 1][1], ex = trail[i][0], ey = trail[i][1];
-		int32_t len = oct(ex - ax, ey - ay);
-		if (len > 0 && s + len > a) {
-			int32_t t0 = a > s ? a - s : 0, t1 = b < s + len ? b - s : len;
-			trail_line(to_x(ax + (ex - ax) * t0 / len), to_y(ay + (ey - ay) * t0 / len),
-				   to_x(ax + (ex - ax) * t1 / len), to_y(ay + (ey - ay) * t1 / len));
+	const uint8_t *p = g + 2;
+	for (unsigned i = 0; i < g[1]; i++) {
+		uint8_t op = *p++, n = op & 0x0Fu;
+		color_t c = (op & CUT) ? plate : paint;
+		if (n == 0) {
+			int ax = x + lx(p[0]), ay = y + lx(p[1]);
+			gfx_fill(ax, ay, x + lx(p[2]) - ax, y + lx(p[3]) - ay, c);
+			p += 4;
+			continue;
 		}
-		s += len;
+		for (unsigned j = 1; j + 1 < n; j++)
+			fill_tri(x + lx(p[0]), y + lx(p[1]), x + lx(p[2 * j]), y + lx(p[2 * j + 1]), x + lx(p[2 * j + 2]),
+				 y + lx(p[2 * j + 3]), c);
+		p += 2 * n;
 	}
 }
 
-// A hut (s wide): white walls, a red roof, a dark door
-static void draw_hut(int cx, int cy, int s)
+// The name's width in tenths of a unit
+static int name_units(void)
 {
-	int wh = s * 2 / 3 > 2 ? s * 2 / 3 : 2, top = cy - wh / 2;
-	if (sm.mono) {
-		gfx_rect(cx - s / 2, top, s, wh + 1, ui_col.fg);
-		line(cx - s / 2 - 1, top, cx, top - s / 2, ui_col.fg);
-		line(cx, top - s / 2, cx + s / 2 + 1, top, ui_col.fg);
+	int units = 0;
+	for (unsigned i = 0; i < NAME_N; i++)
+		units += (name[i] != NULL ? name[i][0] : SPACE) + (i + 1 < NAME_N && name[i] != NULL && name[i + 1] != NULL ? GAP : 0);
+	return units;
+}
+
+// The scale for a display w wide (sp.k) and the plate's padding above and below the letters
+static int plate_pad(int w)
+{
+	sp.k = (int16_t)((w - (w >= 200 ? 12 : 6)) * 256 / name_units());
+	return lx(120) / 4 > 3 ? lx(120) / 4 : 3;
+}
+
+// The plate w wide from y, the name stenciled on it
+static void draw_plate(int w, int y)
+{
+	int units = name_units(), pad = plate_pad(w), th = lx(120), ph = th + 2 * pad, inset = w >= 200 ? 3 : 1;
+	color_t plate = mono ? ui_col.bg : PLATE, paint = mono ? ui_col.fg : PAINT;
+	if (mono) {
+		gfx_rect(inset, y, w - 2 * inset, ph, ui_col.fg);
+	} else {
+		gfx_fill(inset, y, w - 2 * inset, ph, INK);
+		gfx_fill(inset + 1, y + 1, w - 2 * inset - 2, ph - 2, PLATE);
+		gfx_hline(inset + 1, y + 1, w - 2 * inset - 2, WOLF_COLOR[W_M]);
+		if (pad >= 6) {		// rivets
+			static const int8_t at[4][2] = { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } };
+			for (int i = 0; i < 4; i++) {
+				int rx = at[i][0] ? w - inset - 5 : inset + 4, ry = at[i][1] ? y + ph - 5 : y + 4;
+				gfx_fill(rx - 1, ry - 1, 3, 3, WOLF_COLOR[W_M]);
+				gfx_pixel(rx - 1, ry - 1, METAL);
+			}
+		}
+	}
+	sp.x0 = (int16_t)((w - lx(units)) / 2);
+	sp.y0 = (int16_t)(y + pad);
+	int x = sp.x0;
+	for (unsigned i = 0; i < NAME_N; i++) {
+		if (name[i] == NULL) {
+			sp.box[i][0] = (int16_t)x;
+			sp.box[i][1] = 0;
+			x += lx(SPACE);
+			continue;
+		}
+		glyph(name[i], x, sp.y0, paint, plate);
+		sp.box[i][0] = (int16_t)x;
+		sp.box[i][1] = (int16_t)lx(name[i][0]);
+		x += lx(name[i][0]) + (i + 1 < NAME_N && name[i + 1] != NULL ? lx(GAP) : 0);
+	}
+	sp.shown = true;
+}
+
+// A bullet hole in letter i: the paint chipped off in a star showing bare metal, a bright dent, the hole, cracks
+static void draw_hole(unsigned n)
+{
+	// letter, where in it (sixteenths across and down), the turn of its chips (twelfths of a circle)
+	static const uint8_t holes[][4] = { { 0, 5, 5, 0 }, { 1, 11, 11, 2 }, { 2, 8, 12, 1 }, { 3, 5, 8, 4 }, { 5, 11, 5, 2 },
+		{ 6, 6, 11, 3 }, { 7, 10, 8, 1 } };
+	static const int8_t dir[12][2] = { { 100, 0 }, { 87, 50 }, { 50, 87 }, { 0, 100 }, { -50, 87 }, { -87, 50 },
+		{ -100, 0 }, { -87, -50 }, { -50, -87 }, { 0, -100 }, { 50, -87 }, { 87, -50 } };
+	static const uint8_t jag[12] = { 100, 55, 85, 50, 110, 60, 80, 50, 95, 55, 75, 50 };
+	if (n >= sizeof holes / sizeof holes[0])
+		return;
+	const uint8_t *h = holes[n];
+	int cx = sp.box[h[0]][0] + sp.box[h[0]][1] * h[1] / 16, cy = sp.y0 + lx(120) * h[2] / 16;
+	int r = lx(24) > 2 ? lx(24) : 2;
+	if (mono) {
+		disc(cx, cy, r / 2, ui_col.bg);
+		disc(cx, cy, r / 3, ui_col.fg);
 		return;
 	}
-	gfx_fill(cx - s / 2 - 1, top - 1, s + 2, wh + 3, CONTOUR);
-	gfx_fill(cx - s / 2, top, s, wh + 1, WHITE);
-	fill_tri(cx - s / 2 - 2, top, cx, top - s / 2 - 1, cx + s / 2 + 1, top, CONTOUR);
-	fill_tri(cx - s / 2 - 1, top, cx, top - s / 2, cx + s / 2, top, ROOF);
-	gfx_fill(cx - 1, top + wh / 3 + 1, 2, wh - wh / 3, CONTOUR);
-}
-
-// The summit: a trig triangle (s across)
-static void draw_summit(int cx, int cy, int s)
-{
-	if (sm.mono) {
-		fill_tri(cx, cy - s / 2, cx - s / 2, cy + s / 2, cx + s / 2, cy + s / 2, ui_col.fg);
-		return;
+	for (int i = 0; i < 12; i++) {
+		int a = r * jag[(i + h[3]) % 12] / 100, b = r * jag[(i + 1 + h[3]) % 12] / 100, j = (i + 1) % 12;
+		fill_tri(cx, cy, cx + a * dir[i][0] / 100, cy + a * dir[i][1] / 100, cx + b * dir[j][0] / 100,
+			 cy + b * dir[j][1] / 100, METAL);
 	}
-	fill_tri(cx, cy - s / 2 - 2, cx - s / 2 - 2, cy + s / 2 + 1, cx + s / 2 + 2, cy + s / 2 + 1, CONTOUR);
-	fill_tri(cx, cy - s / 2, cx - s / 2, cy + s / 2, cx + s / 2, cy + s / 2, WHITE);
-}
-
-// The flag on the summit, when the walk gets there
-static void draw_flag(void)
-{
-	int s = sm.w / 26 > 4 ? sm.w / 26 : 4;
-	int cx = to_x(SUMMIT_X), top = to_y(SUMMIT_Y) - s / 2, pole = s + s / 2;
-	color_t ink = sm.mono ? ui_col.fg : WHITE;
-	if (!sm.mono)
-		gfx_fill(cx - 1, top - pole - 1, 3, pole + 1, CONTOUR);
-	gfx_vline(cx, top - pole, pole, ink);
-	if (!sm.mono)
-		fill_tri(cx + 1, top - pole - 1, cx + s + 1, top - pole + s / 3, cx + 1, top - pole + s * 2 / 3 + 1, CONTOUR);
-	fill_tri(cx + 1, top - pole, cx + s, top - pole + s / 3, cx + 1, top - pole + s * 2 / 3, sm.mono ? ink : TRAIL);
-}
-
-// North: an arrow and its N, top right, on dark edges so they read on any tint
-static void draw_north(int w)
-{
-	const font_t *f = ui_layout.tiny;
-	int s = w / 18 > 6 ? w / 18 : 6, cx = w - s - 2, top = 3;
-	color_t ink = sm.mono ? ui_col.fg : WHITE;
-	if (!sm.mono)
-		fill_tri(cx, top - 1, cx - s / 2 - 2, top + s + 1, cx + s / 2 + 2, top + s + 1, CONTOUR);
-	fill_tri(cx, top, cx - s / 2, top + s, cx + s / 2, top + s, ink);
-	int nw = gfx_text_width(f, "N"), nx = cx - nw / 2, ny = top + s + 2;
-	if (!sm.mono)
-		gfx_round_fill(nx - 2, ny - 1, nw + 4, f->h + 2, CONTOUR);
-	gfx_text(f, nx, ny, "N", ink);
-}
-
-// The map grid: dotted dark lines, square, a fifth of the width apart
-static void draw_grid(int w, int h)
-{
-	int g = w / 5;
-	if (g < 12)
-		return;
-	for (int x = g; x < w; x += g)
-		for (int y = 0; y < h; y += 2)
-			gfx_pixel(x, y, CONTOUR);
-	for (int y = g; y < h; y += g)
-		for (int x = 0; x < w; x += 2)
-			gfx_pixel(x, y, CONTOUR);
-}
-
-// A small mountain s x s at x, y, for the displays with no room for the map: two peaks, snow on the higher, the trail
-// up to it
-static void draw_peaks(int x, int y, int s)
-{
-	int ax = x + s * 3 / 5, bx = x + s * 3 / 10, by = y + s * 3 / 10, base = y + s - 1;
-	if (sm.mono) {
-		line(x, base, bx, by, ui_col.fg);
-		line(bx, by, x + s * 2 / 5, y + s / 2, ui_col.fg);	// behind the big one from there
-		line(x + s / 5, base, ax, y, ui_col.fg);
-		line(ax, y, x + s - 1, base, ui_col.fg);
-		gfx_hline(x, base, s, ui_col.fg);
-		return;
+	disc(cx, cy, r / 2, SHINE);
+	disc(cx, cy, r * 36 / 100, INK);
+	static const uint8_t cracks[3] = { 1, 5, 8 };
+	for (int i = 0; i < 3; i++) {
+		const int8_t *d = dir[(cracks[i] + h[3]) % 12];
+		line(cx + r * d[0] / 200, cy + r * d[1] / 200, cx + r * d[0] * 5 / 400, cy + r * d[1] * 5 / 400, INK);
 	}
-	fill_tri(bx, by, x, base, x + s * 3 / 5, base, TINT[2]);
-	fill_tri(ax, y, x + s / 5, base, x + s - 1, base, TINT[3]);
-	fill_tri(ax, y, ax - s / 8, y + s / 4, ax + s / 8, y + s / 4, TINT[5]);
-	line(x + s / 4, base, ax - s / 10, y + s * 3 / 5, TRAIL);
-	line(ax - s / 10, y + s * 3 / 5, ax + s / 12, y + s / 3, TRAIL);
-}
-
-// The hut, the summit and where the trail starts (a white dot), over the land and the trail
-static void draw_marks(void)
-{
-	int s = sm.w / 26 > 4 ? sm.w / 26 : 4;
-	draw_hut(to_x(HUT_X), to_y(HUT_Y), s + 1);
-	draw_summit(to_x(SUMMIT_X), to_y(SUMMIT_Y), s + 2);
-	int tx = to_x(trail[0][0]), ty = to_y(trail[0][1]);
-	gfx_fill(tx - 2, ty - 2, 5, 5, sm.mono ? ui_col.fg : CONTOUR);
-	if (!sm.mono)
-		gfx_fill(tx - 1, ty - 1, 3, 3, WHITE);
-}
-
-static void draw_word(const font_t *f, int x, int y)
-{
-	gfx_text(f, x, y, WORD_1, sm.mono ? ui_col.fg : AMBER);
-	gfx_text(f, x + gfx_text_width(f, WORD_1 " "), y, WORD_2, ui_col.fg);
 }
 
 void ui_draw_splash_start(const char *board_name, const char *version, const char *line1, const char *line2)
 {
 	int w = gfx_width(), h = gfx_height();
 	const ui_layout_t *L = &ui_layout;
-	memset(&sm, 0, sizeof sm);
-	sm.mono = gfx_bpp() == 1;
-	sm.last_x = sm.last_y = -1;
-	gfx_clear(ui_col.bg);
-
-	int pad = w >= 200 ? 8 : 4, margin = w >= 200 ? 6 : 3, gap = h >= 200 ? 6 : h >= 100 ? 3 : 2;
-	const font_t *wf = gfx_text_width(L->large, WORD) <= w - 2 * (pad + margin) ? L->large :
-		gfx_text_width(L->medium, WORD) <= w - 2 * (pad + margin) ? L->medium : L->small;
-	const font_t *sf = L->tiny;
-	// The owner's lines: as large as fits, never dropped
-	const char *lines[2] = { line1 != NULL ? line1 : "", line2 != NULL ? line2 : "" };
-	int n_lines = (lines[0][0] != '\0') + (lines[1][0] != '\0');
-	const font_t *lf = L->medium;
-	for (int i = 0; i < 2; i++)
-		if (gfx_text_width(lf, lines[i]) > w - 2 * (pad + margin))
-			lf = L->small;
-	// The footer: board and version, small and dim. Too wide (a beta's name on a 128 px display): one space between
+	memset(&sp, 0, sizeof sp);
+	mono = gfx_bpp() == 1;
+	gfx_clear(mono ? ui_col.bg : BG);
+	// Board and version, small and dim along the top. Too wide (a beta's name on a 128 px display): one space between
 	// them, then the version alone
 	const font_t *ff = L->tiny;
-	char foot[48];
+	char top[48];
 	static const char *const seps[] = { "  ", " ", NULL };
 	for (int i = 0; i < 3; i++) {
 		sbuf_t b;
-		sb_init(&b, foot, sizeof foot);
+		sb_init(&b, top, sizeof top);
 		if (seps[i] != NULL) {
 			sb_str(&b, board_name);
 			sb_str(&b, seps[i]);
 		}
 		sb_str(&b, version);
-		if (gfx_text_width(ff, foot) <= w - 2)
+		if (gfx_text_width(ff, top) <= w - 2)
 			break;
 	}
-
-	// The title block under the map
-	int inner = wf->h + 1 + sf->h + gap + 1 + (n_lines > 0 ? gap + n_lines * lf->h : 0) + gap + ff->h;
-	int bw = w - 2 * margin, bh = inner + 2 * pad, bx = margin, by = h - bh - margin;
-	int map_h = by - gap;
-	if (map_h >= MAP_MIN_H && w >= 96) {
-		sm.w = (int16_t)w;
-		sm.h = (int16_t)map_h;
-		sm.tw = w >= 200 ? 2 : 1;
-		draw_land(w, h, bx, by, bw, bh);
-		if (!sm.mono)
-			draw_grid(w, map_h);
-		draw_marks();
-		draw_north(w);
-		gfx_round_fill(bx, by, bw, bh, sm.mono ? ui_col.fg : INDEX);
-		gfx_round_fill(bx + 1, by + 1, bw - 2, bh - 2, ui_col.bg);
-		int y = by + pad;
-		draw_word(wf, (w - gfx_text_width(wf, WORD)) / 2, y);
-		y += wf->h + 1;
-		gfx_text(sf, (w - gfx_text_width(sf, WORD_SUB)) / 2, y, WORD_SUB, sm.mono ? ui_col.fg : INDEX);
-		y += sf->h + gap;
-		gfx_hline(w / 2 - w / 6, y, w / 3, sm.mono ? ui_col.fg : TRAIL);
-		y += 1;
-		if (n_lines > 0) {
-			y += gap;
-			for (int i = 0; i < 2; i++) {
-				if (lines[i][0] == '\0')
-					continue;
-				gfx_text(lf, (w - gfx_text_width(lf, lines[i])) / 2, y, lines[i], ui_col.fg);
-				y += lf->h;
-			}
-		}
-		gfx_text(ff, (w - gfx_text_width(ff, foot)) / 2, by + bh - pad - ff->h, foot, ui_col.dim);
-		return;
+	// The owner's lines under it, small (the stub entry's message too: never dropped, the wolf gives way)
+	const char *lines[2] = { line1 != NULL ? line1 : "", line2 != NULL ? line2 : "" };
+	int n_lines = (lines[0][0] != '\0') + (lines[1][0] != '\0');
+	int y = ff->h + 1 + n_lines * ff->h;
+	// The plate's height at the bottom sets the room left for the wolf
+	int pad = plate_pad(w), plate_y = h - (lx(120) + 2 * pad) - (h >= 200 ? 6 : 1);
+	int room = plate_y - y - (h >= 200 ? 4 : 1);
+	int s = room / WOLF_N < (w - 4) / WOLF_N ? room / WOLF_N : (w - 4) / WOLF_N;
+	int size = s > 0 ? s * WOLF_N : (room >= WOLF_N / 2 && w >= WOLF_N / 2 ? WOLF_N / 2 : 0);
+	if (size > 0) {
+		int wx = (w - size) / 2, wy = y + (room - size) / 2;
+		if (!mono)
+			disc(w / 2, wy + 27 * size / 64, 31 * size / 64, WOLF_COLOR[W_MOUTH]);	// the red disc behind the head
+		draw_wolf(wx, wy, s);
 	}
-
-	// No room for the map: the small mountain beside the name (when both fit), "BASIC", the owner's lines, and the
-	// footer along the bottom
-	int foot_y = h - ff->h;
-	int text_h = wf->h + 1 + sf->h + gap + 1 + (n_lines > 0 ? gap + n_lines * lf->h : 0);
-	int y = (foot_y - gap - text_h) / 2;
-	if (y < 0)
-		y = 0;
-	int ww = gfx_text_width(wf, WORD), ps = wf->h > 8 ? wf->h : 8;
-	if (ww + ps + 4 <= w - 2) {
-		int x0 = (w - ww - ps - 4) / 2;
-		draw_peaks(x0, y, ps);
-		draw_word(wf, x0 + ps + 4, y + (ps - wf->h) / 2);
-	} else {
-		draw_word(wf, (w - ww) / 2, y);
+	gfx_text(ff, (w - gfx_text_width(ff, top)) / 2, 0, top, ui_col.dim);
+	for (int i = 0, ly = ff->h + 1; i < 2 && n_lines > 0; i++) {
+		if (lines[i][0] == '\0')
+			continue;
+		gfx_text(ff, (w - gfx_text_width(ff, lines[i])) / 2, ly, lines[i], mono ? ui_col.fg : SHINE);	// 16 chars fit
+		ly += ff->h;
 	}
-	y += (ps > wf->h ? ps : wf->h) + 1;
-	gfx_text(sf, (w - gfx_text_width(sf, WORD_SUB)) / 2, y, WORD_SUB, ui_col.fg);
-	y += sf->h + gap;
-	gfx_hline(w / 2 - w / 6, y, w / 3, sm.mono ? ui_col.fg : TRAIL);
-	y += 1;
-	if (n_lines > 0) {
-		y += gap;
-		for (int i = 0; i < 2; i++) {
-			if (lines[i][0] == '\0')
-				continue;
-			gfx_text(lf, (w - gfx_text_width(lf, lines[i])) / 2, y, lines[i], ui_col.fg);
-			y += lf->h;
-		}
-	}
-	gfx_text(ff, (w - gfx_text_width(ff, foot)) / 2, foot_y, foot, ui_col.dim);
+	draw_plate(w, plate_y);
 }
 
+// At start-up the holes go in one at a time, every other step from the first
 void ui_splash_walk(int step)
 {
-	if (sm.w == 0 || step <= 0)
+	if (!sp.shown)
 		return;
-	if (step > UI_SPLASH_STEPS)
-		step = UI_SPLASH_STEPS;
-	int32_t to = trail_len() * step / UI_SPLASH_STEPS;
-	if (to > sm.done) {
-		gfx_clip(0, 0, sm.w, sm.h);
-		walk(sm.done, to);
-		draw_marks();	// over the trail's casing where it passes close
-		gfx_clip_off();
-		sm.done = to;
-	}
-	if (step == UI_SPLASH_STEPS)
-		draw_flag();
+	while (sp.holes < 7 && step >= 1 + 2 * sp.holes)
+		draw_hole(sp.holes++);
 }
 
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2)
 {
 	ui_draw_splash_start(board_name, version, line1, line2);
-	for (int i = 1; i <= UI_SPLASH_STEPS; i++)
-		ui_splash_walk(i);
+	ui_splash_walk(UI_SPLASH_STEPS);
 }
