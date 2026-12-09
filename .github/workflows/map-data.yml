@@ -2,8 +2,8 @@
 # Copyright (c) 2026 The Tramper Nav Basic Authors
 #
 # The navigation map's built-in basemap (docs/spec/navigate.md 7), built from its public sources: Natural Earth (public
-# domain), LINZ's national 8 m DEM and the New Zealand Gazetteer (Toitu Te Whenua LINZ, CC BY 4.0) and DOC Huts
-# (Department of Conservation, CC BY 4.0). tools/fetch_basemap_data.py fetches them, tools/gen_basemap.py builds the
+# domain), LINZ's national 8 m DEM and the New Zealand Gazetteer (Toitu Te Whenua LINZ, CC BY 4.0) and DOC's huts and
+# tracks (Department of Conservation, CC BY 4.0). tools/fetch_basemap_data.py fetches them, tools/gen_basemap.py builds the
 # blob at a few grid cells and coast tolerances and keeps the one asked for (Actions > Map data > Run workflow; 1500 m
 # and 0.002 degree on a push). The blob is the artifact basemap and, base64 between BASEMAP-BEGIN and BASEMAP-END, in
 # the log: turn it into the source the firmware builds with
@@ -27,6 +27,9 @@ on:
       coast_tol:
         description: Degrees the coast may move to save points
         default: '0.002'
+      track_tol:
+        description: Degrees a track may move to save points
+        default: '0.0004'
 
 permissions:
   contents: read
@@ -79,18 +82,21 @@ jobs:
           [ -s mapdata/peaks.csv ] && args="$args --gaz mapdata/peaks.csv"
           [ -s mapdata/towns.csv ] && args="$args --gaz mapdata/towns.csv"
           [ -s mapdata/huts.geojson ] && args="$args --huts mapdata/huts.geojson"
-          for v in "1250 0.0018" "1500 0.0016" "1500 0.002" "1500 0.0025" "2000 0.002"; do
+          [ -s mapdata/tracks.geojson ] && args="$args --tracks mapdata/tracks.geojson"
+          for v in "1500 0.002 0.0003" "1500 0.002 0.0006" "1500 0.0025 0.0004" "2000 0.0025 0.0004" "2000 0.0025 0.0006"; do
             set -- $v
-            echo "::group::$1 m, coast $2"
-            python3 tools/gen_basemap.py $args --cell-m "$1" --coast-tol "$2" --bin "basemap-$1-$2.bin"
+            echo "::group::$1 m, coast $2, tracks $3"
+            python3 tools/gen_basemap.py $args --cell-m "$1" --coast-tol "$2" --track-tol "$3" --bin "basemap-$1-$2-$3.bin"
             echo "::endgroup::"
           done
           cell="${{ github.event.inputs.cell_m }}"
           tol="${{ github.event.inputs.coast_tol }}"
+          ttol="${{ github.event.inputs.track_tol }}"
           cell="${cell:-1500}"
           tol="${tol:-0.002}"
-          python3 tools/gen_basemap.py $args --cell-m "$cell" --coast-tol "$tol" --bin basemap.bin --list
-          echo "cell $cell m, coast $tol: $(stat -c %s basemap.bin) bytes, sha256 $(sha256sum basemap.bin | cut -d' ' -f1)"
+          ttol="${ttol:-0.0004}"
+          python3 tools/gen_basemap.py $args --cell-m "$cell" --coast-tol "$tol" --track-tol "$ttol" --bin basemap.bin --list
+          echo "cell $cell m, coast $tol, tracks $ttol: $(stat -c %s basemap.bin) bytes, sha256 $(sha256sum basemap.bin | cut -d' ' -f1)"
           cat mapdata/sources.txt
 
       - name: The blob, base64

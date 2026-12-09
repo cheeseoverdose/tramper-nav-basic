@@ -12,6 +12,8 @@
                  tiles (the highest within 150 m)
   towns.csv      the Gazetteer's towns and cities in the region (New Zealand Gazetteer, Toitu Te Whenua LINZ, CC BY 4.0)
   huts.geojson   DOC Huts (Department of Conservation, CC BY 4.0), from DOC's open data services
+  tracks.geojson DOC's walking and tramping tracks in the region (DOC Walking Experiences, else DOC Tracks; Department
+                 of Conservation, CC BY 4.0), from the same services
   sources.txt    which sources each file came from
 
 Needs the network, rasterio, shapely and numpy: the Map data workflow (.github/workflows/map-data.yml) runs it.
@@ -41,6 +43,11 @@ DOC_HUTS = [
 	('layer', 'https://mapserver.doc.govt.nz/arcgis/rest/services/DTO/Huts/MapServer/0'),
 	('file', 'https://doc-deptconservation.opendata.arcgis.com/datasets/%s_0.geojson' % DOC_HUTS_ITEM),
 ]
+# DOC's tracks: the Walking Experiences item, then an item of DOC's of one of these titles, then DOC's map server
+DOC_TRACKS_ITEMS = ['e3f63067394a46238c92f9aed63ff78b']
+DOC_TRACKS_TITLES = ['DOC Walking Experiences', 'DOC Tracks']
+DOC_TRACKS_SERVER = 'https://mapserver.doc.govt.nz/arcgis/rest/services/DTO/AllTracks/MapServer'
+ARCGIS = 'https://www.arcgis.com/sharing/rest/'
 BOX = (172.55, -41.70, 178.70, -34.35)	# west, south, east, north: tools/gen_basemap.py's REGION_BOX
 RES = 0.0025				# the DEM's degrees a pixel
 LAND_RES = 0.0008			# the land mask's
@@ -315,12 +322,16 @@ def peaks_and_towns(out, tiles, mosaic, t):
 	log('names: %d peaks with 8 m heights; highest %s' % (len(heights), ', '.join('%s %d' % (p[0], h) for p, h in top)))
 
 
-def query_layer(url):
-	"""Every feature of an ArcGIS layer as GeoJSON in degrees, a page at a time"""
+def query_layer(url, box=None):
+	"""Every feature of an ArcGIS layer as GeoJSON in degrees (those meeting box, if given), a page at a time"""
 	feats, offset = [], 0
+	where = {}
+	if box:
+		where = {'geometry': '%f,%f,%f,%f' % box, 'geometryType': 'esriGeometryEnvelope', 'inSR': '4326',
+			 'spatialRel': 'esriSpatialRelIntersects'}
 	while True:
-		q = url.rstrip('/') + '/query?' + urllib.parse.urlencode({'where': '1=1', 'outFields': '*', 'outSR': '4326',
-			'f': 'geojson', 'resultOffset': offset, 'resultRecordCount': 1000})
+		q = url.rstrip('/') + '/query?' + urllib.parse.urlencode(dict(where, **{'where': '1=1', 'outFields': '*',
+			'outSR': '4326', 'f': 'geojson', 'resultOffset': offset, 'resultRecordCount': 1000}))
 		page = json.loads(get(q))
 		if 'error' in page:
 			raise RuntimeError(json.dumps(page['error'])[:300])
@@ -371,6 +382,95 @@ def huts(out):
 	sources.append('huts.geojson: DOC Huts (Department of Conservation, CC BY 4.0), ' + used)
 
 
+def item_layers(item_id):
+	"""The layers of an ArcGIS item: a feature or map service's, or a web map's"""
+	base = ARCGIS + 'content/items/' + item_id
+	it = json.loads(get(base + '?f=json'))
+	log('tracks: item %s: %s (%s)' % (item_id, it.get('title'), it.get('type')))
+	if it.get('url'):
+		svc = it['url'].rstrip('/')
+		if svc.split('/')[-1].isdigit():
+			return [svc]
+		info = json.loads(get(svc + '?f=json'))
+		return [svc + '/%d' % l['id'] for l in info.get('layers', [])]
+	if it.get('type') == 'Web Map':
+		data = json.loads(get(base + '/data?f=json'))
+		return [l['url'] for l in data.get('operationalLayers', []) if l.get('url')]
+	return []
+
+
+def track_layers():
+	"""Candidate layers for DOC's tracks, the likeliest first"""
+	for item in DOC_TRACKS_ITEMS:
+		try:
+			yield from item_layers(item)
+		except Exception as e:	# noqa: BLE001
+			log('tracks: item %s: %s' % (item, e))
+	try:
+		org = json.loads(get(ARCGIS + 'content/items/%s?f=json' % DOC_HUTS_ITEM)).get('orgId')
+		for title in DOC_TRACKS_TITLES:
+			q = 'title:"%s"' % title + (' AND orgid:%s' % org if org else '')
+			res = json.loads(get(ARCGIS + 'search?' + urllib.parse.urlencode({'q': q, 'f': 'json', 'num': 20})))
+			for r in res.get('results', []):
+				if r.get('url') and r.get('title', '').strip().lower() == title.lower():
+					yield from item_layers(r['id'])
+	except Exception as e:	# noqa: BLE001
+		log('tracks: search: %s' % e)
+	try:
+		info = json.loads(get(DOC_TRACKS_SERVER + '?f=json'))
+		for l in info.get('layers', []):
+			yield DOC_TRACKS_SERVER + '/%d' % l['id']
+	except Exception as e:	# noqa: BLE001
+		log('tracks: %s: %s' % (DOC_TRACKS_SERVER, e))
+
+
+def line_km(geom):
+	parts = geom['coordinates'] if geom['type'] == 'MultiLineString' else [geom['coordinates']]
+	km = 0.0
+	for part in parts:
+		for (x0, y0), (x1, y1) in zip(part, part[1:]):
+			km += math.hypot((x1 - x0) * 111.2 * math.cos(math.radians(y0)), (y1 - y0) * 111.2)
+	return km
+
+
+def tracks(out):
+	"""The first candidate layer of lines with features in the region"""
+	seen = set()
+	for url in track_layers():
+		if url in seen:
+			continue
+		seen.add(url)
+		try:
+			info = json.loads(get(url + '?f=json'))
+			if info.get('geometryType') != 'esriGeometryPolyline':
+				log('tracks: %s: %s, %s: not lines' % (url, info.get('name'), info.get('geometryType')))
+				continue
+			feats = [f for f in query_layer(url, BOX) if f.get('geometry') and
+				 f['geometry'].get('type') in ('LineString', 'MultiLineString')]
+		except Exception as e:	# noqa: BLE001
+			log('tracks: %s: %s' % (url, e))
+			continue
+		if not feats:
+			log('tracks: %s: %s: none in the region' % (url, info.get('name')))
+			continue
+		km = sum(line_km(f['geometry']) for f in feats)
+		log('tracks: %d lines, %.0f km from %s (%s); fields %s' % (len(feats), km, url, info.get('name'),
+		    sorted(feats[0]['properties'])))
+		for k in sorted(feats[0]['properties']):
+			vals = {}
+			for f in feats:
+				v = f['properties'].get(k)
+				vals[v] = vals.get(v, 0.0) + line_km(f['geometry'])
+			if 1 < len(vals) <= 25:
+				log('tracks: km by %s: %s' % (k, sorted(((str(v), round(n)) for v, n in vals.items()),
+				    key=lambda x: -x[1])))
+		with open(os.path.join(out, 'tracks.geojson'), 'w', encoding='utf-8') as f:
+			json.dump({'type': 'FeatureCollection', 'features': feats}, f)
+		sources.append('tracks.geojson: %s (Department of Conservation, CC BY 4.0), %s' % (info.get('name'), url))
+		return
+	raise RuntimeError('no layer of tracks answered')
+
+
 def main():
 	if len(sys.argv) != 2:
 		print(__doc__)
@@ -382,6 +482,10 @@ def main():
 		huts(out)
 	except Exception as e:	# noqa: BLE001
 		log('huts: FAILED: %s' % e)
+	try:
+		tracks(out)
+	except Exception as e:	# noqa: BLE001
+		log('tracks: FAILED: %s' % e)
 	tiles, mosaic, t = dem(out)
 	try:
 		peaks_and_towns(out, tiles, mosaic, t)

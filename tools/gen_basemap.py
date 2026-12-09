@@ -15,6 +15,8 @@ Layers, each from public data:
   peaks, more towns                     the New Zealand Gazetteer (LINZ, CC BY 4.0) as CSV: name, feat_type,
                                         crd_latitude, crd_longitude and, if there, height (else the DEM's)
   huts                                  DOC Huts (Department of Conservation, CC BY 4.0) as GeoJSON
+  tracks                                DOC's walking and tramping tracks (Department of Conservation, CC BY 4.0) as
+                                        GeoJSON lines
 
 tools/fetch_basemap_data.py fetches them all (the Map data workflow, .github/workflows/map-data.yml, runs both).
 
@@ -45,7 +47,7 @@ REGION_BOX = (172.55, -41.70, 178.70, -34.35)	# west, south, east, north
 SOUTH_CORNER = [(172.0, -40.25), (174.47, -40.60), (174.47, -42.0), (172.0, -42.0)]
 
 # Kinds of line and point (docs/spec/navigate.md 7.2): their numbers are the format's
-L_COAST, L_LAKE, L_RIVER, L_ROAD_MAJOR, L_ROAD = 0, 1, 2, 3, 4
+L_COAST, L_LAKE, L_RIVER, L_ROAD_MAJOR, L_ROAD, L_TRACK = 0, 1, 2, 3, 4, 5
 P_TOWN, P_PEAK, P_HUT = 0, 1, 2
 # Classes: the closest zoom a feature needs. 0 always; 1 at 20 km and closer (the scale bar); 2 at 5 km; 3 at 1 km
 BAND_EDGES = [300, 700, 1200]	# meters: bands 1 (below 300) to 4 (1200 and up); 0 sea
@@ -524,6 +526,47 @@ def add_huts(m, path, reg):
 		m.add_point(P_HUT, cls, lon, lat, name)
 
 
+def add_tracks(m, path, reg, tol, short_km):
+	"""Walking and tramping tracks, joined where they meet: a network shorter than short_km in all (a short walk from
+	a car park) from 2 km in (class 3), the rest from 10 km (class 2)"""
+	from shapely.ops import linemerge, unary_union
+	from shapely.geometry import LineString
+	gs = []
+	for props, g in load_geojson(path):
+		if g.intersects(reg):
+			gs.append(g.intersection(reg))
+	if not gs:
+		return
+	segs = [l for l in lines_of(unary_union(gs)) if len(l) >= 2]	# noded where tracks meet
+	# the networks: segments that share an end
+	parent = list(range(len(segs)))
+	def root(i):
+		while parent[i] != i:
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		return i
+	ends = {}
+	for i, l in enumerate(segs):
+		for p in (l[0], l[-1]):
+			k = (round(p[0], 6), round(p[1], 6))
+			if k in ends:
+				parent[root(i)] = root(ends[k])
+			else:
+				ends[k] = i
+	km = {}
+	for i, l in enumerate(segs):
+		km[root(i)] = km.get(root(i), 0.0) + LineString(l).length * 100.0	# near enough here
+	for cls in (2, 3):
+		mine = [LineString(l) for i, l in enumerate(segs) if (km[root(i)] < short_km) == (cls == 3)]
+		if not mine:
+			continue
+		for line in lines_of(linemerge(mine)):
+			if len(line) < 2:
+				continue
+			for part in lines_of(LineString(line).simplify(tol)):
+				m.add_line(L_TRACK, cls, part)
+
+
 def write_c(data, path, sources):
 	lines = []
 	lines.append('// SPDX-License-Identifier: CC-BY-4.0')
@@ -564,6 +607,9 @@ def main():
 	ap.add_argument('--gaz', action='append', default=[], help='the New Zealand Gazetteer as CSV (again for more files)')
 	ap.add_argument('--peaks-max', type=int, default=400, help='the most peaks (the highest; default 400)')
 	ap.add_argument('--huts', help='DOC Huts as GeoJSON')
+	ap.add_argument('--tracks', help='walking and tramping tracks as GeoJSON lines')
+	ap.add_argument('--track-tol', type=float, default=0.0004, help='degrees a track may move (default 0.0004)')
+	ap.add_argument('--track-short', type=float, default=1.0, help='km: shorter tracks only from 2 km in (default 1)')
 	ap.add_argument('--cell-m', type=float, default=1500.0, help='the height grid\'s cell, meters (default 1500)')
 	ap.add_argument('--coast-tol', type=float, default=0.0025, help='degrees the coast may move to save points')
 	ap.add_argument('--line-tol', type=float, default=0.0025, help='degrees the lakes (0.8 of it), rivers and roads may '
@@ -597,6 +643,8 @@ def main():
 		add_gazetteer(m, a.gaz, reg, dem, a.peaks_max)
 	if a.huts:
 		add_huts(m, a.huts, reg)
+	if a.tracks:
+		add_tracks(m, a.tracks, reg, a.track_tol, a.track_short)
 	print('basemap: %d points too near a more important one left out' % generalize(m, a.peaks_max))
 	data, sizes = blob(m)
 	kinds = {}
