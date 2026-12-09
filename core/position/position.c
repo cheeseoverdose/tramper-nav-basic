@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The position service (position.h). One state block, p, under LOCK(): the GPS driver writes it, the radio, UI and
 // debug link tasks read it.
 #include <string.h>
@@ -245,7 +246,9 @@ uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms)
 	UNLOCK();
 	return src;
 }
+#endif
 
+#if CONFIG_SATELLITE_TLE || CONFIG_NAVIGATE
 bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_ms)
 {
 	if (date_ddmmyy == NULL || utc_hms == NULL)

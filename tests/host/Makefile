@@ -1502,6 +1502,18 @@ run-settings: settingsTest spiNorTest spiNandTest nandSectorsTest
 	./nandSectorsTest
 .PHONY: run-settings
 
+# Navigation (core/navigate, docs/spec/navigate.md): the geometry, the track log, the trip computer, waypoints, power
+# cuts in the middle of a write
+TESTS   += navigateTest
+NAVT    := $(CORE)/navigate/navigate.c $(CORE)/navigate/nav_geo.c $(CORE)/storage/storage.c sim/sim_flash.c
+navigateTest: navigateTest.c $(NAVT) $(wildcard $(CORE)/navigate/*.h $(CORE)/storage/*.h) sim/sim_flash.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_NAVIGATE=1 -o $@ navigateTest.c $(NAVT)
+
+run: run-navigate
+run-navigate: navigateTest
+	./navigateTest
+.PHONY: run-navigate
+
 TESTS   += satelliteStoreTest
 SAT_STORE := $(CORE)/debuglink/debuglink_satellite.c $(CORE)/satellite/store.c $(CORE)/satellite/orbit.c \
 	$(CORE)/satellite/frequency.c $(CORE)/storage/storage.c sim/sim_flash.c

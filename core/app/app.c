@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The application: the start-up task brings up the board and starts the core tasks, then stays on as housekeeping
 // (power switch watch).
 //
@@ -44,6 +45,9 @@
 #if CONFIG_CPS_FAST
 #include "cps/cps_fast.h"
 #endif
+#if CONFIG_NAVIGATE
+#include "navigate/navigate.h"
+#endif
 #include "FreeRTOS.h"
 #include "task.h"
 
@@ -56,6 +60,12 @@
 #define POWER_OFF_DEREG_MS	3000	// at most this long for the ARS deregistration (gotcha 7.4)
 #define POWER_OFF_STAY_MS	2000	// auto power off: still running this long after the latch dropped = the knob holds it
 
+#if CONFIG_NAVIGATE
+// The navigation state's short copies (navigate.h): the UI reads while this task writes
+static void nav_lock(void) { vTaskSuspendAll(); }
+static void nav_unlock(void) { (void)xTaskResumeAll(); }
+#endif
+
 // knob: the user switched off (or the battery is flat), so the supply is going away whatever happens; otherwise this
 // is the UI's auto power off, and the knob may still hold the supply: then the radio carries on and says so
 static void power_off(bool knob)
@@ -66,6 +76,9 @@ static void power_off(bool knob)
 	for (unsigned t = 0; t < POWER_OFF_DEREG_MS && radio_power_off_busy(); t += 50) {
 		hal_delay_ms(50);
 	}
+#if CONFIG_NAVIGATE
+	navigate_flush(hal_millis());	// the trip computer and the target, as they are now
+#endif
 	settings_flush();		// unsaved changes (the debounce hadn't run out yet)
 	board.display->set_backlight(0);
 	board.power->latch(false);
@@ -117,6 +130,10 @@ static void startup_task(void *arg)
 	board_rx_ext_set((cp->cp_flags & SETTINGS_CP_RX_EXT) != 0);	// before the radio core checks the stored VFO against the bands
 	settings_end(hal_millis());
 	codeplug_init();
+#if CONFIG_NAVIGATE
+	navigate_set_lock(nav_lock, nav_unlock);
+	(void)navigate_init(hal_millis());	// the track log and waypoints (formats the area the first time)
+#endif
 	board.radio->init();
 	radio_core_start();
 	input_start();
@@ -144,6 +161,9 @@ static void startup_task(void *arg)
 		hal_delay_ms(HOUSEKEEPING_MS);
 		settings_poll(hal_millis());	// saves here, so no other task waits for the flash
 		storage_job_poll();		// and the codeplug writes the UI asks for (save to channel, factory reset)
+#if CONFIG_NAVIGATE
+		navigate_glue_poll(hal_millis());	// GPS fixes into the track log and trip computer, and the waypoint writes
+#endif
 		accept_sync();
 		if (!board.power->switch_on() || radio_power_off_wanted()) {
 			power_off(true);	// the knob, or the radio core after a long critical battery (battery_off_s)

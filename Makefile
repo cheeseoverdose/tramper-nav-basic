@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 The Tramper Nav Basic Authors
 ## Firmware build, one tree for every radio:
 ##
 ##   make BOARD=<radio>         -> build/<radio>/rfoundry_<radio>.{elf,bin,map}, plus rfoundry_<radio>_codec.bin when the
@@ -140,6 +141,9 @@ CORE_DIRS += core/position
 endif
 ifeq ($(CONFIG_SATELLITE_TLE),y)
 CORE_DIRS += core/satellite
+endif
+ifeq ($(CONFIG_NAVIGATE),y)
+CORE_DIRS += core/navigate
 endif
 ifeq ($(CONFIG_SNMP),y)
 CORE_DIRS += core/snmp
