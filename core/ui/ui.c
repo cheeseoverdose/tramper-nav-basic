@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The UI task: boot splash, the frame pacing, the backlight, and the glue between the RTOS and the UI's behavior in
 // ui_app.c (which the host simulator runs without an RTOS). Reads the radio view and posts requests; never touches
 // the radio hardware.
@@ -112,14 +113,25 @@ static void ui_task(void *arg)
 		ui_layout_init();
 		char line1[17], line2[17];
 		ui_svc_boot_text(line1, line2);
-		// the release name when this is one (v26.11), else the commit
+		// the release name when this is one (v26.11), else the commit; the trail still to walk
 		gfx_frame_begin();
-		ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+		ui_draw_splash_start(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
 		gfx_flush();
 	}
 	ui_app_init();
 	set_backlight(ui_app_brightness());
-	vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
+	// The splash's second: the trail walks itself up to the summit a stretch at a time (ui_splash.c)
+	uint32_t splash_t0 = hal_millis();
+	for (int i = 1; i <= UI_SPLASH_STEPS; i++) {
+		if (have_fb) {
+			gfx_frame_begin();
+			ui_splash_walk(i);
+			gfx_flush();
+		}
+		uint32_t due = splash_t0 + (uint32_t)i * SPLASH_MS / UI_SPLASH_STEPS, now = hal_millis();
+		if ((int32_t)(due - now) > 0)
+			vTaskDelay(pdMS_TO_TICKS(due - now));
+	}
 	while (input_next(&ev, 0))
 		;	// keys pressed during the splash are dropped
 	radio_get_view(&view);

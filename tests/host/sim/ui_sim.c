@@ -66,7 +66,10 @@
 //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
 //   color:<name>        the highlight color (sim_color_find); strip:on|off  the filled status bar (Settings > Display)
 //   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast, night)
-//   splash              draw the boot screen (put it last: nothing redraws over it)
+//   nav:empty|target|still|off|full   navigation (CONFIG_NAVIGATE): nothing stored yet / going to the hut / standing
+//                       still / no storage area / every waypoint used. Without it: a walk's track, eight waypoints
+//   splash              draw the boot screen (put it last: nothing redraws over it); splash:N with its trail N
+//                       stretches walked (of UI_SPLASH_STEPS: the start-up animation's frames), splash:loader the stub's
 //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
 //   shot:<name>         save the screen (sim_set_shot_dir)
 //   expect:<key>=<value>   check (see check()); value "*" = anything; shows=<text> / hides=<text>: a drawn
@@ -3997,6 +4000,12 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		char l1[17], l2[17];
 		ui_svc_boot_text(l1, l2);
+		if (arg != NULL && arg[0] >= '0' && arg[0] <= '9') {	// splash:N: the walk N stretches in (of UI_SPLASH_STEPS)
+			ui_draw_splash_start(board.name, "a1b2c3d4", l1, l2);
+			for (int i = 1; i <= atoi(arg); i++)
+				ui_splash_walk(i);
+			return true;
+		}
 		ui_draw_splash(board.name, "a1b2c3d4", l1, l2);
 		return true;
 	}

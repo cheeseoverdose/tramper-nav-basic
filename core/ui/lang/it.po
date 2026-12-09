@@ -3213,6 +3213,11 @@ msgid "Firmware: "
 msgstr "Firmware: "
 
 #: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_BASED_ON"
+msgid "Based on: "
+msgstr "Basato su: "
+
+#: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_RELEASE"
 msgid "Release: "
 msgstr "Versione: "
@@ -3582,15 +3587,15 @@ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "Zone/Can. ricevuti"
 
-#: core/ui/ui_menus.c
-msgctxt "WORD_DUAL_WATCH"
-msgid "Dual watch"
-msgstr "Doppio ascolto"
-
 #: core/ui/ui_menus.c core/ui/ui_navigate.c
 msgctxt "NAV_TITLE_NAVIGATION"
 msgid "Navigation"
 msgstr "Navigazione"
+
+#: core/ui/ui_menus.c
+msgctxt "WORD_DUAL_WATCH"
+msgid "Dual watch"
+msgstr "Doppio ascolto"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_VALUE_USB_NETWORK"
@@ -4627,11 +4632,6 @@ msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "Codeplug precedente"
 
-#: core/ui/ui_position.c
-msgctxt "POS_LABEL_LATITUDE"
-msgid "Latitude"
-msgstr "Latitudine"
-
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TITLE_MAP"
 msgid "Map"
@@ -4971,6 +4971,11 @@ msgstr "Azzerare il viaggio?"
 msgctxt "NAV_ASK_DELETE"
 msgid "Delete waypoint "
 msgstr "Eliminare il punto "
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_LATITUDE"
+msgid "Latitude"
+msgstr "Latitudine"
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LONGITUDE"

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // Screen drawing (docs/ux/wireframes): layout from the display size, no task or input code, so host tests and the
 // host simulator can render any screen at any geometry
 #ifndef UI_SCREENS_H
@@ -255,8 +256,14 @@ int ui_list_rows(const ui_list_t *l);
 // The list's body fits above its rows as ui_draw_list draws it, without being shortened
 bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 
-// The boot screen: the mark, the name, the owner's two boot text lines (empty: left out), board and version
+// The boot screen (ui_splash.c): a topographic map with a trail to its summit, the name, the owner's two boot text lines
+// (empty: left out), board and version. ui_draw_splash draws it whole; at start-up ui_draw_splash_start draws it with
+// the trail still to walk and ui_splash_walk(1..UI_SPLASH_STEPS) walks it a stretch at a time (the last puts a flag on
+// the summit)
+#define UI_SPLASH_STEPS	20
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);
+void ui_draw_splash_start(const char *board_name, const char *version, const char *line1, const char *line2);
+void ui_splash_walk(int step);
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_DUAL_WATCH
 // Home while dual watch runs: both channels, each with its frequency, which one PTT uses (PTT) and which one a call is
