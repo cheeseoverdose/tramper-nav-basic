@@ -63,7 +63,8 @@ towns from 50 km; peaks over 1500 m from 20 km; roads and smaller towns from 10 
 | Shading, green to gray | The height of the land: under 300 m, 300 to 700 m, 700 to 1200 m, above 1200 m (Dark and Light themes) |
 
 The basemap is an overview, not a topographic map: the coast and rivers can be a few hundred meters out, a peak's
-height up to about 20 m low, and there are no tracks. Carry a map and compass in the hills. Its sources are on the
+height up to about 20 m low, and there are no tracks. The huts are DOC's list when the firmware was built, open or
+not: check a hut with DOC before you count on it. Carry a map and compass in the hills. Its sources are on the
 About page: Natural Earth, Toitū Te Whenua LINZ (elevation and the New Zealand Gazetteer) and the Department of
 Conservation (DOC Huts), under CC BY 4.0 except Natural Earth (public domain).
 

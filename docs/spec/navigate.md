@@ -238,8 +238,8 @@ its islands: a box from 172.55° E to 178.70° E and 34.35° S to 41.70° S, les
 | Lakes, rivers, roads (highways and others), the larger towns | Natural Earth 10 m | public domain |
 | The coast | the land of the New Zealand Contour-Interpolated 8m DEM (Toitū Te Whenua LINZ), at about 80 m | CC BY 4.0 |
 | Height bands, peak heights | the same DEM, at 0.0025° for the bands and 8 m for a peak (the highest within 150 m of the named point) | CC BY 4.0 |
-| Peaks, hills, mountains and volcanoes from 400 m; towns and cities | the New Zealand Gazetteer (Toitū Te Whenua LINZ) | CC BY 4.0 |
-| Huts | DOC Huts (Department of Conservation Te Papa Atawhai) | CC BY 4.0 |
+| Peaks, hills, mountains and volcanoes from 400 m; towns, cities and villages | the New Zealand Gazetteer (Toitū Te Whenua LINZ) | CC BY 4.0 |
+| Huts and bivvies (the list has no open or closed: all of them, each name once) | DOC Huts (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
 
 `tools/fetch_basemap_data.py` fetches them and `tools/gen_basemap.py` builds the blob; the Map data workflow
 (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which `gen_basemap.py --c-from` turns into
