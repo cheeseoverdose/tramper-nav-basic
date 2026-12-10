@@ -8,6 +8,8 @@ Layers, each from public data:
 
   coast, lakes, rivers, roads, towns    Natural Earth 10 m (public domain): ne_10m_land, ne_10m_lakes,
                                         ne_10m_rivers_lake_centerlines, ne_10m_roads, ne_10m_populated_places_simple
+  lakes, closer                         LINZ's NZ Lake Polygons (Topo, 1:50k; CC BY 4.0) as GeoJSON
+                                        (tools/fetch_lakes.py): when given, the lakes from them, the smaller ones too
   peak heights                          a digital elevation model (LINZ's national DEM, CC BY 4.0) as a GeoTIFF in
                                         degrees (EPSG:4326)
   the coast, closer                     that DEM's land as a mask (1 land, 0 sea) in degrees: when given, the coast is
@@ -191,7 +193,7 @@ def eg_decode(data, k):
 
 # Kinds with many short lines: packed several to a chunk, by tile, the pen lifted between them (a 0, 0 delta pair, then
 # a pair that moves to the next line's start), so a short line costs a few bytes rather than a chunk's header
-PACKED = (L_RIVER, L_ROAD, L_TRACK)
+PACKED = (L_LAKE, L_RIVER, L_ROAD, L_TRACK)	# several lines to a chunk: a ring stays whole, its own line
 TILE_STEPS = 1250	# 0.25 degree
 
 
@@ -342,6 +344,36 @@ def add_coast(m, polys, reg, tol):
 	return land
 
 
+# Topo50's lakes (--lakes): each from --lake-min-ha in the class its size gives (docs/spec/navigate.md 7.3), kept within a
+# tolerance that grows with it, from --lake-tol-m for the smallest to 4 times that (a tarn's shape matters at the closest
+# scales only, a large lake's at every one)
+LAKE_CLASSES = ((300.0, 0), (5.0, 1), (0.3, 2), (0.0, 3))	# km2 from, class
+
+
+def add_lakes(m, path, reg, land, min_ha, tol_m):
+	from shapely.prepared import prep
+	preg = prep(reg)
+	n = 0
+	for props, g in load_geojson(path):
+		if not preg.intersects(g):
+			continue
+		g = g.intersection(reg)
+		if land is not None:
+			g = g.intersection(land)
+		if g.is_empty or g.area <= 0:
+			continue
+		km2 = g.area * 111.2 * 87.0
+		if km2 * 100.0 < min_ha:
+			continue
+		cls = next(c for a, c in LAKE_CLASSES if km2 >= a)
+		tol = min(4.0 * tol_m, max(tol_m, math.sqrt(km2) * 1000.0 / 16.0)) / 111195.0
+		for ring in lines_of(g.simplify(tol)):
+			if len(ring) >= 4:
+				m.add_line(L_LAKE, cls, ring)
+		n += 1
+	print('basemap: %d lakes from %g ha' % (n, min_ha))
+
+
 def land_polygons(path):
 	"""The land of a mask GeoTIFF (1 land, 0 sea, in degrees) as polygons"""
 	import rasterio
@@ -355,16 +387,16 @@ def land_polygons(path):
 	return [shape(g) for g, v in shapes(a, mask=(a == 1), transform=t, connectivity=8) if v == 1]
 
 
-def add_natural_earth(m, ne, reg, tol, coast=True, land=None):
-	"""Natural Earth's layers; with land (the coast's polygons, from the DEM), each lake cut to it: the map's water is
-	the region less the land plus the lakes, by the rings' crossings (docs/spec/navigate.md 7.4), so a lake must lie
-	within the land"""
+def add_natural_earth(m, ne, reg, tol, coast=True, land=None, lakes=True):
+	"""Natural Earth's layers (its lakes unless they come from elsewhere); with land (the coast's polygons, from the
+	DEM), each lake cut to it: the map's water is the region less the land plus the lakes, by the rings' crossings
+	(docs/spec/navigate.md 7.4), so a lake must lie within the land. Returns the land, one shape"""
 	from shapely.ops import linemerge, unary_union
 	path = lambda n: os.path.join(ne, n + '.geojson')
 	if coast:
 		land = add_coast(m, [g for props, g in load_geojson(path('ne_10m_land'))], reg, tol)
 	land = unary_union(land) if land else None
-	for props, g in load_geojson(path('ne_10m_lakes')):
+	for props, g in load_geojson(path('ne_10m_lakes')) if lakes else ():
 		if not g.intersects(reg):
 			continue
 		g = g.intersection(reg)
@@ -797,7 +829,8 @@ def write_c(data, path, sources):
 
 
 SOURCES = [
-	'Natural Earth 10 m (public domain): lakes, rivers, roads, towns',
+	'Natural Earth 10 m (public domain): rivers, roads, towns',
+	'NZ Lake Polygons (Topo, 1:50k) (Toitu Te Whenua LINZ, CC BY 4.0): lakes',
 	'LINZ elevation, New Zealand DEM (Toitu Te Whenua LINZ, CC BY 4.0): the coast, peak heights, spot heights',
 	'New Zealand Gazetteer (Toitu Te Whenua LINZ, CC BY 4.0): peaks, towns',
 	'DOC Huts (Department of Conservation, CC BY 4.0): huts',
@@ -818,6 +851,11 @@ def main():
 			'peaks\' rank and the spot heights')
 	ap.add_argument('--spots-max', type=int, default=3200, help='the most spot heights (near the tracks and huts first, '
 			'then the most prominent; default 3200)')
+	ap.add_argument('--lakes', help='lakes as GeoJSON polygons (tools/fetch_lakes.py lakes.geojson): in Natural '
+			'Earth\'s place')
+	ap.add_argument('--lake-min-ha', type=float, default=5.0, help='the smallest lake kept, hectares (default 5)')
+	ap.add_argument('--lake-tol-m', type=float, default=25.0, help='meters the smallest lakes\' shores may move, 4 '
+			'times that the largest\'s (default 25)')
 	ap.add_argument('--huts', help='DOC Huts as GeoJSON')
 	ap.add_argument('--tracks', help='walking and tramping tracks as GeoJSON lines')
 	ap.add_argument('--track-tol', type=float, default=0.0004, help='degrees a track may move (default 0.0004)')
@@ -858,7 +896,9 @@ def main():
 		die('--ne is needed')
 	tol = {'coast': a.coast_tol, 'lake': a.line_tol * 0.8, 'river': a.line_tol * 1.2, 'road': a.line_tol * 1.2}
 	land = add_coast(m, land_polygons(a.land), reg, tol) if a.land else None
-	add_natural_earth(m, a.ne, reg, tol, coast=not a.land, land=land)
+	land = add_natural_earth(m, a.ne, reg, tol, coast=not a.land, land=land, lakes=not a.lakes)
+	if a.lakes:
+		add_lakes(m, a.lakes, reg, land, a.lake_min_ha, a.lake_tol_m)
 	# the region's edge: the water fill's outer ring (no line is drawn along it)
 	m.add_line(L_EDGE, 0, list(reg.exterior.coords))
 	dem = Dem(a.dem) if a.dem else None

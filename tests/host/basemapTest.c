@@ -290,14 +290,12 @@ static void test_tracks(void)
 	CHECK(s.best < 250.0);	// the Tongariro Northern Circuit and the Alpine Crossing start there
 }
 
-// Water at a point: the rings (the region's edge, the coast, the lakes) a ray west from it crosses, an odd number.
-// Each ring's lines in order, a ring going on across chunks from the vertex it ended at
+// Water at a point: the rings (the region's edge, the coast, the lakes) a ray west from it crosses, an odd number
 typedef struct {
 	double lat, lon;	// the point
 	double plat, plon;	// the vertex before
 	bool have;
-	unsigned crossings, open;	// crossings; rings not back at their first vertex
-	double flat, flon;	// the ring's first vertex
+	unsigned crossings;
 } ray_t;
 
 static bool ray_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void *ctx)
@@ -305,18 +303,7 @@ static bool ray_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void 
 	(void)kind;
 	ray_t *r = ctx;
 	double la = lat / 1e7, lo = lon / 1e7;
-	if (first) {
-		if (r->have && !(la == r->plat && lo == r->plon)) {
-			// a new ring, unless a chunk goes on from where the last one ended
-			if (!(r->plat == r->flat && r->plon == r->flon))
-				r->open++;
-			r->flat = la;
-			r->flon = lo;
-		} else if (!r->have) {
-			r->flat = la;
-			r->flon = lo;
-		}
-	} else if ((r->plat > r->lat) != (la > r->lat)) {
+	if (!first && r->have && (r->plat > r->lat) != (la > r->lat)) {
 		double x = r->plon + (lo - r->plon) * (r->lat - r->plat) / (la - r->plat);
 		if (x < r->lon)
 			r->crossings++;
@@ -327,18 +314,75 @@ static bool ray_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void 
 	return true;
 }
 
+static const bm_box_t everywhere = { E7(-60.0), E7(160.0), E7(-20.0), E7(190.0) };
+#define WATER_KINDS	(BM_KIND(BM_COAST) | BM_KIND(BM_LAKE) | BM_KIND(BM_EDGE))
+
 static bool water_at(double lat, double lon, uint8_t cls)
 {
 	ray_t r;
 	memset(&r, 0, sizeof r);
 	r.lat = lat;
 	r.lon = lon;
-	bm_box_t all = { E7(-60.0), E7(160.0), E7(-20.0), E7(190.0) };
-	basemap_lines(&all, cls, BM_KIND(BM_COAST) | BM_KIND(BM_LAKE) | BM_KIND(BM_EDGE), ray_vertex, &r);
-	if (r.have && !(r.plat == r.flat && r.plon == r.flon))
-		r.open++;
-	CHECK(r.open == 0);	// every ring closes
+	basemap_lines(&everywhere, cls, WATER_KINDS, ray_vertex, &r);
 	return (r.crossings & 1u) != 0;
+}
+
+// The rings close, however their lines are split or packed: every vertex is the end of an even number of edges
+#define ENDS_SLOTS	65536u
+static struct {
+	int32_t lat[ENDS_SLOTS], lon[ENDS_SLOTS];
+	uint16_t n[ENDS_SLOTS];
+	bool used[ENDS_SLOTS];
+} ends;
+static struct {
+	bool have;
+	int32_t lat, lon;
+	unsigned full;
+} ends_walk;
+
+static void end_add(int32_t lat, int32_t lon)
+{
+	uint32_t h = ((uint32_t)lat * 2654435761u ^ (uint32_t)lon * 40503u) & (ENDS_SLOTS - 1u);
+	for (uint32_t k = 0; k < ENDS_SLOTS; k++, h = (h + 1u) & (ENDS_SLOTS - 1u)) {
+		if (!ends.used[h]) {
+			ends.used[h] = true;
+			ends.lat[h] = lat;
+			ends.lon[h] = lon;
+		}
+		if (ends.lat[h] == lat && ends.lon[h] == lon) {
+			ends.n[h]++;
+			return;
+		}
+	}
+	ends_walk.full++;
+}
+
+static bool ends_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void *ctx)
+{
+	(void)kind;
+	(void)ctx;
+	if (!first && ends_walk.have && !(lat == ends_walk.lat && lon == ends_walk.lon)) {
+		end_add(ends_walk.lat, ends_walk.lon);
+		end_add(lat, lon);
+	}
+	ends_walk.have = true;
+	ends_walk.lat = lat;
+	ends_walk.lon = lon;
+	return true;
+}
+
+static void test_rings_close(void)
+{
+	memset(&ends, 0, sizeof ends);
+	memset(&ends_walk, 0, sizeof ends_walk);
+	basemap_lines(&everywhere, BM_CLASS_MAX, WATER_KINDS, ends_vertex, NULL);
+	unsigned odd = 0, vertices = 0;
+	for (uint32_t i = 0; i < ENDS_SLOTS; i++) {
+		vertices += ends.used[i] ? 1u : 0u;
+		odd += ends.used[i] && (ends.n[i] & 1u) ? 1u : 0u;
+	}
+	printf("rings: %u vertices, %u at an odd number of edges\n", vertices, odd);
+	CHECK(ends_walk.full == 0 && vertices > 1000 && odd == 0);
 }
 
 static void test_water(void)
@@ -379,6 +423,7 @@ int main(void)
 	test_lines();
 	test_points();
 	test_tracks();
+	test_rings_close();
 	test_water();
 	printf("basemapTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

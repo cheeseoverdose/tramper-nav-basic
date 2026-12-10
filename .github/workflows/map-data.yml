@@ -2,8 +2,9 @@
 # Copyright (c) 2026 The Tramper Nav Basic Authors
 #
 # The navigation map's built-in basemap (docs/spec/navigate.md 7), built from its public sources: Natural Earth (public
-# domain), LINZ's national 8 m DEM and the New Zealand Gazetteer (Toitu Te Whenua LINZ, CC BY 4.0) and DOC's huts and
-# tracks (Department of Conservation, CC BY 4.0). tools/fetch_basemap_data.py fetches them, tools/gen_basemap.py builds the
+# domain), LINZ's national 8 m DEM, the New Zealand Gazetteer and the Topo50 lakes (Toitu Te Whenua LINZ, CC BY 4.0)
+# and DOC's huts and tracks (Department of Conservation, CC BY 4.0). tools/fetch_basemap_data.py fetches them (the
+# lakes, tools/fetch_lakes.py, every run: they are quick and outside the cache), tools/gen_basemap.py builds the
 # blob as asked (Actions > Map data > Run workflow; on a push 1000 m cells, the coast within 0.002 degree, every grade of
 # track within 0.0004, 1200 named peaks and 3200 spot heights). The blob is the artifact basemap and, base64 between
 # BASEMAP-BEGIN and BASEMAP-END, in the log: turn it into the source the firmware builds with
@@ -17,6 +18,7 @@ on:
   push:
     paths:
       - tools/fetch_basemap_data.py
+      - tools/fetch_lakes.py
       - tools/gen_basemap.py
       - .github/workflows/map-data.yml
   workflow_dispatch:
@@ -33,6 +35,12 @@ on:
       track_grades:
         description: The track grades to keep, comma separated (all when empty)
         default: ''
+      lake_min_ha:
+        description: The smallest lake kept, hectares
+        default: '5'
+      lake_tol_m:
+        description: Meters the smallest lakes' shores may move (4 times that the largest's)
+        default: '25'
       peaks_max:
         description: The most named peaks
         default: '1200'
@@ -84,6 +92,21 @@ jobs:
           path: mapdata
           key: mapdata-${{ hashFiles('tools/fetch_basemap_data.py') }}
 
+      - name: Fetch the lakes
+        run: |
+          python3 tools/fetch_lakes.py mapdata || echo "::warning::no lakes from LINZ, Natural Earth's instead"
+
+      # For tuning the lakes away from the sources: lakes.geojson gzipped, base64 between LAKES-BEGIN and LAKES-END
+      - name: The lakes, base64
+        run: |
+          if [ -s mapdata/lakes.geojson ]; then
+            echo "::group::LAKES"
+            echo LAKES-BEGIN
+            gzip -9c mapdata/lakes.geojson | base64 -w 76
+            echo LAKES-END
+            echo "::endgroup::"
+          fi
+
       # For tuning the bands, the grid and the high points away from the sources (the sandbox that writes this can't
       # reach them, nor download artifacts): the 1 km cells' heights, the high points and the named peaks, base64
       # between MAPDUMP-BEGIN and MAPDUMP-END
@@ -106,21 +129,26 @@ jobs:
           [ -s mapdata/summits.csv ] && args="$args --summits mapdata/summits.csv"
           [ -s mapdata/huts.geojson ] && args="$args --huts mapdata/huts.geojson"
           [ -s mapdata/tracks.geojson ] && args="$args --tracks mapdata/tracks.geojson"
+          [ -s mapdata/lakes.geojson ] && args="$args --lakes mapdata/lakes.geojson"
           cell="${{ github.event.inputs.cell_m }}"
           tol="${{ github.event.inputs.coast_tol }}"
           ttol="${{ github.event.inputs.track_tol }}"
           grades="${{ github.event.inputs.track_grades }}"
           peaks="${{ github.event.inputs.peaks_max }}"
           spots="${{ github.event.inputs.spots_max }}"
+          lmin="${{ github.event.inputs.lake_min_ha }}"
+          ltol="${{ github.event.inputs.lake_tol_m }}"
           cell="${cell:-1000}"
           tol="${tol:-0.002}"
           ttol="${ttol:-0.0004}"
           peaks="${peaks:-1200}"
           spots="${spots:-3200}"
+          lmin="${lmin:-5}"
+          ltol="${ltol:-25}"
           g=""
           [ -z "$grades" ] || g="--track-grades $grades"
           python3 tools/gen_basemap.py $args --cell-m "$cell" --coast-tol "$tol" --track-tol "$ttol" $g \
-            --peaks-max "$peaks" --spots-max "$spots" --bin basemap.bin --list
+            --peaks-max "$peaks" --spots-max "$spots" --lake-min-ha "$lmin" --lake-tol-m "$ltol" --bin basemap.bin --list
           echo "cell $cell m, coast $tol, tracks $ttol ${grades:-all grades}, $peaks peaks, $spots spot heights:" \
             "$(stat -c %s basemap.bin) bytes, sha256 $(sha256sum basemap.bin | cut -d' ' -f1)"
           cat mapdata/sources.txt
