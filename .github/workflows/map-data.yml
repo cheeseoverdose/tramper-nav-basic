@@ -39,8 +39,8 @@ on:
         description: The smallest lake kept, hectares
         default: '5'
       lake_tol_m:
-        description: Meters the smallest lakes' shores may move (4 times that the largest's)
-        default: '25'
+        description: Meters the smallest lakes' shores may move (6 times that the largest's)
+        default: '30'
       peaks_max:
         description: The most named peaks
         default: '1200'
@@ -144,7 +144,7 @@ jobs:
           peaks="${peaks:-1200}"
           spots="${spots:-3200}"
           lmin="${lmin:-5}"
-          ltol="${ltol:-25}"
+          ltol="${ltol:-30}"
           g=""
           [ -z "$grades" ] || g="--track-grades $grades"
           python3 tools/gen_basemap.py $args --cell-m "$cell" --coast-tol "$tol" --track-tol "$ttol" $g \

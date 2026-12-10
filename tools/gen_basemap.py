@@ -344,17 +344,20 @@ def add_coast(m, polys, reg, tol):
 	return land
 
 
-# Topo50's lakes (--lakes): each from --lake-min-ha in the class its size gives (docs/spec/navigate.md 7.3), kept within a
-# tolerance that grows with it, from --lake-tol-m for the smallest to 4 times that (a tarn's shape matters at the closest
-# scales only, a large lake's at every one)
+# Topo50's lakes (--lakes): each from --lake-min-ha in the class its size gives (docs/spec/navigate.md 7.3), its shore
+# kept within a sixth of its size, from --lake-tol-m to 6 times that (as close as the coast's), its islands from 5 ha
 LAKE_CLASSES = ((300.0, 0), (5.0, 1), (0.3, 2), (0.0, 3))	# km2 from, class
+LAKE_ISLAND_HA = 5.0
 
 
 def add_lakes(m, path, reg, land, min_ha, tol_m):
+	from shapely.geometry import MultiPolygon, Polygon
 	from shapely.prepared import prep
 	preg = prep(reg)
 	n = 0
 	for props, g in load_geojson(path):
+		if not g.is_valid:
+			g = g.buffer(0)	# a shore the service thinned that crosses itself
 		if not preg.intersects(g):
 			continue
 		g = g.intersection(reg)
@@ -366,7 +369,12 @@ def add_lakes(m, path, reg, land, min_ha, tol_m):
 		if km2 * 100.0 < min_ha:
 			continue
 		cls = next(c for a, c in LAKE_CLASSES if km2 >= a)
-		tol = min(4.0 * tol_m, max(tol_m, math.sqrt(km2) * 1000.0 / 16.0)) / 111195.0
+		tol = min(6.0 * tol_m, max(tol_m, math.sqrt(km2) * 1000.0 / 6.0)) / 111195.0
+		polys = [Polygon(p.exterior, [h for h in p.interiors if Polygon(h).area * 111.2 * 87.0 * 100.0 >= LAKE_ISLAND_HA])
+			 for p in getattr(g, 'geoms', [g]) if p.geom_type == 'Polygon']
+		if not polys:
+			continue
+		g = MultiPolygon(polys) if len(polys) > 1 else polys[0]
 		for ring in lines_of(g.simplify(tol)):
 			if len(ring) >= 4:
 				m.add_line(L_LAKE, cls, ring)
@@ -854,8 +862,8 @@ def main():
 	ap.add_argument('--lakes', help='lakes as GeoJSON polygons (tools/fetch_lakes.py lakes.geojson): in Natural '
 			'Earth\'s place')
 	ap.add_argument('--lake-min-ha', type=float, default=5.0, help='the smallest lake kept, hectares (default 5)')
-	ap.add_argument('--lake-tol-m', type=float, default=25.0, help='meters the smallest lakes\' shores may move, 4 '
-			'times that the largest\'s (default 25)')
+	ap.add_argument('--lake-tol-m', type=float, default=30.0, help='meters the smallest lakes\' shores may move, 6 '
+			'times that the largest\'s (default 30)')
 	ap.add_argument('--huts', help='DOC Huts as GeoJSON')
 	ap.add_argument('--tracks', help='walking and tramping tracks as GeoJSON lines')
 	ap.add_argument('--track-tol', type=float, default=0.0004, help='degrees a track may move (default 0.0004)')
