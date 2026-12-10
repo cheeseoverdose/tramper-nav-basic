@@ -46,7 +46,8 @@ a key the radio doesn't have.
 The side keys (**Monitor**, **Talk target** and **Power level** on most radios) can do other jobs. Set them in
 **Settings > Keys** ([Settings](17-settings.md#keys-key-8)) or in the codeplug.
 
-Each key press gives a short buzz, the key tone, unless **Settings > Sound > Key tones** is off.
+Each key press and each click of the channel knob gives a short buzz, the key tone, unless **Settings > Sound > Key
+tones** is off.
 
 While the keys are locked (hold **\***), **PTT** still works. When **Settings > Key lock > PTT when locked** is off,
 **PTT** gives an error beep and "PTT is off while locked: hold * to unlock".

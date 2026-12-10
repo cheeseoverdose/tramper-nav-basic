@@ -438,7 +438,7 @@ None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) 
 
 | Beep | Sound | When |
 |---|---|---|
-| key | a 98 ms buzz at 258 Hz (near middle C): 26 narrow pulses, the first twice as loud | `radio_req_beep(BEEP_KEY)` from the UI, if `key_beep` |
+| key | a 98 ms buzz at 258 Hz (near middle C): 26 narrow pulses, the first twice as loud | `radio_req_beep(BEEP_KEY)` from the UI on a key press, a long press and each step of the knob (a new one restarts it), if `key_beep` |
 | error | 400 Hz 150 ms | UI errors |
 | TX permit | 1600 Hz 50 ms twice | DMR: the channel is granted (unless the codeplug channel has "no beep", or `talk_permit` is off: Settings > Sound > Talk permit tone) |
 | TX permit, before keying | 1600 Hz 80 ms | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while DMR transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, at most 400 ms (`DMR_CALL_PERMIT_MAX_MS`). The same conditions as the TX permit |

@@ -1613,6 +1613,10 @@ static const flow_t flows_mono[] = {
 // DM-1701 key map only: the top side key, long waits
 static const flow_t flows_k[] = {
 	LONG_MESSAGE_FLOWS
+	// The knob's clicks sound the key tone (ui_beep_t 0), one a step, as the keys do: in a menu (beeps counts the OK
+	// that opened it too) and on Home
+	{ "11 the knob clicks with the key tone, a step each", "ok", "enc+ enc+ enc-", "beeps=4 beep=0 screen=hub", 3, false },
+	{ "11 the knob clicks on Home too", "", "enc+", "beeps=1 beep=0 screen=home", 1, false },
 	// Dual watch on the side keys: SK2 is A/B pressed, Dual watch held; P1 / P2 (zones) and the knob act on the
 	// selected channel
 	{ "11 dual watch: SK2 pressed is A/B", "quick 7 ctx 3 5 ok", "sk2", "dual=1 sel=B", 1, false },
