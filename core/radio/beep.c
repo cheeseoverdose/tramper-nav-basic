@@ -44,39 +44,18 @@ static const beep_seg_t p_call_alert[] = { { 1400, 40 }, { 1100, 40 }, { 1400, 4
 					   { 1100, 40 }, { 0, 200 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
 					   { 1100, 40 }, { 1400, 40 }, { 1100, 40 } };
 // Power-up, under the splash: "Ridgeline", a waltz written for this firmware in the manner of an old phone's ringtone,
-// in the buzz voice. A flat major, 3/4, a beat 250 ms: Eb F Eb C | Db Eb Db Bb | C Db Eb G | Ab (two eighths and two
+// as a square wave. A flat major, 3/4, a beat 250 ms: Eb F Eb C | Db Eb Db Bb | C Db Eb G | Ab (two eighths and two
 // quarters a bar, a half to end), each note but the last 25 ms short of its length (2.75 s)
-#define BZ(hz)	((uint16_t)((hz) | BEEP_HZ_BUZZ))
+#define SQ(hz)	((uint16_t)((hz) | BEEP_HZ_SQUARE))
 static const beep_seg_t p_boot[] = {
-	{ BZ(1245), 100 }, { 0, 25 }, { BZ(1397), 100 }, { 0, 25 }, { BZ(1245), 225 }, { 0, 25 }, { BZ(1047), 225 }, { 0, 25 },
-	{ BZ(1109), 100 }, { 0, 25 }, { BZ(1245), 100 }, { 0, 25 }, { BZ(1109), 225 }, { 0, 25 }, { BZ(932), 225 }, { 0, 25 },
-	{ BZ(1047), 100 }, { 0, 25 }, { BZ(1109), 100 }, { 0, 25 }, { BZ(1245), 225 }, { 0, 25 }, { BZ(1568), 225 }, { 0, 25 },
-	{ BZ(1661), 500 },
+	{ SQ(1245), 100 }, { 0, 25 }, { SQ(1397), 100 }, { 0, 25 }, { SQ(1245), 225 }, { 0, 25 }, { SQ(1047), 225 }, { 0, 25 },
+	{ SQ(1109), 100 }, { 0, 25 }, { SQ(1245), 100 }, { 0, 25 }, { SQ(1109), 225 }, { 0, 25 }, { SQ(932), 225 }, { 0, 25 },
+	{ SQ(1047), 100 }, { 0, 25 }, { SQ(1109), 100 }, { 0, 25 }, { SQ(1245), 225 }, { 0, 25 }, { SQ(1568), 225 }, { 0, 25 },
+	{ SQ(1661), 500 },
 };
 // The speaker test (tests/hil/test_speaker.py): silence with the route up (a pop or a click there is the route's, not
 // the sweep's), the sweep, a short tail
 static const beep_seg_t p_sweep[] = { { 0, 400 }, { BEEP_HZ_SWEEP, 4000 }, { 0, 200 } };
-
-// The buzz voice (BEEP_HZ_BUZZ): a 12.5% pulse's first n overtones (the fundamental the first), n as many as fit
-// under BUZZ_TOP_HZ, at most BUZZ_MAX (the pulse has no 8th). Each one's gain (Q15: the sum's peak at full scale) and
-// phase (a 16-bit turn): the phases searched for the lowest peak, so the voice is about as loud as a sine. The rows for
-// n = 1 to BUZZ_MAX one after another, from buzz_at[n]
-#define BUZZ_TOP_HZ	3600u
-#define BUZZ_MAX	7u
-static const struct {
-	int16_t gain;
-	uint16_t phase;
-} buzz[] = {
-	{ 32767, 0x0000 },
-	{ 19415, 0x0000 }, { 17937, 0x0000 },
-	{ 18570, 0x0000 }, { 17156, 0x47A6 }, { 14944, 0x1E82 },
-	{ 19011, 0x0000 }, { 17563, 0x7A89 }, { 15298, 0x4A92 }, { 12419, 0x6A12 },
-	{ 17773, 0x0000 }, { 16420, 0x04AC }, { 14303, 0x1F7B }, { 11611, 0xABD2 }, { 8582, 0x1DEE },
-	{ 17257, 0x0000 }, { 15943, 0x7B12 }, { 13887, 0x869A }, { 11273, 0x8B1F }, { 8332, 0x70D6 }, { 5314, 0xFC1C },
-	{ 17993, 0x0000 }, { 16623, 0x8C1F }, { 14480, 0x5F04 }, { 11755, 0x781E }, { 8688, 0x66EB }, { 5541, 0xBF44 },
-	{ 2570, 0x11B8 },
-};
-static const uint8_t buzz_at[BUZZ_MAX + 1] = { 0, 0, 1, 3, 6, 10, 15, 21 };
 
 #define PAT(p)	{ p, sizeof(p) / sizeof(p[0]) }
 static const struct {
@@ -321,16 +300,12 @@ void beep_service(bool shared, uint32_t now_ms)
 static void gen_load(beep_gen_t *g)
 {
 	const beep_seg_t *s = &g->seg[g->i];
-	uint32_t hz = s->hz & ~BEEP_HZ_BUZZ;
+	uint32_t hz = s->hz & ~BEEP_HZ_SQUARE;
 	g->len = g->left = (uint32_t)s->ms * (AUDIO_RATE_HZ / 1000);
 	// Phase step: hz / rate of a 2^32 turn
 	g->step = (uint32_t)(((uint64_t)hz << 32) / AUDIO_RATE_HZ);
 	g->dstep = 0;
-	g->nh = 0;
-	if ((s->hz & BEEP_HZ_BUZZ) != 0 && hz != 0) {
-		uint32_t n = BUZZ_TOP_HZ / hz;
-		g->nh = (uint8_t)(n < 1u ? 1u : n > BUZZ_MAX ? BUZZ_MAX : n);
-	}
+	g->square = (s->hz & BEEP_HZ_SQUARE) != 0;
 	if (s->hz == BEEP_HZ_SWEEP && g->len != 0) {
 		g->step = (uint32_t)(((uint64_t)BEEP_SWEEP_LO_HZ << 32) / AUDIO_RATE_HZ);
 		g->dstep = (uint32_t)((((uint64_t)(BEEP_SWEEP_HI_HZ - BEEP_SWEEP_LO_HZ) << 32) / AUDIO_RATE_HZ) / g->len);
@@ -383,18 +358,7 @@ static bool beep_gen_next(beep_gen_t *g, int32_t *v)
 		if (edge < RAMP_SAMPLES) {
 			amp = amp * (int32_t)edge / RAMP_SAMPLES;
 		}
-		int32_t w;
-		if (g->nh == 0) {
-			w = sine_at(g->phase);
-		} else {
-			// the buzz voice: the overtones summed, the k-th at k times the phase (its turns wrap with it)
-			w = 0;
-			for (uint32_t k = 0; k < g->nh; k++) {
-				const uint32_t r = buzz_at[g->nh] + k;
-				w += (sine_at(g->phase * (k + 1u) + ((uint32_t)buzz[r].phase << 16)) * buzz[r].gain) >> 15;
-			}
-			w = w > 32767 ? 32767 : w < -32767 ? -32767 : w;
-		}
+		int32_t w = !g->square ? sine_at(g->phase) : (g->phase & 0x80000000u) != 0 ? -32767 : 32767;
 		out = (w * amp) >> 15;
 		g->phase += g->step;
 		g->step += g->dstep;

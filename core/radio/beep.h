@@ -43,13 +43,14 @@ typedef enum {
 #define BEEP_CUSTOM	((beep_t)BEEP_COUNT)
 
 typedef struct {
-	uint16_t hz;		// 0 = silence, BEEP_HZ_SWEEP = the sweep; with BEEP_HZ_BUZZ, the buzz voice
+	uint16_t hz;		// 0 = silence, BEEP_HZ_SWEEP = the sweep; with BEEP_HZ_SQUARE, a square wave
 	uint16_t ms;
 } beep_seg_t;
 
-// A step's hz with this bit set plays in the buzz voice, an old phone's: a narrow pulse (12.5%) with as many of its
-// overtones as fit under 3.6 kHz (the 8 kHz stream's band), rather than a sine
-#define BEEP_HZ_BUZZ		0x8000u
+// A step's hz with this bit set plays a square wave rather than a sine, at the same peak (about 3 dB louder): an old
+// phone's buzzer. Its overtones above the 8 kHz stream's 4 kHz edge fold back into the band, a rougher buzz than a
+// buzzer's the higher the note
+#define BEEP_HZ_SQUARE		0x8000u
 
 // A segment with this hz is a linear sweep from BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ over its length, phase continuous
 #define BEEP_HZ_SWEEP		1u
@@ -81,7 +82,7 @@ typedef struct {
 	uint32_t len;		// samples in the step
 	uint32_t phase, step, dstep;
 	int32_t amp;		// Q15 of full scale
-	uint8_t nh;		// the step's overtones in the buzz voice (BEEP_HZ_BUZZ); 0, a sine
+	bool square;		// the step is a square wave (BEEP_HZ_SQUARE), not a sine
 } beep_gen_t;
 void beep_gen_start(beep_gen_t *g, const beep_seg_t *s, uint8_t n, int32_t amp_q15);
 // Fill count samples; the unplayed rest is zero. True while the sequence still has samples after this call

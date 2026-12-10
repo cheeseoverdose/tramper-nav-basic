@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Signaling tones (core/radio/sigtone.c): which outputs sound where, the presets, the length cap and the sample
-// generator (length, silence, no samples after the end, the pitch, the buzz voice's overtones)
+// generator (length, silence, no samples after the end, the pitch, the square wave)
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -223,40 +223,37 @@ static double level_at(const int16_t *pcm, int n, double hz)
 	return 2 * sqrt(re * re + im * im) / n / 32767.0;
 }
 
-// The buzz voice (BEEP_HZ_BUZZ): a narrow pulse's overtones, as many as fit under 3.6 kHz, near full scale and never
-// over it; nothing between them, nothing above the band
-static void test_buzz(void)
+// The square wave (BEEP_HZ_SQUARE): full level both ways, no even overtones (half the cycle each way), the fundamental
+// 4/pi of the level as a square's is (8 samples a cycle at 1 kHz: 1.31) and its third 0.41 of that
+static void test_square(void)
 {
 	static int16_t pcm[4000];
 	beep_gen_t g;
-	beep_seg_t at1k[] = { { 1000 | BEEP_HZ_BUZZ, 500 } };
+	beep_seg_t at1k[] = { { 1000 | BEEP_HZ_SQUARE, 500 } };
 	beep_gen_start(&g, at1k, 1, 32767);
-	CHECK(g.nh == 3);	// 1, 2 and 3 kHz: the 4th would be at the stream's 4 kHz edge
+	CHECK(g.square);
 	CHECK(!beep_gen_block(&g, pcm, 4000));
-	int peak = 0;
-	for (int i = 0; i < 4000; i++) {
-		peak = abs(pcm[i]) > peak ? abs(pcm[i]) : peak;
+	int up = 0, down = 0, other = 0;
+	for (int i = 400; i < 3600; i++) {
+		up += pcm[i] >= 32766;
+		down += pcm[i] <= -32766;
+		other += abs(pcm[i]) < 32766;
 	}
-	CHECK(peak > 31000 && peak <= 32767);
-	// 3200 samples from the middle (a whole number of cycles of each): the overtones 1 : 0.92 : 0.80, as a 12.5% pulse's
+	CHECK(up == 1600 && down == 1600 && other == 0);
+	CHECK(pcm[0] == 0 && abs(pcm[3999]) < 32766);	// faded in and out like a sine
 	double h1 = level_at(pcm + 400, 3200, 1000), h2 = level_at(pcm + 400, 3200, 2000), h3 = level_at(pcm + 400, 3200, 3000);
-	printf("buzz at 1 kHz: peak %d, overtones %.3f %.3f %.3f\n", peak, h1, h2, h3);
-	CHECK(h1 > 0.5 && fabs(h2 / h1 - 0.924) < 0.03 && fabs(h3 / h1 - 0.805) < 0.03);
-	CHECK(level_at(pcm + 400, 3200, 1500) < 0.01 && level_at(pcm + 400, 3200, 3500) < 0.01);
-	// a high note keeps fewer, a low one more (up to seven), no flag a sine
-	beep_seg_t hi[] = { { 1661 | BEEP_HZ_BUZZ, 100 } }, lo[] = { { 300 | BEEP_HZ_BUZZ, 100 } }, plain[] = { { 1000, 100 } };
-	beep_gen_start(&g, hi, 1, 32767);
-	CHECK(g.nh == 2);
-	beep_gen_start(&g, lo, 1, 32767);
-	CHECK(g.nh == 7);
+	printf("square at 1 kHz: %.3f %.3f %.3f\n", h1, h2, h3);
+	CHECK(fabs(h1 - 1.307) < 0.02 && h2 < 0.01 && fabs(h3 / h1 - 0.414) < 0.02);
+	// no flag: a sine
+	beep_seg_t plain[] = { { 1000, 100 } };
 	beep_gen_start(&g, plain, 1, 32767);
-	CHECK(g.nh == 0);
+	CHECK(!g.square);
 	CHECK(!beep_gen_block(&g, pcm, 800));
-	CHECK(level_at(pcm + 80, 640, 2000) < 0.01 && level_at(pcm + 80, 640, 1000) > 0.9);
-	// the boot jingle is in the buzz voice, and its steps fit a fixed pattern
+	CHECK(level_at(pcm + 80, 640, 3000) < 0.01 && level_at(pcm + 80, 640, 1000) > 0.9);
+	// the boot jingle is a square wave, and its steps fit a fixed pattern
 	const beep_seg_t *boot;
 	uint8_t n = beep_pattern(BEEP_BOOT, &boot);
-	CHECK(n >= 13 && n <= BEEP_SEGS_MAX && (boot[0].hz & BEEP_HZ_BUZZ) != 0);
+	CHECK(n >= 13 && n <= BEEP_SEGS_MAX && (boot[0].hz & BEEP_HZ_SQUARE) != 0);
 }
 
 int main(void)
@@ -265,7 +262,7 @@ int main(void)
 	test_chain();
 	test_rec();
 	test_gen();
-	test_buzz();
+	test_square();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }
