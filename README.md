@@ -1,3 +1,9 @@
+<!-- Tramper Nav Basic: this notice is the fork's; RadioFoundry's README follows it unchanged -->
+> **Tramper Nav Basic: firmware for the Baofeng DM-32UV only.** This repository is a fork of RadioFoundry made for one
+> radio, the DM-32UV: no other radio is built or supported. The firmware, with GPS navigation and a hunter's ballistic
+> calculator, is on the [tramper-nav branch](https://github.com/cheeseoverdose/tramper-nav-basic/tree/tramper-nav).
+> This `main` branch is RadioFoundry's, unchanged, kept to take in its updates.
+
 # RadioFoundry
 
 **English** · [简体中文](README.zh.md)
