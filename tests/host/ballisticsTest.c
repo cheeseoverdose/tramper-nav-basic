@@ -589,6 +589,25 @@ static void test_vehicle(void)
 	CHECK(s.n >= 2 && veh_kind_of(VV_FRONT, &s.hit[0]) == VK_HOOD && veh_kind_of(VV_FRONT, &s.hit[1]) == VK_HEAD);
 	veh_shoot(VV_FRONT, 0, 290, &fmj9, &s);
 	CHECK(s.n >= 2 && veh_kind_of(VV_FRONT, &s.hit[1]) == VK_OIL_PAN);
+	// a 9 mm full metal jacket leaves a door's skin tumbling (it took over a tenth of its energy); a rifle's doesn't
+	veh_shoot(VV_SIDE, 700, 650, &fmj9, &s);
+	CHECK((s.hit[0].how & VH_YAW) != 0);
+	veh_shoot(VV_SIDE, 700, 650, &sp308, &s);
+	CHECK(!(s.hit[0].how & VH_YAW));
+	// under the hood on the right: the brake's master cylinder (its fluid leaks); low behind the front wheel, the
+	// driver's pedals; low in the B-pillar, the seat belt's reel
+	veh_shoot(VV_SIDE, 1370, 770, &sp308, &s);
+	bool master = false;
+	for (uint8_t i = 0; i < s.n; i++) {
+		veh_part_t mp;
+		veh_part(VV_SIDE, s.hit[i].part, (s.hit[i].how & VH_FAR) != 0, &mp);
+		master |= mp.kind == VK_MASTER && mp.comp == VC_BRAKE_FLUID;
+	}
+	CHECK(master);
+	veh_shoot(VV_SIDE, 1000, 400, &fmj9, &s);
+	CHECK(!s.exit && veh_kind_of(VV_SIDE, &s.hit[s.n - 1]) == VK_PEDALS);
+	veh_shoot(VV_SIDE, -200, 400, &sp308, &s);
+	CHECK(s.n >= 2 && veh_kind_of(VV_SIDE, &s.hit[1]) == VK_RETRACTOR);
 	// a brake disc end on is round: a shot near its rim crosses a short chord of it, one at its middle all of it
 	veh_part_t dp;
 	int32_t a0, a1, m0, m1;

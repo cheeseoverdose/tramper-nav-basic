@@ -22,12 +22,15 @@ enum {
 	VK_FIREWALL, VK_TIRE, VK_TREAD, VK_RIM, VK_BRAKE, VK_HUB, VK_LINER, VK_STRUT, VK_FUEL, VK_EXHAUST,
 	VK_SPARE, VK_SUBFRAME, VK_BUMPER, VK_BUMPER_BEAM, VK_GRILLE, VK_PLATE, VK_HEADLIGHT, VK_TAILLIGHT,
 	VK_MIRROR, VK_TRUNK, VK_PARCEL, VK_SPEAKER, VK_ROOF, VK_FLOOR, VK_TUNNEL, VK_HEAD, VK_OIL_PAN, VK_CALIPER,
-	VK_SHAFT, VK_SPRING, VK_RAIL, VK_HVAC, VK_MANIFOLD, VK_INTAKE, VK_RACK, VK_HOOD, VK_KNUCKLE, VK_COUNT
+	VK_SHAFT, VK_SPRING, VK_RAIL, VK_HVAC, VK_MANIFOLD, VK_INTAKE, VK_RACK, VK_HOOD, VK_KNUCKLE, VK_BOOSTER,
+	VK_MASTER, VK_STARTER, VK_COMPRESSOR, VK_RESERVOIR, VK_AIRBOX, VK_CATALYST, VK_PEDALS, VK_SHIFTER, VK_CLUSTER,
+	VK_SCREEN, VK_AIRBAG, VK_RETRACTOR, VK_LOCK, VK_AXLE, VK_FLOOR_BEAM, VK_FUEL_PUMP, VK_MOUNT, VK_COUNT
 };
 
 // The car's parts that keep what a hit did to them (a shattered window, a tire going flat): VC_*
 enum { VC_NONE, VC_WIN_NF, VC_WIN_NR, VC_WIN_FF, VC_WIN_FR, VC_WINDSHIELD, VC_REAR_WINDOW, VC_TIRE_LF, VC_TIRE_LR,
-	VC_TIRE_RF, VC_TIRE_RR, VC_RADIATOR, VC_FUEL, VC_LIGHT_LF, VC_LIGHT_RF, VC_LIGHT_LR, VC_LIGHT_RR, VC_OIL, VC_COUNT };
+	VC_TIRE_RF, VC_TIRE_RR, VC_RADIATOR, VC_FUEL, VC_LIGHT_LF, VC_LIGHT_RF, VC_LIGHT_LR, VC_LIGHT_RR, VC_OIL,
+	VC_BRAKE_FLUID, VC_COUNT };
 
 #define VP_ROUND	0x01u	// an ellipse in its box
 #define VP_SPOKES	0x02u	// a wheel's face: only on its five spokes
@@ -93,6 +96,7 @@ typedef struct {
 #define VH_DEFLECT	0x10u	// laminated glass turned it
 #define VH_STRIPPED	0x20u	// ... and stripped its jacket
 #define VH_SPLIT	0x40u	// it broke up here (a segmented bullet, a fast light one on glass, a soft one on iron)
+#define VH_YAW		0x80u	// it came out of here tumbling (a pointed bullet that lost its stability on a barrier)
 
 #define VEH_HITS	24
 

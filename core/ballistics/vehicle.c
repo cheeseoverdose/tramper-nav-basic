@@ -79,6 +79,8 @@ static const veh_part_t side[] = {
 	PN(180, 330, 640, 780, 50, 100, VM_STEEL, 40, 2, VK_REGULATOR, VP_BOTH, VC_NONE),
 	PN(-700, -600, 600, 980, 55, 95, VM_STEEL, 40, 2, VK_REGULATOR, VP_BOTH, VC_NONE),
 	P(650, 820, 340, 460, 45, 100, VM_STEEL, 120, VK_SPEAKER, VP_BOTH, VC_NONE),
+	PN(-140, -60, 600, 760, 20, 90, VM_STEEL, 40, 2, VK_LOCK, VP_BOTH, VC_NONE),
+	PN(-1040, -960, 600, 760, 20, 90, VM_STEEL, 40, 2, VK_LOCK, VP_BOTH, VC_NONE),
 	P(-150, 950, 300, 1000, 100, 110, VM_STEEL, 7, VK_DOOR_INNER, VP_BOTH, VC_NONE),
 	P(-1050, -250, 300, 1000, 100, 110, VM_STEEL, 7, VK_DOOR_INNER, VP_BOTH, VC_NONE),
 	P(-150, 950, 330, 1000, 112, 140, VM_PLASTIC, 30, VK_TRIM, VP_BOTH, VC_NONE),
@@ -86,6 +88,7 @@ static const veh_part_t side[] = {
 	P(-100, 700, 600, 680, 140, 210, VM_PLASTIC, 60, VK_TRIM, VP_BOTH, VC_NONE),
 	// the pillars, the sill and the roof rail: boxes of high-strength steel; the windows, up
 	PN(-250, -150, 300, 1420, 0, 120, VM_HSS, 60, 3, VK_PILLAR, VP_BOTH, VC_NONE),
+	PN(-240, -160, 320, 460, 30, 110, VM_STEEL, 60, 2, VK_RETRACTOR, VP_BOTH, VC_NONE),
 	PL(880, 980, 1000, 1420, 0, 120, -119, -119, VM_HSS, 60, 3, VK_PILLAR, VP_BOTH, VC_NONE),
 	PL(-1250, -1050, 1000, 1420, 0, 120, 60, 60, VM_HSS, 60, 3, VK_PILLAR, VP_BOTH, VC_NONE),
 	PN(-1050, 950, 160, 300, 0, 150, VM_HSS, 40, 2, VK_SILL, VP_BOTH, VC_NONE),
@@ -107,12 +110,21 @@ static const veh_part_t side[] = {
 	PL(-1150, -950, 560, 1100, 200, 1600, -20, -20, VM_FOAM, 0, 1, VK_SEAT, 0, VC_NONE),
 	P(-1220, -1080, 1110, 1290, 250, 650, VM_FOAM, 0, VK_HEADREST, VP_BOTH, VC_NONE),
 	PN(-1000, 1100, 210, 380, 820, 980, VM_STEEL, 16, 2, VK_TUNNEL, 0, VC_NONE),
-	PN(-1500, 1100, 240, 300, 870, 930, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
+	PN(-1500, 1000, 240, 300, 870, 930, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
+	D(640, 700, 200, 260, 150, 1650, VM_STEEL, VK_FLOOR_BEAM, 0),
+	D(-10, 50, 200, 260, 150, 1650, VM_STEEL, VK_FLOOR_BEAM, 0),
 	P(-350, 800, 380, 650, 820, 980, VM_PLASTIC, 30, VK_CONSOLE, 0, VC_NONE),
+	P(470, 485, 650, 820, 893, 907, VM_STEEL, 120, VK_SHIFTER, 0, VC_NONE),
+	P(445, 510, 820, 870, 870, 930, VM_PLASTIC, 600, VK_SHIFTER, 0, VC_NONE),
 	P(700, 1050, 700, 1050, 120, 1680, VM_PLASTIC, 600, VK_DASH, 0, VC_NONE),
 	PN(850, 950, 780, 860, 120, 1680, VM_STEEL, 30, 2, VK_BEAM, 0, VC_NONE),
 	PN(800, 1000, 400, 690, 650, 1150, VM_PLASTIC, 60, 2, VK_HVAC, 0, VC_NONE),
+	PN(830, 900, 1050, 1120, 350, 650, VM_PLASTIC, 40, 2, VK_CLUSTER, 0, VC_NONE),
+	PN(950, 1000, 1000, 1150, 750, 1050, VM_GLASS_TMP, 30, 2, VK_SCREEN, 0, VC_NONE),
+	P(750, 900, 900, 1000, 1150, 1450, VM_STEEL, 30, VK_AIRBAG, 0, VC_NONE),
 	P(620, 760, 850, 1250, 300, 700, VM_STEEL, 20, VK_STEERING, 0, VC_NONE),
+	P(660, 740, 1000, 1100, 420, 580, VM_STEEL, 30, VK_AIRBAG, 0, VC_NONE),
+	PN(900, 1100, 250, 560, 380, 560, VM_STEEL, 40, 2, VK_PEDALS, 0, VC_NONE),
 	// under the hood: an inline four across the bay (its crank across the car): the block (iron, 60 mm of walls
 	// across its four bores), the head and cam cover, the oil pan and its oil, the exhaust manifold in front, the
 	// intake behind; the gearbox on the left, the alternator, the battery, the fan, the radiator and its water, the
@@ -126,6 +138,15 @@ static const veh_part_t side[] = {
 	PN(1330, 1450, 600, 860, 540, 980, VM_PLASTIC, 80, 2, VK_INTAKE, 0, VC_NONE),
 	PN(1400, 1800, 300, 700, 1000, 1450, VM_ALU, 400, 4, VK_GEARBOX, 0, VC_NONE),
 	PN(1850, 1980, 700, 830, 440, 550, VM_IRON, 300, 2, VK_ALTERNATOR, 0, VC_NONE),
+	PN(1850, 1920, 380, 520, 420, 520, VM_IRON, 300, 2, VK_COMPRESSOR, 0, VC_NONE),
+	PN(1330, 1400, 350, 450, 1050, 1250, VM_IRON, 300, 2, VK_STARTER, 0, VC_NONE),
+	PN(1600, 1700, 640, 720, 420, 520, VM_STEEL, 60, 2, VK_MOUNT, 0, VC_NONE),
+	PN(1650, 1770, 820, 900, 180, 320, VM_PLASTIC, 40, 2, VK_RESERVOIR, 0, VC_RADIATOR),
+	P(1660, 1760, 825, 870, 190, 310, VM_WATER, 0, VK_RESERVOIR, 0, VC_RADIATOR),
+	PN(1850, 2150, 760, 900, 1150, 1420, VM_PLASTIC, 40, 2, VK_AIRBOX, 0, VC_NONE),
+	PN(1150, 1320, 660, 880, 330, 560, VM_STEEL, 20, 2, VK_BOOSTER, 0, VC_NONE),
+	PN(1320, 1420, 720, 820, 400, 500, VM_ALU, 200, 2, VK_MASTER, 0, VC_BRAKE_FLUID),
+	PN(1000, 1250, 220, 320, 860, 940, VM_STEEL, 30, 2, VK_CATALYST, 0, VC_NONE),
 	PN(1960, 2160, 600, 850, 160, 420, VM_LEAD, 200, 10, VK_BATTERY, 0, VC_NONE),
 	P(1980, 2025, 340, 740, 450, 1350, VM_PLASTIC, 30, VK_FAN, 0, VC_NONE),
 	PN(2030, 2120, 330, 780, 250, 1550, VM_ALU, 150, 10, VK_RADIATOR, 0, VC_RADIATOR),
@@ -149,15 +170,16 @@ static const veh_part_t side[] = {
 	P(-2300, -2050, 200, 650, 0, 250, VM_PLASTIC, 30, VK_BUMPER, VP_BOTH, VC_NONE),
 	PN(-2200, -2100, 380, 520, 100, 1700, VM_STEEL, 40, 2, VK_BUMPER_BEAM, 0, VC_NONE),
 	P(-2300, -2100, 780, 960, 0, 250, VM_PLASTIC, 40, VK_TAILLIGHT, VP_BOTH, VC_LIGHT_RR),
-	P(-2050, -1500, 320, 520, 500, 1300, VM_RUBBER, 200, VK_SPARE, 0, VC_NONE),
-	PN(-2050, -1500, 320, 520, 600, 1200, VM_STEEL, 30, 2, VK_SPARE, 0, VC_NONE),
+	P(-2100, -1600, 180, 360, 450, 1350, VM_RUBBER, 200, VK_SPARE, 0, VC_NONE),
+	PN(-2100, -1600, 180, 360, 550, 1250, VM_STEEL, 30, 2, VK_SPARE, 0, VC_NONE),
 	P(-1250, -450, 160, 360, 350, 360, VM_STEEL, 8, VK_FUEL, 0, VC_FUEL),
 	P(-1250, -450, 160, 360, 360, 1440, VM_FUEL, 0, VK_FUEL, 0, VC_FUEL),
 	P(-1250, -450, 160, 360, 1440, 1450, VM_STEEL, 8, VK_FUEL, 0, VC_FUEL),
-	PN(-1650, -1050, 250, 450, 300, 1500, VM_STEEL, 60, 3, VK_SUBFRAME, 0, VC_NONE),
+	D(-900, -750, 170, 350, 600, 750, VM_PLASTIC, VK_FUEL_PUMP, 0),
+	PN(-1420, -1300, 260, 380, 260, 1540, VM_STEEL, 60, 2, VK_AXLE, 0, VC_NONE),
 	PN(-1400, -1300, 450, 850, 170, 260, VM_STEEL, 40, 2, VK_SPRING, VP_BOTH, VC_NONE),
 	PN(-2200, -1700, 320, 440, 300, 400, VM_HSS, 40, 2, VK_RAIL, VP_BOTH, VC_NONE),
-	PN(-2100, -1500, 180, 300, 1000, 1450, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
+	PN(-2100, -1600, 180, 300, 1370, 1620, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
 	P(850, 1000, 1000, 1120, -160, 0, VM_PLASTIC, 30, VK_MIRROR, VP_BOTH, VC_NONE),
 	WHEEL(1350, VC_TIRE_RF),
 	WHEEL(-1350, VC_TIRE_RR),
@@ -212,6 +234,15 @@ static const veh_part_t front[] = {
 	P(-330, 230, 265, 300, 485, 865, VM_OIL, 0, VK_OIL_PAN, 0, VC_OIL),
 	PN(-340, 240, 600, 860, 900, 1000, VM_PLASTIC, 80, 2, VK_INTAKE, 0, VC_NONE),
 	PN(280, 460, 620, 780, 380, 445, VM_IRON, 300, 2, VK_ALTERNATOR, 0, VC_NONE),
+	PN(-480, -380, 380, 520, 380, 450, VM_IRON, 300, 2, VK_COMPRESSOR, 0, VC_NONE),
+	PN(150, 350, 350, 450, 900, 970, VM_IRON, 300, 2, VK_STARTER, 0, VC_NONE),
+	PN(-480, -380, 640, 720, 600, 700, VM_STEEL, 60, 2, VK_MOUNT, 0, VC_NONE),
+	PN(-720, -580, 820, 900, 530, 650, VM_PLASTIC, 40, 2, VK_RESERVOIR, 0, VC_RADIATOR),
+	P(-710, -590, 825, 870, 540, 640, VM_WATER, 0, VK_RESERVOIR, 0, VC_RADIATOR),
+	PN(250, 520, 760, 900, 150, 450, VM_PLASTIC, 40, 2, VK_AIRBOX, 0, VC_NONE),
+	PN(-570, -340, 660, 880, 980, 1150, VM_STEEL, 20, 2, VK_BOOSTER, 0, VC_NONE),
+	PN(-500, -400, 720, 820, 880, 980, VM_ALU, 200, 2, VK_MASTER, 0, VC_BRAKE_FLUID),
+	PN(-40, 40, 220, 320, 1050, 1300, VM_STEEL, 30, 2, VK_CATALYST, 0, VC_NONE),
 	PN(280, 600, 300, 700, 470, 900, VM_ALU, 600, 4, VK_GEARBOX, 0, VC_NONE),
 	PN(-700, -420, 600, 850, 300, 520, VM_LEAD, 200, 10, VK_BATTERY, 0, VC_NONE),
 	// under it: the front subframe (boxes), the steering rack, the drive shafts, the struts and their springs, the
@@ -229,8 +260,13 @@ static const veh_part_t front[] = {
 	P(-800, 800, 700, 1000, 1170, 1500, VM_PLASTIC, 600, VK_DASH, 0, VC_NONE),
 	PN(-800, 800, 800, 880, 1250, 1330, VM_STEEL, 30, 2, VK_BEAM, 0, VC_NONE),
 	PN(-250, 250, 400, 690, 1180, 1420, VM_PLASTIC, 60, 2, VK_HVAC, 0, VC_NONE),
+	PN(-560, -260, 1050, 1120, 1400, 1470, VM_PLASTIC, 40, 2, VK_CLUSTER, 0, VC_NONE),
+	PN(-150, 150, 1000, 1150, 1300, 1350, VM_GLASS_TMP, 30, 2, VK_SCREEN, 0, VC_NONE),
+	P(250, 550, 900, 1000, 1400, 1550, VM_STEEL, 30, VK_AIRBAG, 0, VC_NONE),
 	P(-650, -250, 850, 1230, 1510, 1590, VM_STEEL, 20, VK_STEERING, 0, VC_NONE),
+	P(-480, -320, 1000, 1100, 1520, 1580, VM_STEEL, 30, VK_AIRBAG, 0, VC_NONE),
 	PN(-500, -400, 850, 1000, 1300, 1510, VM_STEEL, 40, 2, VK_STEERING, 0, VC_NONE),
+	PN(-520, -340, 250, 560, 1200, 1400, VM_STEEL, 40, 2, VK_PEDALS, 0, VC_NONE),
 	// the cabin: the front seats on their rails (the pan and frame, the cushion, the back leaning back and its frame,
 	// the headrest), the console, the exhaust pipe down the tunnel, the back seat and its frame, the bulkhead behind
 	// it, the parcel shelf, the rear window (tempered, raked the other way)
@@ -241,7 +277,11 @@ static const veh_part_t front[] = {
 	PR(120, 700, 520, 1150, 2300, 2340, 0, 0, 3, VM_STEEL, 15, 1, VK_SEAT_FRAME, VP_PAIR, VC_NONE),
 	P(270, 550, 1170, 1350, 2400, 2500, VM_FOAM, 0, VK_HEADREST, VP_PAIR, VC_NONE),
 	P(-120, 120, 380, 700, 1500, 2400, VM_PLASTIC, 60, VK_CONSOLE, 0, VC_NONE),
-	PN(-40, 40, 230, 290, 1000, 3350, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
+	P(-7, 7, 650, 820, 1815, 1830, VM_STEEL, 120, VK_SHIFTER, 0, VC_NONE),
+	P(-30, 30, 820, 870, 1790, 1855, VM_PLASTIC, 600, VK_SHIFTER, 0, VC_NONE),
+	PN(-40, 40, 230, 290, 1300, 3350, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
+	PN(-750, 750, 200, 260, 1600, 1660, VM_STEEL, 30, 2, VK_FLOOR_BEAM, 0, VC_NONE),
+	PN(-750, 750, 200, 260, 2250, 2310, VM_STEEL, 30, 2, VK_FLOOR_BEAM, 0, VC_NONE),
 	P(-750, 750, 370, 560, 2700, 3250, VM_FOAM, 0, VK_SEAT, 0, VC_NONE),
 	P(-750, 750, 330, 370, 2710, 3240, VM_STEEL, 15, VK_SEAT_FRAME, 0, VC_NONE),
 	PR(-750, 750, 560, 1100, 3200, 3380, 0, 0, 3, VM_FOAM, 0, 1, VK_SEAT, 0, VC_NONE),
@@ -253,11 +293,12 @@ static const veh_part_t front[] = {
 	P(-600, 600, 160, 360, 2650, 2660, VM_STEEL, 8, VK_FUEL, 0, VC_FUEL),
 	P(-600, 600, 160, 360, 2660, 3240, VM_FUEL, 0, VK_FUEL, 0, VC_FUEL),
 	P(-600, 600, 160, 360, 3240, 3250, VM_STEEL, 8, VK_FUEL, 0, VC_FUEL),
-	PN(-700, 700, 250, 450, 3300, 3500, VM_STEEL, 60, 3, VK_SUBFRAME, 0, VC_NONE),
+	D(-150, 0, 170, 350, 2850, 3000, VM_PLASTIC, VK_FUEL_PUMP, 0),
+	PN(-700, 700, 260, 380, 3620, 3740, VM_STEEL, 60, 2, VK_AXLE, 0, VC_NONE),
 	PN(560, 660, 450, 850, 3605, 3695, VM_STEEL, 40, 2, VK_SPRING, VP_PAIR, VC_NONE),
-	PN(250, 650, 180, 300, 3500, 4100, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
-	P(-450, 450, 320, 520, 3900, 4400, VM_RUBBER, 200, VK_SPARE, 0, VC_NONE),
-	PN(-450, 450, 320, 520, 4000, 4300, VM_STEEL, 30, 2, VK_SPARE, 0, VC_NONE),
+	PN(470, 720, 180, 300, 3900, 4400, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
+	P(-450, 450, 180, 360, 3900, 4400, VM_RUBBER, 200, VK_SPARE, 0, VC_NONE),
+	PN(-350, 350, 180, 360, 4000, 4300, VM_STEEL, 30, 2, VK_SPARE, 0, VC_NONE),
 	// the tail: the trunk's rear panel, the bumper beam, the bumper, the taillights
 	P(-850, 850, 560, 1000, 4450, 4462, VM_STEEL, 12, VK_TRUNK, 0, VC_NONE),
 	PN(-750, 750, 380, 520, 4420, 4520, VM_STEEL, 40, 2, VK_BUMPER_BEAM, 0, VC_NONE),
@@ -415,6 +456,9 @@ void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_sh
 			if ((far && !(vv->p[i].flags & (VP_BOTH | VP_PAIR))) || (vv->p[i].flags & VP_DECOR))
 				continue;
 			veh_part(view, i, far != 0, &p);
+			// only those the line can meet: across within a leaning part's reach, up within a turned line's
+			if (x < p.x0 - 200 || x > p.x1 + 200 || y < p.y0 - 300 || y > p.y1 + 300)
+				continue;
 			if (nc == CAND_MAX)
 				break;
 			// sorted by where it lies at the shot's height
@@ -440,7 +484,7 @@ void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_sh
 	int64_t e = m * v * v / 2000000000;
 	int64_t gel = b->gel_mm;
 	uint32_t soft10 = b->soft10;
-	bool hard_met = false, stopped = false;
+	bool hard_met = false, stopped = false, yaw = false;
 	uint8_t kind = b->kind;
 	// its line: straight on at y until glass turns it at depth dg (then yg there), turn 0.01 degree (+ down)
 	int32_t dg = 0, yg = y, turn = 0;
@@ -473,6 +517,8 @@ void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_sh
 			int64_t plates = p.plates ? p.plates : 1, tw = t10 / plates;
 			int64_t grow = 10 + tw * 10 / (p.mat == VM_GLASS_LAM || p.mat == VM_GLASS_TMP ? 300 : 30);
 			int64_t cost = (int64_t)mats[p.mat].k * t10 * 10 * grow * b->dia10 / 90 * soft10 / 10;
+			if (yaw)
+				cost = cost * 16 / 10;	// tumbling: more of it meets the next plate
 			if (cost >= e) {
 				stop_d = d_in + (int32_t)((int64_t)(d_out - d_in) * e / (cost > 0 ? cost : 1));
 				stopped = true;
@@ -483,6 +529,15 @@ void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_sh
 				break;
 			}
 			int64_t e2 = e - cost;
+			// a pointed bullet that doesn't open (a full metal jacket, a solid copper one) leaves a barrier that took
+			// a tenth of its energy tumbling, as the FBI's barrier tests see: it meets what's next side on and goes
+			// three quarters as deep in soft things
+			if (!yaw && cost * 10 >= e && (kind == VB_JACKETED || kind == VB_MONO)) {
+				yaw = true;
+				gel = gel * 3 / 4;
+				if (h)
+					h->how |= VH_YAW;
+			}
 			// what's left of its speed and so of its depth in soft things
 			int64_t v2 = (int64_t)isqrt_u64((uint64_t)(e2 * 2000000000 / (m > 0 ? m : 1)));
 			gel = v > 0 ? gel * v2 / v : 0;

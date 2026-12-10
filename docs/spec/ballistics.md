@@ -265,25 +265,32 @@ the floor, the hood and trunk lid from the side: no shot runs along a sheet; the
 in the way as their sides).
 
 - From the side: the fenders and quarter panels; the doors (the skin, the side-impact beam, the window's lower half
-  down in the door, its winder's rail and motor, the speaker, the inner panel, the trim and its armrest); the A, B
-  and C pillars, the sills and the roof rails (box sections of high-strength steel); the side windows; the
-  wheelhouses' inner walls; the seats on their rails (the pan, the cushion, the back and its frame, the headrest),
-  the back seat; the tunnel and the exhaust pipe in it, the console; the dashboard, its beam, the heater box, the
-  steering wheel. Under the hood an inline four across the bay: the block (its four bores), the head and cam cover,
-  the oil pan and its oil, the exhaust manifold in front, the intake behind; the gearbox, the alternator, the
-  battery, the fan, the radiator and its water, the A/C condenser; the frame rails, the front subframe, the steering
-  rack, the drive shafts, the struts (a damper in its spring) and their towers; the bumpers, their beams, the lights;
-  the fuel tank under the back seat, the rear subframe and springs, the rails, the muffler, the spare wheel; the
-  wheels (the tire's two sidewalls, the five spokes, the vented brake disc, its caliper, the hub, the knuckle).
+  down in the door, its winder's rail and motor, the speaker, the lock, the inner panel, the trim and its armrest);
+  the A, B and C pillars (the seat belt's reel low in the B), the sills and the roof rails (box sections of
+  high-strength steel); the side windows; the wheelhouses' inner walls; the seats on their rails (the pan, the
+  cushion, the back and its frame, the headrest), the back seat; the floor's beams under the seats (drawn); the
+  tunnel and the exhaust pipe in it, the console and the gear lever; the dashboard, its beam, the heater box, the
+  gauges, the center screen, the passenger's airbag, the steering wheel with its airbag, the driver's pedals. Under
+  the hood an inline four across the bay: the block (its four bores), the head and cam cover, the oil pan and its
+  oil, the exhaust manifold in front, the intake behind, the A/C compressor, the starter, the engine mount; the
+  gearbox, the alternator, the battery, the coolant tank and its coolant, the air filter's box, the fan, the
+  radiator and its water, the A/C condenser; the brake booster on the firewall and its master cylinder; the frame
+  rails, the front subframe, the steering rack, the drive shafts, the struts (a damper in its spring) and their
+  towers; the catalytic converter under the floor; the bumpers, their beams, the lights; the fuel tank under the back
+  seat (its pump drawn in it), the rear axle (a beam across) and springs, the rails, the muffler, the spare wheel
+  down in its well; the wheels (the tire's two sidewalls, the five spokes, the vented brake disc, its caliper, the
+  hub, the knuckle).
 - From the front: the bumper, plate and grille, the bumper beam, the headlights, the frame rails, the condenser,
   the radiator, the fan; the hood; the engine end on (the exhaust manifold, the block with the one bore the shot
-  crosses, the head, the cam cover, the oil pan, the intake), the alternator, the gearbox, the battery; the
-  subframe, the rack, the drive shafts, the struts and towers, the firewall; the windshield and its pillars, the
-  dashboard, its beam, the heater box, the steering wheel and column; the seats, the console, the exhaust pipe, the
-  back seat, the bulkhead, the parcel shelf, the rear window; the fuel tank, the rear subframe and springs, the
-  muffler, the spare wheel; the trunk lid and rear panel, the bumper beam and bumper, the taillights; the wheels end
-  on (the tread and the rim's barrel front and back, the brake disc and hub round across the way, the caliper behind
-  the disc). From behind, the front's parts turned round.
+  crosses, the head, the cam cover, the oil pan, the intake), the A/C compressor, the engine mount, the alternator,
+  the starter, the gearbox, the battery, the coolant tank, the air filter's box; the subframe, the rack, the drive
+  shafts, the struts and towers, the brake booster and master cylinder, the catalytic converter, the firewall; the
+  windshield and its pillars, the dashboard, its beam, the heater box, the gauges, the screen, the passenger's
+  airbag, the steering wheel, its airbag and column, the pedals; the seats, the console, the gear lever, the
+  exhaust pipe, the floor's beams, the back seat, the bulkhead, the parcel shelf, the rear window; the fuel tank
+  (its pump drawn), the rear axle and springs, the muffler, the spare wheel; the trunk lid and rear panel, the bumper
+  beam and bumper, the taillights; the wheels end on (the tread and the rim's barrel front and back, the brake disc
+  and hub round across the way, the caliper behind the disc). From behind, the front's parts turned round.
 
 | Material | What a millimeter takes |
 |---|---|
@@ -298,7 +305,10 @@ in the way as their sides).
 
 A hard part costs its figure times its thickness, and as much again for every 3 mm of each wall (glass: every 30 mm),
 times the bullet's width over 9 mm and how much it spreads on it; the bullet's speed and its depth in soft things go
-down with the energy it has left. A soft part costs the gelatin it is worth. The first hard part decides the bullet's
+down with the energy it has left. A soft part costs the gelatin it is worth. A pointed bullet that doesn't open (a
+full metal jacket, a solid copper one) and spends a tenth of its energy or more on a hard part comes out of it
+tumbling, as the FBI's barrier tests see bullets lose their stability: every hard part after costs it 1.6 times as
+much, and it goes three quarters as deep in soft things (a 9 mm's does after a door's skin, a rifle's doesn't). The first hard part decides the bullet's
 build: a hollow point plugs and goes 30 % deeper in soft things after it, a soft point or a hollow point spreads (30 %
 more on the next hard part), a segmented one breaks in three (a third goes on), a varmint bullet (polymer tipped,
 6 mm and under) comes apart (40 % goes on, a sixth as deep). A windshield turns a bullet toward the glass's face:
@@ -308,33 +318,37 @@ pistol's speed, about 2 at a rifle's); it strips a cup-and-core jacket (70 % goe
 
 That matches what the testers found: door skins and tempered side glass let most bullets through, a door's window
 winder or a pillar stops a pistol bullet, a windshield turns a bullet down and strips its jacket (as the FBI's auto
-glass tests find), the engine block stops small arms from the front, a .50 BMG among them; a bullet through a fuel
-tank leaks it and lights nothing.
+glass tests find), the engine block stops small arms from the front, a .50 BMG among them, and flattens what hits
+it; the wheels with their brakes stop some bullets and not others; a pistol bullet in at the tag bracket goes on
+through the seats into the dashboard; a bullet through a fuel tank leaks it and lights nothing.
 
 What the shots did stays until a fresh car (9) or another target: holes (bare steel round them in metal, none in
 plastic), the windshield's star of cracks, a side or rear window gone (the dark cabin and crumbs), broken lights, a
 tire going flat (a 9 mm hole in a sidewall empties it in about 105 s, in the tread in about 3 s; as the hole's area,
 twice as fast over 2000 fps, 2 s to 20 min), the car settling onto a flat tire (that corner 65 mm down, the body rigid
-over the tires, the tire squashed and spread on the ground), steam out of a holed radiator after 2 s, fuel, coolant and
-oil dripping into puddles.
+over the tires, the tire squashed and spread on the ground), steam out of a holed radiator after 2 s, fuel, coolant,
+oil and brake fluid dripping into puddles.
 
 A shot shows a cutaway for 8 s where the camera goes (on a screen 200 pixels wide or more, most of its width): a
 slice of the car along the bullet's path, the shooter's side on the left, the car's shape behind it dim (from the
 side its front, from the ends its side), the ground under it. On it every part the slice cuts, drawn as what it is:
 the outer skins in the car's paint, steel and iron gray, aluminum pale, glass and coolant blue, plastic and rubber
-black (a tire's section edged gray), foam brown, fuel red, oil brown; box sections (rails, subframes, sills,
-pillars, the tunnel, the strut towers, the pans and manifolds) hollow; tubes (the door beams, the dashboard's beam,
-the rack) round in section or a hollow bar along the way; the engine's block with its bores, the pistons in them
+black (a tire's section edged gray), foam brown, fuel red, oil brown; box sections (rails, subframes, sills, pillars,
+the tunnel, the strut towers, the pans and manifolds) hollow; tubes (the door beams, the dashboard's beam, the rack,
+the rear axle) round in section or a hollow bar along the way; the engine's block with its bores, the pistons in them
 (across: the outer two up, the inner two down), the rods and the crank along its foot (end on: the one bore with the
 water jacket either side, the crank's throw and counterweight); the head with its cams and valves; the gearbox's
 gears; the battery's plates and terminals; the radiator's tubes and tanks; a brake disc's two faces (end on the disc
 and its hat), its red caliper; the springs coiled on their dampers; the seats, the headrests on their posts; the
-steering wheel's rim in section; a wheel's spokes end on. Over them the bullet's line through the parts (turned
-where a windshield turned it, its bits ahead where it broke up), a red dot where it stopped or an arrow out the far
-side; under it the parts it went through in order, how it ended (out at its speed, or stopped and by what) and the
-most telling effect: a fuel, radiator, oil or battery leak, flattened on the block, a tire's time to flat, the turn at
-the windshield, a window shattered, a light broken, or what the bullet kept. The toast gives the effect (or how it
-ended).
+steering wheel's rim in section; a wheel's spokes end on; the brake booster's drum and its diaphragm, the master
+cylinder and its reservoir, the starter and its pinion, the compressor's pulley, the air filter's pleats, the
+catalytic converter's honeycomb, the pedals, the gauges' dials and the screen's glass, an airbag's inflator and its
+folded bag, the belt's reel, the engine mount's rubber in its bracket. Over them the bullet's line through the parts
+(turned where a windshield turned it, its bits ahead where it broke up), a red dot where it stopped or an arrow out
+the far side; under it the parts it went through in order, how it ended (out at its speed, or stopped and by what)
+and the most telling effect: a fuel, brake fluid, radiator, coolant, oil or battery leak, flattened on the block, a
+tire's time to flat, the turn at the windshield, a window shattered, a light broken, what it came out of tumbling, or
+what the bullet kept. The toast gives the effect (or how it ended).
 
 The view through the scope at the profile's range, on a range with mountains, clouds, wind flags, and the target.
 

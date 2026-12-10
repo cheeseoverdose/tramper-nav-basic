@@ -1901,7 +1901,7 @@ static void draw_car(const view_t *v, const cview_t *c, uint32_t now)
 		}
 	}
 	static const struct { uint8_t c; int16_t xs, xf; } leak_at[] = { { VC_FUEL, -850, 0 }, { VC_RADIATOR, 1950, 0 },
-		{ VC_OIL, 1650, -50 } };
+		{ VC_OIL, 1650, -50 }, { VC_BRAKE_FLUID, 1370, -450 } };
 	for (unsigned k = 0; k < sizeof leak_at / sizeof leak_at[0]; k++) {
 		if (!car.comp_ms[leak_at[k].c] || (vw == V_REAR && leak_at[k].c != VC_FUEL))
 			continue;
@@ -3542,15 +3542,26 @@ static const tr_id_t car_part_names[VK_COUNT] = {
 	[VK_HVAC] = TRX(BALL_CAR_HVAC, "Heater box"), [VK_MANIFOLD] = TRX(BALL_CAR_MANIFOLD, "Exhaust manifold"),
 	[VK_INTAKE] = TRX(BALL_CAR_INTAKE, "Intake"), [VK_RACK] = TRX(BALL_CAR_RACK, "Steering rack"),
 	[VK_HOOD] = TRX(BALL_CAR_HOOD, "Hood"), [VK_KNUCKLE] = TRX(BALL_CAR_KNUCKLE, "Knuckle"),
+	[VK_BOOSTER] = TRX(BALL_CAR_BOOSTER, "Brake booster"), [VK_MASTER] = TRX(BALL_CAR_MASTER, "Master cylinder"),
+	[VK_STARTER] = TRX(BALL_CAR_STARTER, "Starter"), [VK_COMPRESSOR] = TRX(BALL_CAR_COMPRESSOR, "A/C compressor"),
+	[VK_RESERVOIR] = TRX(BALL_CAR_RESERVOIR, "Coolant tank"), [VK_AIRBOX] = TRX(BALL_CAR_AIRBOX, "Air filter"),
+	[VK_CATALYST] = TRX(BALL_CAR_CATALYST, "Catalytic converter"), [VK_PEDALS] = TRX(BALL_CAR_PEDALS, "Pedals"),
+	[VK_SHIFTER] = TRX(BALL_CAR_SHIFTER, "Gear lever"), [VK_CLUSTER] = TRX(BALL_CAR_CLUSTER, "Gauges"),
+	[VK_SCREEN] = TRX(BALL_CAR_SCREEN, "Screen"), [VK_AIRBAG] = TRX(BALL_CAR_AIRBAG, "Airbag"),
+	[VK_RETRACTOR] = TRX(BALL_CAR_RETRACTOR, "Seat belt reel"), [VK_LOCK] = TRX(BALL_CAR_LOCK, "Door lock"),
+	[VK_AXLE] = TRX(BALL_CAR_AXLE, "Rear axle"), [VK_FLOOR_BEAM] = TRX(BALL_CAR_FLOOR_BEAM, "Floor beam"),
+	[VK_FUEL_PUMP] = TRX(BALL_CAR_FUEL_PUMP, "Fuel pump"), [VK_MOUNT] = TRX(BALL_CAR_MOUNT, "Engine mount"),
 };
 
-// A part's group for the path's words: a door's skin, beam, winder, speaker, inner panel and trim are the door; a
-// seat's frame and headrest the seat; a wheel's tire, spokes, hub and knuckle the wheel (its brake its own); the
-// radiator's core, condenser and fan; the engine's manifold and intake the engine's head
+// A part's group for the path's words: a door's skin, beam, winder, speaker, lock, inner panel and trim are the
+// door; a seat's frame and headrest the seat; the belt's reel in a pillar the pillar; a wheel's tire, spokes, hub
+// and knuckle the wheel (its brake its own); the radiator's core, condenser and fan; the engine's manifold and intake
+// the engine's head
 static uint8_t car_group(uint8_t k)
 {
 	switch (k) {
-	case VK_DOOR_INNER: case VK_TRIM: case VK_BEAM: case VK_REGULATOR: case VK_SPEAKER: return VK_DOOR;
+	case VK_DOOR_INNER: case VK_TRIM: case VK_BEAM: case VK_REGULATOR: case VK_SPEAKER: case VK_LOCK: return VK_DOOR;
+	case VK_RETRACTOR: return VK_PILLAR;
 	case VK_SEAT_FRAME: case VK_HEADREST: return VK_SEAT;
 	case VK_TIRE: case VK_TREAD: case VK_RIM: case VK_HUB: case VK_KNUCKLE: return VK_RIM;
 	case VK_CALIPER: return VK_BRAKE;
@@ -3581,8 +3592,8 @@ static void car_words(sbuf_t *out, sbuf_t *effect)
 		sb_str(out, tr(car_part_names[car_kind(&sh->hit[sh->n - 1u])]));
 	}
 	// the effect: a leak or a flat tire before glass; glass before what the bullet itself suffered
-	static const uint8_t order[] = { VK_FUEL, VK_RADIATOR, VK_OIL_PAN, VK_ENGINE, VK_BATTERY, VK_TIRE, VK_TREAD,
-		VK_WINDSHIELD, VK_WINDOW, VK_REAR_WINDOW, VK_HEADLIGHT, VK_TAILLIGHT };
+	static const uint8_t order[] = { VK_FUEL, VK_MASTER, VK_RADIATOR, VK_RESERVOIR, VK_OIL_PAN, VK_ENGINE, VK_BATTERY,
+		VK_TIRE, VK_TREAD, VK_WINDSHIELD, VK_WINDOW, VK_REAR_WINDOW, VK_HEADLIGHT, VK_TAILLIGHT };
 	for (unsigned o = 0; o < sizeof order; o++)
 		for (uint8_t i = 0; i < sh->n; i++) {
 			const veh_hit_t *h = &sh->hit[i];
@@ -3598,6 +3609,12 @@ static void car_words(sbuf_t *out, sbuf_t *effect)
 				return;
 			case VK_OIL_PAN:
 				sb_str(effect, tr(TRX(BALL_CAR_OIL_LEAK, "Oil leaks")));
+				return;
+			case VK_MASTER:
+				sb_str(effect, tr(TRX(BALL_CAR_BRAKE_LEAK, "Brake fluid leaks")));
+				return;
+			case VK_RESERVOIR:
+				sb_str(effect, tr(TRX(BALL_CAR_COOLANT_LEAK, "Coolant leaks")));
 				return;
 			case VK_ENGINE:
 				sb_str(effect, h->how & VH_STOPPED ? tr(TRX(BALL_CAR_ENGINE_STOP, "Flattened on block")) :
@@ -3640,6 +3657,12 @@ static void car_words(sbuf_t *out, sbuf_t *effect)
 				sb_str(effect, tr(TRX(BALL_CAR_LIGHT, "Light broken")));
 				return;
 			}
+		}
+	for (uint8_t i = 0; i < sh->n; i++)
+		if (sh->hit[i].how & VH_YAW) {
+			sb_str(effect, tr(TRX(BALL_CAR_TUMBLING, "Tumbling after ")));
+			sb_str(effect, tr(car_part_names[car_group(car_kind(&sh->hit[i]))]));
+			return;
 		}
 	if (sh->kept < 100) {
 		sb_str(effect, tr(TRX(BALL_CAR_KEPT, "Kept ")));
@@ -3742,12 +3765,18 @@ static uint8_t cut_style(const veh_part_t *p)
 {
 	switch (p->kind) {
 	case VK_PILLAR: case VK_SILL: case VK_ROOF_RAIL: case VK_SUBFRAME: case VK_RAIL: case VK_BUMPER_BEAM:
-	case VK_TUNNEL: case VK_INTAKE: case VK_MANIFOLD: case VK_STRUT: case VK_HVAC:
+	case VK_TUNNEL: case VK_INTAKE: case VK_MANIFOLD: case VK_STRUT: case VK_HVAC: case VK_FLOOR_BEAM:
 		return CUT_BOX;
+	case VK_RESERVOIR:
+		return p->mat == VM_WATER ? CUT_FILL : CUT_BOX;
 	case VK_OIL_PAN: case VK_EXHAUST:
 		return p->mat == VM_OIL ? CUT_FILL : CUT_BOX;
-	case VK_BEAM: case VK_RACK:
+	case VK_BEAM: case VK_RACK: case VK_AXLE:
 		return CUT_TUBE;
+	case VK_BOOSTER: case VK_MASTER: case VK_STARTER: case VK_COMPRESSOR: case VK_AIRBOX: case VK_CATALYST:
+	case VK_PEDALS: case VK_CLUSTER: case VK_SCREEN: case VK_AIRBAG: case VK_RETRACTOR: case VK_FUEL_PUMP:
+	case VK_MOUNT:
+		return CUT_OWN;
 	case VK_ENGINE: case VK_HEAD: case VK_GEARBOX: case VK_ALTERNATOR: case VK_BATTERY: case VK_RADIATOR:
 	case VK_CONDENSER: case VK_FAN: case VK_BRAKE: case VK_HUB: case VK_SPRING: case VK_SEAT: case VK_HEADREST:
 	case VK_STEERING: case VK_SPEAKER: case VK_CALIPER:
@@ -3771,8 +3800,8 @@ static color_t cut_color(const veh_part_t *p)
 		return p->mat == VM_STEEL || p->mat == VM_PLASTIC ? col[C_HIDE] : col[mat_col[p->mat]];
 	case VK_CALIPER: case VK_TAILLIGHT:
 		return col[C_RED];
-	case VK_HEADLIGHT: case VK_PLATE:
-		return col[C_WHITE];
+	case VK_HEADLIGHT: case VK_PLATE: case VK_RESERVOIR:
+		return p->mat == VM_WATER ? col[C_SKY] : col[C_WHITE];
 	default:
 		return col[mat_col[p->mat < VM_COUNT ? p->mat : VM_STEEL]];
 	}
@@ -4101,6 +4130,89 @@ static void cut_part(const cut_t *c, const veh_part_t *p, bool own_pass)
 		// its magnet, its cone open to the cabin
 		cut_fill(x0, y0 + h / 3, x0 + w / 3, y1 - h / 3, col[C_STEEL]);
 		gfx_tri(x0 + w / 3, y0 + h / 2, x1, y0, x1, y1, col[C_HIDE2]);
+		break;
+	case VK_BOOSTER:
+		// the brake booster's drum: across, round with its diaphragm; along, its two shells
+		if (across) {
+			gfx_ellipse(x0 + w / 2, y0 + h / 2, w / 2, h / 2, k);
+			gfx_ellipse(x0 + w / 2, y0 + h / 2, w / 2 - 1 > 0 ? w / 2 - 1 : 0, h / 2 - 1 > 0 ? h / 2 - 1 : 0,
+				    col[C_BLACK]);
+			gfx_hline(x0 + 1, y0 + h / 2, w - 2, k);
+		} else {
+			cut_hollow(c, p, k);
+			gfx_vline(x0 + w / 2, y0 + 1, h - 2, k);
+		}
+		break;
+	case VK_MASTER:
+		// the master cylinder, its fluid's reservoir on top
+		cut_fill(x0, y0 + h / 3, x1, y1, k);
+		cut_fill(x0 + w / 4, y0, x1 - w / 4, y0 + h / 3, col[C_WHITE]);
+		break;
+	case VK_STARTER:
+		// a drum with its pinion: across, along its length; along, end on
+		if (across) {
+			cut_fill(x0, y0, x1, y1, k);
+			gfx_disc(x1, y0 + h / 2, h / 3 > 0 ? h / 3 : 1, col[C_WHITE]);
+		} else {
+			gfx_ellipse(x0 + w / 2, y0 + h / 2, w / 2, h / 2, k);
+		}
+		break;
+	case VK_COMPRESSOR:
+		cut_fill(x0, y0, x1, y1, k);
+		gfx_circle(x0 + w / 2, y0 + h / 2, (w < h ? w : h) / 3 > 0 ? (w < h ? w : h) / 3 : 1, col[C_BLACK]);
+		break;
+	case VK_AIRBOX:
+		// its box and the filter's pleats
+		cut_hollow(c, p, col[C_STEEL]);
+		for (int xx = x0 + 2; xx < x1 - 1; xx += 2)
+			gfx_line(xx, y0 + h / 3, xx + 1, y1 - h / 3, 1, col[C_WHITE]);
+		break;
+	case VK_CATALYST:
+		// its shell round the ceramic honeycomb
+		cut_hollow(c, p, k);
+		for (int xx = x0 + 2; xx < x1 - 1; xx += 2)
+			gfx_vline(xx, y0 + 1, h - 2, col[C_HIDE2]);
+		break;
+	case VK_PEDALS:
+		// the pedal arms down from their box, the pads
+		for (int i = 0; i < 2; i++) {
+			int px = x0 + w * (30 + 40 * i) / 100;
+			gfx_line(px, y0, px - w / 5, y1 - 1, 1, k);
+			cut_fill(px - w / 5 - 1, y1 - 2, px - w / 5 + 1, y1, k);
+		}
+		gfx_hline(x0, y0, w, k);
+		break;
+	case VK_CLUSTER:
+	case VK_SCREEN:
+		// the black housing, its glass face toward the driver, the gauges' dials
+		cut_fill(x0, y0, x1, y1, col[C_BLACK]);
+		gfx_rect(x0, y0, w, h, col[C_HIDE2]);
+		if (p->kind == VK_CLUSTER && w > 6 && h > 2) {
+			gfx_circle(x0 + w / 3, y0 + h / 2, h / 3 > 0 ? h / 3 : 1, col[C_WHITE]);
+			gfx_circle(x1 - w / 3, y0 + h / 2, h / 3 > 0 ? h / 3 : 1, col[C_WHITE]);
+		} else {
+			cut_fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, col[C_SKY]);
+		}
+		break;
+	case VK_AIRBAG:
+		// the inflator and the folded bag
+		cut_fill(x0, y0 + h / 2, x0 + w / 3, y1, col[C_STEEL]);
+		for (int yy = y0; yy < y1; yy += 2)
+			gfx_hline(x0 + w / 3 + 1, yy, w - w / 3 - 1, col[C_WHITE]);
+		break;
+	case VK_RETRACTOR:
+		// the belt's reel and its webbing up the pillar
+		gfx_disc(x0 + w / 2, y1 - w / 2, w / 2 > 1 ? w / 2 : 1, k);
+		gfx_vline(x0 + w / 2 + w / 2, y0, h - w / 2, col[C_BLACK]);
+		break;
+	case VK_FUEL_PUMP:
+		gfx_rect(x0, y0, w, h, col[C_WHITE]);
+		gfx_disc(x0 + w / 2, y1 - h / 4, (w < h ? w : h) / 4 > 0 ? (w < h ? w : h) / 4 : 1, col[C_WHITE]);
+		break;
+	case VK_MOUNT:
+		// the rubber block in its steel bracket
+		cut_fill(x0, y0, x1, y1, col[C_STEEL]);
+		cut_fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, col[C_BLACK]);
 		break;
 	default:
 		cut_solid(c, p, k);
