@@ -180,9 +180,12 @@ from three sides: broadside, head on and going away. The menu's Live target row 
 or toward (the broadside figure narrowed; for the upright cryptids the front one), facing, facing away. Each side has
 its own figure and its own organs, and a hit is read on the figure as drawn.
 
-A hit shows a cutaway for 4 s in the camera's place: the creature from that side with its organs (broadside, the stag
-also shows the diaphragm, the windpipe, the carotid, the aorta, the neck's spine and the shoulder bones), where the
-bullet went in, its channel and the stretch around it; under it the wound track through the body's depth (below);
+A hit shows a cutaway for 4 s in the camera's place, in 3D: the creature from that side, twice as close as its
+whole figure and centered on the hit, turned about the hit's upright line (50 degrees, rocking 20 either way every
+3 s) and seen x-ray: its far side gray behind, its near side in its colors, each organ at the depth it spans
+(an ellipsoid: its width turned with its depth), with its organs (broadside, the stag also shows the diaphragm, the
+windpipe, the carotid, the aorta, the neck's spine and the shoulder bones), the hole in the near side and the path
+through the depth (its channel and the stretch around it); under it the wound track through the body's depth (below);
 then the organs it passed through, the worst first, how it came out or where it stopped, and what that does. A brief puff: red blood, green for
 the alien, sparks where a bullet rang off.
 
@@ -236,7 +239,7 @@ creature back up and floating off at once: a hit on the alien knocks it over wit
 
 
 
-The view through the scope at the profile's range, on a range with mountains, a wind flag halfway, and the target.
+The view through the scope at the profile's range, on a range with mountains, clouds, wind flags, and the target.
 
 | Key | Action |
 |---|---|
@@ -275,3 +278,15 @@ The view through the scope at the profile's range, on a range with mountains, a 
 - Mountains: two ranges of triangle-wave ridges, the near one shaded where its face turns from light from the left
   (looking up-left along the slope), the far one hazier.
 - Chronograph: an optical chronograph at a chosen distance up to 20 m; its display reads the speed in fps.
+- Wind flags: the NRA's range flag (rule 6.9.1: displayed at various distances between the firing line and the
+  targets; tapered, 48 in at the hoist and 18 in at the fly, 12 ft long, red over yellow), at half that size on a
+  3 m pole so the scope shows it whole, 2 m off the line of fire (one side, then the other). The menu's Wind flags row:
+  none, halfway, a quarter out, three quarters out, all three, or one every 100 m. Each shows the wind in its own zone:
+  up from hanging 4 degrees a mile an hour (the Marines' flag method, angle / 4 = mph; straight out from 22 mph),
+  streaming downwind (side on in a crosswind, end on in a head or tail wind), its fly end fluttering faster the
+  stronger; calm, it droops 15 degrees off the pole.
+- Clouds: small and far, behind the ranges, drifting with the crosswind (a cloud 8 km off: about a milliradian a
+  second in 5 m/s), each range its own sky: fair-weather cumulus on the alpine range (white, a gray base); high cirrus
+  over the desert (thin bowed fibers, hooked at the end); a darker broken deck under the snowfield's overcast; stacked
+  lenticular clouds over Area 51; thin banks at night that the stars go out behind. Spread along a quarter radian of
+  sky, each in its own stretch of it, so most views have one.

@@ -128,6 +128,8 @@ static const flow_t flows[] = {
 	// A pistol's iron sights (the last in the list, 37 down from the default): no power to turn
 	{ "Ballistics the Glock's iron sights: no zoom", BALL_SCOPE(DOWN37), "3", "screen=scope shows=Irons "
 	  "toast=Iron_sights:_no_zoom", 1, true },
+	// The wind flags: at other distances, or none (OK steps them round from halfway)
+	{ "Ballistics the wind flags can go", BALL "8 ctx", "4 4 4 4 4", "screen=scope-menu shows=None", 5, true },
 	// The gel block: the shot's depth and what the bullet kept; 9 a fresh block
 	{ "Ballistics the gel block tells the depth", BALL "8 ctx 1 " DOWN13 "ok back", "ok wait:400",
 	  "screen=scope toast=Gel:_36_cm,_kept_50_%", 1, false },

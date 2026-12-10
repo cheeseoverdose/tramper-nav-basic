@@ -34,20 +34,31 @@ unless you set another).
 | OK | fire |
 | Up, Down, Left, Right | turn the elevation and windage turrets |
 | 2 4 6 8, 5 | aim by hand, back on the target |
-| 1, 3 | power down, up |
+| 1, 3, the knob | power down, up (1 and 3 stand either side of the power ring) |
 | 7 | target camera |
 | 9 | repaint the steel, or a fresh target |
 | 0 | turrets to zero |
 | * | dial the solution; on a laser rangefinding scope, range what the crosshair is on |
-| # | the menu: target, range, distance, turrets, hit flasher, chronograph, group, power, reticle |
+| # | the menu: target, how a live target stands, range, wind flags, distance, turrets, hit flasher, chronograph, group, power, reticle |
 
 The turrets show their turn as the real ones do: a flag window, a second row of numbers, a button that sinks, or a
 colored band. A laser rangefinding scope reads whatever the beam meets first, so ranging the ground short of the
 target gives the wrong hold; hold the lit point on the target (long 5 does it for you). A scope with a digital
 elevation dial shows the distance it is dialed for.
 
-Live targets turn in the menu: broadside, quartering, head on, going away. A hit shows a cutaway for 4 seconds: the
-animal from that side with its organs, where the bullet went in, how far it went, and what the hit does:
+**Iron sights.** Pick **Glock factory sights** on the scope page for a pistol's sights: no glass and no zoom, the
+range at its own size, a 9 mm pistol at 25 m. Hold the top of the front post on the mark, level with the rear
+sight's top and centered in the notch: that is where it hits at 25 m (Glock's own zero). The sights' zero and height
+are fixed; those rows show them dimmed.
+
+**Wind flags.** Range flags, red over yellow as on NRA ranges, stand beside the line of fire. Choose none, one
+(halfway, a quarter or three quarters out), all three, or one every 100 m in the menu. Each shows the wind where it
+stands: the higher it flies, the stronger (about 4 degrees a mile an hour, straight out at 22 mph), and it streams
+the way the wind blows.
+
+Live targets turn in the menu: broadside, quartering, head on, going away. A hit shows a cutaway for 4 seconds, in
+3D and turning slowly: the animal from that side with its organs at their depths, where the bullet went in, its path
+through the body, and what the hit does:
 
 | Hit | Does |
 |---|---|

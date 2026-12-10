@@ -94,6 +94,7 @@ static const bp_def_t defs[BP_COUNT] = {
 	[BP_CHOKE] = { TRX(BALL_ROW_CHOKE, "Choke"), 0, CHOKE_COUNT - 1, CHOKE_MOD, 1, 0, K_ENUM, "" },
 	[BP_FACING] = { TRX(BALL_ROW_FACING, "Live target"), 0, FC_COUNT - 1, FC_BROADSIDE, 1, 0, K_ENUM, "" },
 	[BP_SHOTCALL] = { TRX(BALL_ROW_SHOTCALL, "Eliminator X under"), 0, 5000, 1000, 50, 0, K_NUM, " ft-lb" },
+	[BP_FLAGS] = { TRX(BALL_ROW_FLAGS, "Wind flags"), 0, FL_COUNT - 1, FL_HALF, 1, 0, K_ENUM, "" },
 };
 
 static const tr_id_t on_off[2] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_ON, "On") };
@@ -115,6 +116,9 @@ static const tr_id_t facing_names[FC_COUNT] = { TRX(BALL_VALUE_BROADSIDE, "Broad
 	TRX(BALL_VALUE_FACING, "Facing"), TRX(BALL_VALUE_AWAY, "Facing away") };
 static const tr_id_t theme_names[TH_COUNT] = { TRX(BALL_VALUE_ALPINE, "Alpine"), TRX(BALL_VALUE_DESERT, "Desert"),
 	TRX(BALL_VALUE_NIGHT, "Desert, night vision"), TRX(BALL_VALUE_SNOW, "Snowfield"), TRX(BALL_VALUE_A51, "Area 51") };
+static const tr_id_t flag_names[FL_COUNT] = { TRX(BALL_VALUE_FLAGS_OFF, "None"), TRX(BALL_VALUE_FLAGS_HALF, "Halfway"),
+	TRX(BALL_VALUE_FLAGS_NEAR, "A quarter out"), TRX(BALL_VALUE_FLAGS_FAR, "Three quarters out"),
+	TRX(BALL_VALUE_FLAGS_THREE, "1/4, 1/2 and 3/4"), TRX(BALL_VALUE_FLAGS_100, "Every 100 m") };
 static const tr_id_t dial_names[2] = { TRX(BALL_VALUE_DIAL_ZERO, "At zero"),
 	TRX(BALL_VALUE_DIAL_SOLUTION, "Dialed for target") };
 const tr_id_t ball_target_names[TG_COUNT] = {
@@ -599,8 +603,8 @@ static const uint8_t rows_weather[] = { BP_TEMP, BP_PSRC, BP_ALT, BP_PRESS, BP_R
 static const uint8_t rows_wind[] = { BP_ZONES, BP_W1S, BP_W1D, BP_W1U, BP_W2S, BP_W2D, BP_W2U, BP_W3S, BP_W3D };
 static const uint8_t rows_scope[] = { BP_SCOPE, BP_RET, BP_MAG, BP_CUNIT, BP_CCLICK, BP_CFFP, BP_CLO, BP_CHI };
 static const uint8_t rows_dopeset[] = { RW_SHOW, BP_DFROM, BP_DSTEP, BP_DTO };
-static const uint8_t rows_simmenu[] = { BP_TARGET, BP_FACING, BP_THEME, BP_RANGE, BP_AUTODIAL, BP_FLASHER, BP_CHRONO,
-	BP_CHRONO_M, BP_GROUP, BP_MAG, BP_RET, BP_SHOTCALL };
+static const uint8_t rows_simmenu[] = { BP_TARGET, BP_FACING, BP_THEME, BP_FLAGS, BP_RANGE, BP_AUTODIAL, BP_FLASHER,
+	BP_CHRONO, BP_CHRONO_M, BP_GROUP, BP_MAG, BP_RET, BP_SHOTCALL };
 
 static const uint8_t *rows_of(uint8_t *n)
 {
@@ -741,6 +745,9 @@ static void value_text(sbuf_t *b, uint8_t id, int32_t v)
 		return;
 	case BP_FACING:
 		sb_str(b, tr(facing_names[v % FC_COUNT]));
+		return;
+	case BP_FLAGS:
+		sb_str(b, tr(flag_names[v % FL_COUNT]));
 		return;
 	case BP_GUN:
 		sb_str(b, tr(gun_names[v & 1]));

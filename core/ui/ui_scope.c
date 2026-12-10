@@ -113,6 +113,7 @@ enum { LRF_NONE, LRF_OK, LRF_ERROR, LRF_TOOFAR };
 enum { C_SKY, C_SKY2, C_MTN, C_MTN2, C_FAR, C_NEAR, C_TUFT, C_PLANT, C_WHITE, C_BLACK, C_WOOD, C_STEEL, C_RED, C_DUST,
 	C_HIDE, C_HIDE2,	// the live target's own two colors (hides())
 	C_SKIN, C_SKIN2, C_FRAME, C_GRIP,	// a pistol's sights: the hand and its creases, the frame and its lit top
+	C_YELLOW,				// the wind flags' lower half
 	C_COUNT };
 static color_t col[C_COUNT];
 
@@ -163,6 +164,7 @@ static void colors(uint8_t theme, uint8_t dim, uint8_t tg)
 	col[C_SKIN2] = RGB565(0xb0, 0x7e, 0x62);
 	col[C_FRAME] = RGB565(0x1c, 0x1c, 0x1e);	// black polymer, as a black frame looks in daylight
 	col[C_GRIP] = RGB565(0x3c, 0x3e, 0x42);
+	col[C_YELLOW] = RGB565(0xf2, 0xc4, 0x1f);
 	if (theme == TH_NIGHT) {
 		// night vision: each color's lightness in the tube's green, the night's sky darker than the land; the
 		// reticle's own light (red) stays
@@ -420,9 +422,155 @@ static void treeline(const view_t *v, int x0, int x1, int sky_y, int32_t horizon
 	}
 }
 
+// --- Clouds: small and kilometers off, behind the ranges, drifting on the wind; each range its own sky ---
+
+static void wind_at(int32_t s, int32_t *cross, int32_t *along);
+
+#define CLOUD_SPAN	240000		// the band of sky they drift round in, urad (a quarter radian)
+
+// Cloud i of the theme's sky, false past its last: its center (az, el over the horizon) and its half width and
+// height, urad. Where a hash puts it, moved on by the crosswind (the wind aloft the same way, a cloud 8 km off: about
+// a milliradian a second in a 5 m/s wind) and round again when it leaves the band
+static bool cloud_get(uint8_t theme, unsigned i, uint32_t now, int32_t *az, int32_t *el, int32_t *hw, int32_t *hh)
+{
+	// fair-weather cumulus over the alpine range; a few high streaks of cirrus over the desert; a broken grey deck
+	// under the snowfield's overcast; lenticular wave clouds standing over Nevada's ranges; at night a few banks
+	// the stars go out behind
+	static const uint8_t count[TH_COUNT] = { [TH_ALPINE] = 9, [TH_DESERT] = 5, [TH_NIGHT] = 4, [TH_SNOW] = 7,
+		[TH_A51] = 3 };
+	if (theme >= TH_COUNT || i >= count[theme])
+		return false;
+	uint32_t hs = hash(i * 2654435761u + theme * 40503u + 17u), h2 = hash(hs ^ 0x5bd1e995u);
+	int32_t cross, along;
+	wind_at(ball_p[BP_RANGE], &cross, &along);
+	// spread along the band, each in its own stretch of it (a sky with none in view is rare)
+	int64_t a = (int64_t)i * CLOUD_SPAN / count[theme] + (int64_t)(hs % (CLOUD_SPAN / count[theme])) +
+		(int64_t)now * cross / 80;	// 0.1 m/s: 12.5 urad/s each
+	*az = (int32_t)(((a % CLOUD_SPAN) + CLOUD_SPAN) % CLOUD_SPAN) - CLOUD_SPAN / 2;
+	switch (theme) {
+	case TH_ALPINE:	// cumulus humilis: 5 to 13 mrad across, half as tall
+		*hw = 2500 + (int32_t)(h2 & 4095u);
+		*hh = *hw * (40 + (int32_t)(h2 >> 12 & 15u)) / 100;
+		*el = 8000 + (int32_t)(h2 >> 16 & 16383u) * 7 / 8;
+		break;
+	case TH_DESERT:	// cirrus: long thin streaks, high
+		*hw = 6000 + (int32_t)(h2 & 8191u);
+		*hh = 500;
+		*el = 14000 + (int32_t)(h2 >> 16 & 32767u) * 3 / 4;
+		break;
+	case TH_SNOW:	// stratocumulus under the overcast: wide, flat, darker
+		*hw = 10000 + (int32_t)(h2 & 16383u) * 3 / 4;
+		*hh = 1500 + (int32_t)(h2 >> 14 & 1023u);
+		*el = 6000 + (int32_t)(h2 >> 16 & 16383u);
+		break;
+	case TH_A51:	// lenticulars: smooth lenses stacked two or three high
+		*hw = 6000 + (int32_t)(h2 & 8191u) * 5 / 8;
+		*hh = 1400 + (int32_t)(h2 >> 13 & 1023u);
+		*el = 12000 + (int32_t)(h2 >> 16 & 16383u);
+		break;
+	default:	// night: thin dark banks across the stars
+		*hw = 12000 + (int32_t)(h2 & 16383u);
+		*hh = 2000 + (int32_t)(h2 >> 14 & 2047u);
+		*el = 14000 + (int32_t)(h2 >> 16 & 32767u) * 3 / 4;
+		break;
+	}
+	return true;
+}
+
+// Behind a cloud: a star at az, el (over the horizon) that one hides
+static bool in_cloud(uint8_t theme, uint32_t now, int32_t az, int32_t el)
+{
+	int32_t ca, ce, hw, hh;
+	for (unsigned i = 0; cloud_get(theme, i, now, &ca, &ce, &hw, &hh); i++) {
+		int64_t dx = (int64_t)(az - ca) * 1024 / hw, dy = (int64_t)(el - ce) * 1024 / hh;
+		if (dx * dx + dy * dy < 1024 * 1024)
+			return true;
+	}
+	return false;
+}
+
+// A puff: a disc of radius r at (x, y), its rows from the top down to the cloud's flat base by
+static void puff(int x, int y, int r, int by, color_t c)
+{
+	for (int dy = -r; dy <= r && y + dy <= by; dy++) {
+		int hw = isqrt((int64_t)r * r + r - (int64_t)dy * dy);	// r^2 + r: round at a few pixels too
+		gfx_hline(x - hw, y + dy, 2 * hw + 1, c);
+	}
+}
+
+// The theme's clouds over the view's columns x0 to x1, behind whatever is drawn after them (the ranges, the land)
+static void clouds(const view_t *v, int x0, int x1, uint8_t theme, int32_t horizon)
+{
+	uint32_t now = ui_st.now_ms;
+	int32_t az, el, hw, hh;
+	for (unsigned i = 0; cloud_get(theme, i, now, &az, &el, &hw, &hh); i++) {
+		int cx = px_x(v, az), cy = px_y(v, horizon + el), w = px_len(v, hw), h = px_len(v, hh);
+		if (cx + w < x0 || cx - w > x1 || w < 1)
+			continue;
+		uint32_t hs = hash(i * 977u + theme * 131u + 5u);
+		if (theme == TH_DESERT) {
+			// mares' tails: two or three fibers, each lower and further on than the last, bowed, thicker in the
+			// middle, broken here and there, its end hooked up
+			int fibers = 2 + (int)(hs >> 11 & 1u), gap = h > 1 ? h : 1;
+			for (int k = 0; k < fibers; k++) {
+				int x0f = cx - w + k * w / 4 + (int)(hs >> (12 + 3 * k) & 7u) * w / 24;
+				int x1f = cx + w - (fibers - 1 - k) * w / 5, y0 = cy + k * 3 * gap;
+				uint32_t q = hash(hs + (uint32_t)k);
+				for (int x = x0f; x < x1f; x++) {
+					int t = (x - x0f) * 256 / (x1f - x0f > 0 ? x1f - x0f : 1);
+					int y = y0 - t * (256 - t) * 2 / (65536 / (gap + 1)) - (t > 210 ? (t - 210) * (gap + 1) / 12 : 0);
+					if ((q >> ((x - x0f) / 5 % 27) & 15u) == 0)
+						continue;	// a break
+					gfx_pixel(x, y, col[C_WHITE]);
+					if (t > 60 && t < 180)
+						gfx_pixel(x, y + 1, col[C_WHITE]);
+				}
+			}
+			continue;
+		}
+		if (theme == TH_A51) {
+			// lenses stacked two or three high, each a little shorter and set back on the one under it, lit on top
+			// and gray beneath
+			int n = 2 + (int)(hs & 1u), th = h > 2 ? h : 2;
+			for (int k = 0; k < n; k++) {
+				int lw = w * (100 - 22 * k) / 100, ly = cy - k * (th + th / 2 + 1);
+				gfx_ellipse(cx + k * w / 10, ly + 1, lw, th, col[C_SKY2]);
+				gfx_ellipse(cx + k * w / 10, ly - 1, lw * 9 / 10, th - 1, col[C_WHITE]);
+			}
+			continue;
+		}
+		if (theme == TH_NIGHT) {
+			// a thin bank: two long low lenses of darker sky, the stars gone behind it (in_cloud)
+			gfx_ellipse(cx, cy, w, h / 2 > 1 ? h / 2 : 1, col[C_SKY2]);
+			gfx_ellipse(cx + w / 3, cy - h / 3, w * 2 / 3, h / 3 > 1 ? h / 3 : 1, col[C_SKY2]);
+			continue;
+		}
+		// puffs along a flat base: the middle ones the tallest; cumulus white over a gray base, the deck and the
+		// banks all their shade
+		bool cumulus = theme == TH_ALPINE;
+		int n = 3 + (int)(hs % 3u), by = cy + h / 2;
+		for (int pass = 0; pass < (cumulus ? 2 : 1); pass++) {
+			for (int k = 0; k < n; k++) {
+				int px = cx - w + (2 * k + 1) * w / n + (int)(hs >> (k * 3) & 3u) - 1;
+				int mid = 2 * k + 1 - n, r = h * (100 - mid * mid * 60 / (n * n)) / 100;
+				r = r * (85 + (int)(hs >> (k * 5 + 8) & 15u)) / 100;
+				if (r < 1)
+					r = 1;
+				if (w / n + 1 > r)
+					r = w / n + 1;	// the puffs touch: one cloud, not a row of balls
+				int py = by - r + (cumulus ? 0 : r / 2);
+				if (pass == 0)	// the shade: gray under the alpine sky, the overcast's darker gray
+					puff(px, py, r, by, col[cumulus ? C_MTN : C_SKY2]);
+				else
+					puff(px, py - (r / 3 > 1 ? r / 3 : 1), r, by - (h > 4 ? h / 4 : 1), col[C_WHITE]);
+			}
+		}
+	}
+}
+
 static void draw_land(const view_t *v, int x0, int y0, int x1, int y1, uint8_t theme, int32_t incl_d)
 {
-	int32_t horizon = -v->los - (int32_t)((int64_t)EYE_MM * 1000 / (v->d * 40));	// far ground's edge
+	int32_t horizon = -v->los - (int32_t)((int64_t)eye_mm() * 1000 / (v->d * 40));	// far ground's edge
 	int32_t crest = horizon;
 	bool uphill = incl_d >= 2, downhill = incl_d <= -2;
 	if (uphill)
@@ -431,8 +579,10 @@ static void draw_land(const view_t *v, int x0, int y0, int x1, int y1, uint8_t t
 		horizon = -incl_d * URAD_DEG;					// the valley's far side
 	int sky_y = px_y(v, uphill ? crest : horizon), base_y = px_y(v, v->base);
 	int sky_end = sky_y < y1 ? sky_y : y1;
-	if (sky_end > y0)
+	if (sky_end > y0) {
 		gfx_fill(x0, y0, x1 - x0, sky_end - y0, col[C_SKY]);
+		clouds(v, x0, x1, theme, horizon);
+	}
 	if (!uphill && sky_end > y0) {
 		if (theme == TH_SNOW)
 			treeline(v, x0, x1, sky_end, horizon);
@@ -499,30 +649,69 @@ static void wind_at(int32_t s, int32_t *cross, int32_t *along)
 	*along = -spd * nav_cos_q14(deg) / 16384;		// from 12 blows back at the shooter
 }
 
-// The wind flag halfway, 1.5 m right of the line: it streams downwind, higher the stronger, and flutters
-static void draw_flag(const view_t *v, uint32_t now)
+// --- The wind flags: the NRA's range flag (rule 6.9.1), at distances along the range ---
+
+// Its pattern: red over yellow, tapered from the hoist to three eighths of it at the fly, three times as long as the
+// hoist is deep (48 in by 18 in by 12 ft); here at half that on a 3 m pole, so the scope shows it whole; mm
+#define FLAG_POLE	3000
+#define FLAG_LONG	1830
+#define FLAG_HOIST	610
+#define FLAG_FLY	230
+
+// One flag s meters out, x_mm across (right +). It shows the wind there (its zone): up from hanging 4 degrees a mile
+// an hour, the Marines' flag method (angle / 4 = mph), straight out from 22 mph (10 m/s); streaming downwind, seen
+// side on in a crosswind and end on in a head or tail wind; its fly end fluttering. Calm, it droops off the pole
+static void draw_flag(const view_t *v, int32_t s, int32_t x_mm, uint32_t now)
 {
-	int32_t s = v->d / 2 > 5 ? v->d / 2 : 5, cross, along;
+	int32_t cross, along;
 	wind_at(s, &cross, &along);
 	int32_t spd = isqrt((int64_t)cross * cross + (int64_t)along * along);	// 0.1 m/s
-	int bx = px_x(v, g_az(1500, s)), by = px_y(v, g_el(v, 0, s)), ty = px_y(v, g_el(v, 3000, s));
-	if (bx < -40 || bx > gfx_width() + 40)
+	int bx = px_x(v, g_az(x_mm, s)), by = px_y(v, g_el(v, 0, s)), ty = px_y(v, g_el(v, FLAG_POLE, s));
+	int L = px_len(v, (int32_t)((int64_t)FLAG_LONG * 1000 / s)), H = px_len(v, (int32_t)((int64_t)FLAG_HOIST * 1000 /
+		s)), F = px_len(v, (int32_t)((int64_t)FLAG_FLY * 1000 / s));
+	if (bx + L < -10 || bx - L > gfx_width() + 10 || by < ty)
 		return;
-	gfx_line(bx, by, bx, ty, 1, col[C_STEEL]);
-	int len = px_len(v, (int32_t)(1200LL * 1000 / s));
-	if (len < 2)
-		len = 2;
-	// up from hanging: 12 degrees a m/s, level from 7.5 m/s
-	int32_t lift = spd * 12 / 10;
-	if (lift > 90)
-		lift = 90;
-	int32_t flut = spd > 5 ? nav_sin_q14((int32_t)(now / 4u % 360u)) * (int32_t)(spd > 40 ? 6 : 3) / 16384 : 0;
-	int32_t ang = lift + flut;
-	int32_t dx = spd > 0 ? (int32_t)len * nav_sin_q14(ang) / 16384 * cross / spd : 0;
-	int32_t dy = (int32_t)len * nav_cos_q14(ang) / 16384;
-	int w = len / 3 > 1 ? len / 3 : 1;
-	gfx_tri(bx, ty, bx, ty + w, bx + (int)dx, ty + (int)dy + w / 2, col[C_RED]);
-	gfx_line(bx, ty + w / 2, bx + (int)dx / 2, ty + (int)dy / 2 + w / 2, 1, col[C_WHITE]);
+	gfx_line(bx, by, bx, ty, by - ty > 120 ? 2 : 1, col[C_STEEL]);
+	if (H < 2) {
+		gfx_pixel(bx, ty, col[C_RED]);
+		return;
+	}
+	// its angle from hanging, a little off the pole in a calm; the fly end's flutter, quicker the stronger
+	int32_t a = spd * 895 / 1000;			// 8.95 degrees a m/s
+	a = a < 15 ? 15 : a > 90 ? 90 : a;		// limp, the cloth still holds it off the pole a little
+	if (spd > 5)
+		a += nav_sin_q14((int32_t)(now * (uint32_t)(spd / 10 + 2) / 4u % 360u)) * (spd > 60 ? 5 : 3) / 16384;
+	// down the pole and across: the flag's length (u) and its depth (n), Q14, seen from behind the line (the part
+	// of it that streams along the line foreshortened away)
+	int32_t side = spd > 0 ? cross * 16384 / spd : 16384;
+	int32_t ux = nav_sin_q14(a) * side / 16384, uy = nav_cos_q14(a);
+	int32_t nx = -nav_cos_q14(a) * side / 16384, ny = nav_sin_q14(a);
+	int tx = bx + (int)(L * ux / 16384), ty2 = ty + (int)(L * uy / 16384);		// the fly end's top
+	int fx = tx + (int)(F * nx / 16384), fy = ty2 + (int)(F * ny / 16384);	// ... and its bottom
+	int mx = (tx + fx) / 2, my = (ty2 + fy) / 2, mh = ty + H / 2;
+	gfx_quad(bx, ty, tx, ty2, mx, my, bx, mh, col[C_RED]);
+	gfx_quad(bx, mh, mx, my, fx, fy, bx, ty + H, col[C_YELLOW]);
+	gfx_disc(bx, ty, H > 12 ? 2 : 1, col[C_WHITE]);	// the pole's cap
+}
+
+// The flags BP_FLAGS asks for, one side of the line of fire then the other (2 m out: clear of the bullet)
+static void draw_flags(const view_t *v, uint32_t now)
+{
+	uint8_t f = (uint8_t)ball_p[BP_FLAGS];
+	int32_t d = v->d;
+	if (f == FL_OFF)
+		return;
+	if (f == FL_EVERY100) {
+		for (int32_t s = 100, k = 0; s < d; s += 100, k++)
+			draw_flag(v, s, k & 1 ? -2000 : 2000, now);
+		return;
+	}
+	static const uint8_t pc[FL_COUNT][3] = { [FL_HALF] = { 50 }, [FL_NEAR] = { 25 }, [FL_FAR] = { 75 },
+		[FL_THREE] = { 75, 50, 25 } };
+	for (int k = 0; k < 3 && pc[f][k]; k++) {
+		int32_t s = d * pc[f][k] / 100;
+		draw_flag(v, s > 5 ? s : 5, k & 1 ? -2000 : 2000, now);	// the far one first: the near ones over it
+	}
 }
 
 // --- The snowfield's firs: where they stand (out from the bench, across from the line of fire), how tall ---
@@ -986,13 +1175,16 @@ static void t_tri(const view_t *v, int32_t x0, int32_t y0, int32_t x1, int32_t y
 }
 
 // Drawn with its height above the ground g squeezed to q (Q16) as it goes over; a bird (drop) falls instead, whole
+// Every shape in this color instead of its own (C_*; -1 its own): the cutaway's far side
+static int8_t shape_ink = -1;
+
 static void shapes_as(const view_t *v, const shape_t *sh, unsigned n, int32_t g, int32_t q, bool drop)
 {
 #define FY(y) (k_fixed ? (y) : drop ? (y) + (int32_t)(((int64_t)g * (65536 - q)) >> 16) : \
 	       g + (int32_t)(((int64_t)((y) - g) * q) >> 16))
 	for (unsigned i = 0; i < n; i++) {
 		const int16_t *p = sh[i].p;
-		color_t c = col[sh[i].c & 0x7Fu];
+		color_t c = col[shape_ink >= 0 ? (uint8_t)shape_ink : sh[i].c & 0x7Fu];
 		bool k_fixed = (sh[i].k & SH_FIXED) != 0;
 		for (int m = 1; m >= -1; m -= 2) {
 			switch (sh[i].k & 0x0Fu) {
@@ -3052,35 +3244,65 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 	uint8_t tg = (uint8_t)ball_p[BP_TARGET];
 	const cview_t *c = cv(tg);
 	const font_t *f = &font_5x8;
-	(void)now;
 	int ph = h - 3 * (f->h + 1) - 22;
 	gfx_fill(x, y, w, h, col[C_BLACK]);
 	gfx_rect(x, y, w, h, col[C_STEEL]);
-	int32_t span = c->span, cx = c->cx, cy = c->cy;
-#define PXX(mm) (x + w / 2 + (int)(((int32_t)(mm) - cx) * (w - 4) / span))
+	// the window twice as close as the creature's own, on the hit: the path through its depth long enough to see
+	int32_t span = c->span / 2, cx = (c->cx + sim.wound.x) / 2, cy = (c->cy + sim.wound.y) / 2;
 #define PXY(mm) (y + 2 + ph / 2 - (int)(((int32_t)(mm) - cy) * (w - 4) / span))
 #define PXL(mm) ((int)((int32_t)(mm) * (w - 4) / span))
 	gfx_clip(x + 1, y + 1, w - 2, ph);
-	// the creature as it stands, a millimeter a micro-radian at a kilometer: its own figure, then what is inside
-	view_t pv = { .cx = x + w / 2, .cy = y + 2 + ph / 2, .ax = cx, .ay = cy, .d = 1000,
-		      .kq = (int32_t)(((int64_t)(w - 4) << 16) / span) };
-	if (c->fig != NULL)
-		shapes(&pv, c->fig, c->fig_n, -target_height(tg), 65536);
+	// In 3D, turning slowly: the creature's body as a slab its depth at the hit thick, turned about the hit's
+	// upright line (50 degrees, 20 either way and back every 3 s) and seen x-ray: its far side gray behind, its
+	// near side in its colors, inside them each organ at its own depth and the bullet's path from the hole in the
+	// near side to where it stopped or out of the far side. Its across squeezed by cos a, its depth shown by sin a
+	int32_t tw = (int32_t)(now - sim.wound.ms);
+	int32_t a = 50 + 20 * nav_sin_q14(tw * 360 / 3000) / 16384;			// degrees
+	int32_t ca = nav_cos_q14(a), sa = nav_sin_q14(a);				// Q14
+	int32_t hx = sim.wound.x, D = sim.wound.body > 0 ? sim.wound.body : c->body;
+	// a point x across, z deep (both mm) to the panel: turned about x = hx at mid-depth
+#define P3X(mm, z) (x + w / 2 + (int)((((int64_t)((mm) - hx) * ca + (int64_t)((z) - D / 2) * sa) / 16384 + hx - cx) * \
+	(w - 4) / span))
+	view_t pv = { .cx = x + w / 2, .cy = y + 2 + ph / 2, .d = 1000, .kq = (int32_t)(((int64_t)(w - 4) << 16) / span) };
+	pv.ax = cx - hx + (int32_t)((int64_t)hx * ca / 16384);	// the figure squeezed about hx, not about its middle
+	int32_t xs_was = xs_q16;
+	xs_q16 = ca * 4;
+	int dz = PXL((int64_t)D / 2 * sa / 16384);
+	if (c->fig != NULL) {
+		view_t back = pv, front = pv;
+		back.cx += dz;
+		front.cx -= dz;
+		shape_ink = C_STEEL;
+		shapes(&back, c->fig, c->fig_n, -target_height(tg), 65536);
+		shape_ink = -1;
+		shapes(&front, c->fig, c->fig_n, -target_height(tg), 65536);
+	}
+	// the organs, each at its depth: its ellipse's width across turned with its depth (an ellipsoid)
 	for (uint8_t i = 0; i < c->n; i++)	// the bones and the vessels: the figure's insides draw them
-		if (!(c->o[i].c & OC_LINE) && (c->o[i].kind != OK_MEAT || c->in == NULL))
-			gfx_ellipse(PXX(c->o[i].x), PXY(c->o[i].y), PXL(c->o[i].rx) + 1, PXL(c->o[i].ry) + 1,
-				    col[c->o[i].c & 0x7Fu]);
+		if (!(c->o[i].c & OC_LINE) && (c->o[i].kind != OK_MEAT || c->in == NULL)) {
+			const organ_t *o = &c->o[i];
+			int32_t rz = (o->d1 - o->d0) / 2, rxq = (int32_t)((int64_t)o->rx * ca / 16384),
+				rzq = (int32_t)((int64_t)rz * sa / 16384);
+			gfx_ellipse(P3X(o->x, (o->d0 + o->d1) / 2), PXY(o->y), PXL(isqrt((int64_t)rxq * rxq + (int64_t)rzq * rzq)) +
+				    1, PXL(o->ry) + 1, col[o->c & 0x7Fu]);
+		}
 	if (c->in != NULL)
 		shapes(&pv, c->in, c->in_n, -target_height(tg), 65536);
-	int ex = PXX(sim.wound.x), ey = PXY(sim.wound.y);
+	xs_q16 = xs_was;
+	// the path: in through the near side, along the depth (turned to run across the panel), the stretch round it
+	int ex = P3X(sim.wound.x, 0), ey = PXY(sim.wound.y);
 	int tcr = PXL(sim.wound.tc * 5) + 1, chr = PXL(sim.wound.bore10 * sim.wound.exp10 / 200) + 1;
 	if (!(sim.wound.flags & W_PING)) {
-		gfx_circle(ex, ey, tcr, col[C_WHITE]);
+		int pw = PXL((int64_t)D * sa / 16384);
+		if (pw > 2 && sim.wound.body > 0)
+			track(ex, ey, pw, ph / 3, sim.wound.body, false, (int)((int64_t)256 * 16384 / (sa > 2000 ? sa : 2000)));
+		gfx_ellipse(ex, ey, (int)((int64_t)tcr * ca / 16384) + 1, tcr, col[C_WHITE]);	// the hole, turned
 		gfx_disc(ex, ey, chr, col[C_BLACK]);
 	} else {
 		gfx_circle(ex, ey, 2, col[C_WHITE]);
 	}
 	gfx_clip_off();
+#undef P3X
 	// the track through the body's depth: in on the left, the stretch, the channel, out on the right or stopping
 	int sy = y + 4 + ph, sx0 = x + 6, sx1 = x + w - 6;
 	gfx_rect(sx0, sy, sx1 - sx0, 13, col[C_STEEL]);
@@ -3140,7 +3362,6 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
 	gfx_text(f, x + 3, ty + 2 * f->h + 2, fit, worst(c, sim.wound.organs) != 0xFFu &&
 		 c->o[worst(c, sim.wound.organs)].kind >= OK_LUNGS ? col[C_RED] : col[C_WHITE]);
-#undef PXX
 #undef PXY
 #undef PXL
 }
@@ -3508,6 +3729,8 @@ static void scope_draw(void)
 	for (unsigned k = 0; k < kn; k++)
 		if (kp[k] != C_PLANT || ball_p[BP_THEME] != TH_ALPINE)	// no plants on the alpine range
 			gfx_reserve(col[kp[k]]);
+	if (ball_p[BP_FLAGS] != FL_OFF)
+		gfx_reserve(col[C_YELLOW]);
 	if (hides(tg)) {
 		gfx_reserve(col[C_HIDE]);
 		gfx_reserve(col[C_HIDE2]);
@@ -3573,7 +3796,7 @@ static void scope_draw(void)
 			uint32_t hs = hash(i + 501u);
 			int32_t az = (int32_t)(hs & 0x1FFFF) - 65536, el = 8000 + (int32_t)(hs >> 17 & 0x7FFF) * 2;
 			int sx = px_x(&v, az), sy = px_y(&v, el - v.los);
-			if ((hs >> 9 & 7u) != (now / 150u & 7u))
+			if ((hs >> 9 & 7u) != (now / 150u & 7u) && !in_cloud(TH_NIGHT, now, az, el))
 				gfx_pixel(sx, sy, col[C_WHITE]);
 		}
 	}
@@ -3583,7 +3806,7 @@ static void scope_draw(void)
 	if (ball_p[BP_THEME] == TH_A51)
 		draw_area51(&v, now, false);
 	draw_tufts(&v, (uint8_t)ball_p[BP_THEME], (uint16_t)mag);
-	draw_flag(&v, now);
+	draw_flags(&v, now);
 	target(&v, now);
 	draw_pattern(&v, (uint8_t)ball_p[BP_TARGET], now);
 	if (snow)

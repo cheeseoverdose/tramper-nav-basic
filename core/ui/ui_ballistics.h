@@ -25,6 +25,7 @@ enum {
 	BP_FACING,	// how a live target stands to the shooter: FC_*
 	BP_GUN,		// 0 a rifle (the load above), 1 a 12 gauge shotgun (the shot below)
 	BP_SHOT, BP_PAYLOAD, BP_SHOTMAT, BP_SHELL, BP_CHOKE,	// SHOT_*, g, lead or steel, 2 3/4 or 3 in, CHOKE_*
+	BP_FLAGS,	// the simulator's wind flags: FL_*
 	BP_COUNT
 };
 
@@ -34,6 +35,8 @@ enum { TG_RINGS, TG_GRID_CM, TG_GRID_IN, TG_DEER, TG_GONG, TG_IPSC, TG_MAGPIE, T
 // A live target turned: broadside, quartering away or toward, facing the shooter, facing away
 enum { FC_BROADSIDE, FC_QUARTER_AWAY, FC_QUARTER_TO, FC_FACING, FC_AWAY, FC_COUNT };
 enum { TH_ALPINE, TH_DESERT, TH_NIGHT, TH_SNOW, TH_A51, TH_COUNT };	// TH_NIGHT: the desert at night through night vision
+// The wind flags along the range: none, one halfway, a quarter or three quarters out, all three, one every 100 m
+enum { FL_OFF, FL_HALF, FL_NEAR, FL_FAR, FL_THREE, FL_EVERY100, FL_COUNT };
 
 extern int16_t ball_p[BP_COUNT];
 extern const tr_id_t ball_target_names[TG_COUNT];
