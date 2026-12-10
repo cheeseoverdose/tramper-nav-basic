@@ -1274,6 +1274,9 @@ static void drum(int x, int y, int w, int h, int32_t m_show, bool elev)
 			gfx_fill(x + w / 2 - 5, y + 2, 10, 3, col[C_STEEL]);	// sunk into the cap
 	}
 	gfx_hline(x + 2, y + 8, w - 4, accent());
+	if (tu == TU_RISE)		// the fluted grip ring under the knurling
+		for (int fx = x + 4; fx < x + w - 6; fx += 7)
+			gfx_round_fill(fx, y + 6, 5, 4, face);
 	// the band: ticks along its top, a row of numbers (two on a two-row scale: the second turn's above the first's)
 	int wy = y + 10, wh = h - 10 - f->h - 2;
 	gfx_fill(x + 3, wy, w - 6, wh, gfx_mix(col[C_BLACK], col[C_STEEL], 230));
@@ -1282,12 +1285,23 @@ static void drum(int x, int y, int w, int h, int32_t m_show, bool elev)
 	if (!elev && s->turret == TU_PEK)
 		click = 250;
 	int step = 4;		// pixels a click on the band
+	int dir = elev ? -1 : 1;	// elevation: up anticlockwise, so its numbers count up to the left
 	int32_t first = m_show / click - (w / 2) / step - 2;
 	for (int32_t c = first; c < first + w / step + 4; c++) {
-		int px = x + w / 2 + (int)((c * click - m_show) * step / click);
+		int px = x + w / 2 + dir * (int)((c * click - m_show) * step / click);
 		int32_t m = c * click;
-		bool whole = m % 1000 == 0;
-		gfx_vline(px, wy, whole ? 5 : 3, ink);
+		bool whole = m % 1000 == 0, half = m % 500 == 0;
+		gfx_vline(px, wy, whole ? 5 : half ? 4 : 3, ink);
+		if (!whole && half && tu == TU_RISE) {
+			// Helix Gen 2: the halves numbered small between the whole numbers
+			static char hs[8];
+			sbuf_t hb;
+			int32_t wi = ((m % rev) + rev) % rev;
+			sb_init(&hb, hs, sizeof hs);
+			sb_u32(&hb, (uint32_t)(wi / 1000), 1);
+			sb_str(&hb, ".5");
+			gfx_text(small, px - gfx_text_width(small, hs) / 2, wy + 8, hs, ink);
+		}
 		if (!whole)
 			continue;
 		static char t[8];
@@ -1296,6 +1310,13 @@ static void drum(int x, int y, int w, int h, int32_t m_show, bool elev)
 		int32_t within = elev ? ((m % rev) + rev) % rev : (m < 0 ? -m : m);
 		sb_init(&b, t, sizeof t);
 		sb_u32(&b, (uint32_t)(within / 1000), 1);
+		if (!elev && m != 0)
+			sb_chr(&b, m > 0 ? 'R' : 'L');	// windage: 1R, 2R; 1L
+		if (elev && within == 0 && tu == TU_RISE) {
+			// the zero between two small diamonds
+			gfx_tri(px - 7, wy + 11, px - 4, wy + 8, px - 4, wy + 14, ink);
+			gfx_tri(px + 7, wy + 11, px + 4, wy + 8, px + 4, wy + 14, ink);
+		}
 		if (rows) {
 			bool second = turn >= 1;
 			gfx_text(small, px - gfx_text_width(small, t) / 2, wy + 6 + 9, t, second ? face : ink);
@@ -1311,9 +1332,9 @@ static void drum(int x, int y, int w, int h, int32_t m_show, bool elev)
 		int32_t base = (m_show >= 0 ? m_show / rev : -1) * rev;
 		for (int32_t k0 = base - rev; k0 <= base + rev; k0 += rev) {
 			int32_t a = k0 + rev - rev / 10, mid = k0 + rev - rev / 20, z = k0 + rev;
-			int xa = x + w / 2 + (int)((a - m_show) * step / click);
-			int xm = x + w / 2 + (int)((mid - m_show) * step / click);
-			int xz = x + w / 2 + (int)((z - m_show) * step / click);
+			int xa = x + w / 2 + dir * (int)((a - m_show) * step / click);
+			int xm = x + w / 2 + dir * (int)((mid - m_show) * step / click);
+			int xz = x + w / 2 + dir * (int)((z - m_show) * step / click);
 			int ylo = wy + 6 + 9 + 8, yup = wy + 6 + 8, ymid = (ylo + yup) / 2;
 			gfx_hline(xa, ylo, xm - xa + 1, face);
 			gfx_vline(xm, ymid, ylo - ymid + 1, face);
@@ -1322,7 +1343,7 @@ static void drum(int x, int y, int w, int h, int32_t m_show, bool elev)
 		}
 	}
 	gfx_clip_off();
-	gfx_vline(x + w / 2, wy - 1, wh + 1, col[C_RED]);	// the index line
+	gfx_vline(x + w / 2, wy - 1, wh + 1, tu == TU_RISE ? ink : col[C_RED]);	// the index line (Helix: white)
 	if (rise > 0) {
 		// the scale under the knob: a line and the turn's first value for each turn uncovered
 		gfx_fill(x + 3, base_y - rise, w - 6, rise, col[C_STEEL]);
