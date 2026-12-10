@@ -14,6 +14,7 @@
 #include "ui_nav.h"
 #include "ui_ballistics.h"
 #include "ballistics/ammo.h"
+#include "ballistics/shot.h"
 #include "ballistics/steel.h"
 #include "navigate/nav_geo.h"
 #include "gfx.h"
@@ -60,6 +61,14 @@ static struct {
 	bool cam;			// the target camera
 	uint16_t chrono_fps;
 	uint16_t v_fps;			// the bullet's speed at the target
+	uint32_t p_fine;		// its momentum there, g m/s (fine enough for a pellet)
+	struct {			// the shotgun's last pattern: drawn again from its seed, not kept pellet by pellet
+		uint32_t seed;		// from the clock at the shot: every pattern new
+		uint32_t ms;		// the shot string got there (0: none on show)
+		uint16_t n, hits, vitals;
+		int32_t sigma_mm;	// its spread there
+		int32_t cx, cy;		// its center on the target's plane, mm
+	} pat;
 	uint8_t dust_kind;		// the puff: 0 dust, 1 blood, 2 alien blood (green), 3 sparks off alien skin
 	struct {
 		uint32_t ms;		// the hit (0: none on show)
@@ -118,8 +127,8 @@ static void colors(uint8_t theme, uint8_t dim)
 	const uint32_t *t = theme == TH_ALPINE ? alpine : theme == TH_SNOW ? snow : theme == TH_A51 ? a51 : desert;
 	for (int i = 0; i <= C_PLANT; i++)
 		col[i] = RGB565(t[i] >> 16, t[i] >> 8 & 0xFF, t[i] & 0xFF);
-	col[C_WHITE] = RGB565(0xF2, 0xF0, 0xE8);
-	col[C_BLACK] = RGB565(0x14, 0x14, 0x14);
+	col[C_WHITE] = RGB565(0xFF, 0xFF, 0xFF);	// the screen's own white and black: two fewer of the frame's 16
+	col[C_BLACK] = RGB565(0, 0, 0);
 	col[C_WOOD] = RGB565(0x7a, 0x4e, 0x2e);
 	col[C_STEEL] = RGB565(0x8d, 0x93, 0x9a);
 	col[C_RED] = RGB565(0xff, 0x3b, 0x30);
@@ -1923,17 +1932,19 @@ static void pek_hud(int cx, int cy, int R)
 #define W_PING	0x04u
 
 // The bullet's build from its load's name: how fast it must be going to open, how far it opens, how deep it goes
-enum { BT_SOFT, BT_BONDED, BT_TIPPED, BT_MONO, BT_FMJ, BT_MATCH, BT_PELLET, BT_SLUG };
+enum { BT_SOFT, BT_BONDED, BT_TIPPED, BT_MONO, BT_FMJ, BT_MATCH, BT_PELLET, BT_SLUG, BT_SHOT };
 static const struct {
 	uint16_t v_open;	// fps: under it the bullet opens less, not at all 600 fps under
 	uint8_t exp10;		// fully open: its diameter over the bore's, x10
 	uint8_t pen10;		// penetration against a soft point's, x10
 } bt[] = { [BT_SOFT] = { 1800, 20, 10 }, [BT_BONDED] = { 1800, 18, 12 }, [BT_TIPPED] = { 1600, 22, 8 },
 	[BT_MONO] = { 1900, 20, 13 }, [BT_FMJ] = { 9999, 10, 16 }, [BT_MATCH] = { 2400, 14, 13 },
-	[BT_PELLET] = { 9999, 11, 5 }, [BT_SLUG] = { 800, 13, 8 } };
+	[BT_PELLET] = { 9999, 11, 5 }, [BT_SLUG] = { 800, 13, 8 }, [BT_SHOT] = { 9999, 10, 14 } };
 
 static uint8_t bullet_type(void)
 {
+	if (ball_p[BP_GUN])
+		return ball_p[BP_SHOT] == SHOT_SLUG ? BT_SLUG : BT_SHOT;
 	if (ball_p[BP_LOAD] < 0)
 		return BT_SOFT;		// one's own load: taken as a soft point
 	const char *n = ammo_loads[ball_p[BP_LOAD]].name;
@@ -1955,6 +1966,9 @@ static uint8_t bore10(void)
 	static const uint8_t d[AMMO_CALS] = { [AMMO_CAL_65CM] = 67, [AMMO_CAL_65PRC] = 67, [AMMO_CAL_7PRC] = 72,
 		[AMMO_CAL_243] = 62, [AMMO_CAL_270] = 70, [AMMO_CAL_308] = 78, [AMMO_CAL_223] = 57, [AMMO_CAL_338LM] = 86,
 		[AMMO_CAL_300BLK] = 78, [AMMO_CAL_22AIR] = 55, [AMMO_CAL_50BMG] = 130 };
+	if (ball_p[BP_GUN])
+		return (uint8_t)(shot_diam_um((uint8_t)ball_p[BP_SHOT]) / 100u > 255u ? 255u :
+				 shot_diam_um((uint8_t)ball_p[BP_SHOT]) / 100u);
 	if (ball_p[BP_LOAD] < 0)
 		return (uint8_t)(ball_p[BP_BDIA] * 254 / 1000);
 	return d[ammo_loads[ball_p[BP_LOAD]].cal];
@@ -2022,7 +2036,7 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 	if (v < bt[t].v_open)
 		ex = v + 600 <= bt[t].v_open ? 10 : 10 + (full - 10) * (v + 600 - bt[t].v_open) / 600;
 	int32_t de = b10 * ex / 10;		// 0.1 mm
-	int64_t pen = (int64_t)sim.p_gms * 157700 / ((int64_t)de * de) * bt[t].pen10 / 10;	// mm
+	int64_t pen = (int64_t)sim.p_fine * 1554 / ((int64_t)de * de) * bt[t].pen10 / 10;	// mm
 	uint8_t f = 0;
 	if (tg == TG_ALIEN && e < 3000) {
 		pen = 0;		// it rang off
@@ -2154,6 +2168,89 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 #undef PXL
 }
 
+// --- The shotgun's pattern ---
+
+static void pellet(uint32_t seed, uint32_t i, int32_t sigma, int32_t *dx, int32_t *dy)
+{
+	uint32_t a = hash(seed ^ (i * 2654435761u)), b = hash(a + 0x9e3779b9u);
+	int32_t gx = (int32_t)(a & 0xFFu) + (int32_t)(a >> 8 & 0xFFu) + (int32_t)(a >> 16 & 0xFFu) + (int32_t)(a >> 24) - 510;
+	int32_t gy = (int32_t)(b & 0xFFu) + (int32_t)(b >> 8 & 0xFFu) + (int32_t)(b >> 16 & 0xFFu) + (int32_t)(b >> 24) - 510;
+	*dx = gx * sigma / 147;		// four U(0, 255): mean 510, deviation 147
+	*dy = gy * sigma / 147;
+}
+
+static bool shotgun_shot(void)
+{
+	return ball_p[BP_GUN] && ball_p[BP_SHOT] != SHOT_SLUG;
+}
+
+// The string gets there: each pellet on the target or not; the plate takes the ones that hit together, a live target
+// the wound of each (the organs any of them reached); for a while after, every pellet shown where it crossed
+static void pattern_strike(uint32_t now, uint8_t tg)
+{
+	uint16_t hits = 0, vitals = 0;
+	uint16_t organs = 0;
+	bool wounded = false;
+	for (uint32_t i = 0; i < sim.pat.n; i++) {
+		int32_t dx, dy;
+		uint8_t zone;
+		pellet(sim.pat.seed, i, sim.pat.sigma_mm, &dx, &dy);
+		int32_t x = unturn(tg, sim.pat.cx + dx), y = sim.pat.cy + dy;
+		if (!on_target(tg, x, y, &zone))
+			continue;
+		hits++;
+		if (zone == 2)
+			vitals++;
+		if (live(tg)) {
+			sim.ix = sim.pat.cx + dx;
+			sim.iy = y;
+			wound(now, tg, x);
+			organs |= sim.wound.organs;
+			wounded = true;
+		}
+	}
+	if (wounded)
+		sim.wound.organs = organs;
+	if ((tg == TG_GONG || tg == TG_IPSC) && hits)
+		steel_hit(&sim.steel, sim.p_fine * hits / 101u, sim.pat.cx, sim.pat.cy);	// p_gms's units
+	sim.pat.hits = hits;
+	sim.pat.vitals = vitals;
+	sim.pat.ms = now ? now : 1;
+	if (live(tg) && (vitals >= 3 || (tg == TG_ALIEN && hits))) {
+		sim.fallen = 1;
+		sim.fall_ms = now;
+	}
+	sbuf_t b;
+	sb_init(&b, sim.msg, sizeof sim.msg);
+	sb_u32(&b, hits, 1);
+	sb_str(&b, tr(TRX(BALL_TOAST_PELLETS_OF, " of ")));
+	sb_u32(&b, sim.pat.n, 1);
+	sb_str(&b, tr(TRX(BALL_TOAST_PELLETS_HIT, " hit")));
+	if (live(tg)) {
+		sb_str(&b, ", ");
+		sb_u32(&b, vitals, 1);
+		sb_str(&b, tr(TRX(BALL_TOAST_PELLETS_VITALS, " vitals")));
+	}
+	ui_toast(sim.msg);
+}
+
+// Every pellet where it crossed the target's plane, for four seconds: red on the target, grey past it
+static void draw_pattern(const view_t *v, uint8_t tg, uint32_t now)
+{
+	if (!sim.pat.ms || now - sim.pat.ms > 4000u)
+		return;
+	int dot = v->kq > 1500 ? 1 : 0;
+	for (uint32_t i = 0; i < sim.pat.n; i++) {
+		int32_t dx, dy;
+		uint8_t zone;
+		pellet(sim.pat.seed, i, sim.pat.sigma_mm, &dx, &dy);
+		int32_t x = sim.pat.cx + dx, y = sim.pat.cy + dy;
+		bool hit = on_target(tg, unturn(tg, x), y, &zone);
+		int px = px_x(v, ur(v, x)), py = px_y(v, ur(v, y));
+		gfx_fill(px - dot, py - dot, 1 + 2 * dot, 1 + 2 * dot, hit ? col[C_RED] : col[C_STEEL]);
+	}
+}
+
 // --- The tick: the shot, its strike when the bullet gets there, the plate's swing, the drums and the lever ---
 
 static void say(const char *s1, int32_t a, const char *s2, int32_t b2, const char *s3)
@@ -2208,6 +2305,17 @@ static void fire(uint32_t now)
 	sim.p_gms = (uint32_t)((uint64_t)r.weight_dgr * 6479891u / 100000000u * at.vel_mms / 1000000u);
 	sim.e_ftlb = ball_ftlb(at.energy_j);
 	sim.v_fps = (uint16_t)ball_fps(at.vel_mms);
+	sim.p_fine = (uint32_t)((uint64_t)r.weight_dgr * 6479891u / 1000u * at.vel_mms / 1000000000u);
+	if (shotgun_shot()) {
+		uint8_t sh = (uint8_t)ball_p[BP_SHOT];
+		bool st = ball_p[BP_SHOTMAT] != 0;
+		sim.pat.seed = hash(now ^ 0x5bd1e995u ^ (sim.pat.seed << 7));	// the clock: a new pattern every shot
+		sim.pat.n = shot_count(sh, st, (uint16_t)ball_p[BP_PAYLOAD]);
+		sim.pat.sigma_mm = (int32_t)((int64_t)shot_sigma_urad(sh, (uint8_t)ball_p[BP_CHOKE], st) * d / 1000);
+		sim.pat.cx = sim.ix;
+		sim.pat.cy = sim.iy;
+		sim.pat.ms = 0;
+	}
 	// the plate's sound comes back after the flight and its own way: quieter the farther (1/r from 100 m), louder
 	// the harder it was hit
 	uint8_t tg = (uint8_t)ball_p[BP_TARGET], zone;
@@ -2226,6 +2334,10 @@ static void fire(uint32_t now)
 static void strike(uint32_t now)
 {
 	uint8_t tg = (uint8_t)ball_p[BP_TARGET], zone;
+	if (shotgun_shot()) {
+		pattern_strike(now, tg);
+		return;
+	}
 	int32_t x = unturn(tg, sim.ix), y = sim.iy;
 	if (on_target(tg, x, y, &zone))
 		wound(now, tg, x);
@@ -2331,8 +2443,8 @@ bool ui_scope_tick(uint32_t now)
 	uint32_t dt = now - sim.step_ms;
 	sim.step_ms = now;
 	steel_step(&sim.steel, dt > 200u ? 200u : dt);
-	if (sim.fallen && now - sim.fall_ms > 4000u)
-		sim.fallen = 0;		// it stands back up
+	if (sim.fallen && now - sim.fall_ms > (ball_p[BP_TARGET] == TG_ALIEN ? 1500u : 4000u))
+		sim.fallen = 0;		// it stands back up (the little green men flip over and are up again at once)
 	if (sim.spray_ms && now - sim.spray_ms > 900u) {
 		sim.spray_ms = 0;
 		sim.n = 0;		// fresh paint
@@ -2381,8 +2493,8 @@ static void scope_draw(void)
 	colors((uint8_t)ball_p[BP_THEME], dim);
 	// the scene's colors before the instrument's: past 16 a color takes the nearest one there, so the reticle's, the
 	// target's and the sky's are kept first
-	static const uint8_t keep[] = { C_BLACK, C_WHITE, C_RED, C_SKY, C_NEAR, C_FAR, C_MTN, C_MTN2, C_SKY2, C_STEEL,
-		C_WOOD, C_TUFT, C_PLANT, C_DUST };
+	static const uint8_t keep[] = { C_BLACK, C_WHITE, C_RED, C_SKY, C_NEAR, C_FAR, C_WOOD, C_MTN, C_MTN2, C_TUFT,
+		C_PLANT, C_SKY2, C_STEEL, C_DUST };
 	for (unsigned k = 0; k < sizeof keep; k++)
 		gfx_reserve(col[keep[k]]);
 	if (ball_p[BP_TARGET] == TG_REPTILE || ball_p[BP_TARGET] == TG_ALIEN) {
@@ -2435,6 +2547,7 @@ static void scope_draw(void)
 	draw_tufts(&v, (uint8_t)ball_p[BP_THEME], (uint16_t)mag);
 	draw_flag(&v, now);
 	target(&v, now);
+	draw_pattern(&v, (uint8_t)ball_p[BP_TARGET], now);
 	if (snow)
 		draw_firs(&v, true, (uint16_t)mag);
 	if (ball_p[BP_THEME] == TH_A51)
@@ -2507,6 +2620,7 @@ static void scope_draw(void)
 		c.base = v.base;
 		gfx_clip(ix, iy, iw, ih);
 		target(&c, now);
+		draw_pattern(&c, tg, now);
 		gfx_clip_off();
 		gfx_rect(ix, iy, iw, ih, ui_col.fg);
 		if (tg == TG_RINGS)

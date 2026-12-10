@@ -165,7 +165,9 @@ the camera's place, and a brief puff: red blood, green for the alien, sparks whe
 The cryptids are modeled from their witnesses: the reptilian's scaled hide takes 60 mm and 15 % of the
 penetration; Bigfoot's bulk 15 %. The little green men, from the 1955 Kelly-Hopkinsville account in which shots rang
 off them like a bucket, turn anything under 3000 ft-lb (a ping, the target knocked over); their lore gives them a
-large brain and a small core.
+large brain and a small core. Their witnesses (shooting a .22 rifle and 20 and 12 gauge shotguns) describe bodies
+like shimmering silver metal that glowed, a hit that rang like shot in a bucket and flipped one over backward, and the
+creature back up and floating off at once: a hit on the alien knocks it over with a ping, up again in 1.5 s.
 
 The simulator's menu turns a live target: broadside, quartering away or toward, facing, facing away. It is drawn
 narrower across as it turns, and its hits are read back in its own frame.
