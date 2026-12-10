@@ -14,6 +14,8 @@ Layers, each from public data:
                                         drawn round it rather than taken from Natural Earth
   peaks, more towns                     the New Zealand Gazetteer (LINZ, CC BY 4.0) as CSV: name, feat_type,
                                         crd_latitude, crd_longitude and, if there, height (else the DEM's)
+  spot heights                          the DEM's high points with their prominence (tools/fetch_basemap_data.py
+                                        summits.csv): the unnamed ones as heights only, and the named peaks' rank
   huts                                  DOC Huts (Department of Conservation, CC BY 4.0) as GeoJSON
   tracks                                DOC's walking and tramping tracks (Department of Conservation, CC BY 4.0) as
                                         GeoJSON lines
@@ -23,7 +25,8 @@ tools/fetch_basemap_data.py fetches them all (the Map data workflow, .github/wor
 Every layer but the coast is optional. The output is the blob (--bin) and the C source the firmware builds from it
 (--c, core/navigate/basemap_data.c); --c-from turns a blob made elsewhere (the Map data workflow) into the C source.
 
-  gen_basemap.py --ne DIR [--dem DEM.tif] [--gaz peaks.csv --gaz towns.csv] [--huts huts.geojson] --bin out.bin [--c out.c]
+  gen_basemap.py --ne DIR [--dem DEM.tif] [--gaz peaks.csv --gaz towns.csv] [--summits summits.csv]
+                 [--huts huts.geojson] [--tracks tracks.geojson] --bin out.bin [--c out.c]
   gen_basemap.py --c-from out.bin --c core/navigate/basemap_data.c
 """
 import argparse
@@ -37,7 +40,7 @@ import sys
 import unicodedata
 
 MAGIC = 0x4D424E54	# "TNBM"
-VERSION = 1
+VERSION = 2
 HEADER = 64
 UNIT_E7 = 2000		# a coordinate step: 0.0002 degree (22 m north-south, 17 m east-west at 38 S)
 
@@ -48,9 +51,9 @@ SOUTH_CORNER = [(172.0, -40.25), (174.47, -40.60), (174.47, -42.0), (172.0, -42.
 
 # Kinds of line and point (docs/spec/navigate.md 7.2): their numbers are the format's
 L_COAST, L_LAKE, L_RIVER, L_ROAD_MAJOR, L_ROAD, L_TRACK = 0, 1, 2, 3, 4, 5
-P_TOWN, P_PEAK, P_HUT = 0, 1, 2
+P_TOWN, P_PEAK, P_HUT, P_SPOT = 0, 1, 2, 3
 # Classes: the closest zoom a feature needs. 0 always; 1 at 20 km and closer (the scale bar); 2 at 5 km; 3 at 1 km
-BAND_EDGES = [300, 700, 1200]	# meters: bands 1 (below 300) to 4 (1200 and up); 0 sea
+BAND_EDGES = [200, 400, 600, 800, 1000, 1200]	# meters: bands 1 (below 200) to 7 (1200 and up); 0 sea
 CHUNK = 255			# vertices a chunk at most
 BAND_CLASS_MAX = 3		# the closest class
 
@@ -107,6 +110,7 @@ class Map:
 		self.olon = origin_lon
 		self.lines = []		# (kind, cls, [(lat, lon) steps])
 		self.points = []	# (kind, cls, lat, lon, height, name, priority)
+		self.spots = []		# (cls, lat, lon, height): heights with no name
 		self.grid = None	# (cols, rows, cell_lat, cell_lon, [[band]])
 
 	def steps(self, lon, lat):
@@ -140,6 +144,49 @@ def varint(v):
 		else:
 			out.append(b)
 			return bytes(out)
+
+
+# A line's deltas, zig-zag, as Exp-Golomb codes of the chunk's order k (docs/spec/navigate.md 7.2): v + 2^k in binary
+# after as many 0 bits as it has bits past k + 1, high bits first, the last byte padded with 0 bits (no code ends in
+# them: the reader stops there). The order is each chunk's that codes it shortest: about a fifth smaller than varints
+EG_ORDERS = range(8)
+
+
+def eg_bits(v, k):
+	return 2 * (v + (1 << k)).bit_length() - 1 - k
+
+
+def eg_encode(vals, k):
+	acc, n, out = 0, 0, bytearray()
+	for v in vals:
+		w = v + (1 << k)
+		nb = w.bit_length()
+		acc = (acc << (2 * nb - 1 - k)) | w	# the zeros, then w
+		n += 2 * nb - 1 - k
+		while n >= 8:
+			n -= 8
+			out.append((acc >> n) & 0xFF)
+		acc &= (1 << n) - 1
+	if n:
+		out.append((acc << (8 - n)) & 0xFF)
+	return bytes(out)
+
+
+def eg_decode(data, k):
+	"""The codes back, to the padding (a check of eg_encode)"""
+	bits = ''.join('{:08b}'.format(b) for b in data)
+	vals, i = [], 0
+	while True:
+		z = 0
+		while i < len(bits) and bits[i] == '0':
+			z += 1
+			i += 1
+		if i >= len(bits):
+			return vals
+		if i + z + k + 1 > len(bits):
+			die('an Exp-Golomb code cut short')
+		vals.append(int(bits[i:i + z + k + 1], 2) - (1 << k))
+		i += z + k + 1
 
 
 # Kinds with many short lines: packed several to a chunk, by tile, the pen lifted between them (a 0, 0 delta pair, then
@@ -183,23 +230,29 @@ def pack(lines):
 
 
 def encode_chunk(kind, cls, parts):
-	deltas = bytearray()
+	vals = []
 	prev = parts[0][0]
 	for j, part in enumerate(parts):
 		if j and part[0] == prev:
 			part = part[1:]	# goes on from where the last part ended (a long line's next part)
 		elif j:
-			deltas += varint(zigzag(0)) + varint(zigzag(0))	# the pen up: the next pair moves to the part's start
+			vals += [0, 0]	# the pen up: the next pair moves to the part's start
 		for b in (part if j else part[1:]):
-			deltas += varint(zigzag(b[0] - prev[0])) + varint(zigzag(b[1] - prev[1]))
+			vals += [zigzag(b[0] - prev[0]), zigzag(b[1] - prev[1])]
 			prev = b
+	k = min(EG_ORDERS, key=lambda o: (sum(eg_bits(v, o) for v in vals), o))
+	deltas = eg_encode(vals, k)
+	if eg_decode(deltas, k) != vals:
+		die('a chunk that does not decode')
+	if len(deltas) > 0xFFFF:
+		die('a chunk too long')
 	pts = [p for part in parts for p in part]
 	lats = [p[0] for p in pts]
 	lons = [p[1] for p in pts]
 	for v in lats + lons:
 		if not 0 <= v <= 0xFFFF:
 			die('a line runs off the coordinate range')
-	return struct.pack('<BBHHHHHHH', kind | (cls << 4), len(pts), len(deltas), min(lats), min(lons), max(lats),
+	return struct.pack('<BBHHHHHHH', kind | (cls << 4), k, len(deltas), min(lats), min(lons), max(lats),
 			   max(lons), parts[0][0][0], parts[0][0][1]) + deltas
 
 
@@ -230,9 +283,41 @@ def encode_points(m):
 	return bytes(out)
 
 
-# A run's byte: the band in the top 3 bits and the cells less 1 in the low 5 (1 to 32); 5, 6 and 7 in the top bits are
-# bands 0, 1 and 2 for 32 times that (32 to 1024 cells): the sea on either side of the land, the plains
-LONG_RUN = {0: 5, 1: 6, 2: 7}
+# The grid, a row at a time in nibbles (high first, each row from a byte): its runs of one band, from band 0 (docs/spec/
+# navigate.md 7.4). Most runs step one band up or down: 0-5 a band up for 1-6 cells, 6-11 down for 1-6, 12 up and 13
+# down for a length after them (from 7); 14 a band (the next nibble) for a length after it (from 1). A length is a
+# nibble (0-14), else 15 and a byte (to 254 more), else 15, 255 and 12 bits
+def varlen(n, base):
+	v = n - base
+	if v < 15:
+		return [v]
+	v -= 15
+	if v < 255:
+		return [15, v >> 4, v & 15]
+	v -= 255
+	if v >= 4096:
+		die('a grid run too long')
+	return [15, 15, 15, v >> 8, (v >> 4) & 15, v & 15]
+
+
+def encode_row(row):
+	out, prev, c = [], 0, 0
+	while c < len(row):
+		b, n = row[c], 1
+		while c + n < len(row) and row[c + n] == b:
+			n += 1
+		d = b - prev
+		if d in (1, -1) and n <= 6:
+			out.append((0 if d > 0 else 6) + n - 1)
+		elif d in (1, -1):
+			out += [12 if d > 0 else 13] + varlen(n, 7)
+		else:
+			out += [14, b] + varlen(n, 1)
+		prev = b
+		c += n
+	if len(out) % 2:
+		out.append(0)
+	return bytes((out[i] << 4) | out[i + 1] for i in range(0, len(out), 2))
 
 
 def encode_grid(m):
@@ -241,43 +326,47 @@ def encode_grid(m):
 	offs = []
 	for r in range(rows):
 		offs.append(len(data))
-		row = bands[r]
-		c = 0
-		while c < cols:
-			b = row[c]
-			n = 1
-			while c + n < cols and row[c + n] == b:
-				n += 1
-			c += n
-			if b in LONG_RUN:
-				while n >= 32:
-					k = min(n // 32, 32)
-					data.append((LONG_RUN[b] << 5) | (k - 1))
-					n -= k * 32
-			while n > 0:
-				k = min(n, 32)
-				data.append((b << 5) | (k - 1))
-				n -= k
+		data += encode_row(bands[r])
 	if len(data) > 0xFFFF:
 		die('the grid needs more than 64 KB: a larger cell')
 	return b''.join(struct.pack('<H', o) for o in offs) + bytes(data)
 
 
+# The spot heights: the class 2 count and the class 3 count, then each class's spots by latitude, each a varint of
+# the steps north of the one before (the first from the origin) and 3 bytes: its steps east (15 bits) and its height
+# in tens of meters (9 bits)
+def encode_spots(m):
+	lists = {c: sorted((s[1], s[2], s[3]) for s in m.spots if s[0] == c) for c in (2, 3)}
+	out = bytearray(struct.pack('<HH', len(lists[2]), len(lists[3])))
+	for c in (2, 3):
+		prev = 0
+		for la, lo, h in lists[c]:
+			if not 0 <= lo < 0x8000:
+				die('a spot height off the coordinate range')
+			out += varint(la - prev)
+			prev = la
+			out += struct.pack('<I', lo | (max(0, min(511, int(round(h / 10.0)))) << 15))[:3]
+	return bytes(out)
+
+
 def blob(m):
+	"""The header, then the lines, the points, the spot heights and the grid, each section to the next one's start"""
 	lines, nchunks = encode_lines(m)
 	points = encode_points(m)
+	spots = encode_spots(m)
 	grid = encode_grid(m) if m.grid else b''
 	cols, rows, cell_lat, cell_lon = (m.grid[0], m.grid[1], m.grid[2], m.grid[3]) if m.grid else (0, 0, 0, 0)
 	lines_off = HEADER
 	points_off = lines_off + len(lines)
-	grid_off = points_off + len(points)
+	spots_off = points_off + len(points)
+	grid_off = spots_off + len(spots)
 	edges = BAND_EDGES + [0xFFFF] * (6 - len(BAND_EDGES))
-	head = struct.pack('<IBBHiiHHHHHHIIIII6HI', MAGIC, VERSION, 1 if m.grid else 0, HEADER,
+	head = struct.pack('<IBBHiiHHHHHHIIIII6HI', MAGIC, VERSION, (1 if m.grid else 0) | 2, HEADER,
 			   int(round(m.olat * 1e7)), int(round(m.olon * 1e7)), UNIT_E7, cols, rows, cell_lat, cell_lon, 0,
-			   lines_off, len(lines), points_off, len(points), grid_off, *edges, 0)
+			   lines_off, len(lines), points_off, len(points), grid_off, *edges, spots_off)
 	assert len(head) == HEADER, len(head)
-	return head + lines + points + grid, {'lines': len(lines), 'chunks': nchunks, 'points': len(points),
-					      'grid': len(grid)}
+	return head + lines + points + spots + grid, {'lines': len(lines), 'chunks': nchunks, 'points': len(points),
+						      'spots': len(spots), 'grid': len(grid)}
 
 
 # --- The layers ---
@@ -316,7 +405,6 @@ def land_polygons(path):
 
 
 def add_natural_earth(m, ne, reg, tol, coast=True):
-	from shapely.geometry import Point
 	from shapely.ops import linemerge
 	path = lambda n: os.path.join(ne, n + '.geojson')
 	if coast:
@@ -439,13 +527,72 @@ class Dem:
 		"""Height bands on a grid of about cell_m meters over the region: a cell is sea when under half its
 		pixels are land, else its band is the band of its land's mean height"""
 		cols, rows, cell_lat, cell_lon, heights = self.cell_heights(m, reg, cell_m)
-		edges = self.np.array(BAND_EDGES, dtype='float32')
-		bands = [[0 if h < 0 else 1 + int(self.np.searchsorted(edges, h, side='right')) for h in row] for row in heights]
-		m.grid = (cols, rows, cell_lat, cell_lon, bands)
+		set_grid(m, cols, rows, cell_lat, cell_lon, heights)
 
 
-def add_gazetteer(m, paths, reg, dem, peaks_max):
-	"""Peaks (with their height column's height, else the DEM's) and towns from the Gazetteer's CSV files"""
+def set_grid(m, cols, rows, cell_lat, cell_lon, heights):
+	"""The grid's bands from its cells' mean heights (-1: the sea), each land cell's height first the median of the
+	land among it and its eight neighbors: a speck of one cell costs two runs and shows as noise; the summits are spot
+	heights"""
+	import bisect
+	import numpy as np
+	h = np.array(heights, dtype='float32')
+	sea = h < 0
+	p = np.pad(np.where(sea, np.nan, h), 1, mode='edge')
+	win = np.stack([p[1 + dy:1 + dy + h.shape[0], 1 + dx:1 + dx + h.shape[1]] for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+	with np.errstate(all='ignore'):
+		med = np.nanmedian(np.where(np.isnan(win), np.nan, win), axis=0)
+	h = np.where(sea, -1.0, np.where(np.isnan(med), h, med))
+	bands = [[0 if v < 0 else 1 + bisect.bisect_right(BAND_EDGES, v) for v in row] for row in h.tolist()]
+	m.grid = (cols, rows, cell_lat, cell_lon, bands)
+
+
+def cell_steps(m, reg, cell_m):
+	"""A cell of about cell_m meters in steps (north, east), and the grid's rows and columns over the region"""
+	w, s, e, n = reg.bounds
+	mid = math.radians((s + n) / 2)
+	cell_lat = max(1, int(round(cell_m / 111195.0 * 1e7 / UNIT_E7)))
+	cell_lon = max(1, int(round(cell_m / (111195.0 * math.cos(mid)) * 1e7 / UNIT_E7)))
+	s1, w1 = m.steps(e, n)
+	return cell_lat, cell_lon, (s1 + cell_lat - 1) // cell_lat, (w1 + cell_lon - 1) // cell_lon
+
+
+def load_summits(path):
+	"""The DEM's high points (tools/fetch_basemap_data.py summits.csv): [(lat, lon, height, prominence)]"""
+	out = []
+	with open(path, encoding='utf-8', newline='') as f:
+		for r in csv.DictReader(f):
+			try:
+				out.append((float(r['latitude']), float(r['longitude']), float(r['height']), float(r['prominence'])))
+			except (KeyError, TypeError, ValueError):
+				continue
+	return out
+
+
+class Near:
+	"""Points by place: those within r meters of a point"""
+	CELL = 0.02
+
+	def __init__(self):
+		self.b = {}
+
+	def add(self, lat, lon, item):
+		self.b.setdefault((int(math.floor(lat / self.CELL)), int(math.floor(lon / self.CELL))), []).append((lat, lon, item))
+
+	def within(self, lat, lon, r):
+		k = int(r / (111195.0 * self.CELL * 0.75)) + 1
+		cy, cx = int(math.floor(lat / self.CELL)), int(math.floor(lon / self.CELL))
+		cos = math.cos(math.radians(lat))
+		for y in range(cy - k, cy + k + 1):
+			for x in range(cx - k, cx + k + 1):
+				for la, lo, item in self.b.get((y, x), ()):
+					if ((la - lat) * 111195.0) ** 2 + ((lo - lon) * 111195.0 * cos) ** 2 <= r * r:
+						yield item
+
+
+def add_gazetteer(m, paths, reg, dem, peaks_max, summits=(), peak_min=200):
+	"""Peaks (with their height column's height, else the DEM's) and towns from the Gazetteer's CSV files. A peak's
+	prominence is the nearest high point's within 400 m (summits): the more prominent rank higher"""
 	from shapely.geometry import Point
 	rows = []
 	for path in paths:
@@ -502,15 +649,21 @@ def add_gazetteer(m, paths, reg, dem, peaks_max):
 		cos = math.cos(math.radians(lat))
 		return any(((a - la) * 22.24 * UNIT_E7 / 2000) ** 2 + ((b - lo) * 22.24 * cos * UNIT_E7 / 2000) ** 2 < 1500 ** 2
 			   for a, b in ne_peaks)
-	# peaks from 400 m by height (the 8 m DEM's, else this DEM's): class 1 from 1500 m, 2 from 900 m, else 3, and the
-	# spacing (generalize) moves the ones too near a higher peak to a closer zoom
+	# peaks from peak_min (their heights the 8 m DEM's, else this DEM's), ranked by height and twice the prominence:
+	# class 1 from 1500 m or 600 m of prominence, 2 from 900 m or 250 m, else 3, and the spacing (generalize) moves the
+	# ones too near a higher ranked peak to a closer zoom
+	near = Near()
+	for la, lo, sh, sp in summits:
+		near.add(la, lo, sp)
 	for key, (lon, lat, name, t, h) in peaks.items():
 		if h is None and dem:
 			h = dem.at(lon, lat)
 		name = name.replace('Mount ', '').replace('Mt ', '').replace('Maunga ', '')
-		if h is None or h < 400 or ascii_name(name) in have or near_ne(lon, lat):
+		if h is None or h < peak_min or ascii_name(name) in have or near_ne(lon, lat):
 			continue
-		m.add_point(P_PEAK, 1 if h >= 1500 else 2 if h >= 900 else 3, lon, lat, name, h, prio=h)
+		pr = max(near.within(lat, lon, 400), default=0)
+		cls = 1 if h >= 1500 or pr >= 600 else 2 if h >= 900 or pr >= 250 else 3
+		m.add_point(P_PEAK, cls, lon, lat, name, h, prio=h + 2 * pr)
 	# towns and cities from 5 km in, villages from 1 km; Natural Earth's first
 	for key, (lon, lat, name, t) in sorted(towns.items()):
 		if key not in have:
@@ -556,6 +709,53 @@ def generalize(m, peaks_max):
 		out = [p for p in out if id(p) not in cut]
 	m.points = out
 	return dropped
+
+
+# Spot heights: a high point at least this far from any other height mark (a named peak or a spot) of its class or
+# coarser, meters; class 2 from SPOT_PROM_2 of prominence, the rest class 3. None within SPOT_NAMED_M of a named peak.
+# Those within SPOT_TRAMP_M of a walking track or a hut come first, then the rest by prominence: the spot heights go
+# where people walk, not over the farmland
+SPOT_SPACING = {2: 3000, 3: 900}
+SPOT_PROM_2 = 200
+SPOT_NAMED_M = 500
+SPOT_TRAMP_M = 4000
+
+
+def add_spots(m, summits, reg, spots_max):
+	"""The most prominent high points, as heights with no name, spaced from the named peaks and each other, those
+	near the walking tracks and huts first"""
+	from shapely.geometry import Point
+	from shapely.prepared import prep
+	preg = prep(reg)
+	marks = Near()
+	for p in m.points:
+		if p[0] == P_PEAK:
+			lat, lon = m.olat + p[2] * UNIT_E7 / 1e7, m.olon + p[3] * UNIT_E7 / 1e7
+			marks.add(lat, lon, (p[1], True))
+	walked = Near()
+	for kind, cls, pts in m.lines:
+		if kind == L_TRACK:
+			for i in range(0, len(pts), 4):	# every few vertices: they are close together
+				walked.add(m.olat + pts[i][0] * UNIT_E7 / 1e7, m.olon + pts[i][1] * UNIT_E7 / 1e7, True)
+	for p in m.points:
+		if p[0] == P_HUT:
+			walked.add(m.olat + p[2] * UNIT_E7 / 1e7, m.olon + p[3] * UNIT_E7 / 1e7, True)
+	def score(sm):
+		return sm[3] + (1e6 if any(True for _ in walked.within(sm[0], sm[1], SPOT_TRAMP_M)) else 0)
+	m.spots = []
+	for lat, lon, h, pr in sorted(summits, key=lambda sm: -score(sm)):
+		if len(m.spots) >= spots_max:
+			break
+		if not preg.contains(Point(lon, lat)) or any(named for c, named in marks.within(lat, lon, SPOT_NAMED_M)):
+			continue
+		c = 2 if pr >= SPOT_PROM_2 else 3
+		while c <= 3 and any(mc <= c for mc, named in marks.within(lat, lon, SPOT_SPACING[c])):
+			c += 1
+		if c > 3:
+			continue
+		marks.add(lat, lon, (c, False))
+		la, lo = m.steps(lon, lat)
+		m.spots.append((c, la, lo, h))
 
 
 def add_huts(m, path, reg):
@@ -667,7 +867,7 @@ def write_c(data, path, sources):
 
 SOURCES = [
 	'Natural Earth 10 m (public domain): coast, lakes, rivers, roads, towns',
-	'LINZ elevation, New Zealand DEM (Toitu Te Whenua LINZ, CC BY 4.0): height bands, peak heights',
+	'LINZ elevation, New Zealand DEM (Toitu Te Whenua LINZ, CC BY 4.0): height bands, peak heights, spot heights',
 	'New Zealand Gazetteer (Toitu Te Whenua LINZ, CC BY 4.0): peaks, towns',
 	'DOC Huts (Department of Conservation, CC BY 4.0): huts',
 	'DOC Walking Experiences (Department of Conservation, CC BY 4.0): tramping tracks and routes',
@@ -680,14 +880,22 @@ def main():
 	ap.add_argument('--dem', help='heights: a GeoTIFF in degrees (EPSG:4326)')
 	ap.add_argument('--land', help='the coast from a land mask GeoTIFF in degrees (1 land, 0 sea), not Natural Earth')
 	ap.add_argument('--gaz', action='append', default=[], help='the New Zealand Gazetteer as CSV (again for more files)')
-	ap.add_argument('--peaks-max', type=int, default=400, help='the most peaks (the highest; default 400)')
+	ap.add_argument('--peaks-max', type=int, default=1200, help='the most named peaks (the highest ranked; default '
+			'1200)')
+	ap.add_argument('--peak-min', type=float, default=200, help='named peaks from this height, meters (default 200)')
+	ap.add_argument('--summits', help='the DEM\'s high points with their prominence as CSV (summits.csv): the named '
+			'peaks\' rank and the spot heights')
+	ap.add_argument('--spots-max', type=int, default=3200, help='the most spot heights (near the tracks and huts first, '
+			'then the most prominent; default 3200)')
 	ap.add_argument('--huts', help='DOC Huts as GeoJSON')
 	ap.add_argument('--tracks', help='walking and tramping tracks as GeoJSON lines')
 	ap.add_argument('--track-tol', type=float, default=0.0004, help='degrees a track may move (default 0.0004)')
 	ap.add_argument('--track-short', type=float, default=1.0, help='km: with no grades, shorter tracks only from 2 km in '
 			'(default 1)')
 	ap.add_argument('--track-grades', help='the grades to keep, comma separated (default: all)')
-	ap.add_argument('--cell-m', type=float, default=1500.0, help='the height grid\'s cell, meters (default 1500)')
+	ap.add_argument('--cell-m', type=float, default=1000.0, help='the height grid\'s cell, meters (default 1000)')
+	ap.add_argument('--cells', help='the grid\'s cells\' heights from --dump-cells (made at --cell-m) instead of the '
+			'DEM\'s: for tuning')
 	ap.add_argument('--coast-tol', type=float, default=0.002, help='degrees the coast may move to save points (default 0.002)')
 	ap.add_argument('--line-tol', type=float, default=0.0025, help='degrees the lakes (0.8 of it), rivers and roads may '
 			'move')
@@ -724,15 +932,25 @@ def main():
 	if a.land:
 		add_coast(m, land_polygons(a.land), reg, tol)
 	dem = Dem(a.dem) if a.dem else None
-	if dem:
+	if a.cells:
+		import numpy as np
+		cell_lat, cell_lon, rows, cols = cell_steps(m, reg, a.cell_m)
+		heights = np.load(a.cells).tolist()
+		if len(heights) != rows or len(heights[0]) != cols:
+			die('%s is %d x %d, not %d x %d: another --cell-m' % (a.cells, len(heights[0]), len(heights), cols, rows))
+		set_grid(m, cols, rows, cell_lat, cell_lon, heights)
+	elif dem:
 		dem.grid(m, reg, a.cell_m)
+	summits = load_summits(a.summits) if a.summits else []
 	if a.gaz:
-		add_gazetteer(m, a.gaz, reg, dem, a.peaks_max)
+		add_gazetteer(m, a.gaz, reg, dem, a.peaks_max, summits, a.peak_min)
 	if a.huts:
 		add_huts(m, a.huts, reg)
 	if a.tracks:
 		add_tracks(m, a.tracks, reg, a.track_tol, a.track_short, a.track_grades)
 	print('basemap: %d points too near a more important one left out' % generalize(m, a.peaks_max))
+	if summits:
+		add_spots(m, summits, reg, a.spots_max)
 	data, sizes = blob(m)
 	kinds = {}
 	for kind, cls, pts in m.lines:
@@ -742,8 +960,9 @@ def main():
 	for p in m.points:
 		kinds.setdefault(('point', p[0]), [0, 0])
 		kinds[('point', p[0])][0] += 1
-	print('basemap: %d bytes: lines %d (%d chunks), points %d, grid %d' % (len(data), sizes['lines'], sizes['chunks'],
-	      sizes['points'], sizes['grid']))
+	print('basemap: %d bytes: lines %d (%d chunks), points %d, spots %d, grid %d' % (len(data), sizes['lines'],
+	      sizes['chunks'], sizes['points'], sizes['spots'], sizes['grid']))
+	print('  spot heights: %d (class 2: %d)' % (len(m.spots), sum(1 for sp in m.spots if sp[0] == 2)))
 	for k in sorted(kinds):
 		print('  %s %d: %d, %d vertices' % (k[0], k[1], kinds[k][0], kinds[k][1]))
 	if m.grid:
