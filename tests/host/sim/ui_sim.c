@@ -3644,6 +3644,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "navaprskm") == 0) snprintf(got, sizeof got, "%u",
 		sim_nav.set.aprs_range * (NAV_APRS_RANGE_STEP_M / 1000u));
 	else if (strcmp(key, "navaprsold") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.aprs_old);
+	else if (strcmp(key, "navhunt") == 0) snprintf(got, sizeof got, "%s", sim_nav.set.hunt_hidden ? "hidden" : "shown");
 	else if (strcmp(key, "navaprspts") == 0) snprintf(got, sizeof got, "%u",
 		sim_nav.aprs_cleared ? 0u : sim_nav.aprs_full ? 30u * 170u - 20u : 7u);
 #endif

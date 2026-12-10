@@ -142,7 +142,9 @@ pickers, or a custom scope), dope chart (from, step, to), simulator, Coriolis an
 place: digits from the right, Up and Down step, `*` the sign, OK sets, Back cancels.
 
 Map targets (with `CONFIG_NAVIGATE`): Mark target saves a target waypoint where the range and bearing put it, then a
-shot waypoint where the radio is; Range from map takes the range and bearing from the radio to the last target.
+shot waypoint where the radio is; Range from map takes the range and bearing from the radio to the last target. The
+map draws each shot joined to its target with the distance between them ([navigate 5](navigate.md#5-screens)); its
+Hunt marks setting hides them.
 
 ## 8. Simulator
 

@@ -40,6 +40,7 @@ needle at the top right points north. **Up** zooms in and **Down** zooms out, fr
 |---|---|
 | **Map up** | **North up**, or **Track up**: the map turns so the way you walk is up |
 | **Auto zoom** | The map picks the closest scale that shows where you are going. **Up** or **Down** switch it off |
+| **Hunt marks** | **Shown** (the default) or **Hidden**: the targets and shots marked from **Ballistics** |
 
 Move the map with **2** (north), **4** (west), **6** (east) and **8** (south). **7** and **9** make each press move
 less or more: ten panning speeds, from an eighth of the scale bar to four bars. It starts at 4, half the scale bar
@@ -48,6 +49,10 @@ radio keeps the speed you set. A crosshair marks the middle, and the top lines s
 you, and its coordinates. **OK** goes to it, holding **OK** marks a waypoint there. Only **5** centers the map on you
 again: it stays where you moved it when you turn the page, open the menu or leave it, and when you come back to it, "5
 to recenter" shows for a moment. Switching the radio off and on centers it.
+
+**Ballistics > Mark target on map** marks the target, where the range and bearing put it, and the place you shoot
+from. The map shows a target as a red ring with a crosshair and the shot as a small red triangle, joined by a red line
+with the distance beside it.
 
 ### Basemap
 

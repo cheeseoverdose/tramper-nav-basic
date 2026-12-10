@@ -123,6 +123,20 @@ static const flow_t flows[] = {
 	  "quick wait:200", "screen=scope lrf=779", 2, true },
 	{ "Ballistics the Theos stops 5 clicks under zero", BALL_SCOPE(DOWN17) "0", "down down down down down down",
 	  "screen=scope toast=Turret_at_its_stop shows=D0.5", 6, true },
+#if CONFIG_NAVIGATE
+	// Mark target on map: the target where the range and bearing put it, the shot here, joined on the map (drawn names
+	// and the distance need a screen with room for them: checked where every layout has it, the waypoints)
+	{ "Ballistics marks the target and the shot on the map", BALL "down down down down down down down down down down",
+	  "ok wait:300", "screen=ballistics navwpts=10 toast=Target_and_shot_marked_on_the_map", 1, false },
+	{ "Ballistics the map shows the target and the shot", BALL "down down down down down down down down down down ok "
+	  "wait:300 back back back back", "ok 6 2 ok", "screen=nav navwpts=10 navhunt=shown", 4, false },
+	{ "Nav Hunt marks: shown at first, hidden in the settings", "ok 6 9 ctx 0",
+	  "down down down down down down down down down down ok", "screen=nav-settings navhunt=hidden "
+	  "toast=Hunt_marks_hidden shows=Hidden", 11, false },
+	{ "Ballistics hidden hunt marks leave the map", "ok 6 9 ctx 0 down down down down down down down down down down ok "
+	  "back back back back " BALL "down down down down down down down down down down ok wait:300 back back back back",
+	  "ok 6 2 ok", "screen=nav navwpts=10 navhunt=hidden hides=Tgt_300m", 4, false },
+#endif
 #endif
 #if CONFIG_NAVIGATE
 	// Navigation (ui_navigate.c, docs/spec/navigate.md). OK on Position puts the map in place of the GPS pages, so it
