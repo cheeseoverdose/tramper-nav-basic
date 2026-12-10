@@ -749,11 +749,12 @@ static aprs_station_t *station_touch(const char *call)
 	return s;
 }
 
-static void (*direct_hook)(const char *call, int32_t lat, int32_t lon, uint16_t course, uint32_t now_ms);
+static void (*heard_hook)(const char *call, int32_t lat, int32_t lon, uint16_t course, bool direct, uint32_t now_ms);
 
-void aprs_set_direct_hook(void (*fn)(const char *call, int32_t lat, int32_t lon, uint16_t course, uint32_t now_ms))
+void aprs_set_heard_hook(void (*fn)(const char *call, int32_t lat, int32_t lon, uint16_t course, bool direct,
+				   uint32_t now_ms))
 {
-	direct_hook = fn;
+	heard_hook = fn;
 }
 
 static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
@@ -769,7 +770,8 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
 	}
 	bool pos = p->has_pos && p->type != APRS_T_OBJECT && p->type != APRS_T_ITEM;
 	bool moved = pos && (!s->has_pos || s->lat != p->pos.lat || s->lon != p->pos.lon);
-	bool again = pos && (moved || aprs_s.now - s->pos_ms >= APRS_DIRECT_REPEAT_MS);
+	bool again = pos && (moved || aprs_s.now - s->pos_ms >= APRS_HEARD_REPEAT_MS);
+	bool now_direct = pos && direct && !s->pos_direct;	// heard direct where it had come only through a digipeater
 	if (pos && (direct || moved)) {
 		s->pos_direct = direct;	// a digipeater's copy of a position heard direct keeps it
 	}
@@ -792,8 +794,8 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
 		memcpy(s->text, p->text, k);
 		s->text[k] = '\0';
 	}
-	if (direct && again && direct_hook != NULL) {
-		direct_hook(s->call, s->lat, s->lon, s->course, aprs_s.now);
+	if ((again || now_direct) && heard_hook != NULL) {
+		heard_hook(s->call, s->lat, s->lon, s->course, direct, aprs_s.now);
 	}
 }
 

@@ -626,7 +626,7 @@ static void test_climb_and_settings(void)
 	}
 	CHECK(view().trip.ascent_m - up <= 10 && view().trip.descent_m - down <= 10);
 	// Settings and the zoom survive a restart; so do ascent and descent
-	nav_settings_t set = { true, 23, 52, true, 40, 7, false };
+	nav_settings_t set = { true, 23, 52, true, 40, 7, true, true, 7, true };
 	navigate_set_settings(&set);
 	navigate_set_zoom(NAV_ZOOM_AUTO);
 	navigate_poll(now);
@@ -637,7 +637,15 @@ static void test_climb_and_settings(void)
 	v = view();
 	CHECK(v.set.magnetic && v.set.variation == 23 && v.set.utc_q == 52 && v.set.track_up && v.zoom == NAV_ZOOM_AUTO);
 	CHECK(v.set.log_m == 40 && v.set.pan == 7);
+	CHECK(v.set.aprs && v.set.aprs_simplex && v.set.aprs_range == 7 && v.set.aprs_old);
 	CHECK(v.trip.ascent_m == asc);
+	// An APRS range the settings don't have is the default (10 km)
+	set.aprs_range = 0;
+	navigate_set_settings(&set);
+	CHECK(view().set.aprs_range == NAV_APRS_RANGE_DEFAULT && NAV_APRS_RANGE_DEFAULT * NAV_APRS_RANGE_STEP_M == 10000u);
+	set.aprs_range = NAV_APRS_RANGE_MAX + 1u;
+	navigate_set_settings(&set);
+	CHECK(view().set.aprs_range == NAV_APRS_RANGE_DEFAULT);
 	// A panning speed the map doesn't have is the default
 	set.pan = 11;
 	navigate_set_settings(&set);
@@ -796,9 +804,10 @@ static void test_clear_and_trim(void)
 }
 
 typedef struct {
-	uint32_t n;
+	uint32_t n, direct;
 	int32_t first_lat;
 	uint16_t first_course;
+	bool first_direct;
 	char first_call[NAV_APRS_CALL_LEN + 1];
 } aprs_seen_t;
 
@@ -808,8 +817,10 @@ static bool see_aprs(const nav_aprs_pt_t *p, void *ctx)
 	if (a->n++ == 0) {
 		a->first_lat = p->lat;
 		a->first_course = p->course;
+		a->first_direct = p->direct;
 		snprintf(a->first_call, sizeof a->first_call, "%s", p->call);
 	}
+	a->direct += p->direct ? 1u : 0u;
 	return true;
 }
 
@@ -831,13 +842,13 @@ static void test_aprs_log(void)
 	nav_view_t v = view();
 	CHECK(v.aprs_capacity == 3u * 170u && v.aprs_points == 0 && v.capacity == 27u * 255u && !v.set.aprs);
 	// Off by default; on, nothing without a clock (no fix since start-up)
-	navigate_aprs_heard("ZL1ABC-7", LAT0, LON0, NAV_COURSE_NONE, now);
+	navigate_aprs_heard("ZL1ABC-7", LAT0, LON0, NAV_COURSE_NONE, true, now);
 	navigate_poll(now);
 	CHECK(view().aprs_points == 0);
 	nav_settings_t set = view().set;
 	set.aprs = true;
 	navigate_set_settings(&set);
-	navigate_aprs_heard("ZL1ABC-7", LAT0, LON0, NAV_COURSE_NONE, now);
+	navigate_aprs_heard("ZL1ABC-7", LAT0, LON0, NAV_COURSE_NONE, true, now);
 	navigate_poll(now);
 	CHECK(view().aprs_points == 0);
 	// A fix, then 600 positions a minute apart from three stations: every sector, newest first
@@ -847,7 +858,7 @@ static void test_aprs_log(void)
 		char call[12];
 		snprintf(call, sizeof call, "ZL%dXYZ-%d", (int)(i % 3), 1 + (int)(i % 3));
 		now += 60000u;
-		navigate_aprs_heard(call, LAT0 + i * 100, LON0, NAV_COURSE_NONE, now);
+		navigate_aprs_heard(call, LAT0 + i * 100, LON0, NAV_COURSE_NONE, true, now);
 		navigate_poll(now);
 	}
 	aprs_seen_t a = aprs_seen();
@@ -857,7 +868,7 @@ static void test_aprs_log(void)
 	// Round the ring: the oldest sector goes, every one but the newest is kept full
 	for (int32_t i = 600; i < 700; i++) {
 		now += 60000u;
-		navigate_aprs_heard("ZL1ABC", LAT0 + i * 100, LON0, NAV_COURSE_NONE, now);
+		navigate_aprs_heard("ZL1ABC", LAT0 + i * 100, LON0, NAV_COURSE_NONE, true, now);
 		navigate_poll(now);
 	}
 	a = aprs_seen();
@@ -886,14 +897,14 @@ static void test_aprs_log(void)
 	set = view().set;
 	set.aprs = false;
 	navigate_set_settings(&set);
-	navigate_aprs_heard("ZL1ABC", LAT0, LON0, NAV_COURSE_NONE, now);
+	navigate_aprs_heard("ZL1ABC", LAT0, LON0, NAV_COURSE_NONE, true, now);
 	navigate_poll(now);
 	CHECK(view().aprs_points == 360);
 	// Cleared on their own: the track and the waypoints stay, and a restart doesn't bring them back
 	set.aprs = true;
 	navigate_set_settings(&set);
 	CHECK(wpt_at(0, 0, "HUT") != 0);
-	navigate_aprs_heard("ZL1ABC", LAT0, LON0, NAV_COURSE_NONE, now);
+	navigate_aprs_heard("ZL1ABC", LAT0, LON0, NAV_COURSE_NONE, true, now);
 	navigate_poll(now);
 	CHECK(aprs_seen().n == 1);
 	uint32_t track = view().points;
@@ -902,22 +913,76 @@ static void test_aprs_log(void)
 	CHECK(view().aprs_points == 0 && aprs_seen().n == 0 && view().wpt_count == 1 && view().points == track);
 	navigate_flush(now);
 	CHECK(navigate_init(now) && view().aprs_points == 0);
-	navigate_aprs_heard("ZL1ABC", LAT0, LON0, NAV_COURSE_NONE, now);
+	navigate_aprs_heard("ZL1ABC", LAT0, LON0, NAV_COURSE_NONE, true, now);
 	navigate_poll(now);
 	CHECK(view().aprs_points == 0);	// no clock since the restart
 	f = fix_at(0, 0, 0, 0);
 	feed(&f);
-	navigate_aprs_heard("ZL1ABC", LAT0 + 5, LON0, NAV_COURSE_NONE, now);
+	navigate_aprs_heard("ZL1ABC", LAT0 + 5, LON0, NAV_COURSE_NONE, true, now);
 	navigate_poll(now);
 	a = aprs_seen();
 	CHECK(view().aprs_points == 1 && a.n == 1 && a.first_lat == LAT0 + 5 && a.first_course == NAV_COURSE_NONE);
 	// The course sent: in steps of 2 degrees, 360 north as 0
-	navigate_aprs_heard("ZL1ABC", LAT0 + 6, LON0, 89, now);
+	navigate_aprs_heard("ZL1ABC", LAT0 + 6, LON0, 89, true, now);
 	navigate_poll(now);
 	CHECK(aprs_seen().first_course == 88);
-	navigate_aprs_heard("ZL1ABC", LAT0 + 7, LON0, 360, now);
+	navigate_aprs_heard("ZL1ABC", LAT0 + 7, LON0, 360, true, now);
 	navigate_poll(now);
 	CHECK(aprs_seen().first_course == 0 && view().aprs_points == 3);
+	CHECK(sim_flash_violations() == 0);
+}
+
+// Heard direct and through digipeaters: both logged, each with how it came; none farther than the most APRS range
+// (100 km) from the radio's last fix, which no setting would show
+static void test_aprs_ways(void)
+{
+	sim_flash_create(NAV_ADDR + NAV_SECTORS_APRS * 4096u, &map_aprs);
+	CHECK(storage_init());
+	CHECK(navigate_init(now));
+	nav_settings_t set = view().set;
+	CHECK(set.aprs_range == NAV_APRS_RANGE_DEFAULT && !set.aprs_simplex && !set.aprs_old);
+	set.aprs = true;
+	navigate_set_settings(&set);
+	nav_fix_t f = fix_at(0, 0, 0, 0);
+	feed(&f);
+	int32_t lat, lon;
+	navigate_aprs_heard("ZL1DIR-7", LAT0 + 100, LON0, NAV_COURSE_NONE, true, now);
+	navigate_poll(now);
+	navigate_aprs_heard("ZL2DIG-9", LAT0 + 200, LON0, 90, false, now);
+	navigate_poll(now);
+	aprs_seen_t a = aprs_seen();
+	CHECK(a.n == 2 && a.direct == 1 && !a.first_direct && strcmp(a.first_call, "ZL2DIG-9") == 0 && a.first_course == 90);
+	// 99 km north is logged, 101 km is not; nor 101 km east
+	nav_move(LAT0, LON0, 0, 990000, &lat, &lon);
+	navigate_aprs_heard("ZL3NEAR-1", lat, lon, NAV_COURSE_NONE, false, now);
+	navigate_poll(now);
+	nav_move(LAT0, LON0, 0, 1010000, &lat, &lon);
+	navigate_aprs_heard("ZL3FAR-1", lat, lon, NAV_COURSE_NONE, false, now);
+	navigate_poll(now);
+	nav_move(LAT0, LON0, 1010000, 0, &lat, &lon);
+	navigate_aprs_heard("ZL3EAST-1", lat, lon, NAV_COURSE_NONE, true, now);
+	navigate_poll(now);
+	a = aprs_seen();
+	CHECK(a.n == 3 && strcmp(a.first_call, "ZL3NEAR-1") == 0 && view().aprs_points == 3);
+	// Where the radio was at its last fix decides, gone stale too: 100 km north, 101 km north is 1 km away and 101 km
+	// east 142 km
+	f = fix_at(0, 100000, 0, 0);
+	feed(&f);
+	quiet(30);
+	CHECK(!view().fix);
+	navigate_aprs_heard("ZL3EAST-1", lat, lon, NAV_COURSE_NONE, true, now);
+	nav_move(LAT0, LON0, 0, 1010000, &lat, &lon);
+	navigate_aprs_heard("ZL3FAR-1", lat, lon, NAV_COURSE_NONE, false, now);
+	navigate_poll(now);
+	a = aprs_seen();
+	CHECK(a.n == 4 && strcmp(a.first_call, "ZL3FAR-1") == 0 && a.direct == 1);
+	// Both kinds read back after a restart, with how they came
+	navigate_flush(now);
+	CHECK(navigate_init(now));
+	f = fix_at(0, 100000, 0, 0);
+	feed(&f);
+	a = aprs_seen();
+	CHECK(a.n == 4 && a.direct == 1 && !a.first_direct);
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -983,6 +1048,7 @@ int main(void)
 	test_spacing();
 	test_clear_and_trim();
 	test_aprs_log();
+	test_aprs_ways();
 	test_sun();
 	sim_flash_free();
 	printf("navigateTest: %d checks, %d failures\n", checks, failures);

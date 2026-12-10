@@ -55,7 +55,6 @@ static uint16_t confirm_number;		// the waypoint or course Delete asks about
 static int16_t heading_last = -1;	// Track up: the way the radio last went (standing still keeps it)
 static uint8_t zoom_shown = NAV_ZOOM_DEFAULT;	// the scale the map drew at last (Auto's choice)
 static bool panning;			// the map moved off the radio (2 4 6 8), north up, a crosshair at its center: until 5
-static bool aprs_old;	// the menu's Old APRS tracks: every position logged, not only the last day's (until a restart)
 static int32_t pan_lat, pan_lon;	// ... where it is
 
 // The course open (its page, a point's actions, the waypoint picker): its copy, written back whole by each edit, and
@@ -348,7 +347,7 @@ static bool aprs_nearly_full(const nav_view_t *v)
 void ui_navigate_reset(void)
 {
 	told_track = told_wpts = told_aprs = false;
-	map_was_on = panning = aprs_old = false;
+	map_was_on = panning = false;
 }
 
 bool ui_navigate_tick(void)
@@ -721,14 +720,17 @@ static bool wpt_draw(const nav_wpt_t *w, void *ctx)
 	return true;
 }
 
-// --- Other stations heard direct on APRS (the setting on, docs/spec/navigate.md 2.5): their tracks and where they
-// are now on the map, and a page of arrows to them; the last six hours, as the log reads them back ---
+// --- Other stations heard on APRS (the setting on, docs/spec/navigate.md 2.5): their tracks and where they are now on
+// the map, and a page of arrows to them; the last day's, as the log reads them back (all of it with Old APRS tracks).
+// Those shown are as the settings say: heard direct only (APRS heard: Simplex) or through digipeaters too, and each
+// station by its newest such position, within APRS range of the radio ---
 
-#define APRS_SHOWN	8	// stations told apart, on the map and on their page; the rest left out
+#define APRS_SHOWN	16	// stations shown, on the map and on their page; the rest left out
+#define APRS_OUT	48	// stations left out (out of range, or no room) remembered, so their older positions are too
 
-static uint32_t aprs_back_s(void)
+static uint32_t aprs_back_s(const nav_view_t *v)
 {
-	return aprs_old ? 0u : NAV_APRS_SHOW_S;
+	return v->set.aprs_old ? 0u : NAV_APRS_SHOW_S;
 }
 
 static color_t aprs_color(void)
@@ -744,32 +746,63 @@ static uint16_t call_hash(const char *s)
 	return h;
 }
 
-// Where a station is in the list of those met so far (newest first): APRS_SHOWN when it is new and there is no room
-static uint8_t aprs_slot(uint16_t *seen, uint8_t *n, uint16_t h, bool *first)
+// The stations met in a pass through the log, newest first: in RAM, not on the UI task's stack (the map's two passes
+// and the page each start it again)
+static struct {
+	int32_t lat, lon;	// the radio's last fix
+	uint32_t range_m;
+	bool simplex;
+	uint8_t n, n_out;
+	uint16_t shown[APRS_SHOWN], out[APRS_OUT];	// their callsigns' hashes
+} pick;
+
+static void pick_start(const nav_view_t *v)
 {
-	uint8_t i = 0;
-	while (i < *n && seen[i] != h)
-		i++;
-	*first = i == *n;
-	if (*first) {
-		if (*n == APRS_SHOWN)
-			return APRS_SHOWN;
-		seen[(*n)++] = h;
-	}
-	return i;
+	memset(&pick, 0, sizeof pick);
+	pick.lat = v->pos.lat;
+	pick.lon = v->pos.lon;
+	pick.range_m = v->set.aprs_range * NAV_APRS_RANGE_STEP_M;
+	pick.simplex = v->set.aprs_simplex;
 }
 
-typedef struct {
+// Which of the stations shown a position is of (*newest: the first met of it), or APRS_SHOWN: one left out. A station
+// met first is shown when its newest position is in range and there is room; once APRS_OUT are left out, no more are
+// taken (an older position of one not remembered must not stand for where it is now)
+static uint8_t pick_station(const nav_aprs_pt_t *p, bool *newest)
+{
+	*newest = false;
+	if (pick.simplex && !p->direct)
+		return APRS_SHOWN;	// through a digipeater
+	uint16_t h = call_hash(p->call);
+	for (uint8_t i = 0; i < pick.n; i++) {
+		if (pick.shown[i] == h)
+			return i;
+	}
+	for (uint8_t i = 0; i < pick.n_out; i++) {
+		if (pick.out[i] == h)
+			return APRS_SHOWN;
+	}
+	if (pick.n_out == APRS_OUT)
+		return APRS_SHOWN;
+	if (pick.n < APRS_SHOWN && nav_distance_m(pick.lat, pick.lon, p->lat, p->lon) <= pick.range_m) {
+		*newest = true;
+		pick.shown[pick.n] = h;
+		return pick.n++;
+	}
+	pick.out[pick.n_out++] = h;
+	return APRS_SHOWN;
+}
+
+// The map's passes: each station's newer point on the plot, and its newest while its arrow waits for a direction
+static struct {
 	const proj_t *pj;
 	color_t c;
 	int rot;		// the plot's turn (Track up), degrees
 	bool labels;		// the second pass: the callsigns at the newest positions, over the waypoints' names
-	uint8_t n;
-	uint8_t pending;	// bits: a station's newest position waits for an older one to give its direction
-	uint16_t seen[APRS_SHOWN];
-	int32_t x[APRS_SHOWN], y[APRS_SHOWN];	// each one's newer point on the plot
-	int16_t nx[APRS_SHOWN], ny[APRS_SHOWN];	// and its newest, while its arrow waits
-} aprs_draw_t;
+	uint16_t pending;	// bits: a station's newest position waits for an older one to give its direction
+	int32_t x[APRS_SHOWN], y[APRS_SHOWN];
+	int16_t nx[APRS_SHOWN], ny[APRS_SHOWN];
+} ad;
 
 // Another station where it is now: an arrow the way it goes (deg on the screen, 0 up), smaller than the radio's own
 static void station_arrow(int x, int y, int deg, color_t c)
@@ -785,33 +818,33 @@ static void station_arrow(int x, int y, int deg, color_t c)
 // the position before; a dot with neither), its callsign beside it
 static bool aprs_draw(const nav_aprs_pt_t *p, void *ctx)
 {
-	aprs_draw_t *d = ctx;
+	(void)ctx;
 	bool newest;
-	uint8_t i = aprs_slot(d->seen, &d->n, call_hash(p->call), &newest);
+	uint8_t i = pick_station(p, &newest);
 	if (i == APRS_SHOWN)
 		return true;
 	int32_t x, y;
-	project(d->pj, p->lat, p->lon, &x, &y);
-	uint8_t bit = (uint8_t)(1u << i);
-	if (!newest && !d->labels) {
-		seg(d->x[i], d->y[i], x, y, d->c, 0);
-		int ex = d->nx[i] - (int)x, ny = (int)y - d->ny[i];	// on the screen: east, north
-		if ((d->pending & bit) && (ex > 2 || ex < -2 || ny > 2 || ny < -2)) {
-			station_arrow(d->nx[i], d->ny[i], nav_bearing_d10(ex, ny) / 10, d->c);
-			d->pending &= (uint8_t)~bit;
+	project(ad.pj, p->lat, p->lon, &x, &y);
+	uint16_t bit = (uint16_t)(1u << i);
+	if (!newest && !ad.labels) {
+		seg(ad.x[i], ad.y[i], x, y, ad.c, 0);
+		int ex = ad.nx[i] - (int)x, ny = (int)y - ad.ny[i];	// on the screen: east, north
+		if ((ad.pending & bit) && (ex > 2 || ex < -2 || ny > 2 || ny < -2)) {
+			station_arrow(ad.nx[i], ad.ny[i], nav_bearing_d10(ex, ny) / 10, ad.c);
+			ad.pending &= (uint16_t)~bit;
 		}
 	}
-	d->x[i] = x;
-	d->y[i] = y;
+	ad.x[i] = x;
+	ad.y[i] = y;
 	if (!newest || x < clip_x0 - 4 || x > clip_x1 + 4 || y < clip_y0 - 4 || y > clip_y1 + 4)
 		return true;
-	if (!d->labels) {
+	if (!ad.labels) {
 		if (p->course != NAV_COURSE_NONE) {
-			station_arrow((int)x, (int)y, (int)p->course - d->rot, d->c);
+			station_arrow((int)x, (int)y, (int)p->course - ad.rot, ad.c);
 		} else {
-			d->nx[i] = (int16_t)x;	// on the plot: fits
-			d->ny[i] = (int16_t)y;
-			d->pending |= bit;
+			ad.nx[i] = (int16_t)x;	// on the plot: fits
+			ad.ny[i] = (int16_t)y;
+			ad.pending |= bit;
 		}
 		return true;
 	}
@@ -822,7 +855,7 @@ static bool aprs_draw(const nav_aprs_pt_t *p, void *ctx)
 			       { (int)x - tw / 2, (int)y + 9 } };
 	for (int k = 0; k < 4; k++) {
 		if (take(at[k][0], at[k][1], tw, f->h)) {
-			gfx_text(f, at[k][0], at[k][1], p->call, d->c);
+			gfx_text(f, at[k][0], at[k][1], p->call, ad.c);
 			break;
 		}
 	}
@@ -830,18 +863,18 @@ static bool aprs_draw(const nav_aprs_pt_t *p, void *ctx)
 }
 
 // noinline: its frame leaves the stack before the waypoints' calls, the UI task's deepest
-static __attribute__((noinline)) void aprs_overlay(const proj_t *pj, int rot, bool labels)
+static __attribute__((noinline)) void aprs_overlay(const nav_view_t *v, const proj_t *pj, int rot, bool labels)
 {
-	aprs_draw_t d;
-	memset(&d, 0, sizeof d);
-	d.pj = pj;
-	d.c = aprs_color();
-	d.rot = rot;
-	d.labels = labels;
-	(void)ui_svc_nav_aprs_each(ui_st.now_ms, aprs_back_s(), aprs_draw, &d);
-	for (uint8_t i = 0; i < d.n; i++) {
-		if (d.pending & (1u << i))
-			disc(d.nx[i], d.ny[i], 3, d.c);	// no direction known: where it is
+	memset(&ad, 0, sizeof ad);
+	ad.pj = pj;
+	ad.c = aprs_color();
+	ad.rot = rot;
+	ad.labels = labels;
+	pick_start(v);
+	(void)ui_svc_nav_aprs_each(ui_st.now_ms, aprs_back_s(v), aprs_draw, NULL);
+	for (uint8_t i = 0; i < pick.n; i++) {
+		if (ad.pending & (1u << i))
+			disc(ad.nx[i], ad.ny[i], 3, ad.c);	// no direction known: where it is
 	}
 }
 
@@ -1303,13 +1336,13 @@ static void draw_map(const nav_view_t *v, int y)
 	bm_points(&pj, &bmb, bar_m, false, kept);	// the basemap's places under the waypoints, their names after
 #endif
 	if (v->set.aprs)
-		aprs_overlay(&pj, rot, false);	// other stations' tracks under the waypoints
+		aprs_overlay(v, &pj, rot, false);	// other stations' tracks under the waypoints
 	wpt_draw_t wd = { &pj, &v->target, wpt_color(), false };
 	(void)ui_svc_nav_wpt_each(wpt_draw, &wd);
 	wd.labels = true;
 	(void)ui_svc_nav_wpt_each(wpt_draw, &wd);
 	if (v->set.aprs)
-		aprs_overlay(&pj, rot, true);	// their callsigns after the waypoints' names
+		aprs_overlay(v, &pj, rot, true);	// their callsigns after the waypoints' names
 #if CONFIG_NAV_BASEMAP
 	bm_points(&pj, &bmb, bar_m, true, kept);
 #endif
@@ -1910,19 +1943,17 @@ typedef struct {
 	const nav_view_t *v;
 	int y, bottom, row_h;
 	uint32_t now_t;		// now as nav_fix_t.time (0: not known)
-	uint8_t n;
-	uint16_t seen[APRS_SHOWN];
 } aprs_rows_t;
 
-// A row for each station, at its newest position: an arrow to it, its callsign, how far (dim after 15 minutes)
+// A row for each station shown, at its newest position: an arrow to it, its callsign, how far (dim after 15 minutes)
 static bool aprs_row(const nav_aprs_pt_t *p, void *ctx)
 {
 	aprs_rows_t *a = ctx;
 	bool first;
 	if (a->y + a->row_h > a->bottom)
 		return false;
-	if (aprs_slot(a->seen, &a->n, call_hash(p->call), &first) == APRS_SHOWN || !first)
-		return true;	// an older position of one listed, or one past those listed
+	if (pick_station(p, &first) == APRS_SHOWN || !first)
+		return true;	// an older position of one listed, or one left out
 	const nav_view_t *v = a->v;
 	const font_t *f = ui_layout.small;
 	int w = gfx_width(), r = a->row_h / 2 - 2, ty = a->y + (a->row_h - f->h) / 2;
@@ -1946,8 +1977,8 @@ static bool aprs_row(const nav_aprs_pt_t *p, void *ctx)
 	return true;
 }
 
-// The APRS page: the stations heard direct in the last day (or all, with Old APRS tracks), the newest heard first. Arrows with the way the
-// radio goes up while it moves (as the pointer's), else north up: the line above them says which
+// The APRS page: the stations shown (as the map's), the newest heard first. Arrows with the way the radio goes up while
+// it moves (as the pointer's), else north up: the line above them says which
 static __attribute__((noinline)) void draw_aprs(const nav_view_t *v, int y)
 {
 	const font_t *f = ui_layout.small;
@@ -1961,9 +1992,10 @@ static __attribute__((noinline)) void draw_aprs(const nav_view_t *v, int y)
 	a.row_h = f->h + 6 > 14 ? f->h + 6 : 14;
 	if (v->pos.time != 0)
 		a.now_t = v->pos.time + (ui_st.now_ms - v->fix_ms) / 1000u;
-	(void)ui_svc_nav_aprs_each(ui_st.now_ms, aprs_back_s(), aprs_row, &a);
-	if (a.n == 0)
-		gfx_text(f, 0, a.y + 2, TR(NAV_EMPTY_APRS, "No one heard direct yet"), ui_col.dim);
+	pick_start(v);
+	(void)ui_svc_nav_aprs_each(ui_st.now_ms, aprs_back_s(v), aprs_row, &a);
+	if (pick.n == 0)
+		gfx_text(f, 0, a.y + 2, TR(NAV_EMPTY_APRS_RANGE, "No stations in range yet"), ui_col.dim);
 }
 
 static void nav_draw(void)
@@ -2153,10 +2185,8 @@ const ui_scr_def_t ui_nav_screen = {
 
 // --- The menu (#) ---
 
-// Old APRS tracks (no digit, before Satellites, which stays last): with APRS stations on, the map and its page show
-// every position logged, not only the last day's
-enum { M_WPTS, M_COURSES, M_MARK, M_TRACBACK, M_START, M_STOP, M_LOG, M_CLEAR, M_TRIP, M_SETTINGS, M_APRS_OLD, M_SATS,
-	M_COUNT };
+// Satellites last, without a digit
+enum { M_WPTS, M_COURSES, M_MARK, M_TRACBACK, M_START, M_STOP, M_LOG, M_CLEAR, M_TRIP, M_SETTINGS, M_SATS, M_COUNT };
 
 static uint16_t menu_count(void)
 {
@@ -2170,7 +2200,7 @@ static void menu_item(uint16_t i, ui_item_t *it)
 		TRN(NAV_ROW_TRACBACK, "TracBack"), TRN(NAV_ROW_BACK_TO_START, "Back to start"),
 		TRN(NAV_ROW_STOP, "Stop navigation"), TRN(NAV_ROW_TRACK_LOG, "Track log"),
 		TRN(NAV_ROW_CLEAR_TRACK, "Clear track"), TRN(NAV_ROW_RESET_TRIP, "Reset trip"),
-		TRN(TITLE_SETTINGS, "Settings"), TRN(NAV_ROW_OLD_APRS, "Old APRS tracks"), TRN(NAV_ROW_SATELLITES, "Satellites"),
+		TRN(TITLE_SETTINGS, "Settings"), TRN(NAV_ROW_SATELLITES, "Satellites"),
 	};
 	if (i >= M_COUNT)
 		return;
@@ -2210,11 +2240,6 @@ static void menu_item(uint16_t i, ui_item_t *it)
 	case M_CLEAR:
 		sb_u32(&b, v.points, 1);
 		sb_str(&b, TR(NAV_VALUE_POINTS, " points"));
-		break;
-	case M_APRS_OLD:
-		sb_str(&b, aprs_old ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
-		if (!v.set.aprs)
-			it->flags |= UI_ITEM_DIM;
 		break;
 	default:
 		break;
@@ -2282,16 +2307,6 @@ static void menu_select(uint16_t i, bool hold)
 		break;
 	case M_SETTINGS:
 		replace(SCR_NAV_SETTINGS, 0);
-		break;
-	case M_APRS_OLD:
-		if (!v.set.aprs) {
-			ui_toast(TR(NAV_TOAST_APRS_OFF, "APRS stations off"));
-			break;
-		}
-		aprs_old = !aprs_old;
-		ui_toast(aprs_old ? TR(NAV_TOAST_OLD_APRS_ON, "All APRS tracks shown") :
-			 TR(NAV_TOAST_OLD_APRS_OFF, "APRS tracks of the last day"));
-		ui_dirty();
 		break;
 #if CONFIG_GPS_SKY
 	case M_SATS:
@@ -3006,10 +3021,17 @@ const ui_scr_def_t ui_nav_course_pt_screen = {
 };
 
 // --- Settings: north, the map's way up, Auto zoom, the time zone (sunrise and sunset on the clock), the track log's
-// spacing ---
+// spacing, and other stations heard on APRS: on the map or not, which, how far from the radio, how long ago ---
 
-enum { ST_NORTH, ST_VARIATION, ST_MAP, ST_AUTO_ZOOM, ST_ZONE, ST_LOG, ST_APRS, ST_COUNT };
+enum { ST_NORTH, ST_VARIATION, ST_MAP, ST_AUTO_ZOOM, ST_ZONE, ST_LOG, ST_APRS, ST_APRS_HEARD, ST_APRS_RANGE,
+	ST_APRS_OLD, ST_COUNT };
 static int8_t st_edit = -1;	// the row Up / Down change now (-1: none)
+
+// APRS stations on (and room for their log): APRS heard, APRS range and Old APRS tracks are theirs
+static bool aprs_on(const nav_view_t *v)
+{
+	return v->set.aprs && v->aprs_capacity != 0;
+}
 
 static uint16_t st_count(void)
 {
@@ -3022,6 +3044,8 @@ static void st_item(uint16_t i, ui_item_t *it)
 		TRN(NAV_ROW_NORTH, "North"), TRN(NAV_ROW_VARIATION, "Magnetic variation"),
 		TRN(NAV_ROW_MAP_UP, "Map up"), TRN(NAV_ROW_AUTO_ZOOM, "Auto zoom"), TRN(NAV_ROW_TIME_ZONE, "Time zone"),
 		TRN(NAV_ROW_TRACK_SPACING, "Track spacing"), TRN(NAV_ROW_APRS_STATIONS, "APRS stations"),
+		TRN(NAV_ROW_APRS_HEARD, "APRS heard"), TRN(NAV_ROW_APRS_RANGE, "APRS range"),
+		TRN(NAV_ROW_OLD_APRS, "Old APRS tracks"),
 	};
 	if (i >= ST_COUNT)
 		return;
@@ -3059,6 +3083,22 @@ static void st_item(uint16_t i, ui_item_t *it)
 	case ST_APRS:
 		sb_str(&b, v.set.aprs ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		if (v.aprs_capacity == 0)
+			it->flags |= UI_ITEM_DIM;
+		break;
+	case ST_APRS_HEARD:
+		sb_str(&b, v.set.aprs_simplex ? TR(NAV_VALUE_SIMPLEX, "Simplex") : TR(NAV_VALUE_APRS_ALL, "All"));
+		if (!aprs_on(&v))
+			it->flags |= UI_ITEM_DIM;
+		break;
+	case ST_APRS_RANGE:
+		sb_u32(&b, v.set.aprs_range * (NAV_APRS_RANGE_STEP_M / 1000u), 1);
+		sb_str(&b, " km");
+		if (!aprs_on(&v))
+			it->flags |= UI_ITEM_DIM;
+		break;
+	case ST_APRS_OLD:
+		sb_str(&b, v.set.aprs_old ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		if (!aprs_on(&v))
 			it->flags |= UI_ITEM_DIM;
 		break;
 	default:
@@ -3121,6 +3161,25 @@ static void st_select(uint16_t i, bool hold)
 		ui_toast(s.aprs ? TR(NAV_TOAST_APRS_ON, "APRS stations on the map") :
 			 TR(NAV_TOAST_APRS_OFF, "APRS stations off"));
 		break;
+	case ST_APRS_HEARD:
+	case ST_APRS_RANGE:
+	case ST_APRS_OLD:
+		if (!aprs_on(&v)) {
+			ui_toast(TR(NAV_TOAST_APRS_OFF, "APRS stations off"));
+			return;
+		}
+		if (i == ST_APRS_HEARD) {
+			s.aprs_simplex = !s.aprs_simplex;	// Simplex: heard direct only; All: through digipeaters too
+		} else if (i == ST_APRS_OLD) {
+			s.aprs_old = !s.aprs_old;
+			ui_toast(s.aprs_old ? TR(NAV_TOAST_OLD_APRS_ON, "All APRS tracks shown") :
+				 TR(NAV_TOAST_OLD_APRS_OFF, "APRS tracks of the last day"));
+		} else {
+			st_edit = ST_APRS_RANGE;
+			ui_dirty();
+			return;
+		}
+		break;
 	default:
 		// not set yet: the whole hours the longitude gives, to start the change from
 		if (s.utc_q == NAV_UTC_NONE) {
@@ -3165,6 +3224,11 @@ static bool st_key(const input_event_t *ev)
 		int n = s.log_m + d * (int)NAV_LOG_M_STEP;
 		if (n >= (int)NAV_LOG_M_MIN && n <= (int)NAV_LOG_M_MAX)
 			s.log_m = (uint8_t)n;
+	} else if (st_edit == ST_APRS_RANGE) {
+		// 10 to 100 km, 10 km a step
+		int n = s.aprs_range + d;
+		if (n >= 1 && n <= (int)NAV_APRS_RANGE_MAX)
+			s.aprs_range = (uint8_t)n;
 	} else {
 		// UTC-12:00 .. UTC+14:00 a quarter of an hour a step; below the first, not set
 		int n = (s.utc_q == NAV_UTC_NONE ? -49 : s.utc_q) + d;

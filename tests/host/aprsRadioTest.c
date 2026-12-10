@@ -1386,17 +1386,13 @@ static void test_station_lookup(void)
 	CHECK(strcmp(s.text, "12345678901234567890123") == 0);
 }
 
-// The range Stations heard shows (ui_svc_aprs_range): from our position as position_now gives it, to the
-// station's. EP: our position none / fixed / GPS (GPS wins in Auto) x the station's none / valid. BVA: the same
-// spot is 0 m; 10 minutes of latitude due north is 18.5 km at bearing 0
-// The direct hook (navigation's map): a position heard without a digipeater, when it moved or ten minutes on; never a
-// digipeater's copy, an object, an iGate's third-party packet, or a DMR position
 static uint32_t hook_calls;
 static char hook_call[16];
 static int32_t hook_lat;
 static uint16_t hook_course;
+static bool hook_direct;
 
-static void on_direct(const char *call, int32_t lat, int32_t lon, uint16_t course, uint32_t now_ms)
+static void on_heard(const char *call, int32_t lat, int32_t lon, uint16_t course, bool direct, uint32_t now_ms)
 {
 	(void)lon;
 	(void)now_ms;
@@ -1404,17 +1400,21 @@ static void on_direct(const char *call, int32_t lat, int32_t lon, uint16_t cours
 	snprintf(hook_call, sizeof hook_call, "%s", call);
 	hook_lat = lat;
 	hook_course = course;
+	hook_direct = direct;
 }
 
-static void test_direct_hook(void)
+// Positions heard on RF go to navigation's map, direct or through digipeaters, each once until it moves, comes direct
+// where it had come only through a digipeater, or ten minutes go by
+static void test_heard_hook(void)
 {
 	aprs_station_t s;
 	reset();
 	aprs_set_test_call("Q1TST");
 	hook_calls = 0;
-	aprs_set_direct_hook(on_direct);
+	aprs_set_heard_hook(on_heard);
 	rx_line("Q1ABC-9>APZTST,WIDE1-1,WIDE2-1:=4913.50N/07201.75W>088/036North");
-	CHECK(hook_calls == 1 && strcmp(hook_call, "Q1ABC-9") == 0 && hook_lat > 491000000 && hook_course == 88);
+	CHECK(hook_calls == 1 && strcmp(hook_call, "Q1ABC-9") == 0 && hook_lat > 491000000 && hook_course == 88 &&
+	      hook_direct);
 	CHECK(aprs_station(0, &s) && s.pos_direct);
 	// The same packet again through a digipeater: no call, still direct
 	rx_line("Q1ABC-9>APZTST,Q1DIG*,WIDE2-1:=4913.50N/07201.75W>North");
@@ -1423,22 +1423,33 @@ static void test_direct_hook(void)
 	now += 60000u;
 	rx_line("Q1ABC-9>APZTST:=4913.50N/07201.75W>North");
 	CHECK(hook_calls == 1);
-	now += APRS_DIRECT_REPEAT_MS;
+	now += APRS_HEARD_REPEAT_MS;
 	rx_line("Q1ABC-9>APZTST:=4913.50N/07201.75W>North");
-	CHECK(hook_calls == 2);
-	// Moved, heard only through a digipeater: no call, and its position isn't direct any more
+	CHECK(hook_calls == 2 && hook_direct);
+	// Moved, heard only through a digipeater: a call that says so, and its position isn't direct any more
 	rx_line("Q1ABC-9>APZTST,Q1DIG*:=4914.50N/07201.75W>North");
-	CHECK(hook_calls == 2 && aprs_station(0, &s) && !s.pos_direct);
+	CHECK(hook_calls == 3 && !hook_direct && aprs_station(0, &s) && !s.pos_direct);
+	// The digipeater's copy again: no call. The same position heard direct after all: a call, direct
+	rx_line("Q1ABC-9>APZTST,Q1DIG,Q1DG2*:=4914.50N/07201.75W>North");
+	CHECK(hook_calls == 3);
+	rx_line("Q1ABC-9>APZTST:=4914.50N/07201.75W>North");
+	CHECK(hook_calls == 4 && hook_direct && aprs_station(0, &s) && s.pos_direct);
+	// Another station heard only through digipeaters: its first position is a call
+	rx_line("Q1XYZ-7>APZTST,Q1DIG*,WIDE2*:=4920.00N/07201.75W>Far");
+	CHECK(hook_calls == 5 && strcmp(hook_call, "Q1XYZ-7") == 0 && !hook_direct);
 	// An object, and an iGate's third-party packet: no call for the object or for the station inside
 	rx_line("Q1ABC-8>APZTST:;CAMP     *111111z4903.50N/07201.75W-");
 	rx_line("Q1IGT>APZTST:}Q1FAR>APRS,TCPIP,Q1IGT*:=4920.00N/07201.75W>Far");
-	CHECK(hook_calls == 2);
-	// A DMR caller's position lists the station, never direct
+	CHECK(hook_calls == 5);
+	// A DMR caller's position lists the station, never direct, and is no call
 	aprs_dmr_heard(1234567, "Q1DMR", 490583333, -720291667, now);
-	CHECK(aprs_station_find("Q1DMR", &s) && s.has_pos && !s.pos_direct && hook_calls == 2);
-	aprs_set_direct_hook(NULL);
+	CHECK(aprs_station_find("Q1DMR", &s) && s.has_pos && !s.pos_direct && hook_calls == 5);
+	aprs_set_heard_hook(NULL);
 }
 
+// The range Stations heard shows (ui_svc_aprs_range): from our position as position_now gives it, to the
+// station's. EP: our position none / fixed / GPS (GPS wins in Auto) x the station's none / valid. BVA: the same
+// spot is 0 m; 10 minutes of latitude due north is 18.5 km at bearing 0
 static void test_station_range(void)
 {
 	aprs_station_t far, here, nopos;
@@ -2683,7 +2694,7 @@ int main(void)
 	test_rx_board_only();
 	test_station_lookup();
 	test_station_range();
-	test_direct_hook();
+	test_heard_hook();
 #endif
 	printf("# aprsRadioTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;

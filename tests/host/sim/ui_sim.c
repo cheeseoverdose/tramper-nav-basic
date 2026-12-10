@@ -2404,6 +2404,7 @@ static void sim_nav_reset(void)
 	sim_nav.set.utc_q = NAV_UTC_NONE;
 	sim_nav.set.log_m = NAV_LOG_M_DEFAULT;
 	sim_nav.set.pan = NAV_PAN_DEFAULT;
+	sim_nav.set.aprs_range = NAV_APRS_RANGE_DEFAULT;
 	static const uint16_t to_hut[] = { 1, 2, 5, 6, 3, 7 }, summit[] = { 3, 4, 8 };
 	sim_nav_course("TO HUT", to_hut, 6);
 	sim_nav_course("SUMMIT", summit, 3);
@@ -2627,8 +2628,9 @@ uint16_t ui_svc_nav_wpt_each(bool (*fn)(const nav_wpt_t *w, void *ctx), void *ct
 	return k;
 }
 
-// Other stations heard direct on APRS with the setting on: two near the radio, newest first. ZL1HIKE-7 walking
-// north-east (heard a minute ago), ZL2TRMP-9 to the south-west (20 minutes ago: dim on its page)
+// Other stations heard on APRS with the setting on, newest first. Heard direct: ZL1HIKE-7 walking north-east (heard a
+// minute ago), ZL2TRMP-9 to the south-west (20 minutes ago: dim on its page), ZL4AWAY-2 gone north out of 10 km (its
+// older position in range must not stand for it); through a digipeater: ZL2FAR-5 25 km away, ZL1VIA-9 3 km south-east
 uint32_t ui_svc_nav_aprs_each(uint32_t now, uint32_t back_s, bool (*fn)(const nav_aprs_pt_t *p, void *ctx), void *ctx)
 {
 	static const struct {
@@ -2636,10 +2638,15 @@ uint32_t ui_svc_nav_aprs_each(uint32_t now, uint32_t back_s, bool (*fn)(const na
 		int16_t east, north;	// meters from the radio
 		uint32_t age_s;
 		uint16_t course;	// what it sent: ZL1HIKE-7 its course, the others none (their arrows from their tracks)
-	} pts[] = { { "ZL1HIKE-7", 600, 900, 60, 36 }, { "ZL1HIKE-7", 450, 650, 660, 30 },
-		    { "ZL2TRMP-9", -800, -300, 1200, NAV_COURSE_NONE }, { "ZL1HIKE-7", 250, 420, 1260, 30 },
-		    { "ZL2TRMP-9", -950, -520, 1800, NAV_COURSE_NONE },
-		    { "ZL3OLD-1", -1100, 600, 30u * 3600u, NAV_COURSE_NONE },	// a day and more ago, heard once
+		bool direct;
+	} pts[] = { { "ZL1HIKE-7", 600, 900, 60, 36, true }, { "ZL4AWAY-2", 7000, 9800, 120, NAV_COURSE_NONE, true },
+		    { "ZL2FAR-5", -15000, 20000, 300, NAV_COURSE_NONE, false },
+		    { "ZL1HIKE-7", 450, 650, 660, 30, true }, { "ZL2TRMP-9", -800, -300, 1200, NAV_COURSE_NONE, true },
+		    { "ZL1HIKE-7", 250, 420, 1260, 30, true }, { "ZL1VIA-9", 2000, -2500, 1320, NAV_COURSE_NONE, false },
+		    { "ZL4AWAY-2", 5000, 6000, 1500, NAV_COURSE_NONE, true },
+		    { "ZL2TRMP-9", -950, -520, 1800, NAV_COURSE_NONE, true },
+		    { "ZL1VIA-9", 1800, -2900, 2400, NAV_COURSE_NONE, false },
+		    { "ZL3OLD-1", -1100, 600, 30u * 3600u, NAV_COURSE_NONE, true },	// a day and more ago, heard once
 		    };
 	(void)now;
 	ui_position_t pos;
@@ -2653,6 +2660,7 @@ uint32_t ui_svc_nav_aprs_each(uint32_t now, uint32_t back_s, bool (*fn)(const na
 		nav_move(pos.lat_e7, pos.lon_e7, pts[i].east * 10, pts[i].north * 10, &p.lat, &p.lon);
 		p.time = 850000000u - pts[i].age_s;
 		p.course = pts[i].course;
+		p.direct = pts[i].direct;
 		snprintf(p.call, sizeof p.call, "%s", pts[i].call);
 		n++;
 		if (!fn(&p, ctx))
@@ -3574,6 +3582,11 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "navlogm") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.log_m);
 	else if (strcmp(key, "navpan") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.pan);
 	else if (strcmp(key, "navaprs") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.aprs);
+	else if (strcmp(key, "navaprsheard") == 0) snprintf(got, sizeof got, "%s",
+		sim_nav.set.aprs_simplex ? "simplex" : "all");
+	else if (strcmp(key, "navaprskm") == 0) snprintf(got, sizeof got, "%u",
+		sim_nav.set.aprs_range * (NAV_APRS_RANGE_STEP_M / 1000u));
+	else if (strcmp(key, "navaprsold") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.aprs_old);
 	else if (strcmp(key, "navaprspts") == 0) snprintf(got, sizeof got, "%u",
 		sim_nav.aprs_cleared ? 0u : sim_nav.aprs_full ? 30u * 170u - 20u : 7u);
 #endif

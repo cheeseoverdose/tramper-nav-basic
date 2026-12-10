@@ -137,7 +137,7 @@ static void startup_task(void *arg)
 	navigate_set_lock(nav_lock, nav_unlock);
 	(void)navigate_init(hal_millis());	// the track log and waypoints (formats the area the first time)
 #if CONFIG_APRS_RX
-	aprs_set_direct_hook(navigate_aprs_heard);	// other stations heard direct on APRS, for the map
+	aprs_set_heard_hook(navigate_aprs_heard);	// other stations heard on APRS, for the map
 #endif
 #endif
 	board.radio->init();

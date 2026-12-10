@@ -207,6 +207,25 @@ static const flow_t flows[] = {
 	{ "Nav APRS stations: off at first, on in the settings", "ok 6 9 ctx 0", "7",
 	  "screen=nav-settings navaprs=1 toast=APRS_stations_on_the_map", 1, false },
 	{ "Nav APRS stations off again", "ok 6 9 ctx 0 7", "7", "navaprs=0 toast=APRS_stations_off", 1, false },
+	// Which stations: APRS heard (All, or Simplex: heard direct only), APRS range (10 to 100 km in tens) and Old APRS
+	// tracks, theirs with APRS stations on
+	{ "Nav APRS heard: All at first, Simplex in the settings", "ok 6 9 ctx 0 7", "8",
+	  "screen=nav-settings navaprsheard=simplex shows=Simplex", 1, false },
+	{ "Nav APRS heard: All again", "ok 6 9 ctx 0 7 8", "8", "screen=nav-settings navaprsheard=all", 1, false },
+	{ "Nav APRS heard waits for APRS stations", "ok 6 9 ctx 0", "8",
+	  "screen=nav-settings navaprsheard=all toast=APRS_stations_off", 1, false },
+	{ "Nav APRS range: 10 km at first, Up adds 10 km", "ok 6 9 ctx 0 7", "9 up up ok",
+	  "screen=nav-settings navaprskm=30 shows=30_km", 4, false },
+	{ "Nav APRS range stops at 100 km", "ok 6 9 ctx 0 7 9", "up up up up up up up up up up ok",
+	  "screen=nav-settings navaprskm=100 shows=100_km", 11, false },
+	{ "Nav APRS range goes down to 10 km", "ok 6 9 ctx 0 7 9 up up", "down down down ok",
+	  "screen=nav-settings navaprskm=10 shows=10_km", 4, false },
+	{ "Nav APRS range waits for APRS stations", "ok 6 9 ctx 0", "9 up",
+	  "screen=nav-settings navaprskm=10 toast=APRS_stations_off", 2, false },
+	{ "Nav Old APRS tracks: in the settings", "ok 6 9 ctx 0 7", "0",
+	  "screen=nav-settings navaprsold=1 toast=All_APRS_tracks_shown", 1, false },
+	{ "Nav Old APRS tracks off again", "ok 6 9 ctx 0 7 0", "0",
+	  "screen=nav-settings navaprsold=0 toast=APRS_tracks_of_the_last_day", 1, false },
 	{ "Nav Memory: the APRS tracks go, the own track stays", "ok 6 9 ctx 0 7 long:back ok 7 0 down down ok 4",
 	  "down ok", "screen=nav-memory navaprspts=0 navpoints=320 toast=APRS_tracks_deleted", 2, false },
 	{ "Nav the track spacing goes down to 5 m", "ok 6 2 ok ctx 0 6", "down down down ok",
@@ -1510,13 +1529,21 @@ static const flow_t flows[] = {
 static const flow_t nav_tall_flows[] = {
 	{ "Nav Memory: the track's room at its spacing", "ok 7 0 down down ok", "", "shows=99%_free shows=852_km", 0, false },
 	{ "Nav Memory: the APRS tracks' room", "ok 7 0 down down ok", "", "shows=APRS_tracks_99%_free", 0, false },
-	// Other stations heard direct on APRS (the setting on): their callsigns at their newest positions, the last day's
+	// Other stations heard on APRS (the setting on): their callsigns at their newest positions, the last day's
 	{ "Nav APRS stations on the map", "ok 6 9 ctx 0 7 back down", "",
 	  "screen=nav shows=ZL1HIKE-7 shows=ZL2TRMP-9 hides=ZL3OLD-1", 0, false },
-	{ "Nav Old APRS tracks: the older ones too", "ok 6 9 ctx 0 7 back down ctx", "up up ok back",
-	  "screen=nav shows=ZL1HIKE-7 shows=ZL3OLD-1", 4, false },
-	{ "Nav Old APRS tracks off: the last day's again", "ok 6 9 ctx 0 7 back down ctx up up ok", "ok back",
-	  "screen=nav hides=ZL3OLD-1 toast=APRS_tracks_of_the_last_day", 2, false },
+	{ "Nav Old APRS tracks: the older ones too", "ok 6 9 ctx 0 7", "0 back down",
+	  "screen=nav navaprsold=1 shows=ZL1HIKE-7 shows=ZL3OLD-1", 3, false },
+	// Their page: All (the default) within 10 km has ZL1VIA-9, heard through a digipeater 3 km away; not ZL2FAR-5,
+	// 25 km away, nor ZL4AWAY-2, whose newest position is 12 km away (its older one, in range, doesn't stand for it)
+	{ "Nav APRS page: All within 10 km", "ok 6 9 ctx 0 7 back", "enc-",
+	  "screen=nav shows=ZL1HIKE-7 shows=ZL2TRMP-9 shows=ZL1VIA-9 hides=ZL2FAR-5 hides=ZL4AWAY-2", 1, false },
+	{ "Nav APRS page: Simplex leaves out those heard through a digipeater", "ok 6 9 ctx 0 7 8 back", "enc-",
+	  "screen=nav shows=ZL1HIKE-7 shows=ZL2TRMP-9 hides=ZL1VIA-9 hides=ZL4AWAY-2", 1, false },
+	{ "Nav APRS page: 30 km has the farther ones, each where it is now", "ok 6 9 ctx 0 7 9 up up ok back", "enc-",
+	  "screen=nav shows=ZL2FAR-5 shows=ZL4AWAY-2 shows=12.0_km hides=7.8_km", 1, false },
+	{ "Nav APRS page: none to show", "ok 6 9 ctx 0 7 long:back ok 7 0 down down ok 4 down ok long:back ok 6 9", "enc-",
+	  "screen=nav shows=No_stations_in_range_yet", 1, false },
 };
 #endif
 

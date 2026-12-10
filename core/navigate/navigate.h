@@ -113,17 +113,25 @@ typedef struct {
 	bool track_up;		// the map turns with the course
 	uint8_t log_m;		// the track log's spacing: a point once this many meters from the last (NAV_LOG_M_*)
 	uint8_t pan;		// the map's panning speed, NAV_PAN_MIN to NAV_PAN_MAX (how far 2 4 6 8 move it)
-	bool aprs;		// other stations heard direct on APRS: logged, on the map and on their page
+	bool aprs;		// other stations heard on APRS: logged, on the map and on their page
+	bool aprs_simplex;	// APRS heard: only the positions heard direct shown (else through digipeaters too)
+	uint8_t aprs_range;	// APRS range: stations shown this many NAV_APRS_RANGE_STEP_M from the radio at most
+	bool aprs_old;		// Old APRS tracks: every position logged shown, not only NAV_APRS_SHOW_S of them
 } nav_settings_t;
 
-// Other stations heard direct on APRS (docs/spec/navigate.md 2.5): their positions logged in the area's last sectors,
-// apart from the track, kept as the track is (the oldest written over when full); the map shows NAV_APRS_SHOW_S of them
+#define NAV_APRS_RANGE_STEP_M	10000u	// nav_settings_t.aprs_range: 10 to 100 km in steps of 10,
+#define NAV_APRS_RANGE_MAX	10u
+#define NAV_APRS_RANGE_DEFAULT	1u	// 10 km until one is set
+
+// Other stations heard on APRS (docs/spec/navigate.md 2.5): their positions logged in the area's last sectors, apart
+// from the track, kept as the track is (the oldest written over when full); the map shows NAV_APRS_SHOW_S of them
 #define NAV_APRS_CALL_LEN	9u		// with the SSID: "ZL1ABC-12"
 #define NAV_APRS_SHOW_S		(24u * 3600u)
 typedef struct {
 	int32_t lat, lon;
 	uint32_t time;		// when it was heard, as nav_fix_t.time
 	uint16_t course;	// the course it sent, 0-358 in steps of 2; NAV_COURSE_NONE when it sent none
+	bool direct;		// heard without a digipeater
 	char call[NAV_APRS_CALL_LEN + 1];
 } nav_aprs_pt_t;
 
@@ -181,10 +189,11 @@ bool navigate_wpt_delete(uint16_t number);
 // housekeeping task (it erases their sectors): false without the area or while the same request waits
 bool navigate_wpt_clear(void);
 bool navigate_course_clear(void);
-// A position another station sent, heard direct (no digipeater) on APRS: the APRS receiver's hook, any task. Logged
-// with the setting on and a clock (a fix since start-up); queued for the housekeeping task
+// A position another station sent, heard on APRS direct or through digipeaters: the APRS receiver's hook, any task.
+// Logged with the setting on, a clock (a fix since start-up) and the station no farther from the radio's last fix than
+// the most APRS range can be (100 km); queued for the housekeeping task
 // course: as APRS sends it, 1-360 (360 north), else NAV_COURSE_NONE
-void navigate_aprs_heard(const char *call, int32_t lat, int32_t lon, uint16_t course, uint32_t now_ms);
+void navigate_aprs_heard(const char *call, int32_t lat, int32_t lon, uint16_t course, bool direct, uint32_t now_ms);
 // The positions logged, newest first, back to back_s before now (0: all of them; none without a clock), until fn
 // returns false
 uint32_t navigate_aprs_each(uint32_t now_ms, uint32_t back_s, bool (*fn)(const nav_aprs_pt_t *p, void *ctx), void *ctx);

@@ -4898,9 +4898,9 @@ msgid "North up"
 msgstr "Norte arriba"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_EMPTY_APRS"
-msgid "No one heard direct yet"
-msgstr "Nadie oído directo aún"
+msgctxt "NAV_EMPTY_APRS_RANGE"
+msgid "No stations in range yet"
+msgstr "Ninguna estación al alcance"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TITLE_PREFIX"
@@ -4983,11 +4983,6 @@ msgid "Reset trip"
 msgstr "Reiniciar trayecto"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_ROW_OLD_APRS"
-msgid "Old APRS tracks"
-msgstr "Trazados APRS antiguos"
-
-#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_SATELLITES"
 msgid "Satellites"
 msgstr "Satélites"
@@ -5026,21 +5021,6 @@ msgstr "Registro activado"
 msgctxt "NAV_TOAST_LOG_OFF"
 msgid "Track log off"
 msgstr "Registro desactivado"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_TOAST_APRS_OFF"
-msgid "APRS stations off"
-msgstr "Estaciones APRS apagadas"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_TOAST_OLD_APRS_ON"
-msgid "All APRS tracks shown"
-msgstr "Todos los trazados APRS"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_TOAST_OLD_APRS_OFF"
-msgid "APRS tracks of the last day"
-msgstr "Trazados APRS del último día"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_GOING_TO"
@@ -5208,6 +5188,21 @@ msgid "APRS stations"
 msgstr "Estaciones APRS"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_APRS_HEARD"
+msgid "APRS heard"
+msgstr "APRS oído"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_APRS_RANGE"
+msgid "APRS range"
+msgstr "Alcance APRS"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_OLD_APRS"
+msgid "Old APRS tracks"
+msgstr "Trazados APRS antiguos"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_VALUE_MAGNETIC"
 msgid "Magnetic"
 msgstr "Magnético"
@@ -5216,6 +5211,16 @@ msgstr "Magnético"
 msgctxt "NAV_VALUE_TRUE"
 msgid "True"
 msgstr "Verdadero"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_SIMPLEX"
+msgid "Simplex"
+msgstr "Símplex"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_APRS_ALL"
+msgid "All"
+msgstr "Todas"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_TRUE_NORTH"
@@ -5231,6 +5236,21 @@ msgstr "Sin espacio para APRS"
 msgctxt "NAV_TOAST_APRS_ON"
 msgid "APRS stations on the map"
 msgstr "Estaciones APRS en el mapa"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_APRS_OFF"
+msgid "APRS stations off"
+msgstr "Estaciones APRS apagadas"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_OLD_APRS_ON"
+msgid "All APRS tracks shown"
+msgstr "Todos los trazados APRS"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_OLD_APRS_OFF"
+msgid "APRS tracks of the last day"
+msgstr "Trazados APRS del último día"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_HINT_CHANGE"

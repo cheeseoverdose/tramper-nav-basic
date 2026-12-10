@@ -159,19 +159,28 @@ beep, once each time the radio is switched on:
 
 With **APRS stations** on (**#**, **0 Settings**, **7**), the radio puts other APRS users on the map: their tracks,
 and where they were last an arrow the way they are heading, with their callsign. The arrow follows the course their
-radio sends, else the way they moved from their last position; a station heard only once, standing still, is a dot. Only radios heard **direct** count, straight
-from the other radio on the APRS frequency: a packet that came through a digipeater, from the internet through an
-iGate, or over DMR is left out. The radio decodes APRS only while it sits on the APRS frequency in FM (144.575 MHz in
-New Zealand): keep a channel there while you walk.
+radio sends, else the way they moved from their last position; a station heard only once, standing still, is a dot.
+Stations heard straight from their radio (**simplex**) and through a digipeater both count; one that came from the
+internet through an iGate, or over DMR, is left out. The radio decodes APRS only while it sits on the APRS frequency
+in FM (144.575 MHz in New Zealand): keep a channel there while you walk.
+
+| Setting (**#**, **0 Settings**) | Does |
+|---|---|
+| **8 APRS heard** | **All** (the default): stations heard direct and through digipeaters. **Simplex**: only positions heard straight from the other radio |
+| **9 APRS range** | How far from you a station can be and still be shown: 10 to 100 km in steps of 10, 10 km at first. **OK**, then **Up** / **Down** change it and **OK** ends. A station counts by where it was heard last: one that has moved out of range goes off the map, its older positions with it |
+| **0 Old APRS tracks** | **On**: the older tracks too, on the map and the page. **Off** (the default): the last 24 hours |
+
+These three are dimmed while **APRS stations** is off.
 
 | Where | What |
 |---|---|
-| Map | Each station's track and where it is now, from the last 24 hours |
+| Map | Each station's track and where it is now, up to 16 stations, the ones heard most recently |
 | **APRS** page (after Elevation; **Left** from the map) | Each station with an arrow to it, its callsign and how far. The arrows turn with the way you walk while you move (the top line says **Track up**), else north is up (**North up**). A station heard more than 15 minutes ago is dim |
-| **#**, **Old APRS tracks** | Shows the older tracks too, on the map and the page, until you turn it off or switch off the radio |
 
 The radio keeps their tracks apart from yours: about 5 100 positions, then the oldest are written over (the memory
-alert warns at 99%). **Settings > My radio > Memory > Delete APRS tracks** deletes them and leaves your own track.
+alert warns at 99%). Stations more than 100 km from you aren't kept: no range shows them. **Settings > My radio >
+Memory > Delete APRS tracks** deletes them and leaves your own track. A change of **APRS heard** or **APRS range**
+applies to what the radio has kept, not only to what it hears next.
 
 ## Trip computer
 

@@ -257,7 +257,7 @@ void ui_svc_nav_track_clear(void);
 bool ui_svc_nav_wpt_clear(void);	// every waypoint, and the courses with them (queued)
 bool ui_svc_nav_course_clear(void);	// every course (queued)
 bool ui_svc_nav_track_trim(void);	// the oldest quarter of the track (queued)
-// Other stations heard direct on APRS (navigate_aprs_each): their positions, newest first, back_s back (0: all)
+// Other stations heard on APRS (navigate_aprs_each): their positions, newest first, back_s back (0: all)
 uint32_t ui_svc_nav_aprs_each(uint32_t now_ms, uint32_t back_s, bool (*fn)(const nav_aprs_pt_t *p, void *ctx),
 			      void *ctx);
 void ui_svc_nav_aprs_clear(void);	// every one logged (queued)

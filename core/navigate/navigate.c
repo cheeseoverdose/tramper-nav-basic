@@ -47,6 +47,8 @@
 #define APS_PER_SECTOR		((SECTOR - AP_HDR) / AP_SIZE)
 #define APRS_SECTORS_MAX	32u
 #define APRS_Q			2u	// positions waiting for the housekeeping task
+#define AP_DIRECT		0x7Eu	// a position's mark: heard direct ...
+#define AP_DIGI			0x7Du	// ... or through a digipeater
 #define PT_WRITTEN		0x7Eu		// a point's flags byte: bit 7 clear (an erased slot reads 0xFF)
 #define PT_SEG			0x01u
 
@@ -464,7 +466,7 @@ bool navigate_track_oldest(nav_point_t *out)
 	return false;
 }
 
-// --- Other stations heard direct on APRS (2.5): a ring as the track's, of their own sectors ---
+// --- Other stations heard on APRS (2.5): a ring as the track's, of their own sectors ---
 
 // Now as nav_fix_t.time: the last fix's and the time since it came (false before the first fix); under LOCK
 static bool clock_now(uint32_t now_ms, uint32_t *t)
@@ -490,15 +492,16 @@ static void ap_encode(uint8_t *r, const nav_aprs_pt_t *p)
 	put32(&r[8], p->time);
 	memset(&r[12], 0, NAV_APRS_CALL_LEN);
 	memcpy(&r[12], p->call, strnlen(p->call, NAV_APRS_CALL_LEN));
-	r[21] = 0x7Eu;
+	r[21] = p->direct ? AP_DIRECT : AP_DIGI;
 	r[22] = p->course < 360u ? (uint8_t)(p->course / 2u) : 0xFFu;	// in steps of 2 degrees
 	r[23] = ap_check(r);
 }
 
 static bool ap_decode(const uint8_t *r, nav_aprs_pt_t *p)
 {
-	if (r[21] != 0x7Eu || r[23] != ap_check(r))
+	if ((r[21] != AP_DIRECT && r[21] != AP_DIGI) || r[23] != ap_check(r))
 		return false;
+	p->direct = r[21] == AP_DIRECT;	// a log from before digipeated ones were logged has only these
 	p->lat = (int32_t)get32(&r[0]);
 	p->lon = (int32_t)get32(&r[4]);
 	p->time = get32(&r[8]);
@@ -572,17 +575,21 @@ static bool ap_append(const nav_aprs_pt_t *p)
 	return true;
 }
 
-void navigate_aprs_heard(const char *call, int32_t lat, int32_t lon, uint16_t course, uint32_t now_ms)
+void navigate_aprs_heard(const char *call, int32_t lat, int32_t lon, uint16_t course, bool direct, uint32_t now_ms)
 {
 	LOCK();
 	uint32_t t;
+	// the clock comes with a fix: nv.pos is where the radio was at the last one. Farther than the most APRS range
+	// can be, the position would never be shown
 	if (st.ready && st.aprs_sectors != 0 && nv.set.aprs && call != NULL && call[0] != '\0' && nv.aprs_qn < APRS_Q &&
-	    clock_now(now_ms, &t)) {
+	    clock_now(now_ms, &t) &&
+	    nav_distance_m(nv.pos.lat, nv.pos.lon, lat, lon) <= NAV_APRS_RANGE_MAX * NAV_APRS_RANGE_STEP_M) {
 		nav_aprs_pt_t *p = &nv.aprs_q[nv.aprs_qn++];
 		p->lat = lat;
 		p->lon = lon;
 		p->time = t;
 		p->course = course >= 1u && course <= 360u ? (uint16_t)(course % 360u) : NAV_COURSE_NONE;
+		p->direct = direct;
 		memset(p->call, 0, sizeof p->call);
 		memcpy(p->call, call, strnlen(call, NAV_APRS_CALL_LEN));
 	}
@@ -1533,11 +1540,18 @@ static bool log_m_ok(uint8_t m)
 	return m >= NAV_LOG_M_MIN && m <= NAV_LOG_M_MAX && (m - NAV_LOG_M_MIN) % NAV_LOG_M_STEP == 0;
 }
 
+// An APRS range the settings allow, in its steps (0xFF in a record from before it)
+static bool aprs_range_ok(uint8_t r)
+{
+	return r >= 1u && r <= NAV_APRS_RANGE_MAX;
+}
+
 // The state record (128 bytes): 0 magic, 4 sequence, 8 flags (bit 0 log on, 1 magnetic, 2 track up, 3 reverse,
 // 4 done), 9 zoom, 10 target kind, 11 variation, 12 target number, 14 target name, 26 its lat, 30 lon, 34 odometer,
 // 38 moving s, 42 stopped s, 46 max km/h, 48 max and 50 min height, 52 the track's start sequence, 56 UTC offset,
 // 57 course leg, 58 target height, 60 ascent, 64 descent, 68 TracBack's point (sequence, 72 slot), 74 the way on,
-// 78 the course's name, 90 the track log's spacing (0xFF in a record from before it: the default); 124 CRC
+// 78 the course's name, 90 the track log's spacing (0xFF in a record from before it: the default), 91 the panning
+// speed, 92 the APRS log's start sequence, 96 APRS stations, 97 APRS range, 98 APRS heard, 99 Old APRS tracks; 124 CRC
 static void state_encode(uint8_t *r)
 {
 	memset(r, 0xFF, STATE_SIZE);
@@ -1573,6 +1587,9 @@ static void state_encode(uint8_t *r)
 	r[90] = nv.set.log_m;
 	r[91] = nv.set.pan;
 	r[96] = nv.set.aprs ? 1u : 0u;
+	r[97] = nv.set.aprs_range;
+	r[98] = nv.set.aprs_simplex ? 1u : 0u;
+	r[99] = nv.set.aprs_old ? 1u : 0u;
 	UNLOCK();
 	put32(&r[52], st.start_seq);
 	put32(&r[92], st.a_start_seq);
@@ -1593,6 +1610,9 @@ static bool state_decode(const uint8_t *r)
 	nv.set.log_m = log_m_ok(r[90]) ? r[90] : NAV_LOG_M_DEFAULT;
 	nv.set.pan = pan_ok(r[91]) ? r[91] : NAV_PAN_DEFAULT;
 	nv.set.aprs = r[96] == 1u;	// 0xFF in a record from before it: off
+	nv.set.aprs_range = aprs_range_ok(r[97]) ? r[97] : NAV_APRS_RANGE_DEFAULT;
+	nv.set.aprs_simplex = r[98] == 1u;	// 0xFF from before it: All
+	nv.set.aprs_old = r[99] == 1u;		// and the last day's
 	st.a_start_seq = get32(&r[92]) == 0xFFFFFFFFu ? 0u : get32(&r[92]);
 	memset(&nv.target, 0, sizeof nv.target);
 	nv.target.kind = r[10] <= NAV_TARGET_TRACBACK ? r[10] : NAV_TARGET_NONE;
@@ -1722,6 +1742,7 @@ bool navigate_init(uint32_t now_ms)
 	nv.set.utc_q = NAV_UTC_NONE;
 	nv.set.log_m = NAV_LOG_M_DEFAULT;
 	nv.set.pan = NAV_PAN_DEFAULT;
+	nv.set.aprs_range = NAV_APRS_RANGE_DEFAULT;
 	nv.target.alt_m = NAV_ALT_NONE;
 	route_n = 0;
 	trip_clear();
@@ -2144,6 +2165,8 @@ void navigate_set_settings(const nav_settings_t *set)
 		s.log_m = NAV_LOG_M_DEFAULT;
 	if (!pan_ok(s.pan))
 		s.pan = NAV_PAN_DEFAULT;
+	if (!aprs_range_ok(s.aprs_range))
+		s.aprs_range = NAV_APRS_RANGE_DEFAULT;
 	LOCK();
 	if (memcmp(&nv.set, &s, sizeof nv.set) != 0) {
 		nv.set = s;

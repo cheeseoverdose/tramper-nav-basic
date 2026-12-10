@@ -4900,9 +4900,9 @@ msgid "North up"
 msgstr "北在上"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_EMPTY_APRS"
-msgid "No one heard direct yet"
-msgstr "尚无直接收到的电台"
+msgctxt "NAV_EMPTY_APRS_RANGE"
+msgid "No stations in range yet"
+msgstr "范围内尚无电台"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TITLE_PREFIX"
@@ -4985,11 +4985,6 @@ msgid "Reset trip"
 msgstr "重置统计"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_ROW_OLD_APRS"
-msgid "Old APRS tracks"
-msgstr "旧 APRS 路线"
-
-#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_SATELLITES"
 msgid "Satellites"
 msgstr "卫星"
@@ -5028,21 +5023,6 @@ msgstr "路线记录已开启"
 msgctxt "NAV_TOAST_LOG_OFF"
 msgid "Track log off"
 msgstr "路线记录已关闭"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_TOAST_APRS_OFF"
-msgid "APRS stations off"
-msgstr "APRS 电台已关闭"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_TOAST_OLD_APRS_ON"
-msgid "All APRS tracks shown"
-msgstr "显示全部 APRS 路线"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_TOAST_OLD_APRS_OFF"
-msgid "APRS tracks of the last day"
-msgstr "最近一天的 APRS 路线"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_GOING_TO"
@@ -5210,6 +5190,21 @@ msgid "APRS stations"
 msgstr "APRS 电台"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_APRS_HEARD"
+msgid "APRS heard"
+msgstr "APRS 接收"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_APRS_RANGE"
+msgid "APRS range"
+msgstr "APRS 范围"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_OLD_APRS"
+msgid "Old APRS tracks"
+msgstr "旧 APRS 路线"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_VALUE_MAGNETIC"
 msgid "Magnetic"
 msgstr "按偏角"
@@ -5218,6 +5213,16 @@ msgstr "按偏角"
 msgctxt "NAV_VALUE_TRUE"
 msgid "True"
 msgstr "地理"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_SIMPLEX"
+msgid "Simplex"
+msgstr "单工"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_APRS_ALL"
+msgid "All"
+msgstr "全部"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_TRUE_NORTH"
@@ -5233,6 +5238,21 @@ msgstr "此处无 APRS 空间"
 msgctxt "NAV_TOAST_APRS_ON"
 msgid "APRS stations on the map"
 msgstr "APRS 电台已显示"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_APRS_OFF"
+msgid "APRS stations off"
+msgstr "APRS 电台已关闭"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_OLD_APRS_ON"
+msgid "All APRS tracks shown"
+msgstr "显示全部 APRS 路线"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_OLD_APRS_OFF"
+msgid "APRS tracks of the last day"
+msgstr "最近一天的 APRS 路线"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_HINT_CHANGE"

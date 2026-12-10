@@ -50,7 +50,7 @@ changes.
 | 2-5 | Waypoints: 512 slots of 32 bytes |
 | 6-7 | Courses: 64 slots of 128 bytes |
 | 8 to the APRS log | Track ring: each sector a 16-byte header and 255 points |
-| The last eighth of the rest (up to 32; none under 2) | APRS log (2.5): other stations' positions, heard direct |
+| The last eighth of the rest (up to 32; none under 2) | APRS log (2.5): other stations' positions, heard direct or through digipeaters |
 
 Nothing is erased in a write the UI waits for: the UI queues the request and the housekeeping task does the work on
 its next pass (100 ms).
@@ -127,6 +127,9 @@ and written a few bytes at a time, never as one 128-byte buffer: the UI reads th
 | 91 | 1 | The map's panning speed, 1 to 10 (another value, in a record from before it: 4) |
 | 92 | 4 | The APRS log's first sector sequence (its Delete; `0xFFFFFFFF` in a record from before it: 0) |
 | 96 | 1 | APRS stations: 1 on (0, or `0xFF` from before it: off) |
+| 97 | 1 | APRS range, tens of km: 1 to 10 (another value, in a record from before it: 1) |
+| 98 | 1 | APRS heard: 1 Simplex (0, or `0xFF` from before it: All) |
+| 99 | 1 | Old APRS tracks: 1 on (0, or `0xFF` from before it: off) |
 | 124 | 4 | CRC-32 of bytes 0 to 123 |
 
 A sector header is `TTRK`, the sequence number and its complement. The newest sector has the highest sequence. When the
@@ -136,7 +139,7 @@ stay in the flash but are never read again, and nothing is erased until the ring
 
 ### 2.5 APRS log
 
-Other stations' positions heard direct on APRS, apart from the track: a ring as the track's in the area's last
+Other stations' positions heard on APRS, apart from the track: a ring as the track's in the area's last
 sectors, an eighth of what the track would have (31 sectors of a 1 MB area: 5 100 positions held). An area from
 before it keeps its header and waypoints; the track loses the points that were in those sectors. Each sector: `TAPR`,
 the sequence and its complement (16 bytes), then 170 positions of 24 bytes:
@@ -146,17 +149,20 @@ the sequence and its complement (16 bytes), then 170 positions of 24 bytes:
 | 0 | 8 | Latitude, longitude, 10^-7 degrees |
 | 8 | 4 | When it was heard, as a track point's time |
 | 12 | 9 | The callsign with its SSID, NUL padded |
-| 21 | 1 | `0x7E` |
+| 21 | 1 | `0x7E` heard direct, `0x7D` through a digipeater (a log from before these has only `0x7E`) |
 | 22 | 1 | The course it sent, in 2 degree steps (0-179); `0xFF` none |
 | 23 | 1 | Check: `0x5A` plus bytes 0 to 22 |
 
-The APRS receiver (`aprs_set_direct_hook`, [aprs.md](aprs.md)) calls `navigate_aprs_heard` with a station's position
-from a packet that came with no digipeater marked as used in its path: heard on FM straight from the other radio,
-never through a digipeater, an iGate's third-party packet or DMR. It does so when the position moved, or 10 minutes
-after the station's last one. With APRS stations on and a clock (a fix that carried the time, since start-up), the
-position is queued (two at most) and the housekeeping task logs it with the time now. The log is kept as the track
-is: when full, the oldest sector is written over. `navigate_aprs_each` reads it back newest first, back to a time
-(the map's last day) or all of it; `navigate_aprs_clear` starts it after the newest, as Clear track does.
+The APRS receiver (`aprs_set_heard_hook`, [aprs.md](aprs.md)) calls `navigate_aprs_heard` with a station's position
+heard on FM, direct (no digipeater marked as used in its path) or through digipeaters, never an iGate's third-party
+packet or DMR. It does so when the position moved, when it came direct where it had come only through a digipeater,
+or 10 minutes after the station's last one. With APRS stations on, a clock (a fix that carried the time, since
+start-up) and the station no more than 100 km (the most APRS range can be) from where the radio was at its last fix,
+the position is queued (two at most) and the housekeeping task logs it with the time now and how it came. The log is
+kept as the track is: when full, the oldest sector is written over. `navigate_aprs_each` reads it back newest first,
+back to a time (the map's last day) or all of it; `navigate_aprs_clear` starts it after the newest, as Clear track
+does. Which positions are shown is the screens' choice (section 5), from the settings: the log keeps both kinds, so
+a change applies to what it holds.
 
 ## 3. Track log and trip computer
 
@@ -215,14 +221,14 @@ Queued for the housekeeping task as the other requests are, each false without t
 | Screen | Content | Keys |
 |---|---|---|
 | `nav` | Pages Map, Pointer, Trip, Elevation, and APRS with APRS stations on | Left / Right or the knob: page; Up / Down: zoom on the map, else page; OK: mark; long OK: name, then mark; #: menu; on the map 2 4 6 8: move it, 5: back on the radio, 7 / 9: the panning speed down / up |
-| `nav-menu` | Waypoints, Courses, Mark waypoint, TracBack, Back to start, Stop navigation, Track log on/off, Clear track, Reset trip, Settings, Old APRS tracks (no digit: the map and the APRS page show every position logged, not only the last day's; until a restart), Satellites | digits or OK |
+| `nav-menu` | Waypoints, Courses, Mark waypoint, TracBack, Back to start, Stop navigation, Track log on/off, Clear track, Reset trip, Settings, Satellites (no digit) | digits or OK |
 | `nav-wpts` | The 50 nearest waypoints (newest first without a fix) with distance and bearing | OK: go to; #: the waypoint's page |
 | `nav-wpt` | Go to, Rename, Delete, and its distance, latitude, longitude, altitude | digits or OK |
 | `nav-courses` | New course, then the courses by number with their waypoint counts | OK: follow; #: the course's page |
 | `nav-course` | Follow, Follow in reverse, Add waypoint, Rename, Delete, then its waypoints in order with the way from the one before | digits or OK; OK on a waypoint: its actions |
 | `nav-course-pt` | Move up, Move down, Take out of the course, Go to | digits or OK |
 | `nav-pick` | The waypoints, nearest first, to add one to the course | OK: add it at the end |
-| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone, Track spacing, APRS stations (on, off; dimmed in an area with no room for the log) | OK: change; on the variation, the time zone and the spacing Up / Down change and OK ends |
+| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone, Track spacing, APRS stations (on, off; dimmed in an area with no room for the log), APRS heard (All, Simplex), APRS range (10 to 100 km in steps of 10; 10 at first), Old APRS tracks (off: the last day's; on: every position logged). The last three are dimmed, and refused with "APRS stations off", while APRS stations is off | OK: change; on the variation, the time zone, the spacing and the range Up / Down change and OK ends |
 | `nav-memory` | Settings > My radio > Memory: what is free (waypoints and courses left, the track's free share and about how far it logs at its spacing), and the APRS log's free share; then Delete waypoints (the courses go too), Delete courses, Delete track, Delete APRS tracks | digits or OK: each asks first |
 | `nav-full` | The alert when nearly full: the track log or the APRS log at 99% of what it holds, or 495 of the 500 waypoints. Do not delete (first), a dim line under it with what that leaves (the track writes over its oldest points; marking stops at 500), Delete old track (`navigate_track_trim`), Delete old waypoints (`navigate_wpt_trim`), Delete old APRS (`navigate_aprs_trim`), Delete all (asks first; the APRS log too) | digits or OK; Back: do not delete |
 | `nav-confirm` | Yes / No for Clear track, Reset trip, Delete, and Memory's and the alert's deletes; No is first | |
@@ -242,13 +248,17 @@ radio (`--` without a fix) and its coordinates. OK goes to it, a long OK marks a
 back on the radio: another page, the menu, Back and any other screen leave it where it was moved (in RAM: a restart
 centers it), and coming back to it shows "5 to recenter" for a moment. Other digits do nothing on the pages.
 
-With APRS stations on (2.5), the map draws the last day of the log (all of it with the menu's Old APRS tracks): each
-station's positions joined newest to oldest in their own color, an arrow at its newest the way it goes (the course it
-sent, else from its position before that one; a dot with neither) and its callsign beside it (right, left, above or
-below, where no other name is; the waypoints' names first). Up to 8 stations are told
-apart. The APRS page lists them, newest heard first: an arrow to each (with the way the radio goes up while it moves,
-as the pointer's, else north up; the line above says which), the callsign and the distance, dim when heard more than
-15 minutes ago.
+With APRS stations on (2.5), the map draws the last day of the log (all of it with Old APRS tracks): each station's
+positions joined newest to oldest in their own color, an arrow at its newest the way it goes (the course it sent, else
+from its position before that one; a dot with neither) and its callsign beside it (right, left, above or below, where
+no other name is; the waypoints' names first). With APRS heard on Simplex, positions that came through a digipeater
+are left out as if never logged. A station is shown by its newest position left: when that is within APRS range of
+where the radio was at its last fix, the station is shown with all its positions; else it is left out, its older
+positions in range with it (they would show it where it no longer is). Up to 16 stations are shown, the newest heard
+first; the stations met in the log, newest first, are told apart by a 16-bit hash of the callsign, and once 48 have
+been left out no other is taken. The APRS page lists those shown, newest heard first: an arrow to each (with the way
+the radio goes up while it moves, as the pointer's, else north up; the line above says which), the callsign and the
+distance, dim when heard more than 15 minutes ago; "No stations in range yet" when there are none.
 
 The radio has no compass: the pointer's arrow is the bearing to the target less the course over ground, so it needs
 movement. Standing still the page shows the bearing in degrees. "Arrived" within 20 m. Time to go uses the speed made
@@ -286,7 +296,7 @@ oldest sector's points, so the alert says the oldest track is next to go; markin
 | Name | 10 characters |
 | Track | (track sectors - 1) x 255 points always held: a 1 MB area holds 55 080, about 275 km at 5 m apart, 825 km at 15 m and 2 750 km at 50 m |
 | APRS log | (log sectors - 1) x 170 positions always held: 5 100 in a 1 MB area |
-| RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the basemap's grid cursors (24 bytes) |
+| RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the APRS stations told apart while the map or the page is drawn (about 350 bytes); the basemap's grid cursors (24 bytes) |
 | Basemap | program flash: the blob (`nav_basemap_size`, 104 KB as built: 47 KB of lines, 25 KB of them tracks, 26 KB of points, 13 KB of spot heights, 18 KB of grid) and about 4 KB of code |
 
 ## 7. Basemap
