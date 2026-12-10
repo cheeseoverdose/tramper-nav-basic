@@ -867,7 +867,8 @@ static void test_beep_module(void)
 	beep_init(&fake_audio);
 	beep_reset_stats();
 	const beep_seg_t *segs;
-	CHECK(beep_pattern(BEEP_KEY, &segs) == 1 && segs[0].hz == 1000 && segs[0].ms == 25);
+	CHECK(beep_pattern(BEEP_KEY, &segs) == 1 && segs[0].hz == (258 | BEEP_HZ_PULSE) && segs[0].ms == 98);
+	CHECK(beep_pattern(BEEP_SCAN_HOLD, &segs) == 1 && segs[0].hz == 1400 && segs[0].ms == 40);
 	CHECK(beep_pattern(BEEP_NONE, &segs) == 0 && beep_pattern(BEEP_COUNT, &segs) == 0);
 	for (int b = BEEP_KEY; b < BEEP_COUNT; b++) {
 		uint8_t n = beep_pattern((beep_t)b, &segs);
@@ -880,8 +881,9 @@ static void test_beep_module(void)
 	CHECK(aud.starts == 0 && !beep_busy());
 
 	// Own stream: started, one silent block with the speaker routed (the route settles), the pattern for its length
-	// (25 ms = 200 samples: two blocks), the route held through four silent blocks, then the stream stops
-	beep_play(BEEP_KEY, 100, false);
+	// (a plain tone, the scan hold: 40 ms = 320 samples, two blocks), the route held through four silent blocks, then
+	// the stream stops. (The key's buzz has no fades.)
+	beep_play(BEEP_SCAN_HOLD, 100, false);
 	CHECK(aud.starts == 1 && aud.streaming && beep_busy());
 	int16_t blk[AUDIO_BLOCK_SAMPLES];
 	beep_audio_block(mic, blk, NULL);
@@ -893,16 +895,21 @@ static void test_beep_module(void)
 		peak = v > peak ? v : peak;
 	}
 	CHECK(aud.pcm && peak > 14000 && peak <= 16100 && blk[0] == 0);	// level 100: about half scale, faded in
-	// A 1 kHz tone at 8 kHz: 8 samples per period -> sign changes every 4 samples
+	// A 1400 Hz tone at 8 kHz: 5.7 samples per period -> a sign change every 2.9 samples
 	int crossings = 0;
 	for (int i = 40; i < 120; i++) {
 		if ((blk[i] < 0) != (blk[i + 1] < 0)) {
 			crossings++;
 		}
 	}
-	CHECK(crossings >= 18 && crossings <= 22);
-	beep_audio_block(mic, blk, NULL);	// samples 160..199, then silence
-	CHECK(blk[100] == 0 && blk[159] == 0 && aud.pcm);
+	CHECK(crossings >= 26 && crossings <= 30);
+	beep_audio_block(mic, blk, NULL);	// samples 160..319, faded out at the block's end
+	peak = 0;
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		int v = blk[i] < 0 ? -blk[i] : blk[i];
+		peak = v > peak ? v : peak;
+	}
+	CHECK(peak > 14000 && blk[159] == 0 && aud.pcm);
 	for (int i = 0; i < 3; i++) {
 		beep_audio_block(mic, blk, NULL);
 		beep_service(false, 0);
@@ -998,12 +1005,12 @@ static void test_beep_module(void)
 	beep_init(&fake_audio);
 
 	// A beep inside the hold: no second lead-in, the tone starts in the first block
-	beep_play(BEEP_KEY, 100, false);
+	beep_play(BEEP_SCAN_HOLD, 100, false);
 	beep_audio_block(mic, blk, NULL);	// lead-in
 	beep_audio_block(mic, blk, NULL);
 	beep_audio_block(mic, blk, NULL);	// the tone ends
 	beep_audio_block(mic, blk, NULL);	// held
-	beep_play(BEEP_KEY, 100, false);	// held, not idle long enough to stop
+	beep_play(BEEP_SCAN_HOLD, 100, false);	// held, not idle long enough to stop
 	CHECK(aud.pcm);
 	beep_audio_block(mic, blk, NULL);
 	CHECK(blk[0] == 0 && blk[42] != 0);
@@ -1017,7 +1024,7 @@ static void test_beep_module(void)
 	// the whole tone
 	static const hal_audio_t slow_amp = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_lead_ms = 50 };
 	beep_init(&slow_amp);
-	beep_play(BEEP_KEY, 100, false);
+	beep_play(BEEP_SCAN_HOLD, 100, false);
 	for (int b = 0; b < 3; b++) {
 		beep_audio_block(mic, blk, NULL);
 		bool silent = true;

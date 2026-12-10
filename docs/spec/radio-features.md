@@ -438,7 +438,7 @@ None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) 
 
 | Beep | Sound | When |
 |---|---|---|
-| key | 1000 Hz 25 ms | `radio_req_beep(BEEP_KEY)` from the UI, if `key_beep` |
+| key | a 98 ms buzz at 258 Hz (near middle C): 26 narrow pulses, the first twice as loud | `radio_req_beep(BEEP_KEY)` from the UI, if `key_beep` |
 | error | 400 Hz 150 ms | UI errors |
 | TX permit | 1600 Hz 50 ms twice | DMR: the channel is granted (unless the codeplug channel has "no beep", or `talk_permit` is off: Settings > Sound > Talk permit tone) |
 | TX permit, before keying | 1600 Hz 80 ms | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while DMR transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, at most 400 ms (`DMR_CALL_PERMIT_MAX_MS`). The same conditions as the TX permit |
@@ -464,12 +464,15 @@ start, on a codeplug reload, when `codeplug_kv_serial()` moves on and on every s
 silenced, the debug link's (`RREQ_BEEP`) too.
 
 Synthesis: a 64-entry sine table with linear interpolation, 2 ms fades (no clicks); level 100 is about half of full
-scale so a beep mixed over voice doesn't clip. Three more sounds for fixed patterns: a step with hz
+scale so a beep mixed over voice doesn't clip. Four more sounds for fixed patterns: a step with hz
 `BEEP_HZ_NOISE` is white noise (a 32-bit xorshift) at 0.75 of the level, about a tone's loudness; a tone with
 `BEEP_HZ_GLIDE` set slides to the next step's pitch evenly in pitch (the step times a ratio each sample, worked out
 from a cubic log2; the next step can be 0 ms long, there only for the end); a tone with `BEEP_HZ_DING` set rings out:
 its 1st, 2nd and 3rd overtones (gains 0.33, 0.30, 0.62), falling to 1/e in 65 ms (0.93 of it) and 300 ms (0.07), the
-2 ms fades still at its edges. A custom pattern's steps can't use them. Beeps follow the radio's volume up to `beep_level`. A radio with an analog
+2 ms fades still at its edges; a tone with `BEEP_HZ_PULSE` set is a train of narrow pulses, one a turn, 2.8 times
+the level high (the first twice that), less the train's mean, with no fades: a pulse falls between two samples split by
+how near it is to each, so a pitch of 8000 / n Hz keeps each on one sample, the brightest (the key's 258 Hz, 31
+samples). A pulse can reach full scale at a high level: held there. A custom pattern's steps can't use them. Beeps follow the radio's volume up to `beep_level`. A radio with an analog
 knob (no `hal_radio_t.volume`) and one whose volume hook also scales the PCM path (`volume_pcm`: an HR_C6000
 board's RX gain, an HR_C7000 board's line out gain) play the beep at `beep_level`, and the volume acts on it in the
 speaker path. Beeps stop getting louder above volume step 7 (`RADIO_BEEP_VOLUME_STEP`) on a `volume_pcm` board that
