@@ -116,6 +116,7 @@ enum { C_SKY, C_SKY2, C_MTN, C_MTN2, C_FAR, C_NEAR, C_TUFT, C_PLANT, C_WHITE, C_
 	C_HIDE, C_HIDE2,	// the live target's own two colors (hides())
 	C_SKIN, C_SKIN2, C_FRAME, C_GRIP,	// a pistol's sights: the hand and its creases, the frame and its lit top
 	C_YELLOW,				// the wind flags' lower half
+	C_LIZ,					// the reptilian aboard a vehicle: its wet green
 	C_COUNT };
 static color_t col[C_COUNT];
 
@@ -167,6 +168,7 @@ static void colors(uint8_t theme, uint8_t dim, uint8_t tg)
 	col[C_FRAME] = RGB565(0x1c, 0x1c, 0x1e);	// black polymer, as a black frame looks in daylight
 	col[C_GRIP] = RGB565(0x3c, 0x3e, 0x42);
 	col[C_YELLOW] = RGB565(0xf2, 0xc4, 0x1f);
+	col[C_LIZ] = RGB565(0x4f, 0x8a, 0x3c);
 	if (theme == TH_NIGHT) {
 		// night vision: each color's lightness in the tube's green, the night's sky darker than the land; the
 		// reticle's own light (red) stays
@@ -1759,7 +1761,18 @@ static struct {
 	uint8_t view;			// the side it was shot from (VV_*)
 	int16_t x;			// across, mm, in that view
 	uint32_t ms;			// the shot (0: none on show)
+	// the reptilian aboard (BP_RIDER): the seat its state is for (another: it sits up, unhurt); when it slumps (0: it
+	// doesn't); the last shot's: where it sat and whether it had slumped, what the bullet did to it (RH_*), what it
+	// hit first (VK_RIDER_*) or what stopped it short, the organs it reached (o_rider's bits)
+	uint8_t seat_was;
+	uint32_t slump_ms;
+	uint8_t seat;
+	bool down;
+	uint8_t rider_how;
+	uint8_t rider_k;
+	uint16_t organs;
 } car;
+enum { RH_NONE, RH_COVER, RH_HIT };
 
 static void car_reset(void)
 {
@@ -1788,6 +1801,287 @@ static void car_hole_window(const view_t *v, const int16_t *q, int32_t g)
 	for (int32_t x = xl; x < xr; x += 40)
 		if (hash((uint32_t)x) & 1u)
 			t_ell(v, x, yb + 12 + (int32_t)(hash((uint32_t)x + 7u) % 25u), 14, 10, col[C_WHITE]);
+}
+
+// --- The reptilian aboard (BP_RIDER): how it sits, its body in a shot's way, how it shows through the glass ---
+
+// It sits as a 2.13 m reptilian must in a sedan 1.45 m tall: its seat as far back as it goes, its hips at the
+// cushion's front, its body leaning back 45 degrees, its neck bent to look ahead (its head 20 degrees forward of
+// upright), the top of its head at the roof's lining; shot down, it slumps, its head on its chest. Its figure is the
+// standing reptilian's (mm from its chest's middle, y up, facing forward) turned so onto the car: from the side, mm
+// along it (+ forward) and up from the ground; across, its middle the seat's (mm in from the car's right)
+#define RD_HIP_X	480		// its hips
+#define RD_HIP_Y	530
+#define RD_LEAN		45		// its body's lean back, degrees
+#define RD_HEAD		(-20)		// its head's from upright (+ back)
+#define RD_SLUMP	(-70)		// ... slumped
+#define RD_NECK		340		// the neck's pivot, mm up its standing figure
+#define RD_KNEE_X	960		// its knees under the dashboard, its feet on the floor
+#define RD_KNEE_Y	660
+#define RD_ANKLE_X	1060
+#define RD_ANKLE_Y	300
+static const int16_t rd_mid[RD_COUNT] = { 0, 525, 1275 };
+// its arms from the side: the elbow, the hand, and the hands this far either side of its middle: at the wheel, or on
+// its knees
+static const int16_t rd_arm[RD_COUNT][5] = { [RD_DRIVER] = { 360, 880, 650, 1150, 125 },
+	[RD_PASSENGER] = { 230, 700, 640, 662, 150 } };
+
+// Slumped by now: its head down on its chest
+static bool rd_down(uint32_t now)
+{
+	return car.slump_ms != 0 && (int32_t)(now - car.slump_ms) >= 0;
+}
+
+// A point of its standing figure (mm from its chest's middle) on the car from the side: its body's turned back about
+// the hips; its head's (head) about the neck's pivot, forward (down: slumped)
+static void rd_pt(int32_t xs, int32_t ys, bool head, bool down, int32_t *x, int32_t *y)
+{
+	int32_t c = nav_cos_q14(RD_LEAN), s = nav_sin_q14(RD_LEAN), v = ys + 500;
+	if (!head) {
+		*x = RD_HIP_X + (xs * c - v * s) / 16384;
+		*y = RD_HIP_Y + (xs * s + v * c) / 16384;
+		return;
+	}
+	int32_t nx = RD_HIP_X - (RD_NECK + 500) * s / 16384, ny = RD_HIP_Y + (RD_NECK + 500) * c / 16384;
+	int32_t a = down ? RD_SLUMP : RD_HEAD, ca = nav_cos_q14(a), sa = nav_sin_q14(a);
+	v = ys - RD_NECK;
+	*x = nx + (xs * ca - v * sa) / 16384;
+	*y = ny + (xs * sa + v * ca) / 16384;
+}
+
+// ... and back: a point on the car from the side to its standing figure, in its body's frame or its head's
+static void rd_unpt(int32_t x, int32_t y, bool head, bool down, int32_t *xs, int32_t *ys)
+{
+	int32_t c = nav_cos_q14(RD_LEAN), s = nav_sin_q14(RD_LEAN), u = x - RD_HIP_X, v = y - RD_HIP_Y, o = -500;
+	if (head) {
+		u = x - (RD_HIP_X - (RD_NECK + 500) * s / 16384);
+		v = y - (RD_HIP_Y + (RD_NECK + 500) * c / 16384);
+		c = nav_cos_q14(down ? RD_SLUMP : RD_HEAD);
+		s = nav_sin_q14(down ? RD_SLUMP : RD_HEAD);
+		o = RD_NECK;
+	}
+	*xs = (u * c + v * s) / 16384;
+	*ys = (v * c - u * s) / 16384 + o;
+}
+
+// Its figure in pieces, standing: from the side its body (a slab leaning with it, its shoulder) and its head (the
+// neck, the head, the snout, the brow, the red eye, the nostril, the mouth); from the front and behind, its body (the
+// belly's plates, the chest, the shoulders) and its head, the face's or the back's; head down from the front, its
+// crown. Its own green, the plants' darker spots
+static const shape_t rd_side_body[] = {
+	Q_(C_LIZ, -265, -345, 225, -345, 225, 205, -265, 205), E_(C_LIZ, -20, 205, 245, 245),
+	E_(C_LIZ, -20, -345, 245, 245), E_(C_LIZ, 30, 240, 118, 125), E_(C_PLANT, -150, 200, 24, 15),
+	E_(C_PLANT, -180, 60, 24, 15), E_(C_PLANT, -120, 330, 24, 15), E_(C_PLANT, -150, -80, 24, 15),
+};
+static const shape_t rd_side_head[] = {
+	Q_(C_LIZ, -90, 290, 110, 290, 170, 470, -20, 480), E_(C_LIZ, 70, 500, 145, 135),
+	Q_(C_LIZ, 120, 560, 300, 470, 300, 400, 120, 380), L_(C_PLANT, 90, 560, 230, 540, 40),
+	E_(C_RED, 165, 512, 26, 20), L_(C_BLACK, 165, 525, 165, 500, 6), E_(C_BLACK, 285, 455, 8, 6),
+	L_(C_BLACK, 300, 410, 160, 402, 12), E_(C_PLANT, 0, 600, 24, 15), E_(C_PLANT, -40, 470, 24, 15),
+};
+static const shape_t rd_front_body[] = {
+	E_(C_LIZ, 0, -100, 300, 400), E_(C_LIZ, 0, 160, 362, 270), E_M(C_LIZ, 352, 250, 112, 122),
+	L_(C_PLANT, -150, -300, 150, -300, 12), L_(C_PLANT, -165, -200, 165, -200, 12),
+	L_(C_PLANT, -170, -100, 170, -100, 12), L_(C_PLANT, -170, 0, 170, 0, 12), L_(C_PLANT, -165, 100, 165, 100, 12),
+	L_(C_PLANT, -150, 200, 150, 200, 12), E_M(C_PLANT, 250, 200, 24, 15), E_M(C_PLANT, 300, 120, 24, 15),
+	E_M(C_PLANT, 180, 290, 24, 15),
+};
+static const shape_t rd_front_head[] = {
+	Q_(C_LIZ, -135, 300, 135, 300, 112, 430, -112, 430), E_(C_LIZ, 0, 485, 152, 148), E_(C_LIZ, 0, 398, 98, 72),
+	L_(C_PLANT, -125, 540, 125, 540, 40), E_M(C_RED, 62, 506, 32, 22), L_M(C_BLACK, 62, 522, 62, 490, 7),
+	E_M(C_BLACK, 25, 425, 9, 6), L_(C_BLACK, -72, 372, 72, 372, 12),
+};
+static const shape_t rd_crown[] = {
+	Q_(C_LIZ, -135, 300, 135, 300, 112, 430, -112, 430), E_(C_LIZ, 0, 470, 152, 125),
+	E_(C_PLANT, 0, 520, 28, 20), E_(C_PLANT, 0, 440, 28, 20), L_(C_PLANT, -125, 400, 125, 400, 40),
+};
+static const shape_t rd_rear_body[] = {
+	E_(C_LIZ, 0, -100, 300, 400), E_(C_LIZ, 0, 160, 362, 270), E_M(C_LIZ, 352, 250, 112, 122),
+	E_(C_PLANT, 0, 220, 28, 20), E_(C_PLANT, 0, 120, 28, 20), E_(C_PLANT, 0, 20, 28, 20),
+	E_(C_PLANT, 0, -80, 28, 20), E_M(C_PLANT, 250, 200, 24, 15), E_M(C_PLANT, 300, 120, 24, 15),
+};
+static const shape_t rd_rear_head[] = {
+	Q_(C_LIZ, -135, 300, 135, 300, 112, 430, -112, 430), E_(C_LIZ, 0, 485, 152, 148),
+	E_(C_PLANT, 0, 520, 28, 20), E_(C_PLANT, 0, 420, 28, 20), E_(C_PLANT, 0, 320, 28, 20),
+};
+
+// The view's clip (the scope's circle, the target camera's frame): what the reptilian's windows are clipped within
+static int vclip[4];
+
+static void view_clip(int x, int y, int w, int h)
+{
+	vclip[0] = x;
+	vclip[1] = y;
+	vclip[2] = w;
+	vclip[3] = h;
+	gfx_clip(x, y, w, h);
+}
+
+// Its shapes posed on the car's figure (mm from the car's middle): each point to (ox, oy) + M p (M in Q14: m[0] m[1]
+// over m[2] m[3]); an ellipse's center so, its radii as M scales them (turned: as they are); let down with the car on
+// a flat tire
+static void posed(const view_t *v, const shape_t *sh, unsigned n, const int32_t *m, int32_t ox, int32_t oy)
+{
+	int32_t g = -target_height(TG_CAR);
+#define PX_(x, y) (ox + (int32_t)(((int64_t)m[0] * (x) + (int64_t)m[1] * (y)) >> 14))
+#define PY_(x, y) tilt_y(PX_(x, y), oy + (int32_t)(((int64_t)m[2] * (x) + (int64_t)m[3] * (y)) >> 14), g, 65536)
+	for (unsigned i = 0; i < n; i++) {
+		const int16_t *p = sh[i].p;
+		color_t c = col[sh[i].c & 0x7Fu];
+		for (int k = 1; k >= -1; k -= 2) {
+			switch (sh[i].k & 0x0Fu) {
+			case SH_ELL: {
+				int32_t rx = m[1] ? p[2] : p[2] * (m[0] < 0 ? -m[0] : m[0]) / 16384;
+				int32_t ry = m[1] ? p[3] : p[3] * m[3] / 16384;
+				t_ell(v, PX_(k * p[0], p[1]), PY_(k * p[0], p[1]), rx, ry, c);
+				break;
+			}
+			case SH_QUAD: {
+				int16_t a[8];
+				for (int j = 0; j < 8; j += 2) {
+					a[j] = (int16_t)PX_(k * p[j], p[j + 1]);
+					a[j + 1] = (int16_t)PY_(k * p[j], p[j + 1]);
+				}
+				t_quad(v, a, c);
+				break;
+			}
+			case SH_TRI:
+				t_tri(v, PX_(k * p[0], p[1]), PY_(k * p[0], p[1]), PX_(k * p[2], p[3]), PY_(k * p[2], p[3]),
+				      PX_(k * p[4], p[5]), PY_(k * p[4], p[5]), c);
+				break;
+			default:
+				t_line(v, PX_(k * p[0], p[1]), PY_(k * p[0], p[1]), PX_(k * p[2], p[3]), PY_(k * p[2], p[3]), p[4], c);
+				break;
+			}
+			if (!(sh[i].k & SH_MIRROR))
+				break;
+		}
+	}
+#undef PX_
+#undef PY_
+}
+
+// A limb drawn on the car's figure from (x0, y0) to (x1, y1) (mm up from the ground), its hand or its claws
+static void rd_line(const view_t *v, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t w, uint8_t c)
+{
+	int32_t g = -target_height(TG_CAR);
+	t_line(v, x0, tilt_y(x0, y0 + g, g, 65536), x1, tilt_y(x1, y1 + g, g, 65536), w, col[c]);
+}
+
+static void rd_hand(const view_t *v, int32_t x, int32_t y)
+{
+	int32_t g = -target_height(TG_CAR);
+	t_ell(v, x, tilt_y(x, y + g, g, 65536), 62, 66, col[C_LIZ]);
+	for (int k = -1; k <= 1; k++)
+		rd_line(v, x + 40 * k, y - 50, x + 50 * k, y - 120, 18, C_BLACK);
+}
+
+// The reptilian in its seat as it shows through the glass, clipped to the windows' band: from the side over the
+// door (the wheel's rim edge on before it, its hand on it at the wheel; across the cabin, the driver's seat and
+// headrest before it); head on over the dashboard, behind the wheel; going away behind the back seat's headrests.
+// The B-pillar, the dashboard, the wipers and the mirror, the third brake light and the glass's shine in front of it
+static void draw_rider(const view_t *v, uint8_t vw, uint8_t seat, uint32_t now)
+{
+	static const int16_t band[V_COUNT][4] = { [V_SIDE] = { -1380, 285, 880, 660 }, [V_FRONT] = { -720, 330, 720, 670 },
+		[V_REAR] = { -700, 322, 700, 670 } };
+	int32_t g = -target_height(TG_CAR);
+	int bx0 = px_x(v, ux(v, band[vw][0])), bx1 = px_x(v, ux(v, band[vw][2]));
+	int by0 = px_y(v, ur(v, band[vw][3])), by1 = px_y(v, ur(v, band[vw][1]));
+	if (bx1 < bx0) {
+		int t = bx0;
+		bx0 = bx1;
+		bx1 = t;
+	}
+	bx0 = bx0 > vclip[0] ? bx0 : vclip[0];
+	by0 = by0 > vclip[1] ? by0 : vclip[1];
+	bx1 = bx1 < vclip[0] + vclip[2] ? bx1 : vclip[0] + vclip[2];
+	by1 = by1 < vclip[1] + vclip[3] ? by1 : vclip[1] + vclip[3];
+	if (bx1 <= bx0 || by1 <= by0)
+		return;
+	gfx_clip(bx0, by0, bx1 - bx0, by1 - by0);
+	bool down = rd_down(now);
+	int32_t c = nav_cos_q14(RD_LEAN), s = nav_sin_q14(RD_LEAN);
+	int32_t ha = down ? RD_SLUMP : RD_HEAD, hc = nav_cos_q14(ha), hs = nav_sin_q14(ha);
+	int32_t nx = RD_HIP_X - (RD_NECK + 500) * s / 16384, ny = RD_HIP_Y + (RD_NECK + 500) * c / 16384;
+	const int16_t *arm = rd_arm[seat];
+	int32_t sx, sy;
+	rd_pt(30, 230, false, false, &sx, &sy);		// its shoulder
+	if (vw == V_SIDE) {
+		int32_t mb[4] = { c, -s, s, c }, mh[4] = { hc, -hs, hs, hc };
+		if (seat == RD_DRIVER)
+			rd_line(v, 650, 1240, 730, 860, 34, C_BLACK);	// the wheel's rim, edge on
+		posed(v, rd_side_body, N_(rd_side_body), mb, RD_HIP_X - 500 * s / 16384, RD_HIP_Y + 500 * c / 16384 + g);
+		posed(v, rd_side_head, N_(rd_side_head), mh, nx + RD_NECK * hs / 16384, ny - RD_NECK * hc / 16384 + g);
+		rd_line(v, sx, sy, arm[0], arm[1], 130, C_LIZ);
+		rd_line(v, arm[0], arm[1], arm[2], arm[3], 110, C_LIZ);
+		rd_hand(v, arm[2], arm[3]);
+		if (seat == RD_PASSENGER) {
+			// the driver's seat between: its back's top and its headrest, the wheel
+			static const shape_t near_seat[] = { Q_(C_BLACK, -202, 285, -2, 285, -37, 425, -237, 425),
+				Q_(C_BLACK, -240, 445, -60, 445, -60, 625, -240, 625), L_(C_BLACK, 650, 515, 730, 135, 34) };
+			shapes_as(v, near_seat, N_(near_seat), g, 65536, false);
+		}
+		static const shape_t pillar[] = { Q_(C_BLACK, -140, 285, -140, 664, -260, 664, -260, 285) };
+		shapes_as(v, pillar, 1, g, 65536, false);
+		if (!car.comp_ms[VC_WIN_NF]) {
+			static const shape_t shine[] = { L_(C_SKY | SH_SOFT, 620, 320, 400, 610, 34),
+				L_(C_SKY | SH_SOFT, 520, 320, 440, 430, 18) };
+			shapes_as(v, shine, N_(shine), g, 65536, false);
+		}
+		if (!car.comp_ms[VC_WIN_NR]) {
+			static const shape_t shine[] = { L_(C_SKY | SH_SOFT, -480, 320, -690, 620, 34) };
+			shapes_as(v, shine, 1, g, 65536, false);
+		}
+	} else {
+		// head on its middle across is the seat's; from behind, the other way round
+		int32_t xc = rd_mid[seat] - 900, mb[4] = { 16384, 0, 0, c }, mh[4] = { 16384, 0, 0, hc };
+		if (vw == V_REAR)
+			xc = -xc;
+		posed(v, vw == V_FRONT ? rd_front_body : rd_rear_body, vw == V_FRONT ? N_(rd_front_body) : N_(rd_rear_body),
+		      mb, xc, RD_HIP_Y + 500 * c / 16384 + g);
+		posed(v, vw == V_REAR ? rd_rear_head : down ? rd_crown : rd_front_head,
+		      vw == V_REAR ? N_(rd_rear_head) : down ? N_(rd_crown) : N_(rd_front_head), mh, xc,
+		      ny - RD_NECK * hc / 16384 + g);
+		// its arms: down from the shoulders to the elbows, the forearms in to the wheel's rim (round its hub,
+		// the hands on it) or its knees
+		for (int k = -1; k <= 1; k += 2)
+			rd_line(v, xc + k * 352, sy, xc + k * 410, arm[1], 130, C_LIZ);
+		if (vw == V_FRONT && seat == RD_DRIVER) {
+			for (int a = 0; a < 360; a += 30)
+				rd_line(v, -370 + 130 * nav_cos_q14(a) / 16384, 1133 + 98 * nav_sin_q14(a) / 16384,
+					-370 + 130 * nav_cos_q14(a + 30) / 16384, 1133 + 98 * nav_sin_q14(a + 30) / 16384, 30,
+					C_BLACK);
+			rd_line(v, -370, 1133, -370, 1035, 26, C_BLACK);
+			rd_line(v, -370, 1133, -490, 1110, 26, C_BLACK);
+			rd_line(v, -370, 1133, -250, 1110, 26, C_BLACK);
+		}
+		for (int k = -1; k <= 1; k += 2) {
+			rd_line(v, xc + k * 410, arm[1], xc + k * arm[4], arm[3], 110, C_LIZ);
+			if (vw == V_FRONT)
+				rd_hand(v, xc + k * arm[4], arm[3]);
+		}
+		if (vw == V_FRONT) {
+			static const shape_t front_in[] = { Q_(C_BLACK, -705, 272, 705, 272, 692, 330, -692, 330),
+				Q_(C_BLACK, -70, 592, 70, 592, 70, 640, -70, 640),
+				L_(C_BLACK | SH_SOFT, -620, 282, -110, 302, 14), L_(C_BLACK | SH_SOFT, 60, 282, 580, 302, 14) };
+			shapes_as(v, front_in, N_(front_in), g, 65536, false);
+			if (!car.comp_ms[VC_WINDSHIELD]) {
+				static const shape_t shine[] = { L_(C_SKY | SH_SOFT, 380, 320, 170, 640, 40),
+					L_(C_SKY | SH_SOFT, 470, 330, 330, 540, 20) };
+				shapes_as(v, shine, N_(shine), g, 65536, false);
+			}
+		} else {
+			// the back seat's headrests, the third brake light (its own seat's lost in the dark cabin)
+			static const shape_t rear_in[] = { Q_M(C_BLACK, 300, 400, 500, 400, 500, 482, 300, 482),
+				Q_(C_RED, -120, 648, 120, 648, 120, 664, -120, 664) };
+			shapes_as(v, rear_in, N_(rear_in), g, 65536, false);
+			if (!car.comp_ms[VC_REAR_WINDOW]) {
+				static const shape_t shine[] = { L_(C_SKY | SH_SOFT, -330, 350, -480, 640, 40) };
+				shapes_as(v, shine, 1, g, 65536, false);
+			}
+		}
+	}
+	gfx_clip(vclip[0], vclip[1], vclip[2], vclip[3]);
 }
 
 // The car as it stands after its hits: holes with bare steel round them (none in plastic), a windshield's star of
@@ -1833,6 +2127,8 @@ static void draw_car(const view_t *v, const cview_t *c, uint32_t now)
 	}
 	if (vw == V_REAR && car.comp_ms[VC_REAR_WINDOW])
 		car_hole_window(v, win_back, g);
+	if (ball_rider() != RD_NONE)
+		draw_rider(v, vw, ball_rider(), now);
 	// the tires going flat: the tread spreads on the ground
 	static const struct { uint8_t c, view; int16_t x, rx; } tire_at[] = {
 		{ VC_TIRE_RF, V_SIDE, 1350, 330 }, { VC_TIRE_RR, V_SIDE, -1350, 330 },
@@ -3551,6 +3847,8 @@ static const tr_id_t car_part_names[VK_COUNT] = {
 	[VK_RETRACTOR] = TRX(BALL_CAR_RETRACTOR, "Seat belt reel"), [VK_LOCK] = TRX(BALL_CAR_LOCK, "Door lock"),
 	[VK_AXLE] = TRX(BALL_CAR_AXLE, "Rear axle"), [VK_FLOOR_BEAM] = TRX(BALL_CAR_FLOOR_BEAM, "Floor beam"),
 	[VK_FUEL_PUMP] = TRX(BALL_CAR_FUEL_PUMP, "Fuel pump"), [VK_MOUNT] = TRX(BALL_CAR_MOUNT, "Engine mount"),
+	[VK_RIDER_HEAD] = TRX(BALL_RIDER_HEAD, "Head"), [VK_RIDER_BODY] = TRX(BALL_RIDER, "Reptilian"),
+	[VK_RIDER_ARM] = TRX(BALL_RIDER_ARM, "Arm"), [VK_RIDER_LEG] = TRX(BALL_RIDER_LEG, "Leg"),
 };
 
 // A part's group for the path's words: a door's skin, beam, winder, speaker, lock, inner panel and trim are the
@@ -3568,14 +3866,260 @@ static uint8_t car_group(uint8_t k)
 	case VK_CONDENSER: case VK_FAN: return VK_RADIATOR;
 	case VK_BUMPER_BEAM: return VK_BUMPER;
 	case VK_MANIFOLD: case VK_INTAKE: return VK_HEAD;
+	case VK_RIDER_HEAD: case VK_RIDER_ARM: case VK_RIDER_LEG: return VK_RIDER_BODY;
 	default: return k;
+	}
+}
+
+// --- The reptilian aboard: its body in the shot's way, what the bullet did to it ---
+
+// Its organs (o_reptile_side's) in its standing figure, each round (an ellipsoid) in its ellipse and d0..d1 across from
+// its middle (+ its left): the brain in its head's frame, the rest in its body's
+static const organ_t o_rider[] = {
+	{ TRN(BALL_ORGAN_GUT, "Gut"), 20, -280, 200, 190, -220, 220, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 40, -100, 140, 90, -200, 40, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 0, 150, 170, 190, -220, 220, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 60, 60, 70, 70, -40, 80, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), -200, -40, 40, 420, -45, 45, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 90, 510, 55, 45, -45, 45, C_WHITE, OK_CNS },
+};
+#define RD_BRAIN	5
+#define RD_PARTS	12
+static veh_part_t rd_p[RD_PARTS];	// its parts as the last shot met them (the UI's task alone shoots and draws)
+static uint8_t rd_n;
+
+// The organs at a point in the car (X along it, + forward; Y up; Z across from its right; mm): o_rider's bits
+static uint16_t rd_organs_at(uint8_t seat, bool down, int32_t X, int32_t Y, int32_t Z)
+{
+	int32_t z = Z - rd_mid[seat];
+	uint16_t m = 0;
+	for (uint8_t i = 0; i < N_(o_rider); i++) {
+		const organ_t *o = &o_rider[i];
+		if (z < o->d0 || z > o->d1)
+			continue;
+		int32_t xs, ys;
+		rd_unpt(X, Y, i == RD_BRAIN, down, &xs, &ys);
+		int64_t dx = xs - o->x, dy = ys - o->y, dz = 2 * z - o->d0 - o->d1, rx = o->rx, ry = o->ry, rz = o->d1 - o->d0;
+		if ((dx * dx * 4096 / (rx * rx)) + (dy * dy * 4096 / (ry * ry)) + (dz * dz * 4096 / (rz * rz)) <= 4096)
+			m |= (uint16_t)(1u << i);
+	}
+	return m;
+}
+
+// A point of the view (x across, d along the shot) in the car: along it and across from its right
+static void rd_car_pt(uint8_t view, int32_t x, int32_t d, int32_t *X, int32_t *Z)
+{
+	*X = view == VV_SIDE ? x : view == VV_FRONT ? 2300 - d : d - 2300;
+	*Z = view == VV_SIDE ? d : view == VV_FRONT ? x + 900 : 900 - x;
+}
+
+// A point of its figure (head: its head's frame; mm) on the car: X, Y, Z
+static void rd_p3(int32_t *q, int32_t xs, int32_t ys, bool head, bool down, int32_t z)
+{
+	rd_pt(xs, ys, head, down, &q[0], &q[1]);
+	q[2] = z;
+}
+
+// A limb from a to b (the car's X, Y, Z), r round, as a part of the view: across and up, its line; along the shot
+// (from the side across the car, head on back from the front bumper, from behind forward from the rear one) its depth
+// at its first end raked with height, or all its length for one lying along the shot
+static void rd_limb(veh_part_t *p, uint8_t view, const int32_t *a, const int32_t *b, int32_t r, uint8_t kind)
+{
+	int32_t ua, ub, wa, wb;
+	if (view == VV_SIDE) {
+		ua = a[0], ub = b[0], wa = a[2], wb = b[2];
+	} else if (view == VV_FRONT) {
+		ua = a[2] - 900, ub = b[2] - 900, wa = 2300 - a[0], wb = 2300 - b[0];
+	} else {
+		ua = 900 - a[2], ub = 900 - b[2], wa = 2300 + a[0], wb = 2300 + b[0];
+	}
+	int32_t dy = b[1] - a[1], du = ub - ua, dw = wb - wa, ady = dy < 0 ? -dy : dy, adw = dw < 0 ? -dw : dw;
+	memset(p, 0, sizeof *p);
+	p->x0 = (int16_t)ua;
+	p->y0 = (int16_t)a[1];
+	p->x1 = (int16_t)ub;
+	p->y1 = (int16_t)b[1];
+	p->mat = VM_HIDE;
+	p->kind = kind;
+	p->plates = 1;
+	p->limb4 = (uint8_t)(r / 4);
+	if (ady > 0 && adw <= 4 * ady) {
+		// across the shot: round in section
+		int64_t len = isqrt((int64_t)dy * dy + (int64_t)du * du + (int64_t)dw * dw);
+		int64_t perp = isqrt((int64_t)dy * dy + (int64_t)du * du), th = 2 * r * len / (perp > 0 ? perp : 1);
+		th = th > len + 2 * r ? len + 2 * r : th;
+		p->rake = (int8_t)(dw * 10 / dy);
+		p->d0 = (int16_t)(wa - th / 2);
+		p->d1 = (int16_t)(wa + th / 2);
+		p->flags = VP_ROUND;
+	} else if (ady == 0 && adw == 0) {
+		p->d0 = (int16_t)(wa - r);	// its head: round every way
+		p->d1 = (int16_t)(wa + r);
+		p->flags = VP_ROUND;
+	} else {
+		p->d0 = (int16_t)((wa < wb ? wa : wb) - r);
+		p->d1 = (int16_t)((wa < wb ? wb : wa) + r);
+	}
+}
+
+// Its parts in the view, sitting in seat (down: slumped): its body (from the side a slab leaning back with it, across
+// the car as wide as its shoulders' insides; head on or from behind a box raked as it leans), its neck, its head and
+// snout, its upper arms and forearms, its thighs and shins
+static uint8_t rd_parts(uint8_t view, uint8_t seat, bool down, veh_part_t *p)
+{
+	int32_t z = rd_mid[seat], a[3], b[3], sh[3], el[3], hip[3], kn[3], an[3];
+	const int16_t *arm = rd_arm[seat];
+	uint8_t n = 0;
+	rd_p3(a, -20, -345, false, false, z);
+	rd_p3(b, -20, 150, false, false, z);
+	if (view == VV_SIDE) {
+		rd_limb(&p[n], view, a, b, 245, VK_RIDER_BODY);
+		p[n].d0 = (int16_t)(z - 280);
+		p[n++].d1 = (int16_t)(z + 280);
+	} else {
+		// head on or from behind: as wide as its shoulders' insides, rounded at its hips and shoulders; its near face
+		// at 730 mm up (its axis there and half its thickness across the lean), raked back with it
+		int32_t half = 245 * 16384 / nav_cos_q14(RD_LEAN), xa = a[0] + (730 - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
+		int32_t u = view == VV_FRONT ? z - 900 : 900 - z;
+		memset(&p[n], 0, sizeof p[n]);
+		p[n].x0 = p[n].x1 = (int16_t)u;
+		p[n].y0 = 730;
+		p[n].y1 = 870;
+		p[n].limb4 = 280 / 4;
+		p[n].flags = VP_ROUND;
+		p[n].d0 = (int16_t)(view == VV_FRONT ? 2300 - xa - half : 2300 + xa - half);
+		p[n].d1 = (int16_t)(p[n].d0 + 2 * half);
+		p[n].rake = (int8_t)((view == VV_FRONT ? -10 : 10) * (b[0] - a[0]) / (b[1] - a[1]));
+		p[n].mat = VM_HIDE;
+		p[n].kind = VK_RIDER_BODY;
+		p[n++].plates = 1;
+	}
+	rd_p3(a, 0, RD_NECK, false, false, z);
+	rd_p3(b, 70, 500, true, down, z);
+	rd_limb(&p[n++], view, a, b, 85, VK_RIDER_HEAD);
+	rd_limb(&p[n++], view, b, b, 145, VK_RIDER_HEAD);
+	rd_p3(a, 150, 450, true, down, z);
+	rd_p3(b, 300, 435, true, down, z);
+	rd_limb(&p[n++], view, a, b, 65, VK_RIDER_HEAD);
+	hip[0] = RD_HIP_X;
+	hip[1] = RD_HIP_Y;
+	for (int k = -1; k <= 1; k += 2) {
+		rd_p3(sh, 30, 230, false, false, z + k * 340);
+		el[0] = arm[0];
+		el[1] = arm[1];
+		el[2] = z + k * 340;
+		rd_limb(&p[n++], view, sh, el, 65, VK_RIDER_ARM);
+		b[0] = arm[2];
+		b[1] = arm[3];
+		b[2] = z + k * arm[4];
+		rd_limb(&p[n++], view, el, b, 55, VK_RIDER_ARM);
+		hip[2] = kn[2] = an[2] = z + k * 130;
+		kn[0] = RD_KNEE_X;
+		kn[1] = RD_KNEE_Y;
+		an[0] = RD_ANKLE_X;
+		an[1] = RD_ANKLE_Y;
+		rd_limb(&p[n++], view, hip, kn, 110, VK_RIDER_LEG);
+		rd_limb(&p[n++], view, kn, an, 80, VK_RIDER_LEG);
+	}
+	return n;
+}
+
+// A part the shot met: the car's, or the reptilian's
+static void car_part(const veh_hit_t *h, veh_part_t *p)
+{
+	uint8_t nv = veh_view(car.view)->n;
+	if (h->part >= nv && h->part - nv < rd_n)
+		*p = rd_p[h->part - nv];
+	else
+		veh_part(car.view, h->part, (h->how & VH_FAR) != 0, p);
+}
+
+// The worst of its organs a wound reached (o_rider's index), 0xFF none
+static uint8_t worst_of(uint16_t organs)
+{
+	uint8_t w = 0xFFu;
+	for (uint8_t i = 0; i < N_(o_rider); i++)
+		if ((organs >> i & 1u) && (w == 0xFFu || o_rider[i].kind > o_rider[w].kind))
+			w = i;
+	return w;
+}
+
+static uint8_t car_kind(const veh_hit_t *h);
+
+// The shot's height at d along it: in level, turned where a windshield turned it
+static int32_t shot_y(const veh_shot_t *sh, int32_t d)
+{
+	int32_t y0 = sh->n ? sh->hit[0].y_in : sh->stop_y, kd = -160, ky = y0;
+	for (uint8_t i = 0; i < sh->n; i++)
+		if (sh->hit[i].how & VH_DEFLECT) {
+			kd = sh->hit[i].d_in;
+			ky = sh->hit[i].y_in;
+			break;
+		}
+	if (d <= kd || sh->stop_d <= kd)
+		return d <= kd ? y0 : ky;
+	return ky + (sh->stop_y - ky) * (d - kd) / (sh->stop_d - kd);
+}
+
+// What the shot did to the reptilian: the organs along its way in its body (from where the bullet went in to where it
+// stopped or came out of the last of it); or, its line on it, what stopped the bullet short (cover); it slumps when
+// the worst wound says
+static void rd_strike(uint32_t now, int32_t x)
+{
+	const veh_shot_t *sh = &car.shot;
+	uint8_t nv = veh_view(car.view)->n;
+	car.rider_how = RH_NONE;
+	car.organs = 0;
+	if (car.seat == RD_NONE)
+		return;
+	int first = -1;
+	int32_t da = 0, db = 0;
+	for (uint8_t i = 0; i < sh->n; i++) {
+		if (sh->hit[i].part < nv)
+			continue;
+		if (first < 0) {
+			first = i;
+			da = sh->hit[i].d_in;
+		}
+		db = sh->hit[i].how & VH_STOPPED ? sh->stop_d : sh->hit[i].d_out;
+	}
+	if (first >= 0) {
+		car.rider_how = RH_HIT;
+		car.rider_k = rd_p[sh->hit[first].part - nv].kind;
+		for (int32_t d = da; d <= db; d += 10) {
+			int32_t X, Z;
+			rd_car_pt(car.view, x, d, &X, &Z);
+			car.organs |= rd_organs_at(car.seat, car.down, X, shot_y(sh, d), Z);
+		}
+		int32_t fall = -1;
+		uint8_t w = worst_of(car.organs);
+		if (w != 0xFFu)
+			fall = o_rider[w].kind == OK_CNS ? 0 : o_rider[w].kind == OK_HEART ? 2500 :
+				o_rider[w].kind == OK_LUNGS ? 5000 : -1;
+		if (fall >= 0) {
+			uint32_t when = now + (uint32_t)fall;
+			if (!car.slump_ms || (int32_t)(when - car.slump_ms) < 0)
+				car.slump_ms = when ? when : 1;
+		}
+		return;
+	}
+	if (sh->exit || !sh->n)
+		return;
+	for (uint8_t j = 0; j < rd_n; j++) {
+		int32_t a, b, y = shot_y(sh, rd_p[j].d0);
+		veh_part_span(&rd_p[j], y, &a, &b);
+		if (veh_part_at(&rd_p[j], x, y) && b > sh->stop_d) {
+			car.rider_how = RH_COVER;
+			car.rider_k = car_group(car_kind(&sh->hit[sh->n - 1u]));
+			return;
+		}
 	}
 }
 
 static uint8_t car_kind(const veh_hit_t *h)
 {
 	veh_part_t p;
-	veh_part(car.view, h->part, (h->how & VH_FAR) != 0, &p);
+	car_part(h, &p);
 	return p.kind;
 }
 
@@ -3626,7 +4170,7 @@ static void car_words(sbuf_t *out, sbuf_t *effect)
 			case VK_TIRE:
 			case VK_TREAD: {
 				veh_part_t p;
-				veh_part(car.view, h->part, (h->how & VH_FAR) != 0, &p);
+				car_part(h, &p);
 				sb_str(effect, tr(TRX(BALL_CAR_FLAT, "Tire flat in ")));
 				uint16_t fs = car.flat_s[p.comp];
 				if (fs >= 120) {
@@ -3697,18 +4241,73 @@ static void car_bullet(veh_bullet_t *b)
 		b->kind = VB_FRAGILE;		// a varmint bullet: thin jacket, polymer tip
 }
 
+// What happened to the reptilian, in words: "Heart: out in seconds", "Arm: wounded", "Cover: Engine block"; nothing
+// when the shot went by it (*fall_ms: when it slumps, -1 it doesn't)
+static void rd_words(sbuf_t *b, int32_t *fall_ms)
+{
+	*fall_ms = -1;
+	if (car.rider_how == RH_COVER) {
+		sb_str(b, tr(TRX(BALL_RIDER_COVER, "Cover: ")));
+		sb_str(b, tr(car_part_names[car.rider_k % VK_COUNT]));
+		return;
+	}
+	if (car.rider_how != RH_HIT)
+		return;
+	uint8_t w = worst_of(car.organs);
+	if (w == 0xFFu) {
+		if (car.rider_k == VK_RIDER_BODY) {
+			sb_str(b, tr(TRX(BALL_TOAST_HIT_BODY, "Hit, not the vitals")));
+			return;
+		}
+		sb_str(b, tr(car_part_names[car.rider_k % VK_COUNT]));
+		sb_str(b, ": ");
+		sb_str(b, tr(TRX(BALL_OUT_MEAT, "wounded")));
+		return;
+	}
+	sb_str(b, tr(o_rider[w].name));
+	sb_str(b, ": ");
+	switch (o_rider[w].kind) {
+	case OK_CNS:
+		*fall_ms = 0;
+		sb_str(b, tr(TRX(BALL_OUT_CNS, "down at once")));
+		break;
+	case OK_HEART:
+		*fall_ms = 2500;
+		sb_str(b, tr(TRX(BALL_OUT_RIDER_HEART, "out in seconds")));
+		break;
+	case OK_LUNGS:
+		*fall_ms = 5000;
+		sb_str(b, tr(TRX(BALL_OUT_RIDER_LUNGS, "out in a minute")));
+		break;
+	case OK_LIVER:
+		sb_str(b, tr(TRX(BALL_OUT_LIVER, "dies in hours")));
+		break;
+	case OK_GUT:
+		sb_str(b, tr(TRX(BALL_OUT_RIDER_GUT, "still in the fight")));
+		break;
+	default:
+		sb_str(b, tr(TRX(BALL_OUT_MEAT, "wounded")));
+		break;
+	}
+}
+
 static void car_strike(uint32_t now, int32_t x, int32_t y)
 {
 	veh_bullet_t b;
 	car_bullet(&b);
 	car.view = (uint8_t)view_of(TG_CAR);
 	car.x = (int16_t)x;
-	veh_shoot(car.view, x, y + target_height(TG_CAR), &b, &car.shot);
+	// the reptilian in its seat as it sits now, in the way with the car's parts
+	car.seat = ball_rider();
+	car.down = rd_down(now);
+	rd_n = car.seat != RD_NONE ? rd_parts(car.view, car.seat, car.down, rd_p) : 0;
+	veh_shoot(car.view, x, y + target_height(TG_CAR), &b, rd_p, rd_n, &car.shot);
 	car.ms = now ? now : 1;
+	rd_strike(now, x);
 	// each part that keeps what a hit did: a window out, a tire going flat, a leak, a broken light
 	for (uint8_t i = 0; i < car.shot.n; i++) {
 		veh_part_t p;
-		veh_part(car.view, car.shot.hit[i].part, (car.shot.hit[i].how & VH_FAR) != 0, &p);
+		car_part(&car.shot.hit[i], &p);
 		if (p.comp == VC_NONE || car.comp_ms[p.comp])
 			continue;
 		car.comp_ms[p.comp] = car.ms;
@@ -3721,6 +4320,14 @@ static void car_strike(uint32_t now, int32_t x, int32_t y)
 	sb_init(&bo, sim.msg, sizeof sim.msg);
 	sb_init(&be, eff, sizeof eff);
 	car_words(&bo, &be);
+	if (be.p != eff) {
+		sb_init(&bo, sim.msg, sizeof sim.msg);
+		sb_str(&bo, eff);
+	}
+	// the reptilian's fate before the car's
+	int32_t fall;
+	sb_init(&be, eff, sizeof eff);
+	rd_words(&be, &fall);
 	if (be.p != eff) {
 		sb_init(&bo, sim.msg, sizeof sim.msg);
 		sb_str(&bo, eff);
@@ -4226,19 +4833,63 @@ static void cut_part(const cut_t *c, const veh_part_t *p, bool own_pass)
 // its red caliper, springs on their dampers, the seats, the shell's sheets), the bullet's line through them (turned
 // at a windshield, bits of it where it broke up), where it stopped or its way out; under it the parts in order, how it
 // ended, the effect
+// The reptilian in the slice: its parts the slice crosses in its green, inside them its organs in theirs, row by
+// row, a run of one color at a time
+static void rd_cut(const cut_t *c)
+{
+	for (int r = c->y; r < c->y + c->h; r++) {
+		int32_t y = cut_mm(c, r);
+		for (uint8_t j = 0; j < rd_n; j++) {
+			int32_t a, b;
+			if (!veh_part_at(&rd_p[j], car.x, y))
+				continue;
+			veh_part_span(&rd_p[j], y, &a, &b);
+			veh_part_chord(&rd_p[j], car.x, y, &a, &b);
+			if (b < a)
+				continue;
+			int p0 = cut_d(c, a), p1 = cut_d(c, b), run = p0;
+			uint8_t k = C_LIZ;
+			for (int px = p0; px <= p1; px++) {
+				uint8_t kk = C_LIZ;
+				if (px < p1) {
+					int32_t d = (int32_t)((int64_t)(px - c->x) * c->span / c->w) - 160, X, Z;
+					rd_car_pt(car.view, car.x, d, &X, &Z);
+					uint16_t m = rd_organs_at(car.seat, car.down, X, y, Z);
+					for (uint8_t i = 0; m; i++, m >>= 1)
+						if (m & 1u)
+							kk = o_rider[i].c;
+				}
+				if (kk != k || px == p1) {
+					gfx_hline(run, r, px - run, col[k]);
+					run = px;
+					k = kk;
+				}
+			}
+		}
+	}
+}
+
 static void car_panel(int x, int y, int w, uint32_t now)
 {
 	(void)now;
 	const font_t *f = &font_5x8;
 	const veh_view_t *vv = veh_view(car.view);
 	// the car's depth and the mirrors' 160 mm either side; a long car shot short of its middle: as far as the shot went
+	// (all of it, the reptilian in its seat in the way)
 	cut_t cs;
 	cs.span = vv->depth + 320;
-	if (!car.shot.exit && car.shot.stop_d + 900 < cs.span && cs.span > 2200)
+	if (!car.shot.exit && car.shot.stop_d + 900 < cs.span && cs.span > 2200 && car.rider_how == RH_NONE)
 		cs.span = car.shot.stop_d + 900 > 2200 ? car.shot.stop_d + 900 : 2200;
 	cs.w = w - 6;
 	cs.h = (int)(1500 * cs.w / cs.span);
-	int h = cs.h + 3 * (f->h + 1) + 10;
+	// the words: the effect on the car, and under it (or in its place) what it did to the reptilian
+	static char t[64], fit[48], eff[32];
+	sbuf_t b, be;
+	sb_init(&b, t, sizeof t);
+	sb_init(&be, eff, sizeof eff);
+	car_words(&b, &be);
+	int lines = car.rider_how != RH_NONE && be.p != eff ? 4 : 3;
+	int h = cs.h + lines * (f->h + 1) + 10;
 	gfx_fill(x, y, w, h, col[C_BLACK]);
 	gfx_rect(x, y, w, h, col[C_STEEL]);
 	cs.x = x + 3;
@@ -4277,6 +4928,8 @@ static void car_panel(int x, int y, int w, uint32_t now)
 					continue;	// nowhere near the slice (a leaning part reaches a little past its box)
 				cut_part(c, &p, pass == 1);
 			}
+	if (car.seat != RD_NONE)
+		rd_cut(c);
 	// the bullet's line: in from the left at the shot's height, turned where a windshield turned it, to where it
 	// stopped (a red dot) or out the far side (an arrow); broken up, its bits on ahead
 	const veh_shot_t *shot = &car.shot;
@@ -4310,8 +4963,6 @@ static void car_panel(int x, int y, int w, uint32_t now)
 	}
 	gfx_clip_off();
 	// the words: the parts it went through (a door's layers one door), how it ended, the effect
-	static char t[64], fit[48];
-	sbuf_t b;
 	sb_init(&b, t, sizeof t);
 	uint8_t last = 0xFF;
 	bool last_far = false;
@@ -4329,8 +4980,6 @@ static void car_panel(int x, int y, int w, uint32_t now)
 	int ty = cs.y + cs.h + 4;
 	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
 	gfx_text(f, x + 3, ty, fit, col[C_WHITE]);
-	static char eff[32];
-	sbuf_t be;
 	sb_init(&b, t, sizeof t);
 	sb_init(&be, eff, sizeof eff);
 	car_words(&b, &be);
@@ -4338,6 +4987,17 @@ static void car_panel(int x, int y, int w, uint32_t now)
 	gfx_text(f, x + 3, ty + f->h + 1, fit, col[C_WHITE]);
 	gfx_text_fit(f, eff, w - 6, fit, sizeof fit);
 	gfx_text(f, x + 3, ty + 2 * (f->h + 1), fit, col[C_RED]);
+	if (car.rider_how != RH_NONE) {
+		// the reptilian's fate: red for a wound to its vitals
+		int ry = ty + (lines - 1) * (f->h + 1);
+		int32_t fall;
+		sb_init(&be, eff, sizeof eff);
+		rd_words(&be, &fall);
+		uint8_t wo = worst_of(car.organs);
+		gfx_text_fit(f, eff, w - 6, fit, sizeof fit);
+		gfx_text(f, x + 3, ry, fit, car.rider_how == RH_HIT && wo != 0xFFu && o_rider[wo].kind >= OK_LUNGS ?
+			 col[C_RED] : col[C_WHITE]);
+	}
 #undef DPX
 #undef YPX
 }
@@ -4914,6 +5574,11 @@ bool ui_scope_tick(uint32_t now)
 		sim.pat.ms = 0;
 		car_reset();
 	}
+	if (car.seat_was != ball_rider()) {
+		car.seat_was = ball_rider();			// the reptilian in another seat: sitting up, unhurt
+		car.slump_ms = 0;
+		car.rider_how = RH_NONE;
+	}
 	if (sim.seen == 0) {
 		ball_point_t p;
 		if (ball_main(&p) || ball_p[BP_AUTODIAL] == 0) {
@@ -4996,6 +5661,8 @@ static void scope_draw(void)
 		gfx_reserve(col[C_HIDE]);
 		gfx_reserve(col[C_HIDE2]);
 	}
+	if (ball_rider() != RD_NONE)
+		gfx_reserve(col[C_LIZ]);
 	gfx_reserve(ui_col.strip_bg);
 	if (iron) {
 		gfx_reserve(col[C_TUFT]);
@@ -5040,7 +5707,7 @@ static void scope_draw(void)
 	v.los = (int32_t)((int64_t)(th - eye_mm()) * 1000 / v.d);
 	v.base = (int32_t)((int64_t)(-th) * 1000 / v.d);
 
-	gfx_clip(vx0, vy0, vx1 - vx0, vy1 - vy0);
+	view_clip(vx0, vy0, vx1 - vx0, vy1 - vy0);
 	draw_land(&v, vx0, vy0, vx1, vy1, (uint8_t)ball_p[BP_THEME], ball_p[BP_INCL]);
 	bool night = ball_p[BP_THEME] == TH_NIGHT;
 	if (ball_p[BP_THEME] == TH_DESERT || ball_p[BP_THEME] == TH_NIGHT)
@@ -5143,7 +5810,7 @@ static void scope_draw(void)
 		c.kq = (int32_t)((int64_t)iw * 65536 * c.d / ((int64_t)span * 1000));
 		c.los = v.los;
 		c.base = v.base;
-		gfx_clip(ix, iy, iw, ih);
+		view_clip(ix, iy, iw, ih);
 		target(&c, now);
 		draw_pattern(&c, tg, now);
 		gfx_clip_off();

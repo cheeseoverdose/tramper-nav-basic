@@ -308,13 +308,14 @@ times the bullet's width over 9 mm and how much it spreads on it; the bullet's s
 down with the energy it has left. A soft part costs the gelatin it is worth. A pointed bullet that doesn't open (a
 full metal jacket, a solid copper one) and spends a tenth of its energy or more on a hard part comes out of it
 tumbling, as the FBI's barrier tests see bullets lose their stability: every hard part after costs it 1.6 times as
-much, and it goes three quarters as deep in soft things (a 9 mm's does after a door's skin, a rifle's doesn't). The first hard part decides the bullet's
-build: a hollow point plugs and goes 30 % deeper in soft things after it, a soft point or a hollow point spreads (30 %
-more on the next hard part), a segmented one breaks in three (a third goes on), a varmint bullet (polymer tipped,
-6 mm and under) comes apart (40 % goes on, a sixth as deep). A windshield turns a bullet toward the glass's face:
-down from outside, up from inside, 1 degree plus 4 times (1100 fps / its speed) squared, at most 8 (2 to 8 at a
-pistol's speed, about 2 at a rifle's); it strips a cup-and-core jacket (70 % goes on) and breaks up a fast light one
-(5.7 mm and under over 2700 fps: 40 %). Tempered side and rear windows shatter and fall out.
+much, and it goes three quarters as deep in soft things (a 9 mm's does after a door's skin, a rifle's doesn't). The
+first hard part decides the bullet's build: a hollow point plugs and goes 30 % deeper in soft things after it, a soft
+point or a hollow point spreads (30 % more on the next hard part), a segmented one breaks in three (a third goes on),
+a varmint bullet (polymer tipped, 6 mm and under) comes apart (40 % goes on, a sixth as deep). A windshield turns a
+bullet toward the glass's face: down from outside, up from inside, 1 degree plus 4 times (1100 fps / its speed)
+squared, at most 8 (2 to 8 at a pistol's speed, about 2 at a rifle's); it strips a cup-and-core jacket (70 % goes on)
+and breaks up a fast light one (5.7 mm and under over 2700 fps: 40 %). Tempered side and rear windows shatter and
+fall out.
 
 That matches what the testers found: door skins and tempered side glass let most bullets through, a door's window
 winder or a pillar stops a pistol bullet, a windshield turns a bullet down and strips its jacket (as the FBI's auto
@@ -350,6 +351,36 @@ and the most telling effect: a fuel, brake fluid, radiator, coolant, oil or batt
 tire's time to flat, the turn at the windshield, a window shattered, a light broken, what it came out of tumbling, or
 what the bullet kept. The toast gives the effect (or how it ended).
 
+The reptilian can ride in the car (**Reptilian** in the menu, after the facing: not aboard, driving, passenger),
+2.13 m in a sedan 1.45 m tall: its seat as far back as it goes, its hips at the cushion's front, its body leaning back
+45 degrees, its neck bent to look ahead (its head 20 degrees forward of upright), the top of its head at the roof's
+lining, its hands on the wheel or on its knees, its knees under the dashboard. It shows through the glass: from the
+side its head and shoulder over the door (the B-pillar behind its head; the passenger behind the driver's seat and
+headrest), head on its face and hands over the dashboard behind the wheel, from behind the back of its head and its
+shoulders past the back seat's headrests. Its figure is the standing reptilian's, turned so: its body about its
+hips, its head about its neck.
+
+In the shot it is a body among the car's parts (core/ballistics/vehicle.c's someone aboard, VM_HIDE): its body,
+neck, head and snout, upper arms and forearms, thighs and shins, each a limb round its line (from the side across the
+car, as wide as its shoulders' insides; head on and from behind its body as wide, raked back with its lean), round in
+section (a shot near a limb's edge crosses less of it). Its hide takes 70 mm of gelatin's worth to get into, each
+millimeter of it 1.18 mm (the terminal model's reptilian); where its parts overlap the bullet goes through it once,
+its hide only on the way in. Its organs are the standing reptilian's (8, the side's), each an ellipsoid: the gut, the
+liver on its right, the lungs, the heart, the spine, and the brain in its head; the bullet reaches those along its
+way from where it went into the body to where it stopped or came out of it. So the car is cover where it stops the
+bullet short of the reptilian (the engine block head on, a pillar, the dashboard's beam) and only
+concealment where it doesn't (a door's skins, the glass, the seats): what reaches the reptilian is what the car left
+of the bullet, slower, plugged, flattened, stripped or tumbling.
+
+The words: the worst organ and what it does to someone sitting (the brain or the spine: down at once; the heart: out
+in seconds; the lungs: out in a minute; the liver: dies in hours; the gut: still in the fight), a limb or its head
+wounded, the body hit not the vitals; or, its line on it, what stopped the bullet short ("Cover: Engine block"). The
+toast gives them before the car's effect; the cutaway adds them under it. Shot down (the brain, the spine, the heart
+after 2.5 s, the lungs after 5 s), it slumps, its head on its chest, until a fresh car or another seat; the next shots
+meet it so. In the cutaway it is drawn where the slice cuts it, in its green, with its organs in theirs (the lungs
+pale, the heart red, the liver brown, the gut green, the spine and brain white), the whole car's length shown when it
+is in the shot's way.
+
 The view through the scope at the profile's range, on a range with mountains, clouds, wind flags, and the target.
 
 | Key | Action |
@@ -363,7 +394,7 @@ The view through the scope at the profile's range, on a range with mountains, cl
 | 9 | spray can (plates), or a fresh target |
 | 0 | turrets to zero |
 | `*` | dial the solution, or range (5.3) |
-| # | menu: target, live target's facing, range theme, wind flags, range, turrets at zero or dialed, hit flasher, chronograph and its distance, group, power, reticle, ShotCall X energy |
+| # | menu: target, live target's facing, the reptilian in the car, range theme, wind flags, range, turrets at zero or dialed, hit flasher, chronograph and its distance, group, power, reticle, ShotCall X energy |
 
 - Aim: on the target by default, the turrets dialed from a 100 m zero (or left at zero).
 - The view: the field of view at the power; the exit pupil under 2.5 mm darkens it; the reticle true at every power

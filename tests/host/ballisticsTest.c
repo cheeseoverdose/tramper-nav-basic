@@ -543,60 +543,60 @@ static void test_vehicle(void)
 	veh_b(&bmg, 750, 2820, 13.0, 2600, 10, VB_JACKETED);
 	veh_shot_t s;
 	// the front door between its winder's rail and the seat: both skins, the cabin, out (a 9 mm FMJ)
-	veh_shoot(VV_SIDE, 700, 650, &fmj9, &s);
+	veh_shoot(VV_SIDE, 700, 650, &fmj9, NULL, 0, &s);
 	CHECK(s.n >= 4 && veh_kind_of(VV_SIDE, &s.hit[0]) == VK_DOOR && (s.hit[0].how & VH_THROUGH));
 	CHECK(s.exit && s.exit_fps > 500 && s.exit_fps < 1150);
-	veh_shoot(VV_SIDE, 700, 650, &pel, &s);
+	veh_shoot(VV_SIDE, 700, 650, &pel, NULL, 0, &s);
 	CHECK(!s.exit && s.n == 1 && (s.hit[0].how & VH_STOPPED));		// a pellet dents the skin
-	veh_shoot(VV_SIDE, 400, 650, &jhp9, &s);				// on the winder's rail
+	veh_shoot(VV_SIDE, 400, 650, &jhp9, NULL, 0, &s);				// on the winder's rail
 	CHECK(!s.exit && veh_kind_of(VV_SIDE, &s.hit[s.n - 1]) == VK_REGULATOR);
-	veh_shoot(VV_SIDE, -200, 700, &jhp9, &s);				// the B-pillar
+	veh_shoot(VV_SIDE, -200, 700, &jhp9, NULL, 0, &s);				// the B-pillar
 	CHECK(!s.exit && veh_kind_of(VV_SIDE, &s.hit[0]) == VK_PILLAR && (s.hit[0].how & VH_STOPPED));
-	veh_shoot(VV_SIDE, -200, 700, &sp308, &s);
+	veh_shoot(VV_SIDE, -200, 700, &sp308, NULL, 0, &s);
 	CHECK(s.exit);								// a rifle through it and on
 	// the windows: tempered, they shatter and let even a .22 by
-	veh_shoot(VV_SIDE, 300, 1200, &lr22, &s);
+	veh_shoot(VV_SIDE, 300, 1200, &lr22, NULL, 0, &s);
 	CHECK(s.exit && s.n == 2 && (s.hit[0].how & VH_SHATTER) && (s.hit[1].how & VH_FAR));
 	// the engine bay from the side: a .308 stops in the block; from the front a .50 BMG does too
-	veh_shoot(VV_SIDE, 1650, 600, &sp308, &s);
+	veh_shoot(VV_SIDE, 1650, 600, &sp308, NULL, 0, &s);
 	CHECK(!s.exit && veh_kind_of(VV_SIDE, &s.hit[s.n - 1]) == VK_ENGINE);
-	veh_shoot(VV_FRONT, 0, 600, &bmg, &s);
+	veh_shoot(VV_FRONT, 0, 600, &bmg, NULL, 0, &s);
 	CHECK(!s.exit && veh_kind_of(VV_FRONT, &s.hit[s.n - 1]) == VK_ENGINE);
 	CHECK(veh_kind_of(VV_FRONT, &s.hit[0]) == VK_GRILLE && veh_kind_of(VV_FRONT, &s.hit[1]) == VK_CONDENSER);
 	// the windshield: from outside turned down (2 to 8 degrees at pistol speed, less at a rifle's), the jacket off;
 	// from inside (shot from behind, through the rear window) turned up
-	veh_shoot(VV_FRONT, 300, 1150, &fmj9, &s);
+	veh_shoot(VV_FRONT, 300, 1150, &fmj9, NULL, 0, &s);
 	CHECK(veh_kind_of(VV_FRONT, &s.hit[0]) == VK_WINDSHIELD && (s.hit[0].how & VH_DEFLECT) && (s.hit[0].how & VH_STRIPPED));
 	CHECK(s.turn_cdeg >= 200 && s.turn_cdeg <= 800 && s.kept == 70 && s.stop_y < 1150);
 	int32_t pistol_turn = s.turn_cdeg;
-	veh_shoot(VV_FRONT, 300, 1150, &sp308, &s);
+	veh_shoot(VV_FRONT, 300, 1150, &sp308, NULL, 0, &s);
 	CHECK(s.turn_cdeg > 0 && s.turn_cdeg < pistol_turn && s.exit);
-	veh_shoot(VV_REAR, 200, 1150, &sp308, &s);
+	veh_shoot(VV_REAR, 200, 1150, &sp308, NULL, 0, &s);
 	CHECK(s.n >= 2 && veh_kind_of(VV_REAR, &s.hit[0]) == VK_REAR_WINDOW && s.turn_cdeg < 0);
 	// tires: a 9 mm's sidewall hole empties it in about 105 s, its tread in seconds; a .22's takes minutes; a rifle
 	// bullet tumbling out leaves a bigger hole
 	CHECK(veh_flat_s(VK_TIRE, 90, 1150) == 105 && veh_flat_s(VK_TREAD, 90, 1150) <= 5);
 	CHECK(veh_flat_s(VK_TIRE, 57, 1070) > 200 && veh_flat_s(VK_TIRE, 57, 3200) < veh_flat_s(VK_TIRE, 57, 1070));
-	veh_shoot(VV_SIDE, 1620, 325, &fmj9, &s);
+	veh_shoot(VV_SIDE, 1620, 325, &fmj9, NULL, 0, &s);
 	CHECK(s.n >= 2 && veh_kind_of(VV_SIDE, &s.hit[0]) == VK_TIRE);
 	// over a tire, in through the wheelhouse's inner wall to the engine; through a wheel's spokes into its brake
 	// caliper; over the nose, in through the hood to the cylinder head; low on the nose, the oil pan
-	veh_shoot(VV_SIDE, 1638, 550, &fmj9, &s);
+	veh_shoot(VV_SIDE, 1638, 550, &fmj9, NULL, 0, &s);
 	CHECK(s.n >= 2 && veh_kind_of(VV_SIDE, &s.hit[0]) == VK_LINER && veh_kind_of(VV_SIDE, &s.hit[1]) == VK_ENGINE);
-	veh_shoot(VV_SIDE, 1185, 330, &fmj9, &s);
+	veh_shoot(VV_SIDE, 1185, 330, &fmj9, NULL, 0, &s);
 	CHECK(!s.exit && veh_kind_of(VV_SIDE, &s.hit[s.n - 1]) == VK_CALIPER);
-	veh_shoot(VV_FRONT, 0, 834, &fmj9, &s);
+	veh_shoot(VV_FRONT, 0, 834, &fmj9, NULL, 0, &s);
 	CHECK(s.n >= 2 && veh_kind_of(VV_FRONT, &s.hit[0]) == VK_HOOD && veh_kind_of(VV_FRONT, &s.hit[1]) == VK_HEAD);
-	veh_shoot(VV_FRONT, 0, 290, &fmj9, &s);
+	veh_shoot(VV_FRONT, 0, 290, &fmj9, NULL, 0, &s);
 	CHECK(s.n >= 2 && veh_kind_of(VV_FRONT, &s.hit[1]) == VK_OIL_PAN);
 	// a 9 mm full metal jacket leaves a door's skin tumbling (it took over a tenth of its energy); a rifle's doesn't
-	veh_shoot(VV_SIDE, 700, 650, &fmj9, &s);
+	veh_shoot(VV_SIDE, 700, 650, &fmj9, NULL, 0, &s);
 	CHECK((s.hit[0].how & VH_YAW) != 0);
-	veh_shoot(VV_SIDE, 700, 650, &sp308, &s);
+	veh_shoot(VV_SIDE, 700, 650, &sp308, NULL, 0, &s);
 	CHECK(!(s.hit[0].how & VH_YAW));
 	// under the hood on the right: the brake's master cylinder (its fluid leaks); low behind the front wheel, the
 	// driver's pedals; low in the B-pillar, the seat belt's reel
-	veh_shoot(VV_SIDE, 1370, 770, &sp308, &s);
+	veh_shoot(VV_SIDE, 1370, 770, &sp308, NULL, 0, &s);
 	bool master = false;
 	for (uint8_t i = 0; i < s.n; i++) {
 		veh_part_t mp;
@@ -604,10 +604,48 @@ static void test_vehicle(void)
 		master |= mp.kind == VK_MASTER && mp.comp == VC_BRAKE_FLUID;
 	}
 	CHECK(master);
-	veh_shoot(VV_SIDE, 1000, 400, &fmj9, &s);
+	veh_shoot(VV_SIDE, 1000, 400, &fmj9, NULL, 0, &s);
 	CHECK(!s.exit && veh_kind_of(VV_SIDE, &s.hit[s.n - 1]) == VK_PEDALS);
-	veh_shoot(VV_SIDE, -200, 400, &sp308, &s);
+	veh_shoot(VV_SIDE, -200, 400, &sp308, NULL, 0, &s);
 	CHECK(s.n >= 2 && veh_kind_of(VV_SIDE, &s.hit[1]) == VK_RETRACTOR);
+	// someone aboard (the UI's reptilian at the wheel): its body a limb round the line from its hips up and back to its
+	// neck; a 9 mm through the door goes into it (the hide's 70 mm of gelatin to get in, then 1.18 mm a millimeter)
+	// and stops there; a .50 BMG through it and out the far door; from the front a .50 BMG stops in the engine short
+	// of it, a 9 mm through the windshield reaches it
+	veh_part_t side_body = { .x0 = 300, .y0 = 600, .x1 = -300, .y1 = 1050, .d0 = 245, .d1 = 805, .mat = VM_HIDE,
+		.kind = VK_RIDER_BODY, .plates = 1, .limb4 = 60 };
+	CHECK(veh_part_at(&side_body, 0, 825) && veh_part_at(&side_body, 450, 600) && !veh_part_at(&side_body, 600, 600));
+	int8_t aboard_at = -1;
+	veh_shoot(VV_SIDE, 0, 700, &fmj9, &side_body, 1, &s);
+	for (uint8_t i = 0; i < s.n; i++)
+		if (s.hit[i].part >= veh_view(VV_SIDE)->n)
+			aboard_at = (int8_t)i;
+	CHECK(!s.exit && aboard_at >= 0 && (s.hit[aboard_at].how & VH_STOPPED) && s.stop_d > 245 + 50 && s.stop_d < 805);
+	veh_shoot(VV_SIDE, 0, 700, &bmg, &side_body, 1, &s);
+	CHECK(s.exit);
+	// it is one body: where two of its parts overlap the bullet pays for the second only past the first (its hide only
+	// going in); a limb round in section is thinner off its line
+	veh_part_t two[2] = { side_body, side_body };
+	two[1].d0 = 400;
+	two[1].d1 = 900;
+	veh_shoot(VV_SIDE, 0, 700, &bmg, two, 2, &s);
+	int8_t second = -1;
+	for (uint8_t i = 0; i < s.n; i++)
+		if (s.hit[i].part == veh_view(VV_SIDE)->n + 1)
+			second = (int8_t)i;
+	CHECK(s.exit && second > 0 && s.hit[second].d_in == 805 && s.hit[second].d_out == 900);
+	veh_part_t round = side_body;
+	round.flags = VP_ROUND;
+	int32_t c0 = round.d0, c1 = round.d1, e0 = round.d0, e1 = round.d1;
+	veh_part_chord(&round, 0, 825, &c0, &c1);
+	veh_part_chord(&round, 120, 985, &e0, &e1);
+	CHECK(c0 == 245 && c1 == 805 && e0 > 360 && e1 < 690 && e0 + e1 == 1050);
+	veh_part_t front_body = { .x0 = -655, .x1 = -95, .y0 = 450, .y1 = 1150, .d0 = 1500, .d1 = 2180, .rake = 10,
+		.mat = VM_HIDE, .kind = VK_RIDER_BODY, .plates = 1 };
+	veh_shoot(VV_FRONT, -375, 600, &bmg, &front_body, 1, &s);
+	CHECK(!s.exit && veh_kind_of(VV_FRONT, &s.hit[s.n - 1]) == VK_ENGINE);
+	veh_shoot(VV_FRONT, -150, 1100, &fmj9, &front_body, 1, &s);
+	CHECK(s.n >= 2 && s.hit[s.n - 1].part == veh_view(VV_FRONT)->n && (s.hit[s.n - 1].how & VH_STOPPED));
 	// a brake disc end on is round: a shot near its rim crosses a short chord of it, one at its middle all of it
 	veh_part_t dp;
 	int32_t a0, a1, m0, m1;

@@ -26,6 +26,7 @@ enum {
 	BP_GUN,		// 0 a rifle (the load above), 1 a 12 gauge shotgun (the shot below)
 	BP_SHOT, BP_PAYLOAD, BP_SHOTMAT, BP_SHELL, BP_CHOKE,	// SHOT_*, g, lead or steel, 2 3/4 or 3 in, CHOKE_*
 	BP_FLAGS,	// the simulator's wind flags: FL_*
+	BP_RIDER,	// the reptilian aboard a vehicle: RD_*
 	BP_COUNT
 };
 
@@ -37,6 +38,8 @@ enum { FC_BROADSIDE, FC_QUARTER_AWAY, FC_QUARTER_TO, FC_FACING, FC_AWAY, FC_COUN
 enum { TH_ALPINE, TH_DESERT, TH_NIGHT, TH_SNOW, TH_A51, TH_COUNT };	// TH_NIGHT: the desert at night through night vision
 // The wind flags along the range: none, one halfway, a quarter or three quarters out, all three, one every 100 m
 enum { FL_OFF, FL_HALF, FL_NEAR, FL_FAR, FL_THREE, FL_EVERY100, FL_COUNT };
+// The reptilian in a vehicle: not aboard, at the wheel, beside the driver
+enum { RD_NONE, RD_DRIVER, RD_PASSENGER, RD_COUNT };
 
 extern int16_t ball_p[BP_COUNT];
 extern const tr_id_t ball_target_names[TG_COUNT];
@@ -45,6 +48,8 @@ extern const tr_id_t ball_target_names[TG_COUNT];
 void ball_changed(void);
 // How the target stands as shown (FC_*): a vehicle only ever square on, its quartering facings shown broadside
 uint8_t ball_facing(void);
+// Where the reptilian sits in the vehicle shown (RD_*): RD_NONE for any other target
+uint8_t ball_rider(void);
 // The profile read from the codeplug once (the first time either screen opens)
 void ball_load(void);
 // The scope in use (the custom one built from the profile) and its reticle

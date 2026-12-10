@@ -10,9 +10,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-// Materials
+// Materials (VM_HIDE: someone aboard, a scaled hide over flesh)
 enum { VM_STEEL, VM_HSS, VM_IRON, VM_ALU, VM_GLASS_LAM, VM_GLASS_TMP, VM_LEAD, VM_PLASTIC, VM_FOAM, VM_RUBBER,
-	VM_FUEL, VM_WATER, VM_OIL, VM_COUNT };
+	VM_FUEL, VM_WATER, VM_OIL, VM_HIDE, VM_COUNT };
 
 // What a part is (its name and what a hit on it does)
 enum {
@@ -24,7 +24,9 @@ enum {
 	VK_MIRROR, VK_TRUNK, VK_PARCEL, VK_SPEAKER, VK_ROOF, VK_FLOOR, VK_TUNNEL, VK_HEAD, VK_OIL_PAN, VK_CALIPER,
 	VK_SHAFT, VK_SPRING, VK_RAIL, VK_HVAC, VK_MANIFOLD, VK_INTAKE, VK_RACK, VK_HOOD, VK_KNUCKLE, VK_BOOSTER,
 	VK_MASTER, VK_STARTER, VK_COMPRESSOR, VK_RESERVOIR, VK_AIRBOX, VK_CATALYST, VK_PEDALS, VK_SHIFTER, VK_CLUSTER,
-	VK_SCREEN, VK_AIRBAG, VK_RETRACTOR, VK_LOCK, VK_AXLE, VK_FLOOR_BEAM, VK_FUEL_PUMP, VK_MOUNT, VK_COUNT
+	VK_SCREEN, VK_AIRBAG, VK_RETRACTOR, VK_LOCK, VK_AXLE, VK_FLOOR_BEAM, VK_FUEL_PUMP, VK_MOUNT,
+	VK_RIDER_HEAD, VK_RIDER_BODY, VK_RIDER_ARM, VK_RIDER_LEG,	// someone aboard: the head, the body, an arm, the legs
+	VK_COUNT
 };
 
 // The car's parts that keep what a hit did to them (a shattered window, a tire going flat): VC_*
@@ -54,6 +56,8 @@ typedef struct {
 	uint16_t thick;		// the material in the bullet's way, 0.1 mm (0: all of the depth it spans)
 	uint8_t plates;		// in so many walls (a box beam two, an engine block's several): each wall's thickness
 				// makes it harder a millimeter
+	uint8_t limb4;		// a limb (someone aboard): round, this many 4 mm about the line from (x0, y0) to (x1, y1),
+				// its depth from d0 at y0 (VP_ROUND: round in section too, veh_part_chord); 0 a box
 } veh_part_t;
 
 // The views: from the side (the car's left, its front to the right), from the front and from behind
@@ -111,15 +115,21 @@ typedef struct {
 	uint16_t exit_fps;	// its speed out the far side (0: stopped)
 } veh_shot_t;
 
-// The shot through the car seen in view, square on to it, at x across and y up (mm, the view's frame)
-void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_shot_t *out);
-// A part of the view as the shot met it (the far side's mirror made), for drawing and naming
+// The shot through the car seen in view, square on to it, at x across and y up (mm, the view's frame). aboard: the
+// parts of someone in it (VM_HIDE, VK_RIDER_*: n_aboard of them, in the view's frame; NULL none), a hit on one the
+// view's part count on from its index
+void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, const veh_part_t *aboard, uint8_t n_aboard,
+	       veh_shot_t *out);
+// A part of the view as the shot met it (the far side's mirror made), for drawing and naming; not one aboard
 void veh_part(uint8_t view, uint8_t i, bool far, veh_part_t *out);
 // On the part at (x, y): its edges' lean, its round shape, its ring, its spokes
 bool veh_part_at(const veh_part_t *p, int32_t x, int32_t y);
 // Where the part lies along the shot at height y, mm (raked: as high as that; a disc: its chord); *d1 < *d0: not
 // at that height
 void veh_part_span(const veh_part_t *p, int32_t y, int32_t *d0, int32_t *d1);
+// A limb round in section (VP_ROUND) at (x, y): its span (veh_part_span's) narrowed to the chord there, the less the
+// further off its line; *d1 < *d0 off it. Other parts: as they were
+void veh_part_chord(const veh_part_t *p, int32_t x, int32_t y, int32_t *d0, int32_t *d1);
 
 // A tire's time to go flat, s: a hole in the sidewall leaks as its area (a 9 mm bullet's about 105 s, a .22's
 // minutes), the tread tears (a few seconds); a fast rifle bullet tumbles out of a bigger hole

@@ -12,34 +12,37 @@
 // gelatin it's worth (mm x 100). Mild steel 60 J a mm (two 0.8 mm door skins about a quarter of a 9 mm's energy,
 // a .22 LR's left with a little), high-strength steel and cast iron more, aluminum half, laminated glass 15 (a 9 mm
 // keeps about three quarters of its depth after a windshield, as the FBI's auto glass test finds)
+// Someone aboard (VM_HIDE) is the reptilian's scaled hide over its flesh, as the terminal model has it: getting in
+// takes 70 mm of gelatin's worth, each millimeter of it 1.18 mm (tissue a little tougher than gelatin)
 static const struct {
 	uint8_t hard;
 	uint8_t k;
+	uint8_t in;	// soft: the gelatin it takes to get into it, mm
 } mats[VM_COUNT] = {
-	[VM_STEEL] = { 1, 60 }, [VM_HSS] = { 1, 100 }, [VM_IRON] = { 1, 75 }, [VM_ALU] = { 1, 30 },
-	[VM_GLASS_LAM] = { 1, 15 }, [VM_GLASS_TMP] = { 1, 10 }, [VM_LEAD] = { 1, 25 },
-	[VM_PLASTIC] = { 0, 200 }, [VM_FOAM] = { 0, 8 }, [VM_RUBBER] = { 0, 130 }, [VM_FUEL] = { 0, 75 },
-	[VM_WATER] = { 0, 100 }, [VM_OIL] = { 0, 85 },
+	[VM_STEEL] = { 1, 60, 0 }, [VM_HSS] = { 1, 100, 0 }, [VM_IRON] = { 1, 75, 0 }, [VM_ALU] = { 1, 30, 0 },
+	[VM_GLASS_LAM] = { 1, 15, 0 }, [VM_GLASS_TMP] = { 1, 10, 0 }, [VM_LEAD] = { 1, 25, 0 },
+	[VM_PLASTIC] = { 0, 200, 0 }, [VM_FOAM] = { 0, 8, 0 }, [VM_RUBBER] = { 0, 130, 0 }, [VM_FUEL] = { 0, 75, 0 },
+	[VM_WATER] = { 0, 100, 0 }, [VM_OIL] = { 0, 85, 0 }, [VM_HIDE] = { 0, 118, 70 },
 };
 
 // A generic sedan, 4.6 m long, 1.8 m wide, 1.45 m tall, its wheels 2.7 m apart (650 mm tires on 17 in wheels), its
 // steering wheel on the right (New Zealand). From the side the car's right: its front to the right, d across from
 // this side (the far side's parts the mirror, VP_BOTH)
 #define P(x0, x1, y0, y1, d0, d1, mat, th, kind, fl, comp) \
-	{ x0, x1, y0, y1, d0, d1, 0, 0, 0, 0, mat, kind, fl, comp, th, 1 }
+	{ x0, x1, y0, y1, d0, d1, 0, 0, 0, 0, mat, kind, fl, comp, th, 1, 0 }
 #define PN(x0, x1, y0, y1, d0, d1, mat, th, n, kind, fl, comp) \
-	{ x0, x1, y0, y1, d0, d1, 0, 0, 0, 0, mat, kind, fl, comp, th, n }
+	{ x0, x1, y0, y1, d0, d1, 0, 0, 0, 0, mat, kind, fl, comp, th, n, 0 }
 #define PL(x0, x1, y0, y1, d0, d1, s0, s1, mat, th, n, kind, fl, comp) \
-	{ x0, x1, y0, y1, d0, d1, s0, s1, 0, 0, mat, kind, fl, comp, th, n }
+	{ x0, x1, y0, y1, d0, d1, s0, s1, 0, 0, mat, kind, fl, comp, th, n, 0 }
 #define PR(x0, x1, y0, y1, d0, d1, s0, s1, rake, mat, th, n, kind, fl, comp) \
-	{ x0, x1, y0, y1, d0, d1, s0, s1, rake, 0, mat, kind, fl, comp, th, n }
+	{ x0, x1, y0, y1, d0, d1, s0, s1, rake, 0, mat, kind, fl, comp, th, n, 0 }
 #define RING(x0, x1, y0, y1, d0, d1, hole, mat, th, kind, fl, comp) \
-	{ x0, x1, y0, y1, d0, d1, 0, 0, 0, hole, mat, kind, fl, comp, th, 1 }
+	{ x0, x1, y0, y1, d0, d1, 0, 0, 0, hole, mat, kind, fl, comp, th, 1, 0 }
 // drawn only: the shell's horizontal parts (no shot runs along a sheet)
 #define D(x0, x1, y0, y1, d0, d1, mat, kind, fl) \
-	{ x0, x1, y0, y1, d0, d1, 0, 0, 0, 0, mat, kind, (fl) | VP_DECOR, VC_NONE, 0, 1 }
+	{ x0, x1, y0, y1, d0, d1, 0, 0, 0, 0, mat, kind, (fl) | VP_DECOR, VC_NONE, 0, 1, 0 }
 #define DR(x0, x1, y0, y1, d0, d1, rake, mat, kind, fl) \
-	{ x0, x1, y0, y1, d0, d1, 0, 0, rake, 0, mat, kind, (fl) | VP_DECOR, VC_NONE, 0, 1 }
+	{ x0, x1, y0, y1, d0, d1, 0, 0, rake, 0, mat, kind, (fl) | VP_DECOR, VC_NONE, 0, 1, 0 }
 // a wheel from the side: the tire's outer sidewall, the five spokes, the brake disc (vented: two faces), its caliper
 // behind it, the hub, the knuckle round the bearing, the tire's inner sidewall; drawn, the tread and the rim's barrel
 // round them
@@ -120,7 +123,7 @@ static const veh_part_t side[] = {
 	PN(850, 950, 780, 860, 120, 1680, VM_STEEL, 30, 2, VK_BEAM, 0, VC_NONE),
 	PN(800, 1000, 400, 690, 650, 1150, VM_PLASTIC, 60, 2, VK_HVAC, 0, VC_NONE),
 	PN(830, 900, 1050, 1120, 350, 650, VM_PLASTIC, 40, 2, VK_CLUSTER, 0, VC_NONE),
-	PN(950, 1000, 1000, 1150, 750, 1050, VM_GLASS_TMP, 30, 2, VK_SCREEN, 0, VC_NONE),
+	PN(820, 870, 1000, 1150, 750, 1050, VM_GLASS_TMP, 30, 2, VK_SCREEN, 0, VC_NONE),
 	P(750, 900, 900, 1000, 1150, 1450, VM_STEEL, 30, VK_AIRBAG, 0, VC_NONE),
 	P(620, 760, 850, 1250, 300, 700, VM_STEEL, 20, VK_STEERING, 0, VC_NONE),
 	P(660, 740, 1000, 1100, 420, 580, VM_STEEL, 30, VK_AIRBAG, 0, VC_NONE),
@@ -261,7 +264,7 @@ static const veh_part_t front[] = {
 	PN(-800, 800, 800, 880, 1250, 1330, VM_STEEL, 30, 2, VK_BEAM, 0, VC_NONE),
 	PN(-250, 250, 400, 690, 1180, 1420, VM_PLASTIC, 60, 2, VK_HVAC, 0, VC_NONE),
 	PN(-560, -260, 1050, 1120, 1400, 1470, VM_PLASTIC, 40, 2, VK_CLUSTER, 0, VC_NONE),
-	PN(-150, 150, 1000, 1150, 1300, 1350, VM_GLASS_TMP, 30, 2, VK_SCREEN, 0, VC_NONE),
+	PN(-150, 150, 1000, 1150, 1430, 1480, VM_GLASS_TMP, 30, 2, VK_SCREEN, 0, VC_NONE),
 	P(250, 550, 900, 1000, 1400, 1550, VM_STEEL, 30, VK_AIRBAG, 0, VC_NONE),
 	P(-650, -250, 850, 1230, 1510, 1590, VM_STEEL, 20, VK_STEERING, 0, VC_NONE),
 	P(-480, -320, 1000, 1100, 1520, 1580, VM_STEEL, 30, VK_AIRBAG, 0, VC_NONE),
@@ -390,8 +393,37 @@ void veh_part_span(const veh_part_t *p, int32_t y, int32_t *d0, int32_t *d1)
 	*d1 = *d0 + (p->d1 - p->d0);
 }
 
+// A limb's distance from its line, squared (mm^2)
+static int64_t limb_off2(const veh_part_t *p, int32_t x, int32_t y)
+{
+	int64_t ax = p->x1 - p->x0, ay = p->y1 - p->y0, bx = x - p->x0, by = y - p->y0, l2 = ax * ax + ay * ay;
+	int64_t t = l2 ? (ax * bx + ay * by) * 1024 / l2 : 0;
+	t = t < 0 ? 0 : t > 1024 ? 1024 : t;
+	int64_t dx = bx - ax * t / 1024, dy = by - ay * t / 1024;
+	return dx * dx + dy * dy;
+}
+
+static uint32_t isqrt_u64(uint64_t v);
+
+void veh_part_chord(const veh_part_t *p, int32_t x, int32_t y, int32_t *d0, int32_t *d1)
+{
+	if (!p->limb4 || !(p->flags & VP_ROUND))
+		return;
+	int64_t r2 = (int64_t)p->limb4 * 4 * p->limb4 * 4, q = r2 - limb_off2(p, x, y);
+	if (q <= 0) {
+		*d1 = *d0 - 1;
+		return;
+	}
+	int32_t mid = (*d0 + *d1) / 2, half = (*d1 - *d0) / 2;
+	int32_t h = (int32_t)((int64_t)half * isqrt_u64((uint64_t)(q * 16777216 / r2)) / 4096);
+	*d0 = mid - h;
+	*d1 = mid + h;
+}
+
 bool veh_part_at(const veh_part_t *p, int32_t x, int32_t y)
 {
+	if (p->limb4)
+		return limb_off2(p, x, y) <= (int64_t)p->limb4 * 4 * p->limb4 * 4;	// within its radius of its line
 	if (y < p->y0 || y > p->y1)
 		return false;
 	int32_t up = y - p->y0;
@@ -446,24 +478,42 @@ static uint32_t isqrt_u64(uint64_t v)
 	return nav_isqrt64(v);
 }
 
-void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_shot_t *out)
+// A part of the view or one of those aboard (from the view's count on)
+static void part_of(uint8_t view, const veh_part_t *aboard, uint8_t i, bool far, veh_part_t *out)
+{
+	const veh_view_t *vv = veh_view(view);
+	if (i >= vv->n)
+		*out = aboard[i - vv->n];
+	else
+		veh_part(view, i, far, out);
+}
+
+void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, const veh_part_t *aboard, uint8_t n_aboard,
+	       veh_shot_t *out)
 {
 	const veh_view_t *vv = veh_view(view);
 	unsigned nc = 0;
-	for (uint8_t i = 0; i < vv->n; i++)
+	if (aboard == NULL)
+		n_aboard = 0;
+	for (unsigned i = 0; i < (unsigned)vv->n + n_aboard; i++)
 		for (uint8_t far = 0; far < 2; far++) {
 			veh_part_t p;
-			if ((far && !(vv->p[i].flags & (VP_BOTH | VP_PAIR))) || (vv->p[i].flags & VP_DECOR))
+			bool own = i >= vv->n;
+			if (own ? far != 0 : (far && !(vv->p[i].flags & (VP_BOTH | VP_PAIR))) || (vv->p[i].flags & VP_DECOR))
 				continue;
-			veh_part(view, i, far != 0, &p);
-			// only those the line can meet: across within a leaning part's reach, up within a turned line's
-			if (x < p.x0 - 200 || x > p.x1 + 200 || y < p.y0 - 300 || y > p.y1 + 300)
+			part_of(view, aboard, (uint8_t)i, far != 0, &p);
+			// only those the line can meet: across within a leaning part's reach, up within a turned line's (a
+			// limb's ends either way round, its radius about them)
+			int32_t r = p.limb4 * 4, xl = (p.x0 < p.x1 ? p.x0 : p.x1) - r, xh = (p.x0 < p.x1 ? p.x1 : p.x0) + r;
+			int32_t yl = (p.y0 < p.y1 ? p.y0 : p.y1) - r, yh = (p.y0 < p.y1 ? p.y1 : p.y0) + r;
+			if (x < xl - 200 || x > xh + 200 || y < yl - 300 || y > yh + 300)
 				continue;
 			if (nc == CAND_MAX)
 				break;
 			// sorted by where it lies at the shot's height
 			int32_t a, z;
 			veh_part_span(&p, y, &a, &z);
+			veh_part_chord(&p, x, y, &a, &z);
 			int16_t d = (int16_t)(z < a ? p.d0 : a);
 			unsigned k = nc++;
 			while (k > 0 && cand[k - 1].d > d) {
@@ -471,7 +521,7 @@ void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_sh
 				k--;
 			}
 			cand[k].d = d;
-			cand[k].i = i;
+			cand[k].i = (uint8_t)i;
 			cand[k].far = far;
 		}
 	out->n = 0;
@@ -485,6 +535,7 @@ void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_sh
 	int64_t gel = b->gel_mm;
 	uint32_t soft10 = b->soft10;
 	bool hard_met = false, stopped = false, yaw = false;
+	int32_t body_to = -32768;	// someone aboard: its body paid for to here along the shot (its parts overlap)
 	uint8_t kind = b->kind;
 	// its line: straight on at y until glass turns it at depth dg (then yg there), turn 0.01 degree (+ down)
 	int32_t dg = 0, yg = y, turn = 0;
@@ -493,12 +544,23 @@ void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_sh
 		(nav_cos_q14(turn / 100) > 1000 ? nav_cos_q14(turn / 100) : 1000))
 	for (unsigned k = 0; k < nc && !stopped; k++) {
 		veh_part_t p;
-		veh_part(view, cand[k].i, cand[k].far != 0, &p);
+		part_of(view, aboard, cand[k].i, cand[k].far != 0, &p);
 		int32_t yc = Y_AT(cand[k].d);
 		int32_t d_in, d_out;
 		veh_part_span(&p, yc, &d_in, &d_out);
+		veh_part_chord(&p, x, yc, &d_in, &d_out);
 		if (d_out < d_in || !veh_part_at(&p, x, yc))
 			continue;
+		// someone aboard is one body: where its parts overlap the bullet goes through it once, its hide only on the
+		// way in from outside
+		bool inside = false;
+		if (p.mat == VM_HIDE) {
+			if (d_out <= body_to)
+				continue;
+			inside = d_in <= body_to;
+			d_in = inside ? body_to : d_in;
+			body_to = d_out;
+		}
 		veh_hit_t *h = out->n < VEH_HITS ? &out->hit[out->n++] : NULL;
 		if (h) {
 			h->part = cand[k].i;
@@ -601,10 +663,14 @@ void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_sh
 			if (p.mat == VM_GLASS_TMP && h)
 				h->how |= VH_SHATTER;
 		} else {
-			// soft: the gelatin it's worth
-			int64_t cost = (int64_t)mats[p.mat].k * t10 / 1000;	// mm of gelatin
+			// soft: the gelatin it's worth (and what it takes to get into it: a hide)
+			int64_t in = inside ? 0 : mats[p.mat].in;
+			if (p.mat == VM_HIDE)
+				t10 = (int64_t)(d_out - d_in) * 10;
+			int64_t cost = (int64_t)mats[p.mat].k * t10 / 1000 + in;	// mm of gelatin
 			if (cost >= gel) {
-				stop_d = d_in + (int32_t)((int64_t)(d_out - d_in) * gel / (cost > 0 ? cost : 1));
+				int64_t run = gel > in ? gel - in : 0;
+				stop_d = d_in + (int32_t)((int64_t)(d_out - d_in) * run / (cost - in > 0 ? cost - in : 1));
 				stopped = true;
 				if (h)
 					h->how |= VH_STOPPED;

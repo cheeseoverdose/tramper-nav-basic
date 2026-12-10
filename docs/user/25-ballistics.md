@@ -88,3 +88,10 @@ the bullet stopped or how fast it came out the far side. A windshield turns a bu
 windows shatter and fall out; the engine block stops most bullets. What the shots did stays until you press **9** for
 a fresh car: holes, cracked glass, broken lights, a tire going flat (the car settles onto it), a leaking radiator
 steaming, fuel or oil dripping.
+
+Put the reptilian in the car with **Reptilian** in the menu (under the facing): driving or as the passenger. It shows
+through the glass, slouched in its seat with its head at the roof. A shot goes through the car's parts to it: the
+door's skins, the glass and the seats only hide it, but the engine block or a pillar can stop the bullet
+short of it. What reaches it is what the car left of the bullet. The toast says which organ the bullet reached and
+what that does (the brain: down at once; the heart: out in seconds; the lungs: out in a minute), or "Cover:" and
+what stopped it. Shot down, it slumps in its seat. The cutaway draws it where the slice cuts it, with its organs.

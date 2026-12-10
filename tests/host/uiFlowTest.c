@@ -122,7 +122,7 @@ static const flow_t flows[] = {
 	  "screen=scope lrf=420", 2, true },
 	{ "Ballistics the Eliminator lower still: the ground in front", BALL_SCOPE(DOWN31) "long:8 8 8 8 8",
 	  "quick wait:200", "screen=scope lrf=165", 2, true },
-	{ "Ballistics the Eliminator on the snowfield reads a fir", BALL_SCOPE(DOWN31) "ctx 3 3 3 back long:1 4 4 4 4",
+	{ "Ballistics the Eliminator on the snowfield reads a fir", BALL_SCOPE(DOWN31) "ctx 4 4 4 back long:1 4 4 4 4",
 	  "quick wait:200", "screen=scope lrf=779", 2, true },
 	{ "Ballistics the Theos stops 5 clicks under zero", BALL_SCOPE(DOWN17) "0", "down down down down down down",
 	  "screen=scope toast=Turret_at_its_stop shows=D0.5", 6, true },
@@ -139,8 +139,20 @@ static const flow_t flows[] = {
 	// ... and only ever square on: from broadside the Live target row goes on to head on
 	{ "Ballistics a car stands square on only", BALL "8 ctx 1 " DOWN14 "ok", "2", "screen=scope-menu shows=Facing", 1,
 	  true },
+	// The reptilian in the car (the row after the facing): at the wheel, then beside the driver
+	{ "Ballistics the reptilian takes the wheel", BALL "8 ctx 1 " DOWN14 "ok", "3", "screen=scope-menu shows=Driving",
+	  1, true },
+	{ "Ballistics the reptilian rides beside the driver", BALL "8 ctx 1 " DOWN14 "ok", "3 3",
+	  "screen=scope-menu shows=Passenger", 2, true },
+	// ... at 100 m broadside a shot at the car's middle goes through the door into its spine; head on, low on its
+	// side, the engine block stops the bullet short of it
+	{ "Ballistics a shot through the door into the reptilian at the wheel",
+	  BALL "8 ctx 1 " DOWN14 "ok 3 6 1 0 0 ok back", "ok wait:800", "screen=scope toast=Spine:_down_at_once", 1, true },
+	{ "Ballistics the engine block covers the reptilian head on",
+	  BALL "8 ctx 1 " DOWN14 "ok 2 3 6 1 0 0 ok back 4 4 4 4 4 4 4", "ok wait:800",
+	  "screen=scope toast=Cover:_Engine_block", 1, true },
 	// The wind flags: at other distances, or none (OK steps them round from halfway)
-	{ "Ballistics the wind flags can go", BALL "8 ctx", "4 4 4 4 4", "screen=scope-menu shows=None", 5, true },
+	{ "Ballistics the wind flags can go", BALL "8 ctx", "5 5 5 5 5", "screen=scope-menu shows=None", 5, true },
 	// The gel block: the shot's depth and what the bullet kept; 9 a fresh block
 	{ "Ballistics the gel block tells the depth", BALL "8 ctx 1 " DOWN13 "ok back", "ok wait:400",
 	  "screen=scope toast=Gel:_36_cm,_kept_50_%", 1, false },
@@ -1659,9 +1671,11 @@ static const flow_t nav_tall_flows[] = {
 static const flow_t ball_tall_flows[] = {
 	{ "Ballistics the knob turns the scope's power ring", BALL "8", "enc+ enc+ wait:400", "screen=scope shows=14x", 2,
 	  false },
-	// the parts the shot went through, in order
+	// the parts the shot went through, in order; with the reptilian at the wheel, it among them and what it did
 	{ "Ballistics the car's cutaway lists the parts", BALL "8 ctx 1 " DOWN14 "ok back", "ok wait:800",
 	  "screen=scope shows=Door>Seat>Seat>Door", 1, true },
+	{ "Ballistics the cutaway shows the reptilian hit", BALL "8 ctx 1 " DOWN14 "ok 3 6 1 0 0 ok back", "ok wait:800",
+	  "screen=scope shows=Door>Seat>Reptilian", 1, true },
 };
 #endif
 
