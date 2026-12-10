@@ -99,6 +99,7 @@ typedef struct {
 #define DOWN17		"down down down down down down down down down down down down down down down down down "
 #define DOWN31		DOWN17 "down down down down down down down down down down down down down down "
 #define DOWN37		DOWN31 "down down down down down down "
+#define DOWN14		DOWN13 "down "
 
 static const flow_t flows[] = {
 #if CONFIG_BALLISTICS
@@ -128,6 +129,13 @@ static const flow_t flows[] = {
 	// A pistol's iron sights (the last in the list, 37 down from the default): no power to turn
 	{ "Ballistics the Glock's iron sights: no zoom", BALL_SCOPE(DOWN37), "3", "screen=scope shows=Irons "
 	  "toast=Iron_sights:_no_zoom", 1, true },
+	// The car (the last target): broadside, a shot at its middle goes through the front door, both front seats' backs
+	// and out the far door (the cutaway's list of them: ball_tall_flows)
+	{ "Ballistics the car: a shot through it", BALL "8 ctx 1 " DOWN14 "ok back", "ok wait:800",
+	  "screen=scope toast=Out_at_1205_fps", 1, true },
+	// ... and only ever square on: from broadside the Live target row goes on to head on
+	{ "Ballistics a car stands square on only", BALL "8 ctx 1 " DOWN14 "ok", "2", "screen=scope-menu shows=Facing", 1,
+	  true },
 	// The wind flags: at other distances, or none (OK steps them round from halfway)
 	{ "Ballistics the wind flags can go", BALL "8 ctx", "4 4 4 4 4", "screen=scope-menu shows=None", 5, true },
 	// The gel block: the shot's depth and what the bullet kept; 9 a fresh block
@@ -1642,15 +1650,20 @@ static const flow_t nav_tall_flows[] = {
 };
 #endif
 
-#if CONFIG_NAVIGATE
-// The pages turned with Left / Right (key map M), and with the knob (K and V have no Left / Right)
 #if CONFIG_BALLISTICS
-// The power ring on the range: the knob turns it as 1 and 3 do (a radio with a knob)
-static const flow_t ball_knob_flows[] = {
+// On a 240x320 screen and a radio with a knob: the power ring on the range turned with it as 1 and 3 do; the car's
+// cutaway, too long a list for the small screens' panel
+static const flow_t ball_tall_flows[] = {
 	{ "Ballistics the knob turns the scope's power ring", BALL "8", "enc+ enc+ wait:400", "screen=scope shows=14x", 2,
 	  false },
+	// the parts the shot went through, in order
+	{ "Ballistics the car's cutaway lists the parts", BALL "8 ctx 1 " DOWN14 "ok back", "ok wait:800",
+	  "screen=scope shows=Door>Seat>Seat>Door", 1, true },
 };
 #endif
+
+#if CONFIG_NAVIGATE
+// The pages turned with Left / Right (key map M), and with the knob (K and V have no Left / Right)
 static const flow_t nav_page_flows_lr[] = { NAV_PAGE_FLOWS("right", "left") };
 static const flow_t nav_page_flows_knob[] = { NAV_PAGE_FLOWS("enc+", "enc-") };
 #endif
@@ -2839,8 +2852,8 @@ int main(void)
 		run_flow(&nav_tall_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
 #endif
 #if CONFIG_BALLISTICS
-	for (size_t i = 0; i < sizeof ball_knob_flows / sizeof ball_knob_flows[0]; i++)
-		run_flow(&ball_knob_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
+	for (size_t i = 0; i < sizeof ball_tall_flows / sizeof ball_tall_flows[0]; i++)
+		run_flow(&ball_tall_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
 #endif
 #if CONFIG_HOME_PANEL
 	for (size_t i = 0; i < sizeof home_panel_flows / sizeof home_panel_flows[0]; i++) {

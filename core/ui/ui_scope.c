@@ -16,6 +16,7 @@
 #include "ballistics/ammo.h"
 #include "ballistics/shot.h"
 #include "ballistics/steel.h"
+#include "ballistics/vehicle.h"
 #include "navigate/nav_geo.h"
 #include "gfx.h"
 
@@ -121,7 +122,7 @@ static color_t col[C_COUNT];
 static bool hides(uint8_t tg)
 {
 	return tg == TG_DEER || tg == TG_RABBIT || tg == TG_BIGFOOT || tg == TG_ALIEN || tg == TG_REPTILE ||
-	       tg == TG_MALLARD || tg == TG_GOOSE || tg == TG_GEL;
+	       tg == TG_MALLARD || tg == TG_GOOSE || tg == TG_GEL || tg == TG_CAR;
 }
 
 static void colors(uint8_t theme, uint8_t dim, uint8_t tg)
@@ -149,12 +150,12 @@ static void colors(uint8_t theme, uint8_t dim, uint8_t tg)
 	// each live target's own: the red stag's dark mane and legs and his cream rump; the rabbit's fur and its
 	// shade; Bigfoot's hair and its shade; the green blood and the skin of the little green men; the reptilian's
 	// wet green and paler belly; the mallard's green head and yellow bill; the goose's brown back and pale breast;
-	// ordnance gelatin's pale amber and its cracks
+	// ordnance gelatin's pale amber and its cracks; the car's red paint and its dark glass
 	static const uint32_t hide[TG_COUNT][2] = { [TG_DEER] = { 0x3d2a1e, 0xd9c7a0 },
 		[TG_RABBIT] = { 0x826c5c, 0x5e4e43 }, [TG_BIGFOOT] = { 0x412918, 0x25170d },
 		[TG_ALIEN] = { 0x4f8a3c, 0x6f9a72 }, [TG_REPTILE] = { 0x4f8a3c, 0x9bb35a },
 		[TG_MALLARD] = { 0x1d5c34, 0xf0b030 }, [TG_GOOSE] = { 0x6b5d4c, 0xcdbfa6 },
-		[TG_GEL] = { 0xe2b45a, 0x9c6a24 } };
+		[TG_GEL] = { 0xe2b45a, 0x9c6a24 }, [TG_CAR] = { 0xa3222a, 0x22303a } };
 	for (int k = 0; k < 2; k++)
 		col[C_HIDE + k] = RGB565(hide[tg % TG_COUNT][k] >> 16, hide[tg % TG_COUNT][k] >> 8 & 0xFF,
 					 hide[tg % TG_COUNT][k] & 0xFF);
@@ -263,7 +264,8 @@ static void t_fill(const view_t *v, int32_t x0, int32_t y0, int32_t x1, int32_t 
 
 static void t_ell(const view_t *v, int32_t x, int32_t y, int32_t rx, int32_t ry, color_t c)
 {
-	gfx_ellipse(px_x(v, ux(v, x)), px_y(v, ur(v, y)), px_len(v, ux(v, rx)), px_len(v, ur(v, ry)), c);
+	int prx = px_len(v, ux(v, rx));
+	gfx_ellipse(px_x(v, ux(v, x)), px_y(v, ur(v, y)), prx < 0 ? -prx : prx, px_len(v, ur(v, ry)), c);
 }
 
 static void t_line(const view_t *v, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t w_mm, color_t c)
@@ -329,6 +331,7 @@ static int32_t target_height(uint8_t tg)
 	case TG_REPTILE: return 1500;	// ... of a 2.13 m (7 ft) one
 	case TG_MALLARD: return 2500;	// flying over, held still
 	case TG_GEL: return 900;	// on its stand
+	case TG_CAR: return 725;	// half its height
 	case TG_GOOSE: return 3000;
 	default: return 1000;
 	}
@@ -1178,33 +1181,50 @@ static void t_tri(const view_t *v, int32_t x0, int32_t y0, int32_t x1, int32_t y
 // Every shape in this color instead of its own (C_*; -1 its own): the cutaway's far side
 static int8_t shape_ink = -1;
 
+// A car settling onto its flat tires: each end down d0 at x0 to d1 at x1 (mm across the figure, a straight line
+// between), the body rigid above its tires' tops (650 mm) and the tires squashed under it; none while x0 == x1
+static struct { int32_t x0, x1, d0, d1; } tilt;
+
+// A height on a figure squeezed by q about the ground g, and let down by the tilt at x
+static int32_t tilt_y(int32_t x, int32_t y, int32_t g, int32_t q)
+{
+	int32_t h = (int32_t)(((int64_t)(y - g) * q) >> 16);
+	if (tilt.x1 != tilt.x0) {
+		int32_t d = tilt.d0 + (int32_t)((int64_t)(tilt.d1 - tilt.d0) * (x - tilt.x0) / (tilt.x1 - tilt.x0));
+		h = h > 650 ? h - d : h - h * d / 650;
+	}
+	return g + h;
+}
+
 static void shapes_as(const view_t *v, const shape_t *sh, unsigned n, int32_t g, int32_t q, bool drop)
 {
-#define FY(y) (k_fixed ? (y) : drop ? (y) + (int32_t)(((int64_t)g * (65536 - q)) >> 16) : \
-	       g + (int32_t)(((int64_t)((y) - g) * q) >> 16))
+#define FY(x, y) (k_fixed ? (y) : drop ? (y) + (int32_t)(((int64_t)g * (65536 - q)) >> 16) : tilt_y(x, y, g, q))
 	for (unsigned i = 0; i < n; i++) {
 		const int16_t *p = sh[i].p;
 		color_t c = col[shape_ink >= 0 ? (uint8_t)shape_ink : sh[i].c & 0x7Fu];
 		bool k_fixed = (sh[i].k & SH_FIXED) != 0;
 		for (int m = 1; m >= -1; m -= 2) {
 			switch (sh[i].k & 0x0Fu) {
-			case SH_ELL:
-				t_ell(v, m * p[0], FY(p[1]), p[2], k_fixed || drop ? p[3] : (p[3] * q) >> 16, c);
+			case SH_ELL: {
+				int32_t cy = FY(m * p[0], p[1]);
+				t_ell(v, m * p[0], cy, p[2], k_fixed || drop ? p[3] : FY(m * p[0], p[1] + p[3]) - cy, c);
 				break;
+			}
 			case SH_QUAD: {
 				int16_t a[8];
 				for (int k = 0; k < 8; k += 2) {
 					a[k] = (int16_t)(m * p[k]);
-					a[k + 1] = (int16_t)FY(p[k + 1]);
+					a[k + 1] = (int16_t)FY(m * p[k], p[k + 1]);
 				}
 				t_quad(v, a, c);
 				break;
 			}
 			case SH_TRI:
-				t_tri(v, m * p[0], FY(p[1]), m * p[2], FY(p[3]), m * p[4], FY(p[5]), c);
+				t_tri(v, m * p[0], FY(m * p[0], p[1]), m * p[2], FY(m * p[2], p[3]), m * p[4], FY(m * p[4], p[5]),
+				      c);
 				break;
 			default:
-				t_line(v, m * p[0], FY(p[1]), m * p[2], FY(p[3]), p[4], c);
+				t_line(v, m * p[0], FY(m * p[0], p[1]), m * p[2], FY(m * p[2], p[3]), p[4], c);
 				break;
 			}
 			if (!(sh[i].k & SH_MIRROR))
@@ -1622,6 +1642,79 @@ static const shape_t goose_rear[] = {
 #undef P_
 #undef S_
 
+// A generic sedan (core/ballistics/vehicle.c has its parts): 4.6 m long, 1.8 m wide, 1.45 m tall, its wheels 2.7 m
+// apart, red, its steering wheel on the right (New Zealand). Its middle 725 mm up. From the side its right, the
+// front to the right: the body in two wedges and the cabin over them, the glass dark with the sky in it, the black
+// B-pillar and trim, the doors' shut lines and handles, the mirror, the lights, the wheel arches, 17 in five-spoke
+// wheels in 650 mm tires
+#define CAR_WHEEL(cx) \
+	E_(C_BLACK, cx, -400, 325, 325), E_(C_STEEL, cx, -400, 215, 215), \
+	E_(C_BLACK, (cx) + 73, -299, 55, 52), E_(C_BLACK, (cx) - 73, -299, 55, 52), E_(C_BLACK, (cx) - 119, -439, 55, 52), \
+	E_(C_BLACK, cx, -525, 55, 52), E_(C_BLACK, (cx) + 119, -439, 55, 52), E_(C_BLACK, cx, -400, 55, 55), \
+	E_(C_STEEL, cx, -400, 30, 30)
+static const shape_t car_side[] = {
+	Q_(C_HIDE, -2250, -525, 2230, -525, 2300, -300, -2300, -300),
+	Q_(C_HIDE, -2300, -300, 2300, -300, 2290, 70, -2290, 150),
+	Q_(C_HIDE, 2290, 70, 1000, 262, -1600, 300, -2290, 150),
+	Q_(C_HIDE, 1000, 260, 330, 690, -880, 715, -1650, 300), E_(C_HIDE, -275, 692, 620, 34),
+	Q_(C_HIDE2, 880, 285, 360, 650, -140, 662, -140, 285), Q_(C_HIDE2, -260, 285, -260, 665, -800, 668, -1380, 300),
+	Q_(C_BLACK, -140, 285, -140, 664, -260, 664, -260, 285),
+	L_(C_SKY | SH_SOFT, 620, 320, 400, 610, 34), L_(C_SKY | SH_SOFT, 520, 320, 440, 430, 18),
+	L_(C_SKY | SH_SOFT, -480, 320, -690, 620, 34),
+	L_(C_BLACK, 900, 282, -1400, 298, 16), L_(C_BLACK | SH_SOFT, 300, 692, -860, 715, 10),
+	E_(C_BLACK, 1350, -380, 372, 346), E_(C_BLACK, -1350, -380, 372, 346),
+	CAR_WHEEL(1350), CAR_WHEEL(-1350),
+	L_(C_BLACK | SH_SOFT, 950, -425, 950, 275, 10), L_(C_BLACK | SH_SOFT, -200, -425, -200, 285, 10),
+	L_(C_BLACK | SH_SOFT, -1050, -300, -1050, 292, 10), L_(C_BLACK | SH_SOFT, -1050, -425, 950, -425, 10),
+	Q_(C_BLACK, -1030, -560, 985, -560, 985, -505, -1030, -505),
+	Q_(C_BLACK, 620, 160, 790, 160, 790, 198, 620, 198), Q_(C_BLACK, -500, 172, -330, 172, -330, 210, -500, 210),
+	Q_(C_HIDE, 860, 292, 1000, 290, 1012, 400, 882, 410), L_(C_BLACK, 878, 292, 990, 290, 16),
+	Q_(C_WHITE, 2050, -10, 2290, -25, 2296, 45, 2085, 66), L_(C_BLACK | SH_SOFT, 2050, -300, 2300, -300, 12),
+	Q_(C_RED, -2296, 60, -2085, 80, -2085, 196, -2292, 178), L_(C_BLACK | SH_SOFT, -2300, -250, -2050, -250, 12),
+	Q_(C_BLACK, 2268, -250, 2300, -250, 2300, -70, 2272, -70), E_(C_STEEL, -2270, -500, 45, 26),
+	T_(C_BLACK, -760, 712, -600, 712, -690, 772),
+};
+// Head on: the nose (bumper, grille, intake, fog lamps, the number plate), the headlights, the hood's top, the cabin
+// and the windshield with the dashboard, the steering wheel, the headrests and the mirror inside, the wipers, the
+// door mirrors, the front tires
+static const shape_t car_front[] = {
+	Q_(C_HIDE, -900, -525, 900, -525, 900, 80, -900, 80), Q_(C_HIDE, -890, 80, 890, 80, 800, 255, -800, 255),
+	Q_(C_HIDE, -800, 250, 800, 250, 650, 702, -650, 702), E_(C_HIDE, 0, 700, 640, 18),
+	Q_(C_HIDE2, -720, 272, 720, 272, 590, 670, -590, 670),
+	Q_(C_BLACK, -705, 272, 705, 272, 692, 330, -692, 330),
+	E_(C_BLACK, -370, 408, 130, 98), E_(C_HIDE2, -370, 408, 98, 68), E_(C_BLACK, -370, 408, 34, 28),
+	Q_M(C_BLACK, 300, 520, 520, 520, 520, 612, 300, 612), Q_(C_BLACK, -70, 592, 70, 592, 70, 640, -70, 640),
+	L_(C_SKY | SH_SOFT, 380, 320, 170, 640, 40), L_(C_SKY | SH_SOFT, 470, 330, 330, 540, 20),
+	L_(C_BLACK | SH_SOFT, -620, 282, -110, 302, 14), L_(C_BLACK | SH_SOFT, 60, 282, 580, 302, 14),
+	Q_M(C_HIDE, 800, 292, 990, 300, 980, 402, 800, 392), L_M(C_BLACK, 815, 296, 985, 302, 14),
+	Q_M(C_WHITE, 520, -40, 865, -22, 852, 72, 540, 60), L_M(C_BLACK | SH_SOFT, 530, 10, 850, 22, 8),
+	Q_(C_BLACK, -420, -200, 420, -200, 402, 22, -402, 22),
+	L_(C_HIDE2 | SH_SOFT, -380, -120, 380, -120, 16), L_(C_HIDE2 | SH_SOFT, -390, -50, 390, -50, 16),
+	Q_(C_BLACK, -620, -470, 620, -470, 572, -330, -572, -330), E_M(C_WHITE, 705, -400, 52, 36),
+	Q_(C_WHITE, -260, -300, 260, -300, 260, -190, -260, -190),
+	L_(C_BLACK | SH_SOFT, -200, -272, -200, -218, 14), L_(C_BLACK | SH_SOFT, -125, -272, -125, -218, 14),
+	L_(C_BLACK | SH_SOFT, -50, -272, -50, -218, 14), L_(C_BLACK | SH_SOFT, 50, -272, 50, -218, 14),
+	L_(C_BLACK | SH_SOFT, 125, -272, 125, -218, 14), L_(C_BLACK | SH_SOFT, 200, -272, 200, -218, 14),
+	Q_M(C_BLACK, 680, -725, 900, -725, 900, -470, 680, -470),
+};
+// Going away: the bumper and its diffuser, the exhaust, the number plate, the trunk lid, the taillights and their
+// reversing lights, the cabin and the rear window with the back seat's headrests and the third brake light
+static const shape_t car_rear[] = {
+	Q_(C_HIDE, -900, -525, 900, -525, 900, 150, -900, 150), Q_(C_HIDE, -890, 150, 890, 150, 820, 302, -820, 302),
+	Q_(C_HIDE, -800, 300, 800, 300, 650, 702, -650, 702), E_(C_HIDE, 0, 700, 640, 18),
+	Q_(C_HIDE2, -700, 322, 700, 322, 580, 670, -580, 670),
+	Q_M(C_BLACK, 300, 400, 500, 400, 500, 482, 300, 482), Q_(C_RED, -120, 648, 120, 648, 120, 664, -120, 664),
+	L_(C_SKY | SH_SOFT, -330, 350, -480, 640, 40), L_(C_BLACK | SH_SOFT, -830, 142, 830, 142, 10),
+	Q_M(C_RED, 520, 90, 892, 110, 882, 252, 540, 242), Q_M(C_WHITE, 565, 122, 685, 126, 685, 172, 565, 168),
+	Q_(C_WHITE, -260, -130, 260, -130, 260, -20, -260, -20),
+	L_(C_BLACK | SH_SOFT, -200, -102, -200, -48, 14), L_(C_BLACK | SH_SOFT, -125, -102, -125, -48, 14),
+	L_(C_BLACK | SH_SOFT, -50, -102, -50, -48, 14), L_(C_BLACK | SH_SOFT, 50, -102, 50, -48, 14),
+	L_(C_BLACK | SH_SOFT, 125, -102, 125, -48, 14), L_(C_BLACK | SH_SOFT, 200, -102, 200, -48, 14),
+	Q_(C_BLACK, -700, -525, 700, -525, 662, -420, -662, -420),
+	E_(C_STEEL, 560, -470, 62, 40), E_(C_BLACK, 560, -470, 42, 26),
+	Q_M(C_BLACK, 680, -725, 900, -725, 900, -470, 680, -470),
+};
+
 // Ordnance gelatin (10 %, the FBI's 6 x 6 x 16 in blocks, two end to end: 15 x 15 x 80 cm), end on on a stand
 static const shape_t gel_block[] = {
 	{ SH_QUAD, C_WOOD | SH_SOFT, { -150, -80, 150, -80, 150, -102, -150, -102 } },
@@ -1653,6 +1746,172 @@ static void gel_cracks(const view_t *v)
 
 static int32_t turned_q16(uint8_t tg);
 
+// --- The car: what the shots did to it, kept until a fresh one (9) or another target ---
+
+static uint8_t view_of(uint8_t tg);
+
+static struct {
+	uint32_t comp_ms[VC_COUNT];	// when each part that keeps its damage was hit (0: not yet)
+	uint16_t flat_s[VC_COUNT];	// a tire's time to flat, s
+	uint8_t kind[HITS_MAX];		// each hole's surface: VK_* of what it went in through
+	veh_shot_t shot;		// the last shot through it (the cutaway)
+	uint8_t view;			// the side it was shot from (VV_*)
+	int16_t x;			// across, mm, in that view
+	uint32_t ms;			// the shot (0: none on show)
+} car;
+
+static void car_reset(void)
+{
+	memset(&car, 0, sizeof car);
+}
+
+// How far a part has gone since it was hit, Q8 of the way (a tire to flat): 0 not hit
+static int32_t car_done_q8(uint8_t c, uint32_t now, uint32_t span_ms)
+{
+	if (!car.comp_ms[c])
+		return 0;
+	uint32_t t = now - car.comp_ms[c];
+	return t >= span_ms ? 256 : (int32_t)((uint64_t)t * 256u / (span_ms ? span_ms : 1u));
+}
+
+// A tempered window that fell out: the dark cabin through its frame, crumbs along its bottom
+static void car_hole_window(const view_t *v, const int16_t *q, int32_t g)
+{
+	int16_t a[8];
+	for (int k = 0; k < 8; k += 2) {
+		a[k] = q[k];
+		a[k + 1] = (int16_t)tilt_y(q[k], q[k + 1], g, 65536);
+	}
+	t_quad(v, a, col[C_BLACK]);
+	int32_t xl = q[0] < q[6] ? q[0] : q[6], xr = q[0] < q[6] ? q[6] : q[0], yb = a[1] < a[7] ? a[1] : a[7];
+	for (int32_t x = xl; x < xr; x += 40)
+		if (hash((uint32_t)x) & 1u)
+			t_ell(v, x, yb + 12 + (int32_t)(hash((uint32_t)x + 7u) % 25u), 14, 10, col[C_WHITE]);
+}
+
+// The car as it stands after its hits: holes with bare steel round them (none in plastic), a windshield's star of
+// cracks, a side or rear window gone, broken lights, a tire going flat (the car settles as it does), steam out of
+// a holed radiator after a while, fuel and coolant dripping into puddles
+static void draw_car(const view_t *v, const cview_t *c, uint32_t now)
+{
+	uint8_t vw = view_of(TG_CAR);
+	int32_t g = -target_height(TG_CAR);
+	// a flat tire lets its corner down 65 mm, its rim most of the way to the ground: the car leans toward it, from the
+	// side toward the flat end (the near side's tires the most of it), from the ends toward the flat side (the near
+	// end's the most)
+	int32_t dn[VC_TIRE_RR - VC_TIRE_LF + 1];
+	for (uint8_t t = VC_TIRE_LF; t <= VC_TIRE_RR; t++)
+		dn[t - VC_TIRE_LF] = 65 * car_done_q8(t, now, (uint32_t)car.flat_s[t] * 1000u) / 256;
+#define DN(t) dn[(t) - VC_TIRE_LF]
+	int32_t d0, d1;		// the drop at the figure's left and right axle or wheel, mm
+	if (vw == V_SIDE) {
+		d0 = (2 * DN(VC_TIRE_RR) + DN(VC_TIRE_LR)) / 3;
+		d1 = (2 * DN(VC_TIRE_RF) + DN(VC_TIRE_LF)) / 3;
+	} else if (vw == V_FRONT) {
+		d0 = (2 * DN(VC_TIRE_RF) + DN(VC_TIRE_RR)) / 3;
+		d1 = (2 * DN(VC_TIRE_LF) + DN(VC_TIRE_LR)) / 3;
+	} else {
+		d0 = (2 * DN(VC_TIRE_LR) + DN(VC_TIRE_LF)) / 3;
+		d1 = (2 * DN(VC_TIRE_RR) + DN(VC_TIRE_RF)) / 3;
+	}
+#undef DN
+	tilt.x0 = vw == V_SIDE ? -1350 : -790;
+	tilt.x1 = -tilt.x0;
+	tilt.d0 = d0;
+	tilt.d1 = d1;
+#define SY(x, y) tilt_y(x, y, g, 65536)
+	shapes_as(v, c->fig, c->fig_n, g, 65536, false);
+	static const int16_t win_nf[8] = { 880, 285, 360, 650, -140, 662, -140, 285 };
+	static const int16_t win_nr[8] = { -260, 285, -260, 665, -800, 668, -1380, 300 };
+	static const int16_t win_back[8] = { -700, 322, 700, 322, 580, 670, -580, 670 };
+	if (vw == V_SIDE) {
+		if (car.comp_ms[VC_WIN_NF])
+			car_hole_window(v, win_nf, g);
+		if (car.comp_ms[VC_WIN_NR])
+			car_hole_window(v, win_nr, g);
+	}
+	if (vw == V_REAR && car.comp_ms[VC_REAR_WINDOW])
+		car_hole_window(v, win_back, g);
+	// the tires going flat: the tread spreads on the ground
+	static const struct { uint8_t c, view; int16_t x, rx; } tire_at[] = {
+		{ VC_TIRE_RF, V_SIDE, 1350, 330 }, { VC_TIRE_RR, V_SIDE, -1350, 330 },
+		{ VC_TIRE_LF, V_FRONT, 790, 115 }, { VC_TIRE_RF, V_FRONT, -790, 115 },
+		{ VC_TIRE_LR, V_REAR, -790, 115 }, { VC_TIRE_RR, V_REAR, 790, 115 },
+	};
+	for (unsigned k = 0; k < sizeof tire_at / sizeof tire_at[0]; k++) {
+		if (tire_at[k].view != vw || !car.comp_ms[tire_at[k].c])
+			continue;
+		int32_t f = car_done_q8(tire_at[k].c, now, (uint32_t)car.flat_s[tire_at[k].c] * 1000u);
+		t_ell(v, tire_at[k].x, g + 18, tire_at[k].rx + (int32_t)(tire_at[k].rx * f / 1500), 8 + 30 * f / 256,
+		      col[C_BLACK]);
+	}
+	// broken lights: a star of cracks on the lens
+	static const struct { uint8_t c, view; int16_t x, y; } light_at[] = {
+		{ VC_LIGHT_RF, V_SIDE, 2180, 20 }, { VC_LIGHT_RR, V_SIDE, -2190, 130 },
+		{ VC_LIGHT_LF, V_FRONT, 700, 15 }, { VC_LIGHT_RF, V_FRONT, -700, 15 },
+		{ VC_LIGHT_LR, V_REAR, -710, 170 }, { VC_LIGHT_RR, V_REAR, 710, 170 },
+	};
+	for (unsigned k = 0; k < sizeof light_at / sizeof light_at[0]; k++) {
+		if (light_at[k].view != vw || !car.comp_ms[light_at[k].c])
+			continue;
+		for (int r = 0; r < 5; r++) {
+			int32_t a = r * 72 + 20;
+			int32_t ex = light_at[k].x + 90 * nav_cos_q14(a) / 16384;
+			t_line(v, light_at[k].x, SY(light_at[k].x, light_at[k].y), ex,
+			       SY(ex, light_at[k].y + 60 * nav_sin_q14(a) / 16384), 6, col[C_BLACK]);
+		}
+	}
+	// the holes
+	for (uint8_t i = 0; i < sim.n; i++) {
+		int32_t hx = sim.hit[i].x, hy = SY(hx, sim.hit[i].y);
+		uint8_t k = car.kind[i];
+		if (k == VK_WINDSHIELD) {
+			// laminated glass holds: a star of cracks and a ring round the hole
+			uint32_t hs = hash(i + 501u);
+			for (int r = 0; r < 7; r++) {
+				int32_t a = r * 51 + (int32_t)(hs >> (r * 3) & 31u), len = 60 + (int32_t)((hs >> (r * 4)) % 110u);
+				t_line(v, hx, hy, hx + len * nav_cos_q14(a) / 16384, hy + len * nav_sin_q14(a) / 16384, 3,
+				       col[C_WHITE]);
+			}
+			int pr = px_len(v, ur(v, 35));
+			if (pr > 1)
+				gfx_circle(px_x(v, ux(v, hx)), px_y(v, ur(v, hy)), pr, col[C_WHITE]);
+			continue;
+		}
+		if (k == VK_WINDOW || k == VK_REAR_WINDOW)
+			continue;	// the window fell out
+		int px = px_x(v, ux(v, hx)), py = px_y(v, ur(v, hy)), r = px_len(v, ur(v, sim.hit[i].d / 2));
+		bool metal = k != VK_BUMPER && k != VK_GRILLE && k != VK_HEADLIGHT && k != VK_TAILLIGHT && k != VK_TIRE &&
+			k != VK_TREAD && k != VK_MIRROR;
+		if (metal && r >= 1)
+			gfx_disc(px, py, r + 1, col[C_STEEL]);	// the paint off round it
+		gfx_disc(px, py, r, col[C_BLACK]);
+		if (i + 1u == sim.n && v->kq > 0)
+			gfx_circle(px, py, r + 3, col[C_RED]);
+	}
+	// steam from a holed radiator once the coolant is hot (2 s on), rising and spreading; the leaks' puddles
+	if (car.comp_ms[VC_RADIATOR] && now - car.comp_ms[VC_RADIATOR] > 2000u && vw != V_REAR) {
+		int32_t sx = vw == V_SIDE ? 2120 : 0, sy = vw == V_SIDE ? 120 : 100;
+		for (int k = 0; k < 3; k++) {
+			int32_t ph = (int32_t)((now - car.comp_ms[VC_RADIATOR] + (uint32_t)k * 500u) % 1500u);
+			int32_t px = sx + (int32_t)(hash((uint32_t)k) % 120u) - 60;
+			t_ell(v, px, SY(px, sy + ph * 400 / 1500), 60 + ph * 120 / 1500,
+			      40 + ph * 80 / 1500, ph < 1000 ? col[C_WHITE] : col[C_SKY]);
+		}
+	}
+	static const struct { uint8_t c; int16_t xs, xf; } leak_at[] = { { VC_FUEL, -850, 0 }, { VC_RADIATOR, 1950, 0 } };
+	for (unsigned k = 0; k < 2; k++) {
+		if (!car.comp_ms[leak_at[k].c] || (vw != V_SIDE && leak_at[k].c == VC_RADIATOR && vw == V_REAR))
+			continue;
+		int32_t lx = vw == V_SIDE ? leak_at[k].xs : leak_at[k].xf, f = car_done_q8(leak_at[k].c, now, 60000u);
+		int32_t drop = (int32_t)((now - car.comp_ms[leak_at[k].c]) % 700u) * 160 / 700;
+		t_line(v, lx, g + 165 - drop, lx, g + 140 - drop, 8, col[C_HIDE2]);
+		t_ell(v, lx, g + 4, 60 + 340 * f / 256, 12 + 30 * f / 256, col[C_HIDE2]);
+	}
+	tilt.x0 = tilt.x1 = 0;
+#undef SY
+}
+
 static void target(const view_t *v, uint32_t now)
 {
 	uint8_t tg = (uint8_t)ball_p[BP_TARGET];
@@ -1670,6 +1929,11 @@ static void target(const view_t *v, uint32_t now)
 		shapes(v, gel_block, sizeof gel_block / sizeof gel_block[0], -target_height(tg), 65536);
 		gel_cracks(v);
 		marks(v, 0, 0, 65536, 65536, false);
+		break;
+	case TG_CAR:
+		xs_q16 = turned_q16(tg);
+		draw_car(v, cv(tg), now);
+		xs_q16 = 65536;
 		break;
 	default: {
 		int32_t q = fall_q(now);
@@ -1698,16 +1962,22 @@ static bool live(uint8_t tg)
 	return tg == TG_DEER || tg == TG_MAGPIE || tg == TG_RABBIT || upright(tg) || tg == TG_MALLARD || tg == TG_GOOSE;
 }
 
+// Turned as the menu's Live target row says: the live ones and the car
+static bool turns(uint8_t tg)
+{
+	return live(tg) || tg == TG_CAR;
+}
+
 static bool quartering(void)
 {
-	uint8_t f = (uint8_t)ball_p[BP_FACING] % FC_COUNT;
+	uint8_t f = ball_facing();
 	return f == FC_QUARTER_AWAY || f == FC_QUARTER_TO;
 }
 
 // The side it shows: V_*
 static uint8_t view_of(uint8_t tg)
 {
-	uint8_t f = (uint8_t)ball_p[BP_FACING] % FC_COUNT;
+	uint8_t f = ball_facing();
 	if (f == FC_AWAY)
 		return V_REAR;
 	if (upright(tg))
@@ -1722,8 +1992,8 @@ static int32_t turned_q16(uint8_t tg)
 	// not drawn from that side yet: its main figure narrowed
 	static const int32_t side[FC_COUNT] = { 65536, 46341, 46341, 22000, 22000 };
 	static const int32_t front[FC_COUNT] = { 26000, 46341, 46341, 65536, 65536 };
-	uint8_t f = (uint8_t)ball_p[BP_FACING] % FC_COUNT;
-	if (!live(tg))
+	uint8_t f = ball_facing();
+	if (!turns(tg))
 		return 65536;
 	if (quartering())
 		return 46341;
@@ -1736,8 +2006,8 @@ static int32_t path_q8(uint8_t tg)
 {
 	static const int16_t side[FC_COUNT] = { 256, 362, 362, 800, 800 };
 	static const int16_t front[FC_COUNT] = { 330, 300, 300, 256, 256 };
-	uint8_t f = (uint8_t)ball_p[BP_FACING] % FC_COUNT;
-	if (!live(tg))
+	uint8_t f = ball_facing();
+	if (!turns(tg))
 		return 256;
 	if (quartering())
 		return upright(tg) ? 300 : 362;
@@ -2926,13 +3196,17 @@ static const cview_t creature[TG_COUNT][V_COUNT] = {
 	[TG_GOOSE] = { [V_SIDE] = CVF_(goose_side, o_goose_side, 220, 100, 100, 1300),
 		       [V_FRONT] = CVF_(goose_front, o_goose_front, 600, 0, 60, 1700),
 		       [V_REAR] = CVF_(goose_rear, o_goose_rear, 600, 0, 60, 1700) },
+	// the car: its parts are vehicle.c's (no organs)
+	[TG_CAR] = { [V_SIDE] = { car_side, NULL, NULL, N_(car_side), 0, 0, 1800, 0, 0, 5000 },
+		     [V_FRONT] = { car_front, NULL, NULL, N_(car_front), 0, 0, 4600, 0, 0, 2000 },
+		     [V_REAR] = { car_rear, NULL, NULL, N_(car_rear), 0, 0, 4600, 0, 0, 2000 } },
 };
 
 // The side it shows, or (not drawn from there) its main one
 static const cview_t *cv(uint8_t tg)
 {
 	const cview_t *c = &creature[tg % TG_COUNT][view_of(tg)];
-	return c->o != NULL ? c : &creature[tg % TG_COUNT][upright(tg) ? V_FRONT : V_SIDE];
+	return c->fig != NULL ? c : &creature[tg % TG_COUNT][upright(tg) ? V_FRONT : V_SIDE];
 }
 
 static bool drawn_from(uint8_t tg, uint8_t view)
@@ -3002,13 +3276,10 @@ static tr_id_t outcome(uint8_t tg, uint8_t kind, int32_t *fall_ms)
 // The hit: how far the bullet opened at its speed there, how deep it went (its momentum over its frontal area, by
 // its build; the reptilian's scaled hide takes some, the little green men's skin turns all but the heaviest), the
 // stretch around its channel (the temporary cavity), whether it came out, and the organs it reached
-static void wound(uint32_t now, uint8_t tg, int32_t wx)
+// How deep the bullet goes in bare tissue (ordnance gelatin), mm, and how far it opens (x10 of the bore): momentum
+// over the opened area, by its build
+static int64_t bare_pen(uint8_t t, uint8_t b10, int32_t v, int32_t *ex_out)
 {
-	const cview_t *c = cv(tg);
-	if (c->o == NULL && tg != TG_GEL)
-		return;
-	uint8_t t = bullet_type(), b10 = bore10();
-	int32_t v = sim.v_fps, e = (int32_t)sim.e_ftlb;
 	int32_t full = bt[t].exp10, ex = full, ramp = bt[t].ramp;
 	if (v < bt[t].v_open)
 		ex = v + ramp <= bt[t].v_open ? 10 : 10 + (full - 10) * (v + ramp - bt[t].v_open) / ramp;
@@ -3018,7 +3289,20 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 	int32_t p10 = bt[t].pen10;
 	if (t == BT_JHP && v > 1200)
 		p10 = v >= 1800 ? 10 : 18 - 8 * (v - 1200) / 600;
-	int64_t pen = (int64_t)sim.p_fine / (t == BT_SEG ? 3 : 1) * 1554 / ((int64_t)de * de) * p10 / 10;	// mm
+	*ex_out = ex;
+	return (int64_t)sim.p_fine / (t == BT_SEG ? 3 : 1) * 1554 / ((int64_t)de * de) * p10 / 10;
+}
+
+static void wound(uint32_t now, uint8_t tg, int32_t wx)
+{
+	const cview_t *c = cv(tg);
+	if (c->o == NULL && tg != TG_GEL)
+		return;
+	uint8_t t = bullet_type(), b10 = bore10();
+	int32_t v = sim.v_fps, e = (int32_t)sim.e_ftlb;
+	int32_t full = bt[t].exp10, ex;
+	int64_t pen = bare_pen(t, b10, v, &ex);
+	int32_t de = b10 * ex / 10;		// 0.1 mm
 	uint8_t f = t == BT_SEG ? W_SEG : 0;
 	if (tg == TG_ALIEN && e < 3000) {
 		pen = 0;		// it rang off
@@ -3087,6 +3371,334 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 	sim.dust_kind = (f & W_PING) ? 3 : tg == TG_ALIEN ? 2 : tg == TG_GEL ? 0 : 1;
 	if (f & W_PING)
 		ui_svc_beep_gain(UI_BEEP_GONG, 30, 0);
+}
+
+// --- The car: a shot through it (core/ballistics/vehicle.c), what it says and the cutaway ---
+
+static const tr_id_t car_part_names[VK_COUNT] = {
+	[VK_PANEL] = TRX(BALL_CAR_PANEL, "Body panel"), [VK_DOOR] = TRX(BALL_CAR_DOOR, "Door"),
+	[VK_DOOR_INNER] = TRX(BALL_CAR_DOOR_INNER, "Inner door"), [VK_TRIM] = TRX(BALL_CAR_TRIM, "Door trim"),
+	[VK_BEAM] = TRX(BALL_CAR_BEAM, "Beam"), [VK_REGULATOR] = TRX(BALL_CAR_REGULATOR, "Window winder"),
+	[VK_PILLAR] = TRX(BALL_CAR_PILLAR, "Pillar"), [VK_SILL] = TRX(BALL_CAR_SILL, "Sill"),
+	[VK_ROOF_RAIL] = TRX(BALL_CAR_ROOF_RAIL, "Roof rail"), [VK_WINDOW] = TRX(BALL_CAR_WINDOW, "Window"),
+	[VK_WINDSHIELD] = TRX(BALL_CAR_WINDSHIELD, "Windshield"), [VK_REAR_WINDOW] = TRX(BALL_CAR_REAR_WINDOW, "Rear window"),
+	[VK_SEAT] = TRX(BALL_CAR_SEAT, "Seat"), [VK_SEAT_FRAME] = TRX(BALL_CAR_SEAT_FRAME, "Seat frame"),
+	[VK_HEADREST] = TRX(BALL_CAR_HEADREST, "Headrest"), [VK_CONSOLE] = TRX(BALL_CAR_CONSOLE, "Console"),
+	[VK_DASH] = TRX(BALL_CAR_DASH, "Dashboard"), [VK_STEERING] = TRX(BALL_CAR_STEERING, "Steering wheel"),
+	[VK_ENGINE] = TRX(BALL_CAR_ENGINE, "Engine block"), [VK_GEARBOX] = TRX(BALL_CAR_GEARBOX, "Gearbox"),
+	[VK_ALTERNATOR] = TRX(BALL_CAR_ALTERNATOR, "Alternator"), [VK_BATTERY] = TRX(BALL_CAR_BATTERY, "Battery"),
+	[VK_RADIATOR] = TRX(BALL_CAR_RADIATOR, "Radiator"), [VK_CONDENSER] = TRX(BALL_CAR_CONDENSER, "A/C condenser"),
+	[VK_FAN] = TRX(BALL_CAR_FAN, "Fan"), [VK_FIREWALL] = TRX(BALL_CAR_FIREWALL, "Firewall"),
+	[VK_TIRE] = TRX(BALL_CAR_TIRE, "Tire"), [VK_TREAD] = TRX(BALL_CAR_TREAD, "Tread"),
+	[VK_RIM] = TRX(BALL_CAR_RIM, "Wheel"), [VK_BRAKE] = TRX(BALL_CAR_BRAKE, "Brake disc"),
+	[VK_HUB] = TRX(BALL_CAR_HUB, "Hub"), [VK_LINER] = TRX(BALL_CAR_LINER, "Arch liner"),
+	[VK_STRUT] = TRX(BALL_CAR_STRUT, "Strut tower"), [VK_FUEL] = TRX(BALL_CAR_FUEL, "Fuel tank"),
+	[VK_EXHAUST] = TRX(BALL_CAR_EXHAUST, "Exhaust"), [VK_SPARE] = TRX(BALL_CAR_SPARE, "Spare wheel"),
+	[VK_SUBFRAME] = TRX(BALL_CAR_SUBFRAME, "Subframe"), [VK_BUMPER] = TRX(BALL_CAR_BUMPER, "Bumper"),
+	[VK_BUMPER_BEAM] = TRX(BALL_CAR_BUMPER_BEAM, "Bumper beam"), [VK_GRILLE] = TRX(BALL_CAR_GRILLE, "Grille"),
+	[VK_PLATE] = TRX(BALL_CAR_PLATE, "Number plate"), [VK_HEADLIGHT] = TRX(BALL_CAR_HEADLIGHT, "Headlight"),
+	[VK_TAILLIGHT] = TRX(BALL_CAR_TAILLIGHT, "Taillight"), [VK_MIRROR] = TRX(BALL_CAR_MIRROR, "Mirror"),
+	[VK_TRUNK] = TRX(BALL_CAR_TRUNK, "Trunk"), [VK_PARCEL] = TRX(BALL_CAR_PARCEL, "Parcel shelf"),
+};
+
+// A part's group for the path's words: a door's skin, beam, winder, inner panel and trim are the door; a seat's
+// frame and headrest the seat; a wheel's tire, spokes, disc and hub the wheel; the radiator's core, condenser and fan
+static uint8_t car_group(uint8_t k)
+{
+	switch (k) {
+	case VK_DOOR_INNER: case VK_TRIM: case VK_BEAM: case VK_REGULATOR: return VK_DOOR;
+	case VK_SEAT_FRAME: case VK_HEADREST: return VK_SEAT;
+	case VK_TIRE: case VK_TREAD: case VK_RIM: case VK_BRAKE: case VK_HUB: return VK_RIM;
+	case VK_CONDENSER: case VK_FAN: return VK_RADIATOR;
+	case VK_BUMPER_BEAM: return VK_BUMPER;
+	default: return k;
+	}
+}
+
+static uint8_t car_kind(const veh_hit_t *h)
+{
+	veh_part_t p;
+	veh_part(car.view, h->part, (h->how & VH_FAR) != 0, &p);
+	return p.kind;
+}
+
+// What the shot did, in words: the outcome (out the far side, or what stopped it) and the most telling effect
+static void car_words(sbuf_t *out, sbuf_t *effect)
+{
+	const veh_shot_t *sh = &car.shot;
+	if (sh->exit) {
+		sb_str(out, tr(TRX(BALL_CAR_OUT, "Out at ")));
+		sb_u32(out, sh->exit_fps, 1);
+		sb_str(out, " fps");
+	} else if (sh->n) {
+		sb_str(out, tr(TRX(BALL_CAR_STOPPED, "Stopped: ")));
+		sb_str(out, tr(car_part_names[car_kind(&sh->hit[sh->n - 1u])]));
+	}
+	// the effect: a leak or a flat tire before glass; glass before what the bullet itself suffered
+	static const uint8_t order[] = { VK_FUEL, VK_RADIATOR, VK_ENGINE, VK_BATTERY, VK_TIRE, VK_TREAD, VK_WINDSHIELD,
+		VK_WINDOW, VK_REAR_WINDOW, VK_HEADLIGHT, VK_TAILLIGHT };
+	for (unsigned o = 0; o < sizeof order; o++)
+		for (uint8_t i = 0; i < sh->n; i++) {
+			const veh_hit_t *h = &sh->hit[i];
+			uint8_t k = car_kind(h);
+			if (k != order[o])
+				continue;
+			switch (k) {
+			case VK_FUEL:
+				sb_str(effect, tr(TRX(BALL_CAR_FUEL_LEAK, "Fuel leaks, no fire")));
+				return;
+			case VK_RADIATOR:
+				sb_str(effect, tr(TRX(BALL_CAR_RAD_LEAK, "Radiator leaks")));
+				return;
+			case VK_ENGINE:
+				sb_str(effect, h->how & VH_STOPPED ? tr(TRX(BALL_CAR_ENGINE_STOP, "Flattened on block")) :
+				       tr(TRX(BALL_CAR_ENGINE_THROUGH, "Through the block")));
+				return;
+			case VK_BATTERY:
+				sb_str(effect, tr(TRX(BALL_CAR_BATTERY_LEAK, "Battery leaks acid")));
+				return;
+			case VK_TIRE:
+			case VK_TREAD: {
+				veh_part_t p;
+				veh_part(car.view, h->part, (h->how & VH_FAR) != 0, &p);
+				sb_str(effect, tr(TRX(BALL_CAR_FLAT, "Tire flat in ")));
+				uint16_t fs = car.flat_s[p.comp];
+				if (fs >= 120) {
+					sb_u32(effect, (fs + 30u) / 60u, 1);
+					sb_str(effect, " min");
+				} else {
+					sb_u32(effect, fs, 1);
+					sb_str(effect, " s");
+				}
+				return;
+			}
+			case VK_WINDSHIELD:
+				if (h->how & VH_DEFLECT) {
+					int32_t dg = sh->turn_cdeg < 0 ? -sh->turn_cdeg : sh->turn_cdeg;
+					sb_str(effect, tr(TRX(BALL_CAR_TURNED, "Turned ")));
+					sb_u32(effect, (uint32_t)(dg + 50) / 100u, 1);
+					sb_str(effect, sh->turn_cdeg > 0 ? tr(TRX(BALL_CAR_DEG_DOWN, " deg down")) :
+					       tr(TRX(BALL_CAR_DEG_UP, " deg up")));
+				} else {
+					sb_str(effect, tr(TRX(BALL_CAR_IN_GLASS, "Stuck in the glass")));
+				}
+				return;
+			case VK_WINDOW:
+			case VK_REAR_WINDOW:
+				sb_str(effect, tr(TRX(BALL_CAR_SHATTERED, "Window shattered")));
+				return;
+			default:
+				sb_str(effect, tr(TRX(BALL_CAR_LIGHT, "Light broken")));
+				return;
+			}
+		}
+	if (sh->kept < 100) {
+		sb_str(effect, tr(TRX(BALL_CAR_KEPT, "Kept ")));
+		sb_u32(effect, sh->kept, 1);
+		sb_str(effect, " %");
+	}
+}
+
+// The bullet's build as the car sees it: how it spreads on hard things, how it comes apart
+static void car_bullet(veh_bullet_t *b)
+{
+	uint8_t t = bullet_type(), b10 = bore10();
+	int32_t ex;
+	ball_rifle_t r;
+	ball_env_t e;
+	ball_inputs(&r, &e);
+	b->m_mg = (uint32_t)r.weight_dgr * 648u / 100u;
+	b->v_mms = (uint32_t)sim.v_fps * 3048u / 10u;
+	b->dia10 = b10;
+	int64_t pen = bare_pen(t, b10, sim.v_fps, &ex);
+	b->gel_mm = (uint16_t)(pen > 60000 ? 60000 : pen);
+	static const uint8_t soft[] = { [BT_SOFT] = 12, [BT_BONDED] = 11, [BT_TIPPED] = 11, [BT_MONO] = 9, [BT_FMJ] = 10,
+		[BT_MATCH] = 10, [BT_PELLET] = 16, [BT_SLUG] = 13, [BT_SHOT] = 16, [BT_JHP] = 12, [BT_RHP] = 13,
+		[BT_LRN] = 15, [BT_SEG] = 14 };
+	static const uint8_t kind[] = { [BT_SOFT] = VB_EXPANDING, [BT_BONDED] = VB_BONDED, [BT_TIPPED] = VB_EXPANDING,
+		[BT_MONO] = VB_MONO, [BT_FMJ] = VB_JACKETED, [BT_MATCH] = VB_JACKETED, [BT_PELLET] = VB_LEAD,
+		[BT_SLUG] = VB_LEAD, [BT_SHOT] = VB_LEAD, [BT_JHP] = VB_HOLLOW, [BT_RHP] = VB_EXPANDING, [BT_LRN] = VB_LEAD,
+		[BT_SEG] = VB_SEGMENTED };
+	b->soft10 = soft[t];
+	b->kind = kind[t];
+	if (t == BT_TIPPED && b10 <= 60)
+		b->kind = VB_FRAGILE;		// a varmint bullet: thin jacket, polymer tip
+}
+
+static void car_strike(uint32_t now, int32_t x, int32_t y)
+{
+	veh_bullet_t b;
+	car_bullet(&b);
+	car.view = (uint8_t)view_of(TG_CAR);
+	car.x = (int16_t)x;
+	veh_shoot(car.view, x, y + target_height(TG_CAR), &b, &car.shot);
+	car.ms = now ? now : 1;
+	// each part that keeps what a hit did: a window out, a tire going flat, a leak, a broken light
+	for (uint8_t i = 0; i < car.shot.n; i++) {
+		veh_part_t p;
+		veh_part(car.view, car.shot.hit[i].part, (car.shot.hit[i].how & VH_FAR) != 0, &p);
+		if (p.comp == VC_NONE || car.comp_ms[p.comp])
+			continue;
+		car.comp_ms[p.comp] = car.ms;
+		if (p.comp >= VC_TIRE_LF && p.comp <= VC_TIRE_RR)
+			car.flat_s[p.comp] = veh_flat_s(p.kind, b.dia10, (uint16_t)sim.v_fps);
+	}
+	car.kind[sim.n - 1u] = car.shot.n ? car_kind(&car.shot.hit[0]) : VK_PANEL;
+	sbuf_t bo, be;
+	static char eff[32];
+	sb_init(&bo, sim.msg, sizeof sim.msg);
+	sb_init(&be, eff, sizeof eff);
+	car_words(&bo, &be);
+	if (be.p != eff) {
+		sb_init(&bo, sim.msg, sizeof sim.msg);
+		sb_str(&bo, eff);
+	}
+	ui_toast(sim.msg);
+	sim.dust_ms = now;
+	sim.dust_az = (int32_t)((int64_t)sim.ix * 1000 / ball_p[BP_RANGE]);
+	sim.dust_el = (int32_t)((int64_t)sim.iy * 1000 / ball_p[BP_RANGE]);
+	sim.dust_s = ball_p[BP_RANGE];
+	sim.dust_r_mm = 60;
+	sim.dust_kind = 3;	// sparks off the metal
+}
+
+// The cutaway for 8 s after a shot: a slice of the car along the bullet's path, the shooter's side on the left, the car's
+// shape behind it dim (from the side its front view, from the ends its side view), on it every part the slice cuts
+// in its material's color with the air between them, the bullet's line through them (turned at a windshield, bits of
+// it where it broke up), where it stopped or its way out; under it the parts in order, how it ended, the effect
+static void car_panel(int x, int y, int w, uint32_t now)
+{
+	(void)now;
+	const font_t *f = &font_5x8;
+	const veh_view_t *vv = veh_view(car.view);
+	// the car's depth and the mirrors' 160 mm either side; a long car shot short of its middle: as far as the shot went
+	int32_t span = vv->depth + 320;
+	if (!car.shot.exit && car.shot.stop_d + 900 < span && span > 2200)
+		span = car.shot.stop_d + 900 > 2200 ? car.shot.stop_d + 900 : 2200;
+	int sw = w - 6;
+	int sh = (int)(1500 * sw / span);
+	int h = sh + 3 * (f->h + 1) + 10;
+	gfx_fill(x, y, w, h, col[C_BLACK]);
+	gfx_rect(x, y, w, h, col[C_STEEL]);
+	int sx = x + 3, sy = y + 3;
+#define DPX(d) (sx + (int)(((int32_t)(d) + 160) * sw / span))
+#define YPX(yy) (sy + sh - (int)((int32_t)(yy) * sh / 1500))
+	gfx_clip(sx, sy, sw, sh);
+	// the car's shape behind, dim: its front from the side (across it), its side from the ends (along it)
+	view_t pv = { .d = 1000, .kq = (int32_t)(((int64_t)sw << 16) / span) };
+	pv.cy = YPX(725);
+	int32_t xs_was = xs_q16;
+	if (car.view == VV_SIDE) {
+		pv.cx = DPX(900);
+		xs_q16 = 65536;
+		shape_ink = C_HIDE2;
+		shapes(&pv, car_front, sizeof car_front / sizeof car_front[0], -725, 65536);
+	} else {
+		pv.cx = DPX(2300);
+		xs_q16 = car.view == VV_FRONT ? -65536 : 65536;
+		shape_ink = C_HIDE2;
+		shapes(&pv, car_side, sizeof car_side / sizeof car_side[0], -725, 65536);
+	}
+	shape_ink = -1;
+	xs_q16 = xs_was;
+	// every part in the slice, a row at a time, in its material's color
+	static const uint8_t mat_col[VM_COUNT] = { [VM_STEEL] = C_STEEL, [VM_HSS] = C_WHITE, [VM_IRON] = C_STEEL,
+		[VM_ALU] = C_WHITE, [VM_GLASS_LAM] = C_SKY, [VM_GLASS_TMP] = C_SKY, [VM_LEAD] = C_STEEL,
+		[VM_PLASTIC] = C_HIDE, [VM_FOAM] = C_WOOD, [VM_RUBBER] = C_WOOD, [VM_FUEL] = C_RED, [VM_WATER] = C_SKY };
+	for (uint8_t i = 0; i < vv->n; i++)
+		for (uint8_t far = 0; far < 2; far++) {
+			if (far && !(vv->p[i].flags & (VP_BOTH | VP_PAIR)))
+				continue;
+			veh_part_t p;
+			veh_part(car.view, i, far != 0, &p);
+			int32_t lean = p.s0 < p.s1 ? p.s0 : p.s1;
+			if (car.x < p.x0 + (p.y1 - p.y0) * (lean < 0 ? lean : 0) / 100 - 10 ||
+			    car.x > p.x1 + (p.y1 - p.y0) * (lean > 0 ? lean : (p.s1 > 0 ? p.s1 : 0)) / 100 + 10)
+				continue;
+			// a part whose material is a few walls across its depth (a frame, a radiator's tubes, the engine's
+			// walls) drawn as those walls with the air between; the rest solid
+			int32_t walls = p.plates ? p.plates : 1, span_d = p.d1 - p.d0;
+			bool thin = p.thick && (int32_t)p.thick / 10 * 2 < span_d && walls < 12;
+			for (int r = YPX(p.y1); r <= YPX(p.y0); r++) {
+				int32_t ya = (int32_t)(sy + sh - r) * 1500 / sh;
+				if (!veh_part_at(&p, car.x, ya))
+					continue;
+				int32_t d0 = veh_part_d0(&p, ya);
+				if (!thin) {
+					int a = DPX(d0), bpx = DPX(d0 + span_d);
+					gfx_hline(a, r, bpx > a ? bpx - a : 1, col[mat_col[p.mat]]);
+					continue;
+				}
+				for (int32_t k = 0; k < walls; k++) {
+					int32_t dw = walls == 1 ? d0 : d0 + span_d * k / (walls - 1);
+					int a = DPX(dw), bpx = DPX(dw + p.thick / 10 / walls);
+					gfx_hline(a, r, bpx > a ? bpx - a : 1, col[mat_col[p.mat]]);
+				}
+			}
+		}
+	// the bullet's line: in from the left at the shot's height, turned where a windshield turned it, to where it
+	// stopped (a red dot) or out the far side (an arrow); broken up, its bits on ahead
+	const veh_shot_t *shot = &car.shot;
+	int32_t y0 = shot->n ? shot->hit[0].y_in : shot->stop_y;
+	int32_t kd = -160, ky = y0;
+	for (uint8_t i = 0; i < shot->n; i++)
+		if (shot->hit[i].how & VH_DEFLECT) {
+			kd = shot->hit[i].d_in;
+			ky = shot->hit[i].y_in;
+			gfx_line(DPX(-160), YPX(y0), DPX(kd), YPX(ky), 1, col[C_WHITE]);
+			break;
+		}
+	gfx_line(DPX(kd), YPX(ky), DPX(shot->stop_d), YPX(shot->stop_y), 1, col[C_WHITE]);
+	for (uint8_t i = 0; i < shot->n; i++)
+		if (shot->hit[i].how & VH_SPLIT) {
+			uint32_t hs = hash(car.ms + i);
+			int32_t d = shot->hit[i].d_out;
+			for (int k = 0; k < 6; k++) {
+				int32_t fd = d + 40 + (int32_t)(hs >> (k * 4) & 15u) * 25, fy = shot->hit[i].y_in +
+					(int32_t)(hs >> (k * 3) & 15u) * 12 - 90;
+				if (fd < shot->stop_d)
+					gfx_pixel(DPX(fd), YPX(fy), col[C_WHITE]);
+			}
+		}
+	if (shot->exit) {
+		int ex = DPX(vv->depth + 150), ey = YPX(shot->stop_y);
+		gfx_line(ex - 4, ey - 3, ex, ey, 1, col[C_WHITE]);
+		gfx_line(ex - 4, ey + 3, ex, ey, 1, col[C_WHITE]);
+	} else {
+		gfx_disc(DPX(shot->stop_d), YPX(shot->stop_y), 2, col[C_RED]);
+	}
+	gfx_clip_off();
+	// the words: the parts it went through (a door's layers one door), how it ended, the effect
+	static char t[64], fit[48];
+	sbuf_t b;
+	sb_init(&b, t, sizeof t);
+	uint8_t last = 0xFF;
+	bool last_far = false;
+	for (uint8_t i = 0; i < shot->n; i++) {
+		uint8_t g = car_group(car_kind(&shot->hit[i]));
+		bool far = (shot->hit[i].how & VH_FAR) != 0;
+		if (g == last && far == last_far)
+			continue;
+		if (b.p != t)
+			sb_str(&b, ">");
+		sb_str(&b, tr(car_part_names[g]));
+		last = g;
+		last_far = far;
+	}
+	int ty = sy + sh + 4;
+	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+	gfx_text(f, x + 3, ty, fit, col[C_WHITE]);
+	static char eff[32];
+	sbuf_t be;
+	sb_init(&b, t, sizeof t);
+	sb_init(&be, eff, sizeof eff);
+	car_words(&b, &be);
+	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+	gfx_text(f, x + 3, ty + f->h + 1, fit, col[C_WHITE]);
+	gfx_text_fit(f, eff, w - 6, fit, sizeof fit);
+	gfx_text(f, x + 3, ty + 2 * (f->h + 1), fit, col[C_RED]);
+#undef DPX
+#undef YPX
 }
 
 // What the wound did, in words: "Heart: down in 50 m"; empty for no organ
@@ -3558,10 +4170,12 @@ static void strike(uint32_t now)
 	if (gone)
 		x = 9999;
 	if (on_target(tg, x, y, &zone)) {
-		if (sim.n == HITS_MAX)
+		if (sim.n == HITS_MAX) {
 			memmove(&sim.hit[0], &sim.hit[1], sizeof sim.hit[0] * (HITS_MAX - 1u));
-		else
+			memmove(&car.kind[0], &car.kind[1], HITS_MAX - 1u);
+		} else {
 			sim.n++;
+		}
 		sim.hit[sim.n - 1u].x = (int16_t)x;
 		sim.hit[sim.n - 1u].y = (int16_t)y;
 		if (steel) {
@@ -3601,6 +4215,10 @@ static void strike(uint32_t now)
 			sb_u32(&b, sim.wound.kept, 1);
 			sb_str(&b, " %");
 			ui_toast(sim.msg);
+			return;
+		}
+		if (tg == TG_CAR) {
+			car_strike(now, x, y);
 			return;
 		}
 		if (live(tg)) {
@@ -3652,6 +4270,7 @@ bool ui_scope_tick(uint32_t now)
 		sim.fallen = 0;
 		sim.wound.ms = 0;
 		sim.pat.ms = 0;
+		car_reset();
 	}
 	if (sim.seen == 0) {
 		ball_point_t p;
@@ -3881,7 +4500,7 @@ static void scope_draw(void)
 		view_t c = { .cx = ix + iw / 2, .cy = iy + ih / 2, .d = ball_p[BP_RANGE] };
 		int32_t span = tg == TG_DEER || tg == TG_BIGFOOT || tg == TG_REPTILE ? 2600 : tg == TG_IPSC || tg == TG_ALIEN ? 1300 :
 			tg == TG_GOOSE ? 1800 : tg == TG_MALLARD ? 1000 : tg == TG_MAGPIE ? 700 : tg == TG_RABBIT ? 550 :
-			tg == TG_GEL ? 400 : 650;
+			tg == TG_GEL ? 400 : tg == TG_CAR ? 5000 : 650;
 		c.kq = (int32_t)((int64_t)iw * 65536 * c.d / ((int64_t)span * 1000));
 		c.los = v.los;
 		c.base = v.base;
@@ -3895,7 +4514,10 @@ static void scope_draw(void)
 	}
 	if (ball_p[BP_CHRONO])
 		chrono(2, top + 2, iw, ih);
-	if (sim.wound.ms && tg == TG_GEL) {
+	if (tg == TG_CAR && car.ms && now - car.ms < 8000u) {
+		int pw = R + 20 > 120 ? 120 : R + 20;
+		car_panel(w - pw - 2, top + 2, pw, now);	// 8 s: the car's damage stays in view after
+	} else if (sim.wound.ms && tg == TG_GEL) {
 		int pw = R + 20 > 120 ? 120 : R + 20;
 		gel_panel(w - pw - 2, top + 2, pw, pw * 2 / 3);	// till the next shot or a fresh block
 	} else if (sim.wound.ms && now - sim.wound.ms < 4000u) {
@@ -4039,6 +4661,7 @@ static bool scope_key(const input_event_t *ev)
 				sim.n = 0;
 				sim.fallen = 0;
 				sim.wound.ms = 0;	// a fresh block of gel: its panel goes
+				car_reset();		// a fresh car
 			}
 			break;
 		}

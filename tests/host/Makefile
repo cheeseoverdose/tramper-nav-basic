@@ -751,7 +751,7 @@ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c 
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c $(CORE)/ui/ui_ballistics.c $(CORE)/ui/ui_scope.c \
            $(CORE)/ballistics/ballistics.c $(CORE)/ballistics/optics.c $(CORE)/ballistics/ammo.c $(CORE)/ballistics/steel.c $(CORE)/ballistics/shot.c \
-           sim/ui_sim.c sim/ui_png.c
+           $(CORE)/ballistics/vehicle.c sim/ui_sim.c sim/ui_png.c
 # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/MAINTAINERS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
@@ -1535,7 +1535,7 @@ run-basemap: basemapTest
 # the same model and a published trajectory table. libm only for the reference
 TESTS   += ballisticsTest
 BALLT   := $(CORE)/ballistics/ballistics.c $(CORE)/ballistics/optics.c $(CORE)/ballistics/ammo.c $(CORE)/ballistics/shot.c \
-	$(CORE)/ballistics/steel.c 	$(CORE)/navigate/nav_geo.c
+	$(CORE)/ballistics/steel.c $(CORE)/ballistics/vehicle.c $(CORE)/navigate/nav_geo.c
 ballisticsTest: ballisticsTest.c $(BALLT) $(wildcard $(CORE)/ballistics/*.h) $(CORE)/navigate/nav_geo.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ ballisticsTest.c $(BALLT) -lm
 

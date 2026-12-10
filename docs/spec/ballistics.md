@@ -178,7 +178,8 @@ Hunt marks setting hides them.
 A live target (red stag, magpie, rabbit, Bigfoot, the green alien, the reptilian, mallard, Canada goose) is drawn
 from three sides: broadside, head on and going away. The menu's Live target row turns it: broadside, quartering away
 or toward (the broadside figure narrowed; for the upright cryptids the front one), facing, facing away. Each side has
-its own figure and its own organs, and a hit is read on the figure as drawn.
+its own figure and its own organs, and a hit is read on the figure as drawn. The row turns the car (8.2) too, square
+on only.
 
 A hit shows a cutaway for 4 s in the camera's place, in 3D: the creature from that side, twice as close as its
 whole figure and centered on the hit, turned about the hit's upright line (50 degrees, rocking 20 either way every
@@ -239,6 +240,69 @@ creature back up and floating off at once: a hit on the alien knocks it over wit
 
 
 
+### 8.2 The car
+
+A generic sedan: 4.6 m long, 1.8 m wide, 1.45 m tall, its wheels 2.7 m apart (650 mm tires on 17 in five-spoke
+wheels), red, its steering wheel on the right. It is drawn broadside (its right side), head on and from behind, and
+shot square on only: its parts are known along those three lines, so the Live target row passes over quartering for
+it and a quartering facing shows it broadside. Its middle is 725 mm up.
+
+Each side has its parts in the order a shot meets them (core/ballistics/vehicle.c): each an extent across and up,
+the depth it spans along the shot, a lean or a rake, its material and how much of it is in the way (one sheet, or a
+part's walls with air between: a door's skins, an engine's walls, a radiator's tubes). From the side: the door's skin,
+its side-impact beam, the window winder's rail and motor, the inner panel and the trim; the pillars, the sill, the
+roof rail; the tempered side windows; the seats (foam on a steel frame), headrests, the console, the dashboard and the
+beam in it, the steering wheel; under the hood the engine, the gearbox, the battery, the radiator and its water, the
+subframe, the strut towers; the bumpers, their beams, the lights; the fuel tank under the back seat, the rear subframe,
+the exhaust, the spare wheel; the wheels (the tire's two sidewalls, the wheel's spokes, the brake disc, the hub); the
+far side the near side's mirror. From the front: the bumper, plate and grille, the bumper beam, the headlights, the A/C
+condenser and the radiator, the fan, the alternator, the engine block, the gearbox, the battery, the firewall, the
+windshield and its pillars, the dashboard, the steering wheel and column, the seats, the console, the back seat and
+the bulkhead behind it, the parcel shelf, the rear window, the fuel tank, the exhaust, the spare wheel, the trunk, the
+rear bumper, the taillights, and the wheels end on. From behind, the front's parts turned round.
+
+| Material | What a millimeter takes |
+|---|---|
+| mild steel | 60 J of a 9 mm bullet's energy |
+| high-strength steel (beams, pillars) | 100 J |
+| cast iron (the engine, brake discs) | 75 J |
+| aluminum | 30 J |
+| laminated glass | 15 J |
+| tempered glass | 10 J |
+| lead (the battery) | 25 J |
+| plastic, foam, rubber, fuel, water | as 2, 0.08, 1.3, 0.75 and 1 mm of gelatin |
+
+A hard part costs its figure times its thickness, and as much again for every 3 mm of each wall (glass: every 30 mm),
+times the bullet's width over 9 mm and how much it spreads on it; the bullet's speed and its depth in soft things go
+down with the energy it has left. A soft part costs the gelatin it is worth. The first hard part decides the bullet's
+build: a hollow point plugs and goes 30 % deeper in soft things after it, a soft point or a hollow point spreads (30 %
+more on the next hard part), a segmented one breaks in three (a third goes on), a varmint bullet (polymer tipped,
+6 mm and under) comes apart (40 % goes on, a sixth as deep). A windshield turns a bullet toward the glass's face:
+down from outside, up from inside, 1 degree plus 4 times (1100 fps / its speed) squared, at most 8 (2 to 8 at a
+pistol's speed, about 2 at a rifle's); it strips a cup-and-core jacket (70 % goes on) and breaks up a fast light one
+(5.7 mm and under over 2700 fps: 40 %). Tempered side and rear windows shatter and fall out.
+
+That matches what the testers found: door skins and tempered side glass let most bullets through, a door's window
+winder or a pillar stops a pistol bullet, a windshield turns a bullet down and strips its jacket (as the FBI's auto
+glass tests find), the engine block stops small arms from the front, a .50 BMG among them; a bullet through a fuel
+tank leaks it and lights nothing.
+
+What the shots did stays until a fresh car (9) or another target: holes (bare steel round them in metal, none in
+plastic), the windshield's star of cracks, a side or rear window gone (the dark cabin and crumbs), broken lights, a
+tire going flat (a 9 mm hole in a sidewall empties it in about 105 s, in the tread in about 3 s; as the hole's area,
+twice as fast over 2000 fps, 2 s to 20 min), the car settling onto a flat tire (that corner 65 mm down, the body rigid
+over the tires, the tire squashed and spread on the ground), steam out of a holed radiator after 2 s, fuel and coolant
+dripping into puddles.
+
+A shot shows a cutaway for 8 s where the camera goes: a slice of the car along the bullet's path, the shooter's side on
+the left, the car's shape behind it dim (from the side its front, from the ends its side); on it every part the slice
+cuts, in its material's color with the air between them (a part's walls as walls), the bullet's line through them
+(turned where a windshield turned it, its bits ahead where it broke up), a red dot where it stopped or an arrow out the
+far side; under it the parts it went through in order, how it ended (out at its speed, or stopped and by what) and the
+most telling effect: a fuel or radiator or battery leak, flattened on the block, a tire's time to flat, the turn at
+the windshield, a window shattered, a light broken, or what the bullet kept. The toast gives the effect (or how it
+ended).
+
 The view through the scope at the profile's range, on a range with mountains, clouds, wind flags, and the target.
 
 | Key | Action |
@@ -262,7 +326,7 @@ The view through the scope at the profile's range, on a range with mountains, cl
   the cream rump patch), a magpie on a fence post, a rabbit, Bigfoot (2.3 m), green alien (1.07 m, hands up),
   reptilian (2.13 m: green with snakelike scales, glowing red eyes, three clawed fingers, as the 1988 Scape Ore Swamp
   witness told it), a mallard drake and a Canada goose in flight, held still at 2.5 m and 3 m up for patterning, a
-  ballistic gel block (8.1).
+  ballistic gel block (8.1), a car (8.2).
 - Strikes: holes about the bullet's diameter; on steel the paint comes off in a splash growing with the energy; a
   miss low or beside raises dust, more with energy and less with distance.
 - Themes: alpine (snow above a snowline), desert (saguaro, tumbleweed, rattlesnake), desert at night through night

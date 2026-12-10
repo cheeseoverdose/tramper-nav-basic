@@ -12,6 +12,7 @@
 #include "ballistics/ammo.h"
 #include "ballistics/steel.h"
 #include "ballistics/shot.h"
+#include "ballistics/vehicle.h"
 
 static int failures, checks;
 
@@ -510,6 +511,84 @@ static void test_ammo(void)
 	}
 }
 
+// A shot through the car (vehicle.c) against what testers found: a 9 mm goes through a door's skins and a .22 LR
+// pellet doesn't; the window winder or a pillar stops a pistol; tempered side glass shatters and lets it by; the
+// engine block stops small arms and a .50 BMG from the front; a windshield turns a bullet down from outside and up
+// from inside and strips a cup-and-core jacket; a tire goes flat in minutes through its sidewall, seconds its tread
+static void veh_b(veh_bullet_t *b, double gr, double fps, double dia_mm, int gel, int soft10, int kind)
+{
+	b->m_mg = (uint32_t)(gr * 64.8);
+	b->v_mms = (uint32_t)(fps * 304.8);
+	b->dia10 = (uint16_t)(dia_mm * 10);
+	b->gel_mm = (uint16_t)gel;
+	b->soft10 = (uint8_t)soft10;
+	b->kind = (uint8_t)kind;
+}
+
+static uint8_t veh_kind_of(uint8_t view, const veh_hit_t *h)
+{
+	veh_part_t p;
+	veh_part(view, h->part, (h->how & VH_FAR) != 0, &p);
+	return p.kind;
+}
+
+static void test_vehicle(void)
+{
+	veh_bullet_t jhp9, fmj9, lr22, pel, sp308, bmg;
+	veh_b(&jhp9, 124, 1150, 9.0, 350, 12, VB_HOLLOW);
+	veh_b(&fmj9, 115, 1190, 9.0, 650, 10, VB_JACKETED);
+	veh_b(&lr22, 40, 1070, 5.7, 300, 15, VB_LEAD);
+	veh_b(&pel, 15.9, 900, 5.5, 40, 16, VB_LEAD);
+	veh_b(&sp308, 150, 2820, 7.8, 500, 11, VB_EXPANDING);
+	veh_b(&bmg, 750, 2820, 13.0, 2600, 10, VB_JACKETED);
+	veh_shot_t s;
+	// the front door between its winder's rail and the seat: both skins, the cabin, out (a 9 mm FMJ)
+	veh_shoot(VV_SIDE, 700, 650, &fmj9, &s);
+	CHECK(s.n >= 4 && veh_kind_of(VV_SIDE, &s.hit[0]) == VK_DOOR && (s.hit[0].how & VH_THROUGH));
+	CHECK(s.exit && s.exit_fps > 500 && s.exit_fps < 1150);
+	veh_shoot(VV_SIDE, 700, 650, &pel, &s);
+	CHECK(!s.exit && s.n == 1 && (s.hit[0].how & VH_STOPPED));		// a pellet dents the skin
+	veh_shoot(VV_SIDE, 400, 650, &jhp9, &s);				// on the winder's rail
+	CHECK(!s.exit && veh_kind_of(VV_SIDE, &s.hit[s.n - 1]) == VK_REGULATOR);
+	veh_shoot(VV_SIDE, -200, 700, &jhp9, &s);				// the B-pillar
+	CHECK(!s.exit && veh_kind_of(VV_SIDE, &s.hit[0]) == VK_PILLAR && (s.hit[0].how & VH_STOPPED));
+	veh_shoot(VV_SIDE, -200, 700, &sp308, &s);
+	CHECK(s.exit);								// a rifle through it and on
+	// the windows: tempered, they shatter and let even a .22 by
+	veh_shoot(VV_SIDE, 300, 1200, &lr22, &s);
+	CHECK(s.exit && s.n == 2 && (s.hit[0].how & VH_SHATTER) && (s.hit[1].how & VH_FAR));
+	// the engine bay from the side: a .308 stops in the block; from the front a .50 BMG does too
+	veh_shoot(VV_SIDE, 1650, 600, &sp308, &s);
+	CHECK(!s.exit && veh_kind_of(VV_SIDE, &s.hit[s.n - 1]) == VK_ENGINE);
+	veh_shoot(VV_FRONT, 0, 600, &bmg, &s);
+	CHECK(!s.exit && veh_kind_of(VV_FRONT, &s.hit[s.n - 1]) == VK_ENGINE);
+	CHECK(veh_kind_of(VV_FRONT, &s.hit[0]) == VK_GRILLE && veh_kind_of(VV_FRONT, &s.hit[1]) == VK_CONDENSER);
+	// the windshield: from outside turned down (2 to 8 degrees at pistol speed, less at a rifle's), the jacket off;
+	// from inside (shot from behind, through the rear window) turned up
+	veh_shoot(VV_FRONT, 300, 1150, &fmj9, &s);
+	CHECK(veh_kind_of(VV_FRONT, &s.hit[0]) == VK_WINDSHIELD && (s.hit[0].how & VH_DEFLECT) && (s.hit[0].how & VH_STRIPPED));
+	CHECK(s.turn_cdeg >= 200 && s.turn_cdeg <= 800 && s.kept == 70 && s.stop_y < 1150);
+	int32_t pistol_turn = s.turn_cdeg;
+	veh_shoot(VV_FRONT, 300, 1150, &sp308, &s);
+	CHECK(s.turn_cdeg > 0 && s.turn_cdeg < pistol_turn && s.exit);
+	veh_shoot(VV_REAR, 200, 1150, &sp308, &s);
+	CHECK(s.n >= 2 && veh_kind_of(VV_REAR, &s.hit[0]) == VK_REAR_WINDOW && s.turn_cdeg < 0);
+	// tires: a 9 mm's sidewall hole empties it in about 105 s, its tread in seconds; a .22's takes minutes; a rifle
+	// bullet tumbling out leaves a bigger hole
+	CHECK(veh_flat_s(VK_TIRE, 90, 1150) == 105 && veh_flat_s(VK_TREAD, 90, 1150) <= 5);
+	CHECK(veh_flat_s(VK_TIRE, 57, 1070) > 200 && veh_flat_s(VK_TIRE, 57, 3200) < veh_flat_s(VK_TIRE, 57, 1070));
+	veh_shoot(VV_SIDE, 1620, 325, &fmj9, &s);
+	CHECK(s.n >= 2 && veh_kind_of(VV_SIDE, &s.hit[0]) == VK_TIRE);
+	// the far side's parts are the near side's mirror; the rear view is the front's turned round
+	veh_part_t a, b;
+	veh_part(VV_SIDE, 0, false, &a);
+	veh_part(VV_SIDE, 0, true, &b);
+	CHECK(a.d0 + b.d1 == 1800 && a.d1 + b.d0 == 1800);
+	veh_part(VV_FRONT, 0, false, &a);
+	veh_part(VV_REAR, 0, false, &b);
+	CHECK(a.d0 + b.d1 == 4600 && a.x0 == -b.x1);
+}
+
 // The highest swing (degrees) of a plate hit by momentum p (g m/s) at x, y mm from its center, and the most twist
 static void swing_of(uint8_t kind, uint32_t p, int32_t x, int32_t y, double *swing, double *twist, int *still_s)
 {
@@ -587,6 +666,7 @@ int main(void)
 	test_optics();
 	test_shot();
 	test_ammo();
+	test_vehicle();
 	test_steel();
 	test_reference();
 	test_published();

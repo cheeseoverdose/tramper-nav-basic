@@ -56,7 +56,8 @@ are fixed; those rows show them dimmed.
 stands: the higher it flies, the stronger (about 4 degrees a mile an hour, straight out at 22 mph), and it streams
 the way the wind blows.
 
-Live targets turn in the menu: broadside, quartering, head on, going away. A hit shows a cutaway for 4 seconds, in
+Live targets turn in the menu: broadside, quartering, head on, going away (the car: broadside, head on and going
+away). A hit shows a cutaway for 4 seconds, in
 3D and turning slowly: the animal from that side with its organs at their depths, where the bullet went in, its path
 through the body, and what the hit does:
 
@@ -79,3 +80,11 @@ The **Gel block** target is two ballistic gelatin blocks, 80 cm long end to end,
 as far as the stretch went, and a panel shows the blocks from the side until you shoot again or press **9** for a
 fresh block: the track, how deep the bullet went, how far it opened, how wide the stretch was and where, how much of
 its weight it kept, and how long the neck was.
+
+The **Car** target is a red sedan with its steering wheel on the right. Shoot it broadside, head on or from behind: a
+shot goes through every part in its way, a door's skin and the beam and window winder inside it, the seats, the
+engine, the glass, and the panel for 8 seconds shows the car cut along the bullet's path, each part it met, and where
+the bullet stopped or how fast it came out the far side. A windshield turns a bullet down and can strip its jacket; side
+windows shatter and fall out; the engine block stops most bullets. What the shots did stays until you press **9** for
+a fresh car: holes, cracked glass, broken lights, a tire going flat (the car settles onto it), a leaking radiator
+steaming, fuel dripping.

@@ -127,6 +127,7 @@ const tr_id_t ball_target_names[TG_COUNT] = {
 	TRX(BALL_VALUE_MAGPIE, "Magpie"), TRX(BALL_VALUE_RABBIT, "Rabbit"), TRX(BALL_VALUE_BIGFOOT, "Bigfoot"),
 	TRX(BALL_VALUE_ALIEN, "Green alien"), TRX(BALL_VALUE_REPTILIAN, "Reptilian"),
 	TRX(BALL_VALUE_MALLARD, "Mallard"), TRX(BALL_VALUE_GOOSE, "Canada goose"), TRX(BALL_VALUE_GEL, "Gel block"),
+	TRX(BALL_VALUE_CAR, "Car"),
 };
 
 // Each calibre's bullet diameter, 0.001 in (spin drift)
@@ -143,6 +144,26 @@ static bool loaded;
 static uint32_t serial = 1, solved_serial;	// moves with each change; what the solutions were worked out for
 static bool save_due;
 static uint32_t changed_ms;
+
+// A vehicle: its parts are known square on to it only (from the side, the front, behind), so it never stands
+// quartering (docs/spec/ballistics.md 8.2)
+static bool vehicle(int16_t tg)
+{
+	return tg == TG_CAR;
+}
+
+static bool quarter(int16_t f)
+{
+	return f == FC_QUARTER_AWAY || f == FC_QUARTER_TO;
+}
+
+uint8_t ball_facing(void)
+{
+	int16_t f = ball_p[BP_FACING];
+	if (f < 0 || f >= FC_COUNT || (vehicle(ball_p[BP_TARGET]) && quarter(f)))
+		return FC_BROADSIDE;
+	return (uint8_t)f;
+}
 
 void ball_changed(void)
 {
@@ -559,6 +580,8 @@ static void pick_select(uint16_t i, bool hold)
 		break;
 	default:
 		ball_p[BP_TARGET] = (int16_t)i;
+		if (vehicle(ball_p[BP_TARGET]) && quarter(ball_p[BP_FACING]))
+			ball_p[BP_FACING] = FC_BROADSIDE;
 		break;
 	}
 	ball_changed();
@@ -1079,7 +1102,10 @@ static void rows_select(uint16_t i, bool hold)
 		if (d->kind == K_PICK) {
 			ui_push(SCR_BALL_PICK, (uint16_t)d->lo);
 		} else if (d->kind == K_ENUM) {
-			set_value(id, ball_p[id] >= d->hi ? d->lo : ball_p[id] + 1);
+			int16_t v = ball_p[id] >= d->hi ? d->lo : ball_p[id] + 1;
+			while (id == BP_FACING && vehicle(ball_p[BP_TARGET]) && quarter(v))
+				v++;		// a vehicle from the side, head on or from behind only
+			set_value(id, v);
 		} else {
 			ed_id = id;
 			ed_v = ball_p[id];
