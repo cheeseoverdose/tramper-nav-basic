@@ -453,7 +453,7 @@ None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) 
 | message | 1000, 1300, 1700 Hz rising, 60-90 ms each | a text message arrived: the UI asks for it (`radio_req_beep(BEEP_MESSAGE)`) when Settings > Sound > Message tone is on |
 | system back | 1000 Hz, 1400 Hz, 60 ms each | a trunked system found again from its fallback channel ([dmr-trunking.md](dmr-trunking.md) 12.5) |
 | call alert | 1400 / 1100 Hz trill, 40 ms steps, twice with 200 ms between (680 ms) | DMR: a call alert received: the UI asks for the ring (`radio_req_beep(BEEP_CALL_ALERT)`) with the banner; also every 2 s while a Tier III individual call rings this radio ([dmr-trunking.md](dmr-trunking.md)). No setting of its own: only Tone volume 0 (or a volume of 0, where beeps follow the volume) silences the ring, so a setting meant for messages never hides a page |
-| boot | "Ridgeline", a waltz written for this firmware in the manner of an old phone's ringtone, as a square wave: A flat major, 3/4, Eb F Eb C, Db Eb Db Bb, C Db Eb G, Ab (1245, 1397, 1245, 1047, 1109, 1245, 1109, 932, 1047, 1109, 1245, 1568, 1661 Hz), two eighths and two quarters a bar and a half to end, 250 ms a beat, each note but the last 25 ms short, 2.75 s | power-up: the UI asks for it under the splash (`radio_req_beep(BEEP_BOOT)`). No setting of its own: Tone volume 0 silences it |
+| boot | "Ridgeline", a waltz written for this firmware in the manner of an old phone's ringtone, as a sawtooth: A flat major, 3/4, Eb F Eb C, Db Eb Db Bb, C Db Eb G, Ab (1245, 1397, 1245, 1047, 1109, 1245, 1109, 932, 1047, 1109, 1245, 1568, 1661 Hz), two eighths and two quarters a bar and a half to end, 250 ms a beat, each note but the last 25 ms short, 2.75 s | power-up: the UI asks for it under the splash (`radio_req_beep(BEEP_BOOT)`). No setting of its own: Tone volume 0 silences it |
 | sweep | 400 ms silence, then 150 Hz to 3.8 kHz over 4 s, phase continuous | the speaker test, from the debug link only (op 22, which can delay it); `test_speaker_sweep` measures the speaker's response and whether the audio path plays it whole |
 
 The four tones with a settings area key (`radio_tone_rows` in `core/radio/radio_keys.h`,
@@ -464,10 +464,11 @@ start, on a codeplug reload, when `codeplug_kv_serial()` moves on and on every s
 silenced, the debug link's (`RREQ_BEEP`) too.
 
 Synthesis: a 64-entry sine table with linear interpolation, 2 ms fades (no clicks); level 100 is about half of full
-scale so a beep mixed over voice doesn't clip. A step whose hz has `BEEP_HZ_SQUARE` set plays a square wave instead,
-at the same peak (about 3 dB louder), the buzz of an old phone's buzzer. The 8 kHz stream can't hold its overtones
-above 4 kHz: they fold back into the band, off the note's harmonics, so the higher the note the rougher the buzz (at
-1.7 kHz the first of them is at 3 kHz, 9.5 dB down). Beeps follow the radio's volume up to `beep_level`. A radio with an analog
+scale so a beep mixed over voice doesn't clip. A step whose hz has `BEEP_HZ_SAW` set plays a sawtooth instead (the
+phase's top 16 bits), at the same peak (about 2 dB quieter): every overtone, the n-th 1/n as strong, a bright buzz.
+The 8 kHz stream can't hold its overtones above 4 kHz: they fold back into the band, off the note's harmonics, so the
+higher the note the rougher the buzz (at 1.7 kHz the second is a true one at 3.3 kHz, the third folds to 3 kHz, 9.5 dB
+down). Beeps follow the radio's volume up to `beep_level`. A radio with an analog
 knob (no `hal_radio_t.volume`) and one whose volume hook also scales the PCM path (`volume_pcm`: an HR_C6000
 board's RX gain, an HR_C7000 board's line out gain) play the beep at `beep_level`, and the volume acts on it in the
 speaker path. Beeps stop getting louder above volume step 7 (`RADIO_BEEP_VOLUME_STEP`) on a `volume_pcm` board that

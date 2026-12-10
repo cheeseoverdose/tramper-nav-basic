@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Signaling tones (core/radio/sigtone.c): which outputs sound where, the presets, the length cap and the sample
-// generator (length, silence, no samples after the end, the pitch, the square wave)
+// generator (length, silence, no samples after the end, the pitch, the sawtooth)
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -223,37 +223,38 @@ static double level_at(const int16_t *pcm, int n, double hz)
 	return 2 * sqrt(re * re + im * im) / n / 32767.0;
 }
 
-// The square wave (BEEP_HZ_SQUARE): full level both ways, no even overtones (half the cycle each way), the fundamental
-// 4/pi of the level as a square's is (8 samples a cycle at 1 kHz: 1.31) and its third 0.41 of that
-static void test_square(void)
+// The sawtooth (BEEP_HZ_SAW): a rise through the full range each cycle, then the drop; every overtone (8 samples a
+// cycle at 1 kHz: the fundamental 0.65 of full scale, the 2nd 0.54 of it, the 3rd 0.41)
+static void test_saw(void)
 {
 	static int16_t pcm[4000];
 	beep_gen_t g;
-	beep_seg_t at1k[] = { { 1000 | BEEP_HZ_SQUARE, 500 } };
+	beep_seg_t at1k[] = { { 1000 | BEEP_HZ_SAW, 500 } };
 	beep_gen_start(&g, at1k, 1, 32767);
-	CHECK(g.square);
+	CHECK(g.saw);
 	CHECK(!beep_gen_block(&g, pcm, 4000));
-	int up = 0, down = 0, other = 0;
+	int rises = 0, drops = 0, low = 32767, high = -32767;
 	for (int i = 400; i < 3600; i++) {
-		up += pcm[i] >= 32766;
-		down += pcm[i] <= -32766;
-		other += abs(pcm[i]) < 32766;
+		rises += pcm[i + 1] > pcm[i];
+		drops += pcm[i + 1] < pcm[i] - 50000;
+		low = pcm[i] < low ? pcm[i] : low;
+		high = pcm[i] > high ? pcm[i] : high;
 	}
-	CHECK(up == 1600 && down == 1600 && other == 0);
-	CHECK(pcm[0] == 0 && abs(pcm[3999]) < 32766);	// faded in and out like a sine
+	CHECK(rises == 2800 && drops == 400 && low == -32767 && high >= 24575);
+	CHECK(pcm[0] == 0 && pcm[3999] > -32767);	// faded in and out like a sine
 	double h1 = level_at(pcm + 400, 3200, 1000), h2 = level_at(pcm + 400, 3200, 2000), h3 = level_at(pcm + 400, 3200, 3000);
-	printf("square at 1 kHz: %.3f %.3f %.3f\n", h1, h2, h3);
-	CHECK(fabs(h1 - 1.307) < 0.02 && h2 < 0.01 && fabs(h3 / h1 - 0.414) < 0.02);
+	printf("sawtooth at 1 kHz: %.3f %.3f %.3f\n", h1, h2, h3);
+	CHECK(fabs(h1 - 0.653) < 0.02 && fabs(h2 / h1 - 0.541) < 0.02 && fabs(h3 / h1 - 0.414) < 0.02);
 	// no flag: a sine
 	beep_seg_t plain[] = { { 1000, 100 } };
 	beep_gen_start(&g, plain, 1, 32767);
-	CHECK(!g.square);
+	CHECK(!g.saw);
 	CHECK(!beep_gen_block(&g, pcm, 800));
-	CHECK(level_at(pcm + 80, 640, 3000) < 0.01 && level_at(pcm + 80, 640, 1000) > 0.9);
-	// the boot jingle is a square wave, and its steps fit a fixed pattern
+	CHECK(level_at(pcm + 80, 640, 2000) < 0.01 && level_at(pcm + 80, 640, 1000) > 0.9);
+	// the boot jingle is a sawtooth, and its steps fit a fixed pattern
 	const beep_seg_t *boot;
 	uint8_t n = beep_pattern(BEEP_BOOT, &boot);
-	CHECK(n >= 13 && n <= BEEP_SEGS_MAX && (boot[0].hz & BEEP_HZ_SQUARE) != 0);
+	CHECK(n >= 13 && n <= BEEP_SEGS_MAX && (boot[0].hz & BEEP_HZ_SAW) != 0);
 }
 
 int main(void)
@@ -262,7 +263,7 @@ int main(void)
 	test_chain();
 	test_rec();
 	test_gen();
-	test_square();
+	test_saw();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }

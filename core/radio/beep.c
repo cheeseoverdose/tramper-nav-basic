@@ -44,14 +44,14 @@ static const beep_seg_t p_call_alert[] = { { 1400, 40 }, { 1100, 40 }, { 1400, 4
 					   { 1100, 40 }, { 0, 200 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
 					   { 1100, 40 }, { 1400, 40 }, { 1100, 40 } };
 // Power-up, under the splash: "Ridgeline", a waltz written for this firmware in the manner of an old phone's ringtone,
-// as a square wave. A flat major, 3/4, a beat 250 ms: Eb F Eb C | Db Eb Db Bb | C Db Eb G | Ab (two eighths and two
+// as a sawtooth. A flat major, 3/4, a beat 250 ms: Eb F Eb C | Db Eb Db Bb | C Db Eb G | Ab (two eighths and two
 // quarters a bar, a half to end), each note but the last 25 ms short of its length (2.75 s)
-#define SQ(hz)	((uint16_t)((hz) | BEEP_HZ_SQUARE))
+#define SW(hz)	((uint16_t)((hz) | BEEP_HZ_SAW))
 static const beep_seg_t p_boot[] = {
-	{ SQ(1245), 100 }, { 0, 25 }, { SQ(1397), 100 }, { 0, 25 }, { SQ(1245), 225 }, { 0, 25 }, { SQ(1047), 225 }, { 0, 25 },
-	{ SQ(1109), 100 }, { 0, 25 }, { SQ(1245), 100 }, { 0, 25 }, { SQ(1109), 225 }, { 0, 25 }, { SQ(932), 225 }, { 0, 25 },
-	{ SQ(1047), 100 }, { 0, 25 }, { SQ(1109), 100 }, { 0, 25 }, { SQ(1245), 225 }, { 0, 25 }, { SQ(1568), 225 }, { 0, 25 },
-	{ SQ(1661), 500 },
+	{ SW(1245), 100 }, { 0, 25 }, { SW(1397), 100 }, { 0, 25 }, { SW(1245), 225 }, { 0, 25 }, { SW(1047), 225 }, { 0, 25 },
+	{ SW(1109), 100 }, { 0, 25 }, { SW(1245), 100 }, { 0, 25 }, { SW(1109), 225 }, { 0, 25 }, { SW(932), 225 }, { 0, 25 },
+	{ SW(1047), 100 }, { 0, 25 }, { SW(1109), 100 }, { 0, 25 }, { SW(1245), 225 }, { 0, 25 }, { SW(1568), 225 }, { 0, 25 },
+	{ SW(1661), 500 },
 };
 // The speaker test (tests/hil/test_speaker.py): silence with the route up (a pop or a click there is the route's, not
 // the sweep's), the sweep, a short tail
@@ -300,12 +300,12 @@ void beep_service(bool shared, uint32_t now_ms)
 static void gen_load(beep_gen_t *g)
 {
 	const beep_seg_t *s = &g->seg[g->i];
-	uint32_t hz = s->hz & ~BEEP_HZ_SQUARE;
+	uint32_t hz = s->hz & ~BEEP_HZ_SAW;
 	g->len = g->left = (uint32_t)s->ms * (AUDIO_RATE_HZ / 1000);
 	// Phase step: hz / rate of a 2^32 turn
 	g->step = (uint32_t)(((uint64_t)hz << 32) / AUDIO_RATE_HZ);
 	g->dstep = 0;
-	g->square = (s->hz & BEEP_HZ_SQUARE) != 0;
+	g->saw = (s->hz & BEEP_HZ_SAW) != 0;
 	if (s->hz == BEEP_HZ_SWEEP && g->len != 0) {
 		g->step = (uint32_t)(((uint64_t)BEEP_SWEEP_LO_HZ << 32) / AUDIO_RATE_HZ);
 		g->dstep = (uint32_t)((((uint64_t)(BEEP_SWEEP_HI_HZ - BEEP_SWEEP_LO_HZ) << 32) / AUDIO_RATE_HZ) / g->len);
@@ -358,7 +358,9 @@ static bool beep_gen_next(beep_gen_t *g, int32_t *v)
 		if (edge < RAMP_SAMPLES) {
 			amp = amp * (int32_t)edge / RAMP_SAMPLES;
 		}
-		int32_t w = !g->square ? sine_at(g->phase) : (g->phase & 0x80000000u) != 0 ? -32767 : 32767;
+		// the sawtooth: the phase's top 16 bits, a rise from the bottom to the top each cycle
+		int32_t w = !g->saw ? sine_at(g->phase) : (int32_t)(g->phase >> 16) - 32768;
+		w = w < -32767 ? -32767 : w;
 		out = (w * amp) >> 15;
 		g->phase += g->step;
 		g->step += g->dstep;
