@@ -284,7 +284,7 @@ def encode_points(m):
 
 
 # The grid, a row at a time in nibbles (high first, each row from a byte): its runs of one band, from band 0 (docs/spec/
-# navigate.md 7.4). Most runs step one band up or down: 0-5 a band up for 1-6 cells, 6-11 down for 1-6, 12 up and 13
+# navigate.md 7.2). Most runs step one band up or down: 0-5 a band up for 1-6 cells, 6-11 down for 1-6, 12 up and 13
 # down for a length after them (from 7); 14 a band (the next nibble) for a length after it (from 1). A length is a
 # nibble (0-14), else 15 and a byte (to 254 more), else 15, 255 and 12 bits
 def varlen(n, base):
@@ -655,6 +655,12 @@ def add_gazetteer(m, paths, reg, dem, peaks_max, summits=(), peak_min=200):
 	near = Near()
 	for la, lo, sh, sp in summits:
 		near.add(la, lo, sp)
+	# Natural Earth's peaks rank the same way, their prominence the highest within 1.5 km (their places are rough): a
+	# lesser summit's on the same mountain would outrank them and push them a class in
+	for i, p in enumerate(m.points):
+		if p[0] == P_PEAK:
+			lat, lon = m.olat + p[2] * UNIT_E7 / 1e7, m.olon + p[3] * UNIT_E7 / 1e7
+			m.points[i] = p[:6] + ((p[4] or 0) + 2 * max(near.within(lat, lon, 1500), default=0),)
 	for key, (lon, lat, name, t, h) in peaks.items():
 		if h is None and dem:
 			h = dem.at(lon, lat)
