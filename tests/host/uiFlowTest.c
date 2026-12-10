@@ -129,6 +129,9 @@ static const flow_t flows[] = {
 	// A pistol's iron sights (the last in the list, 37 down from the default): no power to turn
 	{ "Ballistics the Glock's iron sights: no zoom", BALL_SCOPE(DOWN37), "3", "screen=scope shows=Irons "
 	  "toast=Iron_sights:_no_zoom", 1, true },
+	// ... a shot with them: the pistol flips up about the wrists, the slide's top and front coming into view
+	{ "Ballistics a pistol shot flips the pistol up", BALL_SCOPE(DOWN37), "ok wait:100", "screen=scope shows=Irons", 1,
+	  true },
 	// The car (the last target): broadside, a shot at its middle goes through the front door, both front seats' backs
 	// and out the far door (the cutaway's list of them: ball_tall_flows)
 	{ "Ballistics the car: a shot through it", BALL "8 ctx 1 " DOWN14 "ok back", "ok wait:800",

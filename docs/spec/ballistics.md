@@ -114,7 +114,17 @@ The view: the eye 600 mm behind the rear sight, the front sight 165 mm past it; 
 are a right-handed shooter's in the thumbs-forward grip: the web of the shooting hand high under the beavertail, its
 thumb along the frame's left side pointing at the target (drawn in perspective, its tip toward the front sight), the
 support thumb under it out of sight, the back of the shooting hand on the right. The eye stands 1.6 m over the ground.
-A shot lifts the pistol (the muzzle flips: the front sight higher still), more with energy.
+
+The recoil: the pistol turns muzzle up about a point between the web of the hand and the wrists (80 mm under the rear
+sight's top, 40 mm behind it) and comes back down: u e^(1 - u) of its peak, u the time over 60 ms (the peak at 60 ms,
+about when the slide has closed again; back on the mark in about 0.4 s). The peak: 18 degrees for 2700 g m/s of
+bullet momentum (a 9 mm 115 gr load; motion sensors on the rail read 20 to 24 degrees on compact 9 mm pistols in a
+two-handed grip, recovered in about 0.4 s), the rest in proportion, 1 to 45 degrees. The slide runs back 34 mm in
+11 ms and is home 20 ms later (a 9 mm pistol's slide, measured). The pistol is drawn in perspective from the eye as it
+turns: the slide's top comes into view (flat and lit, its edges rounded off, the ejection port over the barrel's hood
+on the right), the front sight stands up at its front and leaves the top of the view at the peak, the rear sight's top
+shows, and the slide's back face and the rear sight ride up and toward the eye (foreshortened as they tip back); the
+hands go with the frame, the thumb pointing where the bore points.
 
 ### 5.3 Laser rangefinding scope (`OPT_LRF`)
 

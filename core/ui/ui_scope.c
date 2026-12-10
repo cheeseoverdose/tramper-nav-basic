@@ -49,6 +49,7 @@ static struct {
 	uint32_t p_gms;			// the bullet's momentum there, g m/s
 	uint32_t e_ftlb;		// its energy there
 	uint32_t muzzle_j;		// the shot's energy at the muzzle (recoil)
+	uint32_t muzzle_p;		// its momentum, g m/s (a pistol's flip)
 	uint8_t n;			// hits on the target
 	struct {
 		int16_t x, y;		// mm
@@ -2392,6 +2393,20 @@ static void mag_ring(int cx, int cy, int r, int32_t mag10)
 
 #define IRON_EYE_MM	600		// the eye behind the rear sight, arms out
 #define IRON_RADIUS_MM	165		// the sight radius: the front sight past the rear (a Glock 17's)
+#define IRON_SLIDE	18600		// the slide's length, 0.01 mm (a Glock 17's 186 mm)
+// What the pistol turns about in the recoil, between the web of the hand and the wrists: 80 mm under the rear
+// sight's top and 40 mm behind it, 0.01 mm (a pistol red dot's window rises about a third of its height as the dot
+// leaves it upward)
+#define IRON_WRIST_Y	(-8000)
+#define IRON_WRIST_Z	(-4000)
+
+// The pistol in the hands as the recoil has it: the muzzle flipped up about the wrists, the slide run back on the frame
+typedef struct {
+	int ax, ay;		// the mark: the front post's top center at rest, level with the rear sight's top
+	int32_t kq;		// the view's scale: pixels a microradian, Q16
+	int32_t s14, c14;	// the flip: its sine and cosine, Q14
+	int32_t slide;		// the slide back from battery, 0.01 mm
+} gun_t;
 
 // A length (0.01 mm) at a distance as pixels, given q: pixels a 0.01 mm there, Q16
 static int at_q(int32_t mm100, int32_t q)
@@ -2417,50 +2432,120 @@ static void rrect(int x, int y, int w, int h, int r, color_t c)
 	gfx_disc(x + w - r - 1, y + h - r - 1, r, c);
 }
 
-// The pistol over the bottom of the view, its sights on the mark: the front post's top center at (ax, ay), level with
-// the rear sight's top and centered in its notch (a center hold: the pistol's own zero, docs/spec/ballistics.md).
-// Sizes are a Glock's in 0.01 mm, measured off the user's own: the slide's back face (silver), its black cover plate,
-// the rear sight's white U round the notch, the front post's white dot, the frame's beavertail under the slide on the
-// web of the hand. kq: the view's scale; rise: the pistol up in the recoil and flip the front sight further up (the
-// muzzle's flip), pixels; w, bot: the view's width and bottom
-static void pistol(int ax, int ay, int32_t kq, int rise, int flip, int w, int bot)
+// A point on the pistol, 0.01 mm from the rear sight's top (x right, y up, z on along the bore), to the screen as the
+// recoil has it, run back with the slide if it is on it. Returns its distance from the eye, 0.01 mm
+static int32_t gun_at(const gun_t *g, int32_t x, int32_t y, int32_t z, bool slide, int *sx, int *sy)
 {
-	int32_t qr = (int32_t)((int64_t)kq * 10000 / IRON_EYE_MM);	// at the rear sight: 1e4 / 600 urad a 0.01 mm
-	int32_t qf = (int32_t)((int64_t)kq * 10000 / (IRON_EYE_MM + IRON_RADIUS_MM));
-	int st = ay - rise;				// the sights' top
-	int nh = at_q(215, qr), nd = at_q(310, qr);	// the rear notch: half its width, its depth
-	int rh = at_q(480, qr);				// the rear sight's height
-	// the front post, black, a white dot under its top; only the notch shows it
-	int ph = at_q(180, qf), pt = st - flip;
-	gfx_fill(ax - ph, pt, 2 * ph + 1, st + nd - pt + 1, col[C_BLACK]);
-	gfx_disc(ax, pt + at_q(180, qf), at_q(80, qf), col[C_WHITE]);
+	if (slide)
+		z -= g->slide;
+	int32_t py = y - IRON_WRIST_Y, pz = z - IRON_WRIST_Z;
+	int32_t ey = IRON_WRIST_Y + (int32_t)(((int64_t)py * g->c14 + (int64_t)pz * g->s14) >> 14);
+	int32_t ez = IRON_EYE_MM * 100 + IRON_WRIST_Z + (int32_t)(((int64_t)pz * g->c14 - (int64_t)py * g->s14) >> 14);
+	if (ez < 10000)
+		ez = 10000;
+	*sx = g->ax + (int)(((int64_t)x * 1000000 / ez * g->kq + 32768) >> 16);
+	*sy = g->ay - (int)(((int64_t)ey * 1000000 / ez * g->kq + 32768) >> 16);
+	return ez;
+}
 
-	int sy = st + rh, sh = at_q(2650, qr), sb = sy + sh;	// the slide: its top (the rear sight's base), bottom
+// A flat face of the slide between four of its points, in order round it
+static void gun_quad(const gun_t *g, const int32_t p[4][3], color_t c)
+{
+	int x[4], y[4];
+	for (int k = 0; k < 4; k++)
+		gun_at(g, p[k][0], p[k][1], p[k][2], true, &x[k], &y[k]);
+	gfx_quad(x[0], y[0], x[1], y[1], x[2], y[2], x[3], y[3], c);
+}
+
+// A face of the slide's lying flat at height y: x0 to x1 across, z0 to z1 along
+static void gun_flat(const gun_t *g, int32_t x0, int32_t x1, int32_t y, int32_t z0, int32_t z1, color_t c)
+{
+	const int32_t p[4][3] = { { x0, y, z0 }, { x1, y, z0 }, { x1, y, z1 }, { x0, y, z1 } };
+	gun_quad(g, p, c);
+}
+
+// The slide from above, as the flip shows it: at rest only its top's edges beside the rear sight, the rest hidden
+// behind the rear sight and along the sights' line; flipped up its top runs up from the rear sight to its front,
+// the front sight standing on it (a Glock's: its top flat, the edges rounded off, the ejection port cut in on the
+// right over the barrel's hood). Drawn far to near, so each part covers what it hides
+static void slide_top(const gun_t *g)
+{
+	int32_t z1 = IRON_SLIDE - 600;			// its front, the front sight 165 mm past the rear's notch
+	const int32_t lb[4][3] = { { -1275, -780, 0 }, { -975, -480, 0 }, { -975, -480, z1 }, { -1275, -780, z1 } };
+	const int32_t rb[4][3] = { { 975, -480, 0 }, { 1275, -780, 0 }, { 1275, -780, z1 }, { 975, -480, z1 } };
+	gun_quad(g, lb, col[C_STEEL]);			// the rounded edges, turned from the sky
+	gun_quad(g, rb, col[C_STEEL]);
+	gun_flat(g, -975, 975, -480, 0, z1, col[C_SKY2]);	// the flat top, lit by the sky
+	// the ejection port over the chamber, cut through the top's right side and its rounded edge; the barrel's hood
+	// in it
+	const int32_t port[4][3] = { { 975, -480, 6300 }, { 1275, -780, 6300 }, { 1275, -780, 10100 }, { 975, -480, 10100 } };
+	gun_quad(g, port, col[C_BLACK]);
+	gun_flat(g, -100, 975, -480, 6300, 10100, col[C_BLACK]);
+	gun_flat(g, 60, 975, -480, 6550, 10000, col[C_GRIP]);
+	// the front sight: a post 3.6 mm wide and 6 mm long, black, the white dot on its back face 1.8 mm under its top
+	int32_t zf = IRON_RADIUS_MM * 100;
+	gun_flat(g, -180, 180, 0, zf, zf + 600, col[C_BLACK]);
+	const int32_t post[4][3] = { { -180, 0, zf }, { 180, 0, zf }, { 180, -480, zf }, { -180, -480, zf } };
+	gun_quad(g, post, col[C_BLACK]);
+	int dx, dy;
+	int32_t dz = gun_at(g, 0, -180, zf, true, &dx, &dy);
+	int32_t qd = (int32_t)((int64_t)g->kq * 1000000 / dz);
+	int rd = at_q(80, qd);
+	gfx_ellipse(dx, dy, rd, rd * g->c14 / 16384, col[C_WHITE]);
+	// the rear sight's top, either side of its notch, and the notch's floor
+	gun_flat(g, -780, -215, 0, 0, 900, col[C_BLACK]);
+	gun_flat(g, 215, 780, 0, 0, 900, col[C_BLACK]);
+	gun_flat(g, -215, 215, -310, 0, 900, col[C_BLACK]);
+}
+
+// The pistol over the bottom of the view, its sights on the mark: at rest the front post's top center at the mark,
+// level with the rear sight's top and centered in its notch (a center hold: the pistol's own zero,
+// docs/spec/ballistics.md). Sizes are a Glock's in 0.01 mm, measured off the user's own: the slide's back face
+// (silver), its black cover plate, the rear sight's white U round the notch, the front post's white dot, the frame's
+// beavertail under the slide on the web of the hand. In the recoil the slide and the frame each go where g has them:
+// the back face and the rear sight with the slide, the hands with the frame. w, bot: the view's width and bottom
+static void pistol(const gun_t *g, int w, int bot)
+{
+	slide_top(g);
+	// the slide's back face where the recoil has it: the rear sight's top on the screen, pixels a 0.01 mm across
+	// at its distance and up it (foreshortened as the flip tips it back)
+	int ax, st, hx, ht;
+	int32_t qr = (int32_t)((int64_t)g->kq * 1000000 / gun_at(g, 0, 0, 0, true, &ax, &st));
+	int32_t qv = (int32_t)((int64_t)qr * g->c14 / 16384);
+	// ... and the frame's, which the hands hold
+	int32_t qh = (int32_t)((int64_t)g->kq * 1000000 / gun_at(g, 0, 0, 0, false, &hx, &ht));
+	int32_t qhv = (int32_t)((int64_t)qh * g->c14 / 16384);
+	int nh = at_q(215, qr), nd = at_q(310, qv);	// the rear notch: half its width, its depth
+	int rh = at_q(480, qv);				// the rear sight's height
+	int sy = st + rh, sh = at_q(2650, qv), sb = sy + sh;	// the slide: its top (the rear sight's base), bottom
 	int sw = at_q(1275, qr);				// ... half its width
+	int hb = ht + at_q(480 + 2650, qhv);			// the frame under the slide's bottom
 	// the beavertail: the frame's tang reaching back under the slide, a half ellipse seen from behind and above
-	int bw = at_q(1230, qr), bd = at_q(860, qr), bw2 = bw - at_q(120, qr);
+	int bw = at_q(1230, qh), bd = at_q(860, qhv), bw2 = bw - at_q(120, qh);
 	// the hands, a right-handed shooter's in the thumbs-forward grip: the web of the shooting hand pressed up under
 	// the beavertail; its thumb high along the frame's left side, on the support hand's thumb and pointing at the
 	// target (it hides the support thumb from here), the support hand's heel filling the grip's left side under them;
 	// the back of the shooting hand round the right. At arm's length the view shows only their tops, the frame's dark
 	// sides between them and the slide
-	int fw = at_q(1500, qr);
-	gfx_fill(ax - fw, sb, 2 * fw + 1, at_q(1300, qr), col[C_FRAME]);
+	int fw = at_q(1500, qh);
+	gfx_fill(hx - fw, hb, 2 * fw + 1, at_q(1300, qhv), col[C_FRAME]);
 	for (int x = 0; x < w; x++) {
-		int dx = x - ax, y;
+		int dx = x - hx, y;
 		if (dx <= -bw)
-			y = sb + at_q(1000, qr);				// the thumb's root, the support hand's heel
+			y = hb + at_q(1000, qhv);				// the thumb's root, the support hand's heel
 		else if (dx < bw)
-			y = sb + (int)((int64_t)bd * isqrt((int64_t)bw * bw - (int64_t)dx * dx) / bw) * 85 / 100;	// the web
+			y = hb + (int)((int64_t)bd * isqrt((int64_t)bw * bw - (int64_t)dx * dx) / bw) * 85 / 100;	// the web
 		else
-			y = sb + at_q(650, qr) + (dx - bw) * 35 / 100;	// the back of the hand, falling away
+			y = hb + at_q(650, qhv) + (dx - bw) * 35 / 100;	// the back of the hand, falling away
 		if (y < bot)
 			gfx_vline(x, y, bot - y, col[C_SKIN]);
 	}
 	// the thumb: its back toward the eye, about round (20 by 17 mm), its top running forward to its tip, which
-	// perspective draws up and in toward the front sight (the thumb lies along the bore, so it points at the mark)
-	int tx = ax - at_q(2400, qr), ty = sb + at_q(870, qr), trx = at_q(950, qr), try_ = at_q(850, qr);
-	int fx = tx + (ax - tx) * 9 / 100, fy = ty + (ay - ty) * 9 / 100;	// its tip, 60 mm on: 9 % nearer the mark
+	// perspective draws up and in toward where the bore points (the thumb lies along it): the mark at rest, above it
+	// in the flip
+	int vy = g->ay - (int)(((int64_t)g->s14 * 1000000 / (g->c14 > 0 ? g->c14 : 1) * g->kq + 32768) >> 16);
+	int tx = hx - at_q(2400, qh), ty = hb + at_q(870, qhv), trx = at_q(950, qh), try_ = at_q(850, qhv);
+	int fx = tx + (g->ax - tx) * 9 / 100, fy = ty + (vy - ty) * 9 / 100;	// its tip, 60 mm on: 9 % nearer
 	int frx = trx * 91 / 100, fry = try_ * 91 / 100;
 	gfx_ellipse(fx, fy, frx, fry, col[C_SKIN]);
 	gfx_quad(tx - trx, ty, fx - frx, fy, fx + frx, fy, tx + trx, ty, col[C_SKIN]);
@@ -2470,40 +2555,89 @@ static void pistol(int ax, int ay, int32_t kq, int rise, int flip, int w, int bo
 	// the web's crease under the tang
 	for (int dx = -bw + 2; dx < bw - 1; dx++) {
 		int rim = (int)((int64_t)bd * isqrt((int64_t)bw * bw - (int64_t)dx * dx) / bw);
-		gfx_vline(ax + dx, sb + rim, 2, col[C_WOOD]);
+		gfx_vline(hx + dx, hb + rim, 2, col[C_WOOD]);
 	}
 	for (int dx = -bw + 1; dx < bw; dx++) {
 		int rim = (int)((int64_t)bd * isqrt((int64_t)bw * bw - (int64_t)dx * dx) / bw);
-		gfx_vline(ax + dx, sb, rim, col[C_FRAME]);
+		gfx_vline(hx + dx, hb, rim, col[C_FRAME]);
 		if (dx > -bw2 && dx < bw2) {
 			// its rounded top lit: a band under the slide, its edge catching the light
 			int lit = (int)((int64_t)bd * isqrt((int64_t)bw2 * bw2 - (int64_t)dx * dx) / bw2) * 62 / 100;
-			gfx_vline(ax + dx, sb, lit, col[C_GRIP]);
-			gfx_pixel(ax + dx, sb + lit, col[C_STEEL]);
+			gfx_vline(hx + dx, hb, lit, col[C_GRIP]);
+			gfx_pixel(hx + dx, hb + lit, col[C_STEEL]);
 		}
 	}
 	// the slide's back face, rounded over the top; the black cover plate with its round tab on the right
 	rrect(ax - sw, sy, 2 * sw + 1, sh, at_q(300, qr), col[C_STEEL]);
-	gfx_fill(ax - sw, sb - at_q(300, qr), 2 * sw + 1, at_q(300, qr), col[C_STEEL]);
-	int cw = at_q(850, qr), cy = sy + at_q(570, qr);
-	rrect(ax - cw, cy, 2 * cw + 1, at_q(1460, qr), at_q(240, qr), col[C_BLACK]);
-	gfx_disc(ax + cw, sy + at_q(1130, qr), at_q(170, qr), col[C_BLACK]);
+	gfx_fill(ax - sw, sb - at_q(300, qv), 2 * sw + 1, at_q(300, qv), col[C_STEEL]);
+	int cw = at_q(850, qr), cy = sy + at_q(570, qv);
+	rrect(ax - cw, cy, 2 * cw + 1, at_q(1460, qv), at_q(240, qr), col[C_BLACK]);
+	gfx_disc(ax + cw, sy + at_q(1130, qv), at_q(170, qr), col[C_BLACK]);
 	// its open bottom: the frame's rails and the locking block in the dark behind, and the rails' ends either side
-	int ow = at_q(835, qr), oh = at_q(420, qr);
+	int ow = at_q(835, qr), oh = at_q(420, qv);
 	gfx_fill(ax - ow, sb - oh, 2 * ow + 1, oh, col[C_BLACK]);
-	gfx_fill(ax - ow + at_q(120, qr), sb - at_q(320, qr), ow - at_q(220, qr), at_q(180, qr), col[C_GRIP]);
-	gfx_fill(ax + at_q(160, qr), sb - at_q(300, qr), ow - at_q(280, qr), at_q(160, qr), col[C_GRIP]);
-	gfx_fill(ax - sw, sb - at_q(160, qr), at_q(240, qr), at_q(160, qr), col[C_GRIP]);
-	gfx_fill(ax + sw - at_q(240, qr) + 1, sb - at_q(160, qr), at_q(240, qr), at_q(160, qr), col[C_GRIP]);
+	gfx_fill(ax - ow + at_q(120, qr), sb - at_q(320, qv), ow - at_q(220, qr), at_q(180, qv), col[C_GRIP]);
+	gfx_fill(ax + at_q(160, qr), sb - at_q(300, qv), ow - at_q(280, qr), at_q(160, qv), col[C_GRIP]);
+	gfx_fill(ax - sw, sb - at_q(160, qv), at_q(240, qr), at_q(160, qv), col[C_GRIP]);
+	gfx_fill(ax + sw - at_q(240, qr) + 1, sb - at_q(160, qv), at_q(240, qr), at_q(160, qv), col[C_GRIP]);
 	// the rear sight: a black trapezoid on the slide, open over its notch; a white U round the notch
 	int tw = at_q(780, qr), bwr = at_q(910, qr);
 	gfx_quad(ax - tw, st, ax - nh - 1, st, ax - nh - 1, sy - 1, ax - bwr, sy - 1, col[C_BLACK]);
 	gfx_quad(ax + nh + 1, st, ax + tw, st, ax + bwr, sy - 1, ax + nh + 1, sy - 1, col[C_BLACK]);
 	gfx_fill(ax - nh, st + nd, 2 * nh + 1, rh - nd, col[C_BLACK]);
-	int uo = at_q(445, qr), arm = at_q(130, qr), ut = st + at_q(100, qr), ub = st + at_q(460, qr);
+	int uo = at_q(445, qr), arm = at_q(130, qr), ut = st + at_q(100, qv), ub = st + at_q(460, qv);
 	gfx_fill(ax - uo, ut, arm, ub - ut, col[C_WHITE]);
 	gfx_fill(ax + uo - arm + 1, ut, arm, ub - ut, col[C_WHITE]);
-	gfx_fill(ax - uo, st + at_q(350, qr), 2 * uo + 1, ub - st - at_q(350, qr), col[C_WHITE]);
+	gfx_fill(ax - uo, st + at_q(350, qv), 2 * uo + 1, ub - st - at_q(350, qv), col[C_WHITE]);
+}
+
+// The recoil's pulse: u e^(1 - u), Q8, u = t / tau Q8: a jump up that peaks (256) at u = 1, then a slower fall back,
+// all but gone by u = 7 (e^-u from 2^-(u log2 e), 2^-k/16 tabled)
+static int32_t pulse_q8(int32_t u)
+{
+	static const uint32_t pow2[17] = { 65536, 62757, 60097, 57549, 55109, 52773, 50535, 48393, 46341, 44376, 42495,
+		40693, 38968, 37316, 35734, 34219, 32768 };
+	if (u <= 0)
+		return 0;
+	int32_t h = (int32_t)((int64_t)u * 23083 / 1000);	// u log2(e): 16ths of a halving, Q8
+	int32_t n = h >> 8, f = h & 255, whole = n / 16, k = n % 16;
+	if (whole > 15)
+		return 0;
+	int32_t e2 = (int32_t)((pow2[k] * 256u - (pow2[k] - pow2[k + 1]) * (uint32_t)f) / 256u) >> whole;	// e^-u, Q16
+	return (int32_t)((int64_t)u * e2 * 178145 >> 32);	// e: 178145 in Q16
+}
+
+// Sine and cosine of an angle in 0.1 degree, Q14, between the whole degrees' as a straight line
+static int32_t sin10_q14(int32_t d10)
+{
+	int32_t a = nav_sin_q14(d10 / 10), b = nav_sin_q14(d10 / 10 + 1);
+	return a + (b - a) * (d10 % 10) / 10;
+}
+
+static int32_t cos10_q14(int32_t d10)
+{
+	int32_t a = nav_cos_q14(d10 / 10), b = nav_cos_q14(d10 / 10 + 1);
+	return a + (b - a) * (d10 % 10) / 10;
+}
+
+// The pistol t ms after a shot. The muzzle flips up about the wrist and the shooter brings it back down: its peak at
+// about 60 ms, when the slide has closed again, back on the mark in about 0.4 s (motion sensors on the rail: compact
+// 9 mm pistols peak at 20 to 24 degrees in a two-handed grip, recovered in about 0.4 s). A full-size pistol's 9 mm 115
+// gr load flips it about 18 degrees, other loads with their bullet's momentum. The slide runs back 34 mm in the first
+// 11 ms and is home 20 ms later (a 9 mm pistol's, measured), too quick for more than a frame or two
+static void gun_recoil(gun_t *g, uint32_t t)
+{
+	int32_t pk = (int32_t)(sim.muzzle_p * 180u / 2700u);	// the peak, 0.1 degree
+	pk = pk < 10 ? 10 : pk > 450 ? 450 : pk;
+	int32_t d10 = pk * pulse_q8((int32_t)(t * 256u / 60u)) / 256;
+	g->s14 = sin10_q14(d10);
+	g->c14 = cos10_q14(d10);
+	if (t < 11u)
+		g->slide = 3400 * nav_sin_q14((int32_t)t * 90 / 11) / 16384;
+	else if (t < 31u)
+		g->slide = 3400 * nav_cos_q14((int32_t)(t - 11u) * 90 / 20) / 16384;
+	else
+		g->slide = 0;
 }
 
 // --- The chronograph: a long low box on a tripod, rods in two Vs up to the arched shades, the speed on its LCD ---
@@ -4102,6 +4236,7 @@ static void fire(uint32_t now)
 	ball_inputs(&r, &e);
 	uint64_t v = (uint64_t)r.mv_dms * 100;	// mm/s
 	sim.muzzle_j = (uint32_t)((uint64_t)r.weight_dgr * 6479891u / 100000000u * v / 1000 * v / 2000000);
+	sim.muzzle_p = (uint32_t)((uint64_t)r.weight_dgr * r.mv_dms * 6479891u / 10000000000u);
 	if (!ball_shot(d, &at, cm, &ch)) {
 		ui_toast(tr(TRX(BALL_TOAST_NO_REACH, "The bullet doesn't get there")));
 		return;
@@ -4380,18 +4515,12 @@ static void scope_draw(void)
 	if (iron)
 		cy = top + (L->hint_y - top) * 35 / 100;	// the sights a third of the way down, the pistol under them
 
-	// the recoil: the rifle comes up and back, the scope's shadow closes in, then it settles; a pistol's muzzle
-	// flips up, harder for its size
+	// the recoil: the rifle comes up and back, the scope's shadow closes in, then it settles (a pistol's: gun_recoil)
 	int32_t rec = 0, shrink = 0;
-	if (sim.shot_ms && now - sim.shot_ms < 600u) {
-		int32_t t = (int32_t)(now - sim.shot_ms), amp = (int32_t)(sim.muzzle_j / (iron ? 30u : 150u));
-		amp = amp < (iron ? 6 : 2) ? (iron ? 6 : 2) : amp > (iron ? 30 : 26) ? (iron ? 30 : 26) : amp;
-		// A (t / tau) e^(1 - t / tau), tau 60 ms: e^x from its first terms is enough for a picture
-		int32_t u = t * 256 / 60;	// t / tau, Q8
-		int32_t ex = 256 - (u - 256) + (u - 256) * (u - 256) / 512;	// e^(1 - t/tau), rough, Q8
-		if (u > 768)
-			ex = 256 * 256 / (u * u / 256 + 256);
-		rec = amp * u / 256 * (ex > 0 ? ex : 0) / 256;
+	if (!iron && sim.shot_ms && now - sim.shot_ms < 600u) {
+		int32_t amp = (int32_t)(sim.muzzle_j / 150u);
+		amp = amp < 2 ? 2 : amp > 26 ? 26 : amp;
+		rec = amp * pulse_q8((int32_t)((now - sim.shot_ms) * 256u / 60u)) / 256;
 		shrink = rec / 2;
 	}
 
@@ -4463,8 +4592,11 @@ static void scope_draw(void)
 		}
 	}
 	if (iron) {
-		// the pistol in the hand, its sights on the mark
-		pistol(cx, cy, v.kq, (int)rec, (int)rec / 3, w, L->hint_y);
+		// the pistol in the hands, its sights on the mark but in the recoil
+		gun_t g = { .ax = cx, .ay = cy, .kq = v.kq, .s14 = 0, .c14 = 16384, .slide = 0 };
+		if (sim.shot_ms && now - sim.shot_ms < 600u)
+			gun_recoil(&g, now - sim.shot_ms);
+		pistol(&g, w, L->hint_y);
 		gfx_clip_off();
 	} else {
 		// the reticle: true to its marks in the first focal plane at every power, in the second only at its own;
