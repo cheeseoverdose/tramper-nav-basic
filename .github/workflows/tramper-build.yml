@@ -10,6 +10,10 @@
 # "FIRMWARE-BEGIN <file> <bytes> <sha256>" and "FIRMWARE-END <file>", for where the artifact can't be downloaded. RadioFoundry's own CI (ci.yml) stays off in this
 # fork: it waits for a repository variable.
 #
+# Where the flash goes: each radio's default image by source file (tools/map_sizes.py on its link map), between
+# "MAPSIZE-BEGIN <radio>" and "MAPSIZE-END". Run by hand with switches_off ("<radio> <switch> ..."), it also builds
+# that radio once with each switch off and logs "FEATURE-SIZE <switch> <bytes> <bytes freed>".
+#
 # The compiler: RadioFoundry's csky-elf image when it can be pulled, else the toolchain built from source by
 # tools/build-csky-toolchain.sh (about 40 minutes, the first time only) and kept in the Actions cache.
 name: Build firmware
@@ -17,6 +21,11 @@ name: Build firmware
 on:
   push:
   workflow_dispatch:
+    inputs:
+      switches_off:
+        description: 'A radio and switches to size, each built off: "dm32 P25 NXDN" (empty: none)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -74,6 +83,7 @@ jobs:
       - name: Every C-SKY radio, default and maximal (zero warnings, stack check, sizes)
         env:
           RUN: ${{ steps.image.outputs.run }}
+          RFOUNDRY_CI_PRUNE: 0  # the trees stay: their link maps are read below
         run: |
           rc=0
           $RUN tools/ci.sh --quick --steps firmware --toolchain csky || rc=$?
@@ -102,12 +112,46 @@ jobs:
             echo "$1: builds with $3"
             rm -rf "build/t-$2-$1" 2>/dev/null || true
           }
-          for bin in build/ci/*-default.bin; do
-            b=$(basename "$bin" -default.bin)
+          for log in build/ci/*-default.log; do
+            b=$(basename "$log" -default.log)
             off "$b" navoff CONFIG_NAVIGATE=n
             if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx NAV_BASEMAP=y; then
               off "$b" mapoff CONFIG_NAV_BASEMAP=n
             fi
+          done
+
+      - name: Where the flash goes, by source file
+        run: |
+          for d in build/ci/*-default; do
+            [ -d "$d" ] || continue
+            b=$(basename "$d" -default)
+            echo "::group::$b"
+            echo "MAPSIZE-BEGIN $b"
+            python3 tools/map_sizes.py --strip "$d/" "$(ls "$d"/*.map | head -1)"
+            echo "MAPSIZE-END $b"
+            echo "::endgroup::"
+          done
+
+      - name: Each switch asked for, built off (Run workflow's switches_off)
+        if: github.event_name == 'workflow_dispatch' && inputs.switches_off != ''
+        env:
+          RUN: ${{ steps.image.outputs.run }}
+          OFF: ${{ inputs.switches_off }}
+        run: |
+          set -- $OFF
+          b=$1; shift
+          base=$(wc -c < "$(ls build/ci/$b-default/rfoundry_*.bin | head -1)")
+          echo "FEATURE-SIZE default $base 0"
+          for f in "$@"; do
+            dir="build/t-sz-$f"
+            if $RUN make BOARD="$b" "CONFIG_$f=n" BUILD="$dir" -j"$(nproc)" > "build/ci/$b-sz-$f.log" 2>&1; then
+              n=$(wc -c < "$(ls "$dir"/rfoundry_*.bin | head -1)")
+              echo "FEATURE-SIZE $f $n $((base - n))"
+            else
+              echo "FEATURE-SIZE $f failed"
+              tail -5 "build/ci/$b-sz-$f.log"
+            fi
+            rm -rf "$dir"
           done
 
       - name: Host tests (navigation and the UI)
@@ -124,8 +168,11 @@ jobs:
       - name: The images, one a radio
         run: |
           mkdir -p out
-          for bin in build/ci/*-default.bin; do
-            cp "$bin" "out/rfoundry_$(basename "$bin" -default.bin).bin"
+          for log in build/ci/*-default.log; do
+            b=$(basename "$log" -default.log)
+            bin=build/ci/$b-default.bin	# a pruned tree's copy, else the tree's own
+            [ -f "$bin" ] || bin=$(ls build/ci/$b-default/rfoundry_*.bin | head -1)
+            cp "$bin" "out/rfoundry_$b.bin"
           done
           ls -l out
 
