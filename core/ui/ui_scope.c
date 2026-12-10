@@ -70,6 +70,7 @@ static struct {
 		int32_t cx, cy;		// its center on the target's plane, mm
 	} pat;
 	uint8_t dust_kind;		// the puff: 0 dust, 1 blood, 2 alien blood (green), 3 sparks off alien skin
+	uint8_t tg_was;			// the target the hits are on (another: they go)
 	struct {
 		uint32_t ms;		// the hit (0: none on show)
 		int16_t x, y;		// where, mm on the creature (its on_target frame)
@@ -77,6 +78,8 @@ static struct {
 		uint8_t bore10, exp10;	// the bullet's diameter (0.1 mm) and its expansion (x10)
 		uint8_t tc;		// the temporary cavity's diameter, cm
 		uint8_t flags;		// W_EXIT, W_PING
+		uint8_t kept;		// what the bullet kept of its weight, %
+		uint16_t neck;		// the narrow channel before it opened or turned, mm
 		uint16_t organs;	// the organs the channel passed through (bits, the creature's table order)
 	} wound;
 	uint32_t dust_ms;		// a miss's dust
@@ -114,7 +117,7 @@ static color_t col[C_COUNT];
 static bool hides(uint8_t tg)
 {
 	return tg == TG_DEER || tg == TG_RABBIT || tg == TG_BIGFOOT || tg == TG_ALIEN || tg == TG_REPTILE ||
-	       tg == TG_MALLARD || tg == TG_GOOSE;
+	       tg == TG_MALLARD || tg == TG_GOOSE || tg == TG_GEL;
 }
 
 static void colors(uint8_t theme, uint8_t dim, uint8_t tg)
@@ -141,11 +144,13 @@ static void colors(uint8_t theme, uint8_t dim, uint8_t tg)
 	col[C_RED] = RGB565(0xff, 0x3b, 0x30);
 	// each live target's own: the red stag's dark mane and legs and his cream rump; the rabbit's fur and its
 	// shade; Bigfoot's hair and its shade; the green blood and the skin of the little green men; the reptilian's
-	// wet green and paler belly; the mallard's green head and yellow bill; the goose's brown back and pale breast
+	// wet green and paler belly; the mallard's green head and yellow bill; the goose's brown back and pale breast;
+	// ordnance gelatin's pale amber and its cracks
 	static const uint32_t hide[TG_COUNT][2] = { [TG_DEER] = { 0x3d2a1e, 0xd9c7a0 },
 		[TG_RABBIT] = { 0x826c5c, 0x5e4e43 }, [TG_BIGFOOT] = { 0x412918, 0x25170d },
 		[TG_ALIEN] = { 0x4f8a3c, 0x6f9a72 }, [TG_REPTILE] = { 0x4f8a3c, 0x9bb35a },
-		[TG_MALLARD] = { 0x1d5c34, 0xf0b030 }, [TG_GOOSE] = { 0x6b5d4c, 0xcdbfa6 } };
+		[TG_MALLARD] = { 0x1d5c34, 0xf0b030 }, [TG_GOOSE] = { 0x6b5d4c, 0xcdbfa6 },
+		[TG_GEL] = { 0xe2b45a, 0x9c6a24 } };
 	for (int k = 0; k < 2; k++)
 		col[C_HIDE + k] = RGB565(hide[tg % TG_COUNT][k] >> 16, hide[tg % TG_COUNT][k] >> 8 & 0xFF,
 					 hide[tg % TG_COUNT][k] & 0xFF);
@@ -308,6 +313,7 @@ static int32_t target_height(uint8_t tg)
 	case TG_ALIEN: return 600;	// ... of a 1.07 m (3 ft 6 in) one
 	case TG_REPTILE: return 1500;	// ... of a 2.13 m (7 ft) one
 	case TG_MALLARD: return 2500;	// flying over, held still
+	case TG_GEL: return 900;	// on its stand
 	case TG_GOOSE: return 3000;
 	default: return 1000;
 	}
@@ -1411,6 +1417,35 @@ static const shape_t goose_rear[] = {
 #undef P_
 #undef S_
 
+// Ordnance gelatin (10 %, the FBI's 6 x 6 x 16 in blocks, two end to end: 15 x 15 x 80 cm), end on on a stand
+static const shape_t gel_block[] = {
+	{ SH_QUAD, C_WOOD | SH_SOFT, { -150, -80, 150, -80, 150, -102, -150, -102 } },
+	{ SH_LINE, C_WOOD | SH_SOFT, { -120, -102, -140, -900, 30 } }, { SH_LINE, C_WOOD | SH_SOFT, { 120, -102, 140, -900, 30 } },
+	{ SH_LINE, C_WOOD | SH_SOFT, { -128, -500, 128, -500, 20 } },
+	{ SH_QUAD, C_HIDE2, { -76, -78, 76, -78, 76, 78, -76, 78 } }, { SH_QUAD, C_HIDE, { -70, -72, 70, -72, 70, 72, -70, 72 } },
+	{ SH_LINE, C_WHITE | SH_SOFT, { -60, 62, 30, 62, 5 } },
+};
+#define GEL_HALF	76	// the block's face, mm either side of its middle
+#define GEL_LONG	800	// its length along the shot
+
+// Through the gel, end on: each shot's cracks spread from its hole as far as the stretch went (the block splits
+// where it went past its sides)
+static void gel_cracks(const view_t *v)
+{
+	for (uint8_t i = 0; i < sim.n; i++) {
+		int32_t r = sim.hit[i].d * 4, hx = sim.hit[i].x, hy = sim.hit[i].y;	// d: the stretch's radius / 4
+		uint32_t hs = hash(i * 977u + 13u);
+		for (int k = 0; k < 9; k++) {
+			int32_t a = k * 40 + (int32_t)(hs >> (k * 3) % 29 & 31u);
+			int32_t l = r * (60 + (int32_t)(hs >> (k * 2) & 63u) * 40 / 63) / 100;
+			int32_t ex = hx + l * nav_cos_q14(a) / 16384, ey = hy + l * nav_sin_q14(a) / 16384;
+			ex = ex < -GEL_HALF ? -GEL_HALF : ex > GEL_HALF ? GEL_HALF : ex;
+			ey = ey < -GEL_HALF ? -GEL_HALF : ey > GEL_HALF ? GEL_HALF : ey;
+			t_line(v, hx, hy, ex, ey, 3, col[C_HIDE2]);
+		}
+	}
+}
+
 static int32_t turned_q16(uint8_t tg);
 
 static void target(const view_t *v, uint32_t now)
@@ -1425,6 +1460,11 @@ static void target(const view_t *v, uint32_t now)
 	case TG_GONG:
 	case TG_IPSC:
 		plate(v, tg, now);
+		break;
+	case TG_GEL:
+		shapes(v, gel_block, sizeof gel_block / sizeof gel_block[0], -target_height(tg), 65536);
+		gel_cracks(v);
+		marks(v, 0, 0, 65536, 65536, false);
 		break;
 	default: {
 		int32_t q = fall_q(now);
@@ -1528,6 +1568,8 @@ static bool on_target(uint8_t tg, int32_t x, int32_t y, uint8_t *zone)
 		return x >= -230 && x <= 230 && y >= -230 && y <= 230;
 	case TG_GONG:
 		return (int64_t)x * x + (int64_t)y * y <= 152 * 152;
+	case TG_GEL:
+		return x >= -GEL_HALF && x <= GEL_HALF && y >= -GEL_HALF && y <= GEL_HALF;
 	case TG_IPSC:
 		return (x >= -225 && x <= 225 && y >= -290 && y <= 140) || (y > 140 && y <= 290 && x * 150 >= -(225 * 150) +
 			(y - 140) * 145 && x * 150 <= 225 * 150 - (y - 140) * 145) || (x >= -75 && x <= 75 && y > 290 &&
@@ -2619,7 +2661,7 @@ static tr_id_t outcome(uint8_t tg, uint8_t kind, int32_t *fall_ms)
 static void wound(uint32_t now, uint8_t tg, int32_t wx)
 {
 	const cview_t *c = cv(tg);
-	if (c->o == NULL)
+	if (c->o == NULL && tg != TG_GEL)
 		return;
 	uint8_t t = bullet_type(), b10 = bore10();
 	int32_t v = sim.v_fps, e = (int32_t)sim.e_ftlb;
@@ -2639,9 +2681,25 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 		pen = pen * 85 / 100;
 	if (pen < 0)
 		pen = 0;
-	uint16_t body = (uint16_t)(c->body * path_q8(tg) / 256);
+	uint16_t body = tg == TG_GEL ? GEL_LONG : (uint16_t)(c->body * path_q8(tg) / 256);
 	if (pen > body)
 		f |= W_EXIT;
+	// the neck before it opens (or an FMJ turns), and what it keeps: by its build, longer and more the less it opened;
+	// a fast 5.56 mm FMJ breaks up at its cannelure
+	static const uint8_t neck_cm[] = { [BT_SOFT] = 3, [BT_BONDED] = 3, [BT_TIPPED] = 2, [BT_MONO] = 4, [BT_FMJ] = 12,
+		[BT_MATCH] = 6, [BT_PELLET] = 0, [BT_SLUG] = 2, [BT_SHOT] = 0 };
+	static const uint8_t kept_pc[] = { [BT_SOFT] = 65, [BT_BONDED] = 90, [BT_TIPPED] = 50, [BT_MONO] = 98,
+		[BT_FMJ] = 100, [BT_MATCH] = 70, [BT_PELLET] = 100, [BT_SLUG] = 95, [BT_SHOT] = 100 };
+	int32_t open = full > 10 ? (ex - 10) * 100 / (full - 10) : 100;	// how far it opened, %
+	int32_t neck = neck_cm[t] * 10, kept = kept_pc[t];
+	if (full > 10) {
+		neck += (120 - neck) * (100 - open) / 100;
+		kept += (100 - kept) * (100 - open) / 100;
+	}
+	if (t == BT_FMJ && b10 <= 57 && v > 2700) {
+		neck = 100;
+		kept = 60;
+	}
 	int32_t small = small_game(tg);
 	int32_t tc = de * (20 + (v > 1000 ? (v - 1000) * 6 / 200 : 0)) / 100;	// mm: 2 to 8 times the opened bullet
 	if (t == BT_FMJ || t == BT_PELLET)
@@ -2655,9 +2713,11 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 	sim.wound.exp10 = (uint8_t)ex;
 	sim.wound.tc = (uint8_t)(tc / 10 > 255 ? 255 : tc / 10);
 	sim.wound.flags = f;
+	sim.wound.neck = (uint16_t)neck;
+	sim.wound.kept = (uint8_t)kept;
 	sim.wound.organs = 0;
 	int32_t r = de / 20 + 1;		// the channel's radius, mm
-	for (uint8_t i = 0; i < c->n && !(f & W_PING); i++) {
+	for (uint8_t i = 0; c->o != NULL && i < c->n && !(f & W_PING); i++) {
 		const organ_t *o = &c->o[i];
 		int64_t dx = wx - o->x, dy = sim.iy - o->y, ax = o->rx + r, ay = o->ry + r;
 		if (dx * dx * ay * ay + dy * dy * ax * ax <= ax * ax * ay * ay && pen >= o->d0 * path_q8(tg) / 256)
@@ -2669,7 +2729,7 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 	sim.dust_el = (int32_t)((int64_t)sim.iy * 1000 / ball_p[BP_RANGE]);
 	sim.dust_s = ball_p[BP_RANGE];
 	sim.dust_r_mm = small ? 40 : 90;
-	sim.dust_kind = (f & W_PING) ? 3 : tg == TG_ALIEN ? 2 : 1;
+	sim.dust_kind = (f & W_PING) ? 3 : tg == TG_ALIEN ? 2 : tg == TG_GEL ? 0 : 1;
 	if (f & W_PING)
 		ui_svc_beep_gain(UI_BEEP_GONG, 30, 0);
 }
@@ -2687,6 +2747,108 @@ static void wound_words(uint8_t tg, sbuf_t *b, int32_t *fall_ms)
 	sb_str(b, tr(outcome(tg, c->o[w].kind, fall_ms)));
 }
 
+// The wound track from the side, in on the left: the narrow neck, the stretch's tears out from the line as far as it
+// went (widest a third of the way along it), the channel the opened bullet cut, its fragments in the stretch, and the
+// bullet where it stopped or its way out. Body mm across w pixels, the tears vq8/256 as tall, half pixels either side
+static void track(int x0, int yc, int w, int half, int32_t body, bool gel, int vq8)
+{
+	int32_t pen = sim.wound.pen < body ? sim.wound.pen : body;
+	int32_t neck = sim.wound.neck < pen ? sim.wound.neck : pen;
+	int32_t tc = sim.wound.tc * 10;			// the stretch's widest, mm across
+	int32_t c0 = neck, clen = tc * 4;
+	if (c0 + clen > pen)
+		clen = pen - c0 > 0 ? pen - c0 : 0;
+	int32_t cmax = c0 + clen * 3 / 10;
+	color_t tear = gel ? col[C_HIDE2] : col[C_RED], chan = gel ? col[C_BLACK] : col[C_WHITE];
+#define DX(d) (x0 + (int)((int64_t)(d) * w / body))
+#define RY(mm) ((int)((int64_t)(mm) * w * vq8 / body / 256))
+	uint32_t hs = hash(sim.wound.ms + 7u);
+	for (int px = DX(c0); clen > 0 && px <= DX(c0 + clen); px += 2) {
+		int32_t d = (int32_t)((int64_t)(px - x0) * body / w);
+		int32_t rr = d <= cmax ? tc / 2 * (d - c0) / (cmax - c0 + 1) : tc / 2 * (c0 + clen - d) / (c0 + clen - cmax + 1);
+		int h = RY(rr > 0 ? rr : 0);
+		hs = hash(hs + (uint32_t)px);
+		int up = h * (55 + (int)(hs & 63u) * 45 / 63) / 100, dn = h * (55 + (int)(hs >> 8 & 63u) * 45 / 63) / 100;
+		up = up > half ? half : up;
+		dn = dn > half ? half : dn;
+		gfx_vline(px, yc - up, up + dn + 1, tear);
+	}
+	int bw = RY(sim.wound.bore10 / 10), ow = RY(sim.wound.bore10 * sim.wound.exp10 / 100);
+	bw = bw < 1 ? 1 : bw;
+	ow = ow < 1 ? 1 : ow > half ? half : ow;
+	gfx_fill(DX(0), yc - bw / 2, DX(neck) - DX(0) + 1, bw, chan);
+	gfx_fill(DX(neck), yc - ow / 2, DX(pen) - DX(neck) + 1, ow, chan);
+	for (int i = 0; i < (100 - sim.wound.kept) / 5 && clen > 0; i++) {	// a fragment for every 5 % it lost
+		hs = hash(hs + (uint32_t)i);
+		int32_t d = c0 + (int32_t)(hs % (uint32_t)clen), off = ((int32_t)(hs >> 16 & 255u) - 128) * tc / 400;
+		int fy = yc + RY(off);
+		if (fy >= yc - half && fy <= yc + half)
+			gfx_fill(DX(d), fy, 1 + (ow > 2), 1 + (ow > 2), col[C_BLACK]);
+	}
+	if (sim.wound.flags & W_EXIT) {
+		gfx_line(DX(body) - 3, yc - 3, DX(body), yc, 1, chan);	// out the far side
+		gfx_line(DX(body) - 3, yc + 3, DX(body), yc, 1, chan);
+	} else {
+		gfx_disc(DX(pen), yc, ow / 2 + 1, col[C_STEEL]);	// the bullet where it stopped
+	}
+#undef DX
+#undef RY
+}
+
+// The gel block from the side after a shot, until the next or a fresh block: the two blocks end to end with every
+// 10 cm marked, the track at the height it went in; how deep, how wide the stretch and where, what the bullet kept
+static void gel_panel(int x, int y, int w, int h)
+{
+	const font_t *f = &font_5x8;
+	gfx_fill(x, y, w, h, col[C_BLACK]);
+	gfx_rect(x, y, w, h, col[C_STEEL]);
+	int bx = x + 3, bw = w - 6, bh = h - 3 * (f->h + 1) - 14;
+	int vq8 = bh * GEL_LONG * 256 / (2 * GEL_HALF * bw);	// the block's height fills its place
+	int by = y + 3;
+	gfx_fill(bx, by, bw, bh, col[C_HIDE]);
+	gfx_rect(bx, by, bw, bh, col[C_HIDE2]);
+	gfx_vline(bx + bw / 2, by, bh, col[C_HIDE2]);			// the two blocks' seam
+	for (int cm = 10; cm < GEL_LONG / 10; cm += 10)
+		gfx_vline(bx + cm * 10 * bw / GEL_LONG, by + bh, cm % 50 ? 2 : 4, col[C_STEEL]);
+	int yc = by + bh / 2 - (int)((int64_t)sim.wound.y * bh / (2 * GEL_HALF));
+	gfx_clip(bx + 1, by + 1, bw - 2, bh - 2);
+	track(bx, yc, bw, bh, GEL_LONG, true, vq8);
+	gfx_clip_off();
+	static char t[40];
+	sbuf_t b;
+	int ty = by + bh + 6;
+	sb_init(&b, t, sizeof t);
+	if (sim.wound.flags & W_EXIT) {
+		sb_str(&b, tr(TRX(BALL_GEL_THROUGH, "Through 80 cm")));
+	} else {
+		sb_str(&b, tr(TRX(BALL_GEL_PEN, "Pen")));
+		sb_chr(&b, ' ');
+		sb_u32(&b, sim.wound.pen / 10u, 1);
+		sb_str(&b, " cm");
+	}
+	sb_str(&b, "  x");
+	sb_u32(&b, sim.wound.exp10 / 10u, 1);
+	sb_chr(&b, '.');
+	sb_u32(&b, sim.wound.exp10 % 10u, 1);
+	gfx_text(f, x + 3, ty, t, col[C_WHITE]);
+	sb_init(&b, t, sizeof t);
+	sb_str(&b, tr(TRX(BALL_GEL_CAVITY, "Stretch")));
+	sb_chr(&b, ' ');
+	sb_u32(&b, sim.wound.tc, 1);
+	sb_str(&b, tr(TRX(BALL_GEL_CM_AT, " cm at ")));
+	sb_u32(&b, (uint32_t)(sim.wound.neck + (uint32_t)sim.wound.tc * 12u) / 10u, 1);
+	sb_str(&b, " cm");
+	gfx_text(f, x + 3, ty + f->h + 1, t, col[C_WHITE]);
+	sb_init(&b, t, sizeof t);
+	sb_str(&b, tr(TRX(BALL_GEL_KEPT, "Kept")));
+	sb_chr(&b, ' ');
+	sb_u32(&b, sim.wound.kept, 1);
+	sb_str(&b, tr(TRX(BALL_GEL_NECK, " %  neck ")));
+	sb_u32(&b, sim.wound.neck / 10u, 1);
+	sb_str(&b, " cm");
+	gfx_text(f, x + 3, ty + 2 * (f->h + 1), t, col[C_WHITE]);
+}
+
 // The cutaway for four seconds after a hit: the creature and inside it its organs, where the bullet went in, its
 // channel and the stretch around it; under it the path through the body's depth, widening as the bullet opened, out
 // the far side or stopping; what it passed through and what that does
@@ -2696,7 +2858,7 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 	const cview_t *c = cv(tg);
 	const font_t *f = &font_5x8;
 	(void)now;
-	int ph = h - 3 * (f->h + 1) - 18;
+	int ph = h - 3 * (f->h + 1) - 22;
 	gfx_fill(x, y, w, h, col[C_BLACK]);
 	gfx_rect(x, y, w, h, col[C_STEEL]);
 	int32_t span = c->span, cx = c->cx, cy = c->cy;
@@ -2724,17 +2886,14 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 		gfx_circle(ex, ey, 2, col[C_WHITE]);
 	}
 	gfx_clip_off();
-	// the path through the body: in on the left, the channel opening out, out on the right or stopping
+	// the track through the body's depth: in on the left, the stretch, the channel, out on the right or stopping
 	int sy = y + 4 + ph, sx0 = x + 6, sx1 = x + w - 6;
-	gfx_rect(sx0, sy, sx1 - sx0, 9, col[C_STEEL]);
-	int32_t pen = sim.wound.pen < sim.wound.body ? sim.wound.pen : sim.wound.body;
-	int pe = sx0 + (int)(pen * (sx1 - sx0) / (sim.wound.body ? sim.wound.body : 1));
-	for (int px = sx0; px < pe; px++) {
-		int open = px - sx0 < 4 ? 1 : (int)(sim.wound.exp10 / 5);
-		gfx_vline(px, sy + 4 - open / 2, open + 1, col[C_RED]);
+	gfx_rect(sx0, sy, sx1 - sx0, 13, col[C_STEEL]);
+	if (!(sim.wound.flags & W_PING) && sim.wound.body > 0) {
+		gfx_clip(sx0 + 1, sy + 1, sx1 - sx0 - 2, 11);
+		track(sx0 + 1, sy + 6, sx1 - sx0 - 3, 5, sim.wound.body, false, 256);
+		gfx_clip_off();
 	}
-	if (!(sim.wound.flags & W_EXIT) && pe > sx0)
-		gfx_disc(pe, sy + 4, 1, col[C_WHITE]);	// where it stopped
 	// what it passed through, worst first; how it came out or where it stopped; what that does
 	static char t[48], fit[48];
 	sbuf_t b;
@@ -3009,6 +3168,25 @@ static void strike(uint32_t now)
 		// a hole the bullet's size (paper closes a little behind it)
 		int32_t dia = (int32_t)ball_p[BP_BDIA] * 254 / 10000 * 9 / 10;
 		sim.hit[sim.n - 1u].d = (uint8_t)(dia < 2 ? 2 : dia > 255 ? 255 : dia);
+		if (tg == TG_GEL) {
+			// the gel: the stretch's cracks round the hole (d: their reach / 4), and what the block shows
+			uint32_t reach = (uint32_t)sim.wound.tc * 5u / 4u;	// cm across to mm out / 4
+			sim.hit[sim.n - 1u].d = (uint8_t)(reach < 2 ? 2 : reach > 255 ? 255 : reach);
+			sbuf_t b;
+			sb_init(&b, sim.msg, sizeof sim.msg);
+			if (sim.wound.flags & W_EXIT) {
+				sb_str(&b, tr(TRX(BALL_TOAST_GEL_THROUGH, "Through the gel")));
+			} else {
+				sb_str(&b, tr(TRX(BALL_TOAST_GEL_PEN, "Gel: ")));
+				sb_u32(&b, sim.wound.pen / 10u, 1);
+				sb_str(&b, " cm");
+			}
+			sb_str(&b, tr(TRX(BALL_TOAST_GEL_KEPT, ", kept ")));
+			sb_u32(&b, sim.wound.kept, 1);
+			sb_str(&b, " %");
+			ui_toast(sim.msg);
+			return;
+		}
 		if (live(tg)) {
 			// what it did: "Heart: down in 50 m", and it goes over when that says
 			int32_t fall;
@@ -3051,6 +3229,13 @@ static void strike(uint32_t now)
 bool ui_scope_tick(uint32_t now)
 {
 	bool redraw = true;	// the scene lives: the flag flutters, the tumbleweed rolls
+	if (sim.tg_was != (uint8_t)ball_p[BP_TARGET]) {
+		sim.tg_was = (uint8_t)ball_p[BP_TARGET];	// another target: a clean one, standing
+		sim.n = 0;
+		sim.fallen = 0;
+		sim.wound.ms = 0;
+		sim.pat.ms = 0;
+	}
 	if (sim.seen == 0) {
 		ball_point_t p;
 		if (ball_main(&p) || ball_p[BP_AUTODIAL] == 0) {
@@ -3253,7 +3438,8 @@ static void scope_draw(void)
 		gfx_fill(ix, iy, iw, ih, col[C_FAR]);
 		view_t c = { .cx = ix + iw / 2, .cy = iy + ih / 2, .d = ball_p[BP_RANGE] };
 		int32_t span = tg == TG_DEER || tg == TG_BIGFOOT || tg == TG_REPTILE ? 2600 : tg == TG_IPSC || tg == TG_ALIEN ? 1300 :
-			tg == TG_GOOSE ? 1800 : tg == TG_MALLARD ? 1000 : tg == TG_MAGPIE ? 700 : tg == TG_RABBIT ? 550 : 650;
+			tg == TG_GOOSE ? 1800 : tg == TG_MALLARD ? 1000 : tg == TG_MAGPIE ? 700 : tg == TG_RABBIT ? 550 :
+			tg == TG_GEL ? 400 : 650;
 		c.kq = (int32_t)((int64_t)iw * 65536 * c.d / ((int64_t)span * 1000));
 		c.los = v.los;
 		c.base = v.base;
@@ -3267,7 +3453,10 @@ static void scope_draw(void)
 	}
 	if (ball_p[BP_CHRONO])
 		chrono(2, top + 2, iw, ih);
-	if (sim.wound.ms && now - sim.wound.ms < 4000u) {
+	if (sim.wound.ms && tg == TG_GEL) {
+		int pw = R + 20 > 120 ? 120 : R + 20;
+		gel_panel(w - pw - 2, top + 2, pw, pw * 2 / 3);	// till the next shot or a fresh block
+	} else if (sim.wound.ms && now - sim.wound.ms < 4000u) {
 		int pw = R + 20 > 120 ? 120 : R + 20;
 		wound_panel(w - pw - 2, top + 2, pw, pw * 9 / 10, now);
 	}
@@ -3372,6 +3561,7 @@ static bool scope_key(const input_event_t *ev)
 			} else {
 				sim.n = 0;
 				sim.fallen = 0;
+				sim.wound.ms = 0;	// a fresh block of gel: its panel goes
 			}
 			break;
 		}

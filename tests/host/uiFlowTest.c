@@ -95,6 +95,7 @@ typedef struct {
 // and the Theos 6-36 MRAD (17 down)
 #define BALL		"ok 6 up ok "
 #define BALL_SCOPE(n)	BALL "6 1 " n " ok back 8 "
+#define DOWN13		"down down down down down down down down down down down down down "
 #define DOWN17		"down down down down down down down down down down down down down down down down down "
 #define DOWN31		DOWN17 "down down down down down down down down down down down down down down "
 
@@ -123,6 +124,9 @@ static const flow_t flows[] = {
 	  "quick wait:200", "screen=scope lrf=779", 2, true },
 	{ "Ballistics the Theos stops 5 clicks under zero", BALL_SCOPE(DOWN17) "0", "down down down down down down",
 	  "screen=scope toast=Turret_at_its_stop shows=D0.5", 6, true },
+	// The gel block: the shot's depth and what the bullet kept; 9 a fresh block
+	{ "Ballistics the gel block tells the depth", BALL "8 ctx 1 " DOWN13 "ok back", "ok wait:400",
+	  "screen=scope toast=Gel:_36_cm,_kept_50_%", 1, false },
 #if CONFIG_NAVIGATE
 	// Mark target on map: the target where the range and bearing put it, the shot here, joined on the map (drawn names
 	// and the distance need a screen with room for them: checked where every layout has it, the waypoints)

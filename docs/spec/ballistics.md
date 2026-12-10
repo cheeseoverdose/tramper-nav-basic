@@ -157,8 +157,8 @@ its own figure and its own organs, and a hit is read on the figure as drawn.
 
 A hit shows a cutaway for 4 s in the camera's place: the creature from that side with its organs (broadside, the stag
 also shows the diaphragm, the windpipe, the carotid, the aorta, the neck's spine and the shoulder bones), where the
-bullet went in, its channel and the stretch around it; under it the path through the body; then the organs it passed
-through, the worst first, how it came out or where it stopped, and what that does. A brief puff: red blood, green for
+bullet went in, its channel and the stretch around it; under it the wound track through the body's depth (below);
+then the organs it passed through, the worst first, how it came out or where it stopped, and what that does. A brief puff: red blood, green for
 the alien, sparks where a bullet rang off.
 
 | Step | Model |
@@ -167,6 +167,8 @@ the alien, sparks where a bullet rang off.
 | Expansion | fully open at or over the build's opening speed (1600 to 2400 fps), less under it, not at all 600 fps under; FMJ and pellets barely |
 | Penetration | momentum over the opened frontal area, by the build (calibrated so a .308 150 gr soft point at 2600 fps goes about 50 cm in soft tissue) |
 | Temporary cavity | the opened diameter times 2 at 1000 fps, growing with speed (about 6.5 times at 2500 fps); half for FMJ and pellets |
+| Neck | the narrow channel before the bullet opens or an FMJ turns: 2 cm polymer tip, 3 cm soft point and bonded, 4 cm copper, 6 cm match, 12 cm FMJ, none for pellets and shot; longer the less it opened (12 cm unopened) |
+| Kept | the weight it keeps: 50 % polymer tip, 65 % soft point, 70 % match, 90 % bonded, 95 % slug, 98 % copper, all of an FMJ (a 5.56 mm FMJ over 2700 fps breaks at its cannelure: 60 %, a 10 cm neck); more the less it opened |
 | Path | the body's depth from that side; 1.4 times quartering on the animals, 1.2 times on the upright |
 | Organs | each side's organs as ellipses with the depths they span along a shot; those the channel passes through, deep enough |
 | Exit | the path longer than the body: the exit about 1.3 times the opened diameter |
@@ -182,6 +184,17 @@ What a hit does, by the worst organ it reached:
 | liver | dies in hours | stays up |
 | gut | may go far | stays up |
 | shoulder, hip, breast muscle | wounded | stays up |
+
+The wound track, from the side with the entry at the left: the neck at the bore's width, the stretch's tears out from
+the line as far as the temporary cavity went (widest 30 % of the way along it, four times its width long), the
+channel the opened bullet cut, a fragment in the stretch for every 5 % of its weight lost, and the bullet where it
+stopped or its way out the far side.
+
+Gel block: 10 % ordnance gelatin, two of the FBI's 15 x 15 x 40 cm blocks end to end on a stand, shot end on. A hit
+cracks the block's face as far as the stretch went (the block splits where it goes past its sides), and a panel shows
+the blocks from the side until the next shot or a fresh block (9): every 10 cm marked, the track at the height the
+bullet went in (the tears drawn to the block's height), then the depth (or through), the expansion, the stretch and
+how deep it was widest, what the bullet kept, the neck. The toast gives the depth and what it kept.
 
 Small game is the rabbit, the magpie, the mallard and the goose. A shotgun pattern puts a target over with three
 pellets in the vitals or one in the brain or the spine. A bird drops when it goes over: the magpie off its post, the
@@ -218,7 +231,8 @@ The view through the scope at the profile's range, on a range with mountains, a 
   left leg flashing HIT in Morse), a red stag (1.26 m at the withers, a royal's twelve points, the mane of the roar,
   the cream rump patch), a magpie on a fence post, a rabbit, Bigfoot (2.3 m), green alien (1.07 m, hands up),
   reptilian (2.13 m: green with snakelike scales, glowing red eyes, three clawed fingers, as the 1988 Scape Ore Swamp
-  witness told it), a mallard drake and a Canada goose in flight, held still at 2.5 m and 3 m up for patterning.
+  witness told it), a mallard drake and a Canada goose in flight, held still at 2.5 m and 3 m up for patterning, a
+  ballistic gel block (8.1).
 - Strikes: holes about the bullet's diameter; on steel the paint comes off in a splash growing with the energy; a
   miss low or beside raises dust, more with energy and less with distance.
 - Themes: alpine (snow above a snowline), desert (saguaro, tumbleweed, rattlesnake), desert at night through night

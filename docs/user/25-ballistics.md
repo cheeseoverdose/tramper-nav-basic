@@ -60,3 +60,11 @@ animal from that side with its organs, where the bullet went in, how far it went
 
 A bird's broken wing brings it down alive. The mallard and the Canada goose hang still in the air for patterning a
 shotgun.
+
+Under the cutaway, the wound track runs through the body: the narrow neck where the bullet went in, the stretch
+torn out around it, the channel, the bullet's fragments, and the bullet where it stopped (or out the far side).
+
+The **Gel block** target is two ballistic gelatin blocks, 80 cm long end to end, on a stand. Each hit cracks its face
+as far as the stretch went, and a panel shows the blocks from the side until you shoot again or press **9** for a
+fresh block: the track, how deep the bullet went, how far it opened, how wide the stretch was and where, how much of
+its weight it kept, and how long the neck was.

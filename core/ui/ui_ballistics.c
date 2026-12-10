@@ -122,7 +122,7 @@ const tr_id_t ball_target_names[TG_COUNT] = {
 	TRX(BALL_VALUE_DEER, "Red stag"), TRX(BALL_VALUE_GONG, "12\" gong"), TRX(BALL_VALUE_IPSC, "IPSC steel"),
 	TRX(BALL_VALUE_MAGPIE, "Magpie"), TRX(BALL_VALUE_RABBIT, "Rabbit"), TRX(BALL_VALUE_BIGFOOT, "Bigfoot"),
 	TRX(BALL_VALUE_ALIEN, "Green alien"), TRX(BALL_VALUE_REPTILIAN, "Reptilian"),
-	TRX(BALL_VALUE_MALLARD, "Mallard"), TRX(BALL_VALUE_GOOSE, "Canada goose"),
+	TRX(BALL_VALUE_MALLARD, "Mallard"), TRX(BALL_VALUE_GOOSE, "Canada goose"), TRX(BALL_VALUE_GEL, "Gel block"),
 };
 
 // Each calibre's bullet diameter, 0.001 in (spin drift)

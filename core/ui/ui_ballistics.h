@@ -30,7 +30,7 @@ enum {
 
 // The simulator's targets and ranges (BP_TARGET, BP_THEME)
 enum { TG_RINGS, TG_GRID_CM, TG_GRID_IN, TG_DEER, TG_GONG, TG_IPSC, TG_MAGPIE, TG_RABBIT, TG_BIGFOOT, TG_ALIEN, TG_REPTILE,
-	TG_MALLARD, TG_GOOSE, TG_COUNT };
+	TG_MALLARD, TG_GOOSE, TG_GEL, TG_COUNT };
 // A live target turned: broadside, quartering away or toward, facing the shooter, facing away
 enum { FC_BROADSIDE, FC_QUARTER_AWAY, FC_QUARTER_TO, FC_FACING, FC_AWAY, FC_COUNT };
 enum { TH_ALPINE, TH_DESERT, TH_NIGHT, TH_SNOW, TH_A51, TH_COUNT };	// TH_NIGHT: the desert at night through night vision
