@@ -2,9 +2,10 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The boot splash: an 8-bit gray wolf facing the viewer, snarling, over a dark red disc, and NATE DOG stenciled in yellow
-// on a steel plate along the bottom. At start-up the plate takes its bullet holes one at a time over the splash's
-// second (ui.c: ui_splash_walk), each chipping the paint down to bare metal, while the radio plays a ricochet
-// (BEEP_BOOT). Above the wolf, small: board and version, and the owner's two boot text lines when the codeplug has them.
+// on a steel plate along the bottom. At start-up TV static comes first (ui_draw_static) while the radio plays its
+// noise, then the splash, and the plate takes its bullet holes one at a time over the splash's second (ui.c:
+// ui_splash_walk), each chipping the paint down to bare metal, while the radio plays a zip and a ding (BEEP_BOOT).
+// Above the wolf, small: board and version, and the owner's two boot text lines when the codeplug has them.
 //
 // The wolf is an original 64 x 64 picture with its outline, kept as runs of its left half and mirrored; its fur gets
 // a grizzle (an ordered mix with the next darker tone) as it is drawn, so the halves don't look alike. It is drawn at
@@ -379,6 +380,48 @@ void ui_draw_splash_start(const char *board_name, const char *version, const cha
 		ly += ff->h;
 	}
 	draw_plate(w, plate_y);
+}
+
+// TV static: the screen in 2 x 2 grains of four grays (ink and paper on a 1 bpp panel), a new pattern each frame (a
+// 32-bit xorshift from the frame's number): cleared to the darkest, then a row of grains at a time as runs of one of
+// the other three
+void ui_draw_static(uint32_t frame)
+{
+	color_t gray[4] = { RGB565(0x18, 0x18, 0x18), RGB565(0x58, 0x58, 0x58), RGB565(0x98, 0x98, 0x98),
+			    RGB565(0xE0, 0xE0, 0xE0) };
+	if (gfx_bpp() == 1) {
+		gray[0] = gray[1] = ui_col.bg;
+		gray[2] = gray[3] = ui_col.fg;
+	}
+	uint32_t x = 0x9E3779B9u ^ (frame * 0x85EBCA6Bu);
+	if (x == 0)
+		x = 1u;	// the one state a xorshift never leaves
+	int w = gfx_width(), h = gfx_height();
+	gfx_clear(gray[0]);
+	for (int y = 0; y < h; y += 2) {
+		uint32_t bits = 0;
+		int left = 0, run = 0, c = -1;
+		for (int gx = 0; gx < w; gx += 2) {
+			if (left == 0) {
+				x ^= x << 13;
+				x ^= x >> 17;
+				x ^= x << 5;
+				bits = x;
+				left = 16;
+			}
+			int g = (int)(bits & 3u);
+			bits >>= 2;
+			left--;
+			if (g != c) {
+				if (c > 0)
+					gfx_fill(run, y, gx - run, 2, gray[c]);
+				run = gx;
+				c = g;
+			}
+		}
+		if (c > 0)
+			gfx_fill(run, y, w - run, 2, gray[c]);
+	}
 }
 
 // At start-up the holes go in one at a time, every other step from the first

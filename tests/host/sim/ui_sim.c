@@ -70,6 +70,7 @@
 //                       the hut / following a course (the hut next) / TracBack / standing still / no storage area /
 //                       every waypoint used / the radio in the North Island (the basemap; put it first). Without it:
 //                       a walk's track, eight waypoints, two courses
+//   static              the boot static before the splash, frame 1 (static:N frame N; last in a script)
 //   splash              draw the boot screen (put it last: nothing redraws over it); splash:N with its trail N
 //                       stretches walked (of UI_SPLASH_STEPS: the start-up animation's frames), splash:loader the stub's
 //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
@@ -4331,6 +4332,10 @@ static bool run_token(char *t, char *err, size_t len)
 		view.scan = 0;
 		ui_app_init();
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "static") == 0) {		// the boot static before the splash; static:N its frame N (last in a script)
+		ui_draw_static(arg != NULL ? (uint32_t)strtoul(arg, NULL, 10) : 1u);
 		return true;
 	}
 	if (strcmp(t, "splash") == 0) {		// the boot screen (last in a script: nothing redraws over it)

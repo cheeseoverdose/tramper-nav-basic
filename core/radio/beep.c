@@ -43,16 +43,10 @@ static const beep_seg_t p_system_back[] = { { 1000, 60 }, { 0, 60 }, { 1400, 60 
 static const beep_seg_t p_call_alert[] = { { 1400, 40 }, { 1100, 40 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
 					   { 1100, 40 }, { 0, 200 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
 					   { 1100, 40 }, { 1400, 40 }, { 1100, 40 } };
-// Power-up, under the splash: "Ridgeline", a waltz written for this firmware in the manner of an old phone's ringtone,
-// as a sawtooth. A flat major, 3/4, a beat 250 ms: Eb F Eb C | Db Eb Db Bb | C Db Eb G | Ab (two eighths and two
-// quarters a bar, a half to end), each note but the last 25 ms short of its length (2.75 s)
-#define SW(hz)	((uint16_t)((hz) | BEEP_HZ_SAW))
-static const beep_seg_t p_boot[] = {
-	{ SW(1245), 100 }, { 0, 25 }, { SW(1397), 100 }, { 0, 25 }, { SW(1245), 225 }, { 0, 25 }, { SW(1047), 225 }, { 0, 25 },
-	{ SW(1109), 100 }, { 0, 25 }, { SW(1245), 100 }, { 0, 25 }, { SW(1109), 225 }, { 0, 25 }, { SW(932), 225 }, { 0, 25 },
-	{ SW(1047), 100 }, { 0, 25 }, { SW(1109), 100 }, { 0, 25 }, { SW(1245), 225 }, { 0, 25 }, { SW(1568), 225 }, { 0, 25 },
-	{ SW(1661), 500 },
-};
+// Power-up: the radio coming on. Static (the screen shows it too, ui.c), a pause, then a quick zip up from 1 to 3.1 kHz
+// into a bright D6 ding that rings out (1.75 s)
+static const beep_seg_t p_boot[] = { { BEEP_HZ_NOISE, 750 }, { 0, 250 }, { 1000 | BEEP_HZ_GLIDE, 150 }, { 3100, 0 },
+				     { 1175 | BEEP_HZ_DING, 600 } };
 // The speaker test (tests/hil/test_speaker.py): silence with the route up (a pop or a click there is the route's, not
 // the sweep's), the sweep, a short tail
 static const beep_seg_t p_sweep[] = { { 0, 400 }, { BEEP_HZ_SWEEP, 4000 }, { 0, 200 } };
@@ -242,8 +236,8 @@ void beep_play_custom(const beep_seg_t *segs, uint8_t n, uint8_t level, bool sha
 	cust_next ^= 1u;
 	memcpy(cust[slot], segs, n * sizeof(beep_seg_t));
 	for (uint8_t i = 0; i < n; i++) {
-		if (cust[slot][i].hz == BEEP_HZ_SWEEP) {
-			cust[slot][i].hz = 0;	// the sweep is a fixed pattern's
+		if (cust[slot][i].hz <= BEEP_HZ_NOISE || (cust[slot][i].hz & BEEP_HZ_FLAGS) != 0) {
+			cust[slot][i].hz = 0;	// the sweep, noise, slides and dings are fixed patterns'
 		}
 	}
 	cust_n[slot] = n;
@@ -297,18 +291,54 @@ void beep_service(bool shared, uint32_t now_ms)
 	}
 }
 
+// The voices: a sine, white noise (BEEP_HZ_NOISE) and a ding (BEEP_HZ_DING)
+enum { VOICE_SINE, VOICE_NOISE, VOICE_DING };
+#define NOISE_Q15	24576		// 0.75 of the level: a little under a tone's loudness, as noise sounds louder
+// The ding: its 1st, 2nd and 3rd overtones' gains (Q15, the sum's peak at about full scale), its two parts' starts
+// (Q24, 0.93 and 0.07) and their fall each sample (Q24: to 1/e in 65 ms and in 300 ms)
+static const int16_t ding_gain[3] = { 10813, 9830, 20316 };
+#define DING_FAST	15602811
+#define DING_SLOW	1174405
+#define DING_FAST_FALL	16744983
+#define DING_SLOW_FALL	16770227
+
+// log2(x) for x > 0, Q16: the bit length, then the mantissa's by a cubic (within 0.0013)
+static int32_t log2_q16(uint32_t x)
+{
+	int32_t n = 31 - __builtin_clz(x);
+	int32_t f = (int32_t)((n >= 16 ? x >> (n - 16) : x << (16 - n)) & 0xFFFFu);	// the mantissa's fraction, Q16
+	int32_t p = (int32_t)((((int64_t)10850 * f) >> 16) - 38518);
+	p = (int32_t)((((int64_t)p * f) >> 16) + 93290);
+	return n * 65536 + (int32_t)(((int64_t)p * f) >> 16);
+}
+
 static void gen_load(beep_gen_t *g)
 {
 	const beep_seg_t *s = &g->seg[g->i];
-	uint32_t hz = s->hz & ~BEEP_HZ_SAW;
+	uint32_t hz = s->hz & ~BEEP_HZ_FLAGS;
 	g->len = g->left = (uint32_t)s->ms * (AUDIO_RATE_HZ / 1000);
 	// Phase step: hz / rate of a 2^32 turn
 	g->step = (uint32_t)(((uint64_t)hz << 32) / AUDIO_RATE_HZ);
 	g->dstep = 0;
-	g->saw = (s->hz & BEEP_HZ_SAW) != 0;
+	g->glide = 0;
+	g->voice = VOICE_SINE;
 	if (s->hz == BEEP_HZ_SWEEP && g->len != 0) {
 		g->step = (uint32_t)(((uint64_t)BEEP_SWEEP_LO_HZ << 32) / AUDIO_RATE_HZ);
 		g->dstep = (uint32_t)((((uint64_t)(BEEP_SWEEP_HI_HZ - BEEP_SWEEP_LO_HZ) << 32) / AUDIO_RATE_HZ) / g->len);
+	} else if (s->hz == BEEP_HZ_NOISE) {
+		g->voice = VOICE_NOISE;
+	} else if ((s->hz & BEEP_HZ_DING) != 0) {
+		g->voice = VOICE_DING;
+		g->ring[0] = DING_FAST;
+		g->ring[1] = DING_SLOW;
+	}
+	if ((s->hz & BEEP_HZ_GLIDE) != 0 && hz != 0 && g->len != 0 && g->i + 1u < g->n) {
+		// the step times r each sample, r^len the pitches' ratio: r - 1 = ln(ratio) / len, near enough for a slide
+		uint32_t to = g->seg[g->i + 1u].hz & ~BEEP_HZ_FLAGS;
+		if (to > BEEP_HZ_NOISE) {
+			int64_t ln = ((int64_t)(log2_q16(to) - log2_q16(hz)) * 45426) >> 8;	// Q24
+			g->glide = (int32_t)(ln / (int64_t)g->len);
+		}
 	}
 }
 
@@ -317,6 +347,7 @@ void beep_gen_start(beep_gen_t *g, const beep_seg_t *s, uint8_t n, int32_t amp_q
 	memset(g, 0, sizeof(*g));
 	g->seg = s;
 	g->n = n;
+	g->noise = 0x2545F491u;
 	g->amp = amp_q15 > 32767 ? 32767 : amp_q15 < 0 ? 0 : amp_q15;
 	if (n != 0) {
 		gen_load(g);
@@ -351,19 +382,36 @@ static bool beep_gen_next(beep_gen_t *g, int32_t *v)
 		return false;
 	}
 	int32_t out = 0;
-	if (g->step != 0) {
+	if (g->step != 0 || g->voice == VOICE_NOISE) {
 		uint32_t done = g->len - g->left;
 		uint32_t edge = done < g->left ? done : g->left - 1;
 		int32_t amp = g->amp;
 		if (edge < RAMP_SAMPLES) {
 			amp = amp * (int32_t)edge / RAMP_SAMPLES;
 		}
-		// the sawtooth: the phase's top 16 bits, a rise from the bottom to the top each cycle
-		int32_t w = !g->saw ? sine_at(g->phase) : (int32_t)(g->phase >> 16) - 32768;
-		w = w < -32767 ? -32767 : w;
+		int32_t w;
+		if (g->voice == VOICE_NOISE) {
+			uint32_t x = g->noise;
+			x ^= x << 13;
+			x ^= x >> 17;
+			x ^= x << 5;
+			g->noise = x;
+			w = (((int32_t)(x >> 16) - 32768) * NOISE_Q15) >> 15;
+		} else if (g->voice == VOICE_DING) {
+			// the overtones at 1, 2 and 3 times the phase (their turns wrap with it), then the two falling parts
+			w = 0;
+			for (uint32_t k = 0; k < 3u; k++)
+				w += (sine_at(g->phase * (k + 1u)) * ding_gain[k]) >> 15;
+			w = w > 32767 ? 32767 : w < -32767 ? -32767 : w;
+			w = (int32_t)(((int64_t)w * (g->ring[0] + g->ring[1])) >> 24);
+			g->ring[0] = (int32_t)(((int64_t)g->ring[0] * DING_FAST_FALL) >> 24);
+			g->ring[1] = (int32_t)(((int64_t)g->ring[1] * DING_SLOW_FALL) >> 24);
+		} else {
+			w = sine_at(g->phase);
+		}
 		out = (w * amp) >> 15;
 		g->phase += g->step;
-		g->step += g->dstep;
+		g->step = g->glide != 0 ? g->step + (uint32_t)(((int64_t)g->step * g->glide) >> 24) : g->step + g->dstep;
 	}
 	g->left--;
 	*v = out;

@@ -259,8 +259,9 @@ bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 // The boot screen (ui_splash.c): a wolf over a red disc, NATE DOG stenciled on a plate under it, board and version and
 // the owner's two boot text lines (empty: left out) small along the top. ui_draw_splash draws it whole; at start-up
 // ui_draw_splash_start draws it with no bullet holes yet and ui_splash_walk(1..UI_SPLASH_STEPS) puts them in one at a
-// time
+// time. Before it, ui_draw_static draws a frame of TV static, a new pattern for each frame number
 #define UI_SPLASH_STEPS	20
+void ui_draw_static(uint32_t frame);
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);
 void ui_draw_splash_start(const char *board_name, const char *version, const char *line1, const char *line2);
 void ui_splash_walk(int step);

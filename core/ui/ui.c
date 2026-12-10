@@ -36,6 +36,10 @@
 #define UI_TASK_STACK_WORDS	516
 
 #define SPLASH_MS		1000
+// The static before the splash, as long as the boot sound's noise (BEEP_BOOT: 750 ms) and the few blocks it takes to
+// reach the speaker; a frame at most every STATIC_FRAME_MS
+#define BOOT_STATIC_MS		800
+#define STATIC_FRAME_MS		40
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
 // Keys still waiting put a redraw off, so a burst of keys costs one: a changed list repaints most of a large panel
 // (a full frame of a 240x320 panel driven a byte at a time is near 0.2 s). Not longer than this, so the screen keeps
@@ -109,18 +113,33 @@ static void ui_task(void *arg)
 	bool have_fb = gfx_init(board.display);
 	input_event_t ev;
 
+	char line1[17] = "", line2[17] = "";
 	if (have_fb) {
 		ui_layout_init();
-		char line1[17], line2[17];
 		ui_svc_boot_text(line1, line2);
-		// the release name when this is one (v26.11), else the commit; the trail still to walk
 		gfx_frame_begin();
-		ui_draw_splash_start(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+		ui_draw_static(0);
 		gfx_flush();
 	}
 	ui_app_init();
 	set_backlight(ui_app_brightness());
-	ui_svc_beep(UI_BEEP_BOOT);	// the ricochet under the splash (Tone volume 0: none)
+	ui_svc_beep(UI_BEEP_BOOT);	// static noise, then a zip and a ding under the splash (Tone volume 0: none)
+	// TV static while the noise plays, then the splash, the release name when this is one (v26.11), else the commit
+	uint32_t static_t0 = hal_millis();
+	for (uint32_t f = 1; have_fb && hal_millis() - static_t0 < BOOT_STATIC_MS; f++) {
+		uint32_t frame_t0 = hal_millis();
+		gfx_frame_begin();
+		ui_draw_static(f);
+		gfx_flush();
+		uint32_t spent = hal_millis() - frame_t0;
+		if (spent < STATIC_FRAME_MS)
+			vTaskDelay(pdMS_TO_TICKS(STATIC_FRAME_MS - spent));
+	}
+	if (have_fb) {
+		gfx_frame_begin();
+		ui_draw_splash_start(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+		gfx_flush();
+	}
 	// The splash's second: the bullet holes go into the plate one at a time (ui_splash.c)
 	uint32_t splash_t0 = hal_millis();
 	for (int i = 1; i <= UI_SPLASH_STEPS; i++) {

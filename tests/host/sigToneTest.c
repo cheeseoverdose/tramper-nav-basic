@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Signaling tones (core/radio/sigtone.c): which outputs sound where, the presets, the length cap and the sample
-// generator (length, silence, no samples after the end, the pitch, the sawtooth)
+// generator (length, silence, no samples after the end, the pitch, the power-up's noise, slide and ding)
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -223,38 +223,93 @@ static double level_at(const int16_t *pcm, int n, double hz)
 	return 2 * sqrt(re * re + im * im) / n / 32767.0;
 }
 
-// The sawtooth (BEEP_HZ_SAW): a rise through the full range each cycle, then the drop; every overtone (8 samples a
-// cycle at 1 kHz: the fundamental 0.65 of full scale, the 2nd 0.54 of it, the 3rd 0.41)
-static void test_saw(void)
+static double rms_of(const int16_t *pcm, int n)
 {
-	static int16_t pcm[4000];
-	beep_gen_t g;
-	beep_seg_t at1k[] = { { 1000 | BEEP_HZ_SAW, 500 } };
-	beep_gen_start(&g, at1k, 1, 32767);
-	CHECK(g.saw);
-	CHECK(!beep_gen_block(&g, pcm, 4000));
-	int rises = 0, drops = 0, low = 32767, high = -32767;
-	for (int i = 400; i < 3600; i++) {
-		rises += pcm[i + 1] > pcm[i];
-		drops += pcm[i + 1] < pcm[i] - 50000;
-		low = pcm[i] < low ? pcm[i] : low;
-		high = pcm[i] > high ? pcm[i] : high;
+	double e = 0;
+	for (int i = 0; i < n; i++) {
+		e += (double)pcm[i] * pcm[i];
 	}
-	CHECK(rises == 2800 && drops == 400 && low == -32767 && high >= 24575);
-	CHECK(pcm[0] == 0 && pcm[3999] > -32767);	// faded in and out like a sine
-	double h1 = level_at(pcm + 400, 3200, 1000), h2 = level_at(pcm + 400, 3200, 2000), h3 = level_at(pcm + 400, 3200, 3000);
-	printf("sawtooth at 1 kHz: %.3f %.3f %.3f\n", h1, h2, h3);
-	CHECK(fabs(h1 - 0.653) < 0.02 && fabs(h2 / h1 - 0.541) < 0.02 && fabs(h3 / h1 - 0.414) < 0.02);
+	return sqrt(e / n) / 32767.0;
+}
+
+// A tone's pitch over n samples: its rises through zero
+static double pitch_of(const int16_t *pcm, int n)
+{
+	int c = 0;
+	for (int i = 0; i + 1 < n; i++) {
+		c += pcm[i] < 0 && pcm[i + 1] >= 0;
+	}
+	return c * 8000.0 / n;
+}
+
+// The power-up's voices: white noise (BEEP_HZ_NOISE), a slide (BEEP_HZ_GLIDE) and a ding (BEEP_HZ_DING)
+static void test_voices(void)
+{
+	static int16_t pcm[8000], again[8000];
+	beep_gen_t g;
+
+	// noise: under 0.75 of the level, 0.43 of it on average (an even spread), as much low as high, the same each
+	// time
+	beep_seg_t noise[] = { { BEEP_HZ_NOISE, 500 } };
+	beep_gen_start(&g, noise, 1, 32767);
+	CHECK(!beep_gen_block(&g, pcm, 4000));
+	beep_gen_start(&g, noise, 1, 32767);
+	CHECK(!beep_gen_block(&g, again, 4000));
+	int peak = 0;
+	for (int i = 0; i < 4000; i++) {
+		peak = abs(pcm[i]) > peak ? abs(pcm[i]) : peak;
+	}
+	double r = rms_of(pcm + 100, 3800), lo = 0, hi = 0;
+	for (int f = 300; f < 1800; f += 100) {
+		lo += level_at(pcm + 100, 3800, f);
+	}
+	for (int f = 2300; f < 3800; f += 100) {
+		hi += level_at(pcm + 100, 3800, f);
+	}
+	printf("noise: peak %d, rms %.3f, low %.3f high %.3f\n", peak, r, lo, hi);
+	CHECK(peak <= 24576 && peak > 23000 && fabs(r - 0.433) < 0.02 && lo / hi > 0.7 && lo / hi < 1.4);
+	CHECK(memcmp(pcm, again, sizeof(int16_t) * 4000) == 0 && pcm[0] == 0);
+
+	// a slide from 1 to 3.1 kHz in 150 ms, evenly in pitch: a fifth of the way through, 1.25 kHz; at the end, 3.1
+	beep_seg_t zip[] = { { 1000 | BEEP_HZ_GLIDE, 150 }, { 3100, 0 } };
+	beep_gen_start(&g, zip, 2, 32767);
+	CHECK(g.glide > 0);
+	CHECK(beep_gen_block(&g, pcm, 1199));
+	double end_hz = (double)g.step * 8000.0 / 4294967296.0;
+	CHECK(!beep_gen_block(&g, pcm + 1199, 1));
+	double early = pitch_of(pcm + 200, 80), late = pitch_of(pcm + 1100, 80);
+	printf("slide: %.0f Hz at 30 ms, %.0f Hz at 140 ms, %.0f Hz at the end\n", early, late, end_hz);
+	CHECK(fabs(end_hz - 3100) < 15 && early > 1100 && early < 1400 && late > 2700 && late < 3150);
+
+	// a ding: 1175 Hz with its 2nd and 3rd overtones, the 3rd the strongest; 20 dB down within a fifth of a second
+	beep_seg_t ding[] = { { 1175 | BEEP_HZ_DING, 600 } };
+	beep_gen_start(&g, ding, 1, 32767);
+	CHECK(g.voice != 0);
+	CHECK(!beep_gen_block(&g, pcm, 4800));
+	double h1 = level_at(pcm + 16, 400, 1175), h2 = level_at(pcm + 16, 400, 2350), h3 = level_at(pcm + 16, 400, 3525);
+	double first = rms_of(pcm + 16, 400), later = rms_of(pcm + 1600, 400);
+	printf("ding: overtones %.3f %.3f %.3f, %.1f dB down at 200 ms\n", h1, h2, h3, 20 * log10(first / later));
+	CHECK(h3 > h1 && h3 > h2 && h1 > 0.1 && h2 > 0.1);
+	CHECK(20 * log10(first / later) > 20 && later > 0.001);
+
 	// no flag: a sine
 	beep_seg_t plain[] = { { 1000, 100 } };
 	beep_gen_start(&g, plain, 1, 32767);
-	CHECK(!g.saw);
+	CHECK(g.voice == 0 && g.glide == 0);
 	CHECK(!beep_gen_block(&g, pcm, 800));
 	CHECK(level_at(pcm + 80, 640, 2000) < 0.01 && level_at(pcm + 80, 640, 1000) > 0.9);
-	// the boot jingle is a sawtooth, and its steps fit a fixed pattern
+
+	// the power-up: noise first, then a slide into a ding; 1.75 s
 	const beep_seg_t *boot;
 	uint8_t n = beep_pattern(BEEP_BOOT, &boot);
-	CHECK(n >= 13 && n <= BEEP_SEGS_MAX && (boot[0].hz & BEEP_HZ_SAW) != 0);
+	uint32_t ms = 0;
+	bool slide = false, rings = false;
+	for (uint8_t i = 0; i < n; i++) {
+		ms += boot[i].ms;
+		slide = slide || (boot[i].hz & BEEP_HZ_GLIDE) != 0;
+		rings = rings || (boot[i].hz & BEEP_HZ_DING) != 0;
+	}
+	CHECK(n <= BEEP_SEGS_MAX && boot[0].hz == BEEP_HZ_NOISE && slide && rings && ms == 1750);
 }
 
 int main(void)
@@ -263,7 +318,7 @@ int main(void)
 	test_chain();
 	test_rec();
 	test_gen();
-	test_saw();
+	test_voices();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }

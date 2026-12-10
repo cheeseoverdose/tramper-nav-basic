@@ -586,6 +586,52 @@ static void test_splash_footer(void)
 	ui_layout_init();
 }
 
+// The boot static (ui_draw_static): the whole screen in 2 x 2 grains of four grays, about as many of each, a new
+// pattern each frame and the same one for the same frame; on a 4 bpp panel it takes four palette entries
+static void test_boot_static(void)
+{
+	hal_display_t d = disp;
+	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
+	d.width = 160; d.height = 120; d.bpp = 4;
+	CHECK(gfx_init(&d));
+	ui_layout_init();
+	static color_t first[80 * 60];
+	color_t seen[4] = { 0 };
+	int n_seen = 0, count[4] = { 0 }, odd = 0, same = 0;
+	ui_draw_static(1);
+	for (int gy = 0; gy < 60; gy++) {
+		for (int gx = 0; gx < 80; gx++) {
+			color_t c = gfx_get_pixel(gx * 2, gy * 2);
+			odd += gfx_get_pixel(gx * 2 + 1, gy * 2) != c || gfx_get_pixel(gx * 2, gy * 2 + 1) != c ||
+			       gfx_get_pixel(gx * 2 + 1, gy * 2 + 1) != c;
+			int k = 0;
+			while (k < n_seen && seen[k] != c)
+				k++;
+			if (k == n_seen && n_seen < 4)
+				seen[n_seen++] = c;
+			if (k < 4)
+				count[k]++;
+			else
+				odd++;
+			first[gy * 80 + gx] = c;
+		}
+	}
+	CHECK(odd == 0 && n_seen == 4);
+	for (int k = 0; k < 4; k++)
+		CHECK(count[k] > 80 * 60 / 4 - 150 && count[k] < 80 * 60 / 4 + 150);
+	ui_draw_static(2);
+	for (int i = 0; i < 80 * 60; i++)
+		same += gfx_get_pixel((i % 80) * 2, (i / 80) * 2) == first[i];
+	CHECK(same < 80 * 60 / 2);	// a quarter alike by chance
+	ui_draw_static(1);
+	same = 0;
+	for (int i = 0; i < 80 * 60; i++)
+		same += gfx_get_pixel((i % 80) * 2, (i / 80) * 2) == first[i];
+	CHECK(same == 80 * 60);
+	gfx_init(&disp);
+	ui_layout_init();
+}
+
 static void test_aa_text(void)
 {
 	// RGB565: edges are blends between the text and what is under it
@@ -927,6 +973,7 @@ int main(void)
 	test_safe_area();
 	test_aa_text();
 	test_splash_footer();
+	test_boot_static();
 	test_pass_wait();
 	test_idle_pill_contrast();
 	test_big_text();

@@ -34,7 +34,7 @@ typedef enum {
 	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
-	BEEP_BOOT,		// power-up: the boot jingle under the splash (the UI asks for it)
+	BEEP_BOOT,		// power-up: static, then a zip and a ding under the splash (the UI asks for it)
 	BEEP_COUNT
 } beep_t;
 
@@ -43,14 +43,19 @@ typedef enum {
 #define BEEP_CUSTOM	((beep_t)BEEP_COUNT)
 
 typedef struct {
-	uint16_t hz;		// 0 = silence, BEEP_HZ_SWEEP = the sweep; with BEEP_HZ_SAW, a sawtooth
+	uint16_t hz;		// 0 = silence, BEEP_HZ_SWEEP the sweep, BEEP_HZ_NOISE noise; a tone's with the flags below
 	uint16_t ms;
 } beep_seg_t;
 
-// A step's hz with this bit set plays a sawtooth rather than a sine, at the same peak (about 2 dB quieter): every
-// overtone, the n-th 1/n as strong, a bright buzz. Those above the 8 kHz stream's 4 kHz edge fold back into the band,
-// so the higher the note the rougher the buzz
-#define BEEP_HZ_SAW		0x8000u
+// A step with this hz is white noise (a 32-bit xorshift, even across the band) at 0.75 of the level: radio static
+#define BEEP_HZ_NOISE		2u
+// A tone with this bit set slides from its hz to the next step's, evenly in pitch (the same ratio each sample). The
+// next step can be 0 ms long, there only to give the slide's end
+#define BEEP_HZ_GLIDE		0x4000u
+// A tone with this bit set rings out like a struck bell: its 2nd and 3rd overtones on it (the 3rd the strongest), the
+// sound falling fast (to 1/e in 65 ms) into a quiet tail (300 ms)
+#define BEEP_HZ_DING		0x8000u
+#define BEEP_HZ_FLAGS		(BEEP_HZ_GLIDE | BEEP_HZ_DING)
 
 // A segment with this hz is a linear sweep from BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ over its length, phase continuous
 #define BEEP_HZ_SWEEP		1u
@@ -68,7 +73,7 @@ typedef struct {
 	uint8_t last;		// the last pattern asked for (beep_t), played or dropped
 } beep_stats_t;
 
-#define BEEP_SEGS_MAX	25	// steps of a fixed pattern (the boot jingle is the longest)
+#define BEEP_SEGS_MAX	13	// steps of a fixed pattern (the call alert ring is the longest)
 #define BEEP_CUSTOM_MAX	10	// steps of a custom pattern (SIG_STEPS)
 
 // audio NULL: beeps are counted as dropped
@@ -82,7 +87,10 @@ typedef struct {
 	uint32_t len;		// samples in the step
 	uint32_t phase, step, dstep;
 	int32_t amp;		// Q15 of full scale
-	bool saw;		// the step is a sawtooth (BEEP_HZ_SAW), not a sine
+	uint8_t voice;		// the step's sound: a sine, noise or a ding
+	int32_t glide;		// a slide's growth of the step each sample, Q24 (0: none)
+	uint32_t noise;		// the noise's xorshift
+	int32_t ring[2];	// a ding's fast and slow parts, Q24 of full scale
 } beep_gen_t;
 void beep_gen_start(beep_gen_t *g, const beep_seg_t *s, uint8_t n, int32_t amp_q15);
 // Fill count samples; the unplayed rest is zero. True while the sequence still has samples after this call
