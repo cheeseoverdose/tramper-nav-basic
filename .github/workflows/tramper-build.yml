@@ -6,7 +6,8 @@
 # warnings, the stack check, the size report), each again with CONFIG_NAVIGATE=n (and CONFIG_NAV_BASEMAP=n where the
 # basemap is on), and the navigation and UI host tests.
 # The images are the artifact tramper-nav-basic-firmware, one rfoundry_<radio>.bin a radio: install yours with the
-# RadioFoundry web installer's "Build it yourself" (Firmware file). RadioFoundry's own CI (ci.yml) stays off in this
+# RadioFoundry web installer's "Build it yourself" (Firmware file). Each is also in the log, base64 between
+# "FIRMWARE-BEGIN <file> <bytes> <sha256>" and "FIRMWARE-END <file>", for where the artifact can't be downloaded. RadioFoundry's own CI (ci.yml) stays off in this
 # fork: it waits for a repository variable.
 #
 # The compiler: RadioFoundry's csky-elf image when it can be pulled, else the toolchain built from source by
@@ -127,6 +128,17 @@ jobs:
             cp "$bin" "out/rfoundry_$(basename "$bin" -default.bin).bin"
           done
           ls -l out
+
+      - name: The images, base64
+        run: |
+          for bin in out/rfoundry_*.bin; do
+            f=$(basename "$bin")
+            echo "::group::$f"
+            echo "FIRMWARE-BEGIN $f $(stat -c %s "$bin") $(sha256sum "$bin" | cut -d' ' -f1)"
+            base64 -w 76 "$bin"
+            echo "FIRMWARE-END $f"
+            echo "::endgroup::"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
