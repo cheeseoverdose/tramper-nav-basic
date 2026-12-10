@@ -658,7 +658,7 @@ static void wpt_encode(uint8_t *r, const nav_wpt_t *w)
 {
 	memset(r, 0xFF, WPT_SIZE);
 	r[0] = W_USED;
-	r[1] = 0xFFu;	// the symbol: none yet
+	r[1] = w->symbol == NAV_SYM_NONE ? 0xFFu : w->symbol;	// erased (0xFF): none
 	put16(&r[2], w->number);
 	memset(&r[4], 0, 12);
 	memcpy(&r[4], w->name, strnlen(w->name, NAV_NAME_LEN));
@@ -680,6 +680,7 @@ static bool wpt_decode(const uint8_t *r, nav_wpt_t *w)
 	w->lon = (int32_t)get32(&r[20]);
 	w->alt_m = (int16_t)get16(&r[24]);
 	w->time = get32(&r[28]);
+	w->symbol = r[1] == 0xFFu ? NAV_SYM_NONE : r[1];
 	return w->number != 0;
 }
 
@@ -1590,6 +1591,7 @@ static void state_encode(uint8_t *r)
 	r[97] = nv.set.aprs_range;
 	r[98] = nv.set.aprs_simplex ? 1u : 0u;
 	r[99] = nv.set.aprs_old ? 1u : 0u;
+	r[100] = nv.set.hunt_hidden ? 1u : 0u;
 	UNLOCK();
 	put32(&r[52], st.start_seq);
 	put32(&r[92], st.a_start_seq);
@@ -1613,6 +1615,7 @@ static bool state_decode(const uint8_t *r)
 	nv.set.aprs_range = aprs_range_ok(r[97]) ? r[97] : NAV_APRS_RANGE_DEFAULT;
 	nv.set.aprs_simplex = r[98] == 1u;	// 0xFF from before it: All
 	nv.set.aprs_old = r[99] == 1u;		// and the last day's
+	nv.set.hunt_hidden = r[100] == 1u;	// 0xFF from before it: shown
 	st.a_start_seq = get32(&r[92]) == 0xFFFFFFFFu ? 0u : get32(&r[92]);
 	memset(&nv.target, 0, sizeof nv.target);
 	nv.target.kind = r[10] <= NAV_TARGET_TRACBACK ? r[10] : NAV_TARGET_NONE;
@@ -1960,7 +1963,7 @@ void navigate_fix(const nav_fix_t *f, uint32_t now_ms)
 
 // --- Requests ---
 
-static uint16_t mark(bool here, int32_t lat, int32_t lon, const char *name)
+static uint16_t mark(bool here, int32_t lat, int32_t lon, const char *name, uint8_t symbol)
 {
 	LOCK();
 	uint8_t e = !st.ready ? NAV_ERR_OFF : here && !nv.have_fix ? NAV_ERR_NO_FIX : st.failed ? NAV_ERR_STORE :
@@ -1978,6 +1981,7 @@ static uint16_t mark(bool here, int32_t lat, int32_t lon, const char *name)
 		nv.mark.lon = here ? nv.pos.lon : lon;
 		nv.mark.alt_m = here ? nv.pos.alt_m : NAV_ALT_NONE;
 		nv.mark.time = nv.have_fix ? nv.pos.time : 0;
+		nv.mark.symbol = symbol;
 		nv.req_mark = true;
 		// the next one's number: the one after, wrapping; navigate_poll finds a free one if that is taken
 		st.next_number = (uint16_t)(number % NAV_NUMBER_MAX + 1u);
@@ -1991,12 +1995,17 @@ static uint16_t mark(bool here, int32_t lat, int32_t lon, const char *name)
 
 uint16_t navigate_mark(const char *name)
 {
-	return mark(true, 0, 0, name);
+	return mark(true, 0, 0, name, NAV_SYM_NONE);
 }
 
 uint16_t navigate_mark_at(int32_t lat, int32_t lon, const char *name)
 {
-	return mark(false, lat, lon, name);
+	return mark(false, lat, lon, name, NAV_SYM_NONE);
+}
+
+uint16_t navigate_mark_sym(bool here, int32_t lat, int32_t lon, const char *name, uint8_t symbol)
+{
+	return mark(here, lat, lon, name, symbol);
 }
 
 bool navigate_wpt_delete(uint16_t number)

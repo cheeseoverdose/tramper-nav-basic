@@ -101,6 +101,14 @@ void gfx_hline(int x, int y, int w, color_t c);
 void gfx_vline(int x, int y, int h, color_t c);
 void gfx_rect(int x, int y, int w, int h, color_t c);	// outline
 void gfx_round_fill(int x, int y, int w, int h, color_t c);	// corners cut by one pixel
+// Shapes, filled unless named an outline: a line t pixels thick (1: thin), a triangle, a quadrilateral (corners in
+// order around it), a circle's outline, a disc, an ellipse with half axes rx and ry
+void gfx_line(int x0, int y0, int x1, int y1, int t, color_t c);
+void gfx_tri(int x0, int y0, int x1, int y1, int x2, int y2, color_t c);
+void gfx_quad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, color_t c);
+void gfx_circle(int cx, int cy, int r, color_t c);
+void gfx_disc(int cx, int cy, int r, color_t c);
+void gfx_ellipse(int cx, int cy, int rx, int ry, color_t c);
 
 // Text with its top-left corner at x, y. Returns the x after the last glyph
 int gfx_text(const font_t *f, int x, int y, const char *s, color_t fg);

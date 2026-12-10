@@ -174,7 +174,7 @@ typedef enum {
 	RREQ_HS_LEAVE,		// hotspot: back to the channel
 	RREQ_SCAN,		// arg: radio_scan_cmd_t, arg2: dual watch position
 	RREQ_SCAN_VFO,		// arg: low Hz, arg2: high Hz (both 0: the VFO's band)
-	RREQ_BEEP,		// arg: beep_t, arg2: delay in ms (0 = now)
+	RREQ_BEEP,		// arg: beep_t, arg2: delay in ms (bits 0-23, 0 = now) and gain % (bits 24-31, 0 = 100)
 	RREQ_TONE_BURST,	// arg: 1 on, 0 off; arg2: the burst's longest time in ms (0 = until off or the TX time-out)
 	RREQ_TONE_BURST_KEY,	// arg: 1 down, 0 up; at least RADIO_BURST_MIN_MS
 	RREQ_SETTINGS,		// radio_task.c: the pending settings were copied with radio_sm_set_settings
@@ -436,6 +436,7 @@ typedef struct {
 #if CONFIG_BEEP
 	uint8_t beep_due;		// a beep asked for later (RREQ_BEEP arg2), BEEP_NONE = none
 	uint32_t beep_due_ms;		// when it plays
+	uint8_t beep_due_gain;		// at this percent of the level (100: as set)
 #endif
 #if CONFIG_FM_TX_TONES
 	bool burst_timed, burst_held;

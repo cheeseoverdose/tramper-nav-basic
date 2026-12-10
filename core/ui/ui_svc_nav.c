@@ -41,6 +41,10 @@ uint32_t ui_svc_nav_track_each(uint32_t max, bool (*fn)(const nav_point_t *p, vo
 }
 bool ui_svc_nav_track_oldest(nav_point_t *out) { return navigate_track_oldest(out); }
 uint16_t ui_svc_nav_mark_at(int32_t lat, int32_t lon, const char *name) { return navigate_mark_at(lat, lon, name); }
+uint16_t ui_svc_nav_mark_sym(bool here, int32_t lat, int32_t lon, const char *name, uint8_t symbol)
+{
+	return navigate_mark_sym(here, lat, lon, name, symbol);
+}
 void ui_svc_nav_set_settings(const nav_settings_t *s) { navigate_set_settings(s); }
 bool ui_svc_nav_goto_course(uint16_t number, bool reverse) { return navigate_goto_course(number, reverse); }
 bool ui_svc_nav_tracback(void) { return navigate_tracback(); }

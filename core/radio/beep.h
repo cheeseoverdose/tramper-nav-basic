@@ -35,6 +35,10 @@ typedef enum {
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
 	BEEP_BOOT,		// power-up: static, then a zip and a ding under the splash (the UI asks for it)
+	BEEP_SHOT,		// a rifle shot: a burst of noise whose pitch and level fall away (the scope simulator)
+	BEEP_GONG,		// a small steel plate struck: a clank, then the plate rings (the simulator's gong)
+	BEEP_GONG_BIG,		// a big steel plate: lower, and it rings longer (the simulator's silhouette)
+	BEEP_SPRAY,		// a spray can's hiss (the simulator repaints a plate)
 	BEEP_COUNT
 } beep_t;
 
@@ -59,7 +63,14 @@ typedef struct {
 // first twice that (a sharper start), with no fade in or out; what passes full scale goes in the next sample. A pitch of 8000 / n Hz (n whole: 258 Hz is 31 samples)
 // keeps each pulse on one sample, the brightest; between, a pulse is split between two, a little duller
 #define BEEP_HZ_PULSE		0x2000u
-#define BEEP_HZ_FLAGS		(BEEP_HZ_GLIDE | BEEP_HZ_DING | BEEP_HZ_PULSE)
+// A step with this bit set is a burst of noise through a one-pole low-pass whose corner starts at its hz and slides to
+// the next step's (0: down to nothing), its level falling evenly to silence over the step: a shot, a hiss
+#define BEEP_HZ_BURST		0x1000u
+// A step with both of these bits is a struck steel plate: a short clank of noise, then four partials at 1, 1.59, 2.23
+// and 2.92 times its hz (a plate's modes are not harmonics), each ringing out at its own rate. The lower the hz, the
+// bigger the plate and the longer it rings
+#define BEEP_HZ_GONG		(BEEP_HZ_DING | BEEP_HZ_PULSE)
+#define BEEP_HZ_FLAGS		(BEEP_HZ_GLIDE | BEEP_HZ_DING | BEEP_HZ_PULSE | BEEP_HZ_BURST)
 
 // A segment with this hz is a linear sweep from BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ over its length, phase continuous
 #define BEEP_HZ_SWEEP		1u
@@ -95,7 +106,9 @@ typedef struct {
 	int32_t glide;		// a slide's growth of the step each sample, Q24 (0: none)
 	uint32_t noise;		// the noise's xorshift
 	int32_t ring[2];	// a ding's fast and slow parts, Q24 of full scale; pulses: the next sample's share of a
-				// pulse, and what the last sample couldn't fit
+				// pulse, and what the last sample couldn't fit; a burst: its low-pass state; a plate: its clank
+	uint32_t ph[4], dph[4];	// a plate's partials: their phases and steps
+	int32_t env[4], fall[4];	// ... their levels (Q24) and fall each sample (Q24)
 } beep_gen_t;
 void beep_gen_start(beep_gen_t *g, const beep_seg_t *s, uint8_t n, int32_t amp_q15);
 // Fill count samples; the unplayed rest is zero. True while the sequence still has samples after this call
@@ -105,6 +118,8 @@ void beep_init(const hal_audio_t *audio);
 // Start a pattern at level 1..100 (0 or BEEP_NONE: nothing). shared: the DMR voice stream is running and mixes the
 // beep in; otherwise the beep starts its own stream. Replaces a pattern still playing
 void beep_play(beep_t b, uint8_t level, bool shared);
+// The same at gain percent of the level (1..100; 100: beep_play): a sound heard from afar
+void beep_play_gain(beep_t b, uint8_t level, uint8_t gain, bool shared);
 // Play a pattern given as steps (n up to BEEP_CUSTOM_MAX; 0 or a step list with no tone: nothing). The steps are copied,
 // so the caller's array may go. Two copies alternate: a pattern still playing is not rewritten under the audio side.
 // Built with CONFIG_SIG_TONES only

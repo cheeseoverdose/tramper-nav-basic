@@ -626,7 +626,7 @@ static void test_climb_and_settings(void)
 	}
 	CHECK(view().trip.ascent_m - up <= 10 && view().trip.descent_m - down <= 10);
 	// Settings and the zoom survive a restart; so do ascent and descent
-	nav_settings_t set = { true, 23, 52, true, 40, 7, true, true, 7, true };
+	nav_settings_t set = { true, 23, 52, true, 40, 7, true, true, 7, true, false };
 	navigate_set_settings(&set);
 	navigate_set_zoom(NAV_ZOOM_AUTO);
 	navigate_poll(now);

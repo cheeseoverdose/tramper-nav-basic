@@ -1,0 +1,1294 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Tramper Nav Basic Authors
+// The hunter's calculator (docs/spec/ballistics.md 7, docs/user/ballistics.md): Tools > Ballistics. One profile (the
+// rifle and its load, the air, the wind, the scope, the range), the solution at the range on the first screen and a
+// dope chart; the scope simulator (ui_scope.c) shoots with the same profile. Every value is a row that OK changes: a
+// number takes digits (typed in from the right, as a till does: 6 2 0 is 0.620), Up and Down step it, * its sign; a
+// choice steps on. Velocities in fps, energy in ft-lb, the rest metric. The solver runs in the tick, never while a
+// screen draws: the UI task's stack is small
+#include "config.h"
+#if CONFIG_BALLISTICS
+#include <string.h>
+#include "ui_nav.h"
+#include "ui_ballistics.h"
+#include "ballistics/ammo.h"
+#include "navigate/nav_geo.h"
+#include "gfx.h"
+
+int16_t ball_p[BP_COUNT];
+
+// --- The values: name, range, default, step, decimals, kind ---
+
+enum { K_NUM, K_ENUM, K_PICK };		// typed or stepped; a choice that OK steps on; a list to pick from
+enum { PK_CAL, PK_LOAD, PK_SCOPE, PK_RET, PK_TARGET, PK_COUNT };	// the pickers (SCR_BALL_PICK's arg)
+
+typedef struct {
+	tr_id_t name;
+	int16_t lo, hi, def;
+	uint8_t step;
+	uint8_t dec;		// decimals of the stored number
+	uint8_t kind;		// K_*; K_PICK: lo is the picker (PK_*)
+	const char *unit;	// after a number ("" none)
+} bp_def_t;
+
+#define DEG	"\xb0"
+static const bp_def_t defs[BP_COUNT] = {
+	[BP_CAL] = { TRX(BALL_ROW_CALIBRE, "Calibre"), PK_CAL, 0, 0, 1, 0, K_PICK, "" },
+	[BP_LOAD] = { TRX(BALL_ROW_LOAD, "Load"), PK_LOAD, 0, 0, 1, 0, K_PICK, "" },
+	[BP_BC] = { TRX(BALL_ROW_BC, "BC"), 10, 2000, 620, 5, 3, K_NUM, "" },
+	[BP_DRAG] = { TRX(BALL_ROW_DRAG, "Drag model"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_MV] = { TRX(BALL_ROW_MV, "Muzzle velocity"), 300, 4900, 2700, 10, 0, K_NUM, " fps" },
+	[BP_WEIGHT] = { TRX(BALL_ROW_WEIGHT, "Bullet weight"), 50, 9000, 1430, 10, 1, K_NUM, " gr" },
+	[BP_SIGHT] = { TRX(BALL_ROW_SIGHT, "Sight height"), 10, 150, 45, 1, 0, K_NUM, " mm" },
+	[BP_ZERO] = { TRX(BALL_ROW_ZERO, "Zero range"), 10, 1000, 100, 5, 0, K_NUM, " m" },
+	[BP_TSENS] = { TRX(BALL_ROW_TEMP_SENS, "Powder temp."), -300, 300, 0, 1, 0, K_NUM, " fps/10" DEG "C" },
+	[BP_MVTEMP] = { TRX(BALL_ROW_MV_TEMP, "MV measured at"), -40, 60, 15, 1, 0, K_NUM, DEG "C" },
+	[BP_SPIN] = { TRX(BALL_ROW_SPIN, "Spin drift"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_TWIST] = { TRX(BALL_ROW_TWIST, "Twist rate"), 50, 400, 80, 5, 1, K_NUM, " in" },
+	[BP_TWHAND] = { TRX(BALL_ROW_TWIST_HAND, "Twist"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_BLEN] = { TRX(BALL_ROW_BULLET_LEN, "Bullet length"), 0, 800, 0, 1, 1, K_NUM, " mm" },
+	[BP_BDIA] = { TRX(BALL_ROW_BULLET_DIA, "Bullet diameter"), 170, 510, 264, 1, 3, K_NUM, " in" },
+	[BP_RANGE] = { TRX(BALL_ROW_RANGE, "Range"), 10, 3000, 300, 25, 0, K_NUM, " m" },
+	[BP_TEMP] = { TRX(BALL_ROW_TEMP, "Temperature"), -40, 60, 15, 1, 0, K_NUM, DEG "C" },
+	[BP_PSRC] = { TRX(BALL_ROW_PRESS_FROM, "Pressure from"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_ALT] = { TRX(BALL_ROW_ALT, "Altitude"), -400, 6000, 0, 50, 0, K_NUM, " m" },
+	[BP_PRESS] = { TRX(BALL_ROW_PRESS, "Station pressure"), 3000, 11000, 10132, 10, 1, K_NUM, " hPa" },
+	[BP_RH] = { TRX(BALL_ROW_RH, "Humidity"), 0, 100, 50, 5, 0, K_NUM, " %" },
+	[BP_INCL] = { TRX(BALL_ROW_INCLINE, "Incline"), -75, 75, 0, 1, 0, K_NUM, DEG },
+	[BP_CORI] = { TRX(BALL_ROW_CORIOLIS, "Coriolis"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_BEAR] = { TRX(BALL_ROW_BEARING, "Bearing"), 0, 359, 0, 5, 0, K_NUM, DEG },
+	[BP_LAT] = { TRX(BALL_ROW_LATITUDE, "Latitude"), -900, 900, 0, 10, 1, K_NUM, DEG },
+	[BP_ZONES] = { TRX(BALL_ROW_ZONES, "Wind zones"), 1, 3, 1, 1, 0, K_NUM, "" },
+	[BP_W1S] = { TRX(BALL_ROW_WIND1, "Wind"), 0, 300, 0, 5, 1, K_NUM, " m/s" },
+	[BP_W1D] = { TRX(BALL_ROW_WIND1_FROM, "From"), 1, 12, 9, 1, 0, K_NUM, "" },
+	[BP_W1U] = { TRX(BALL_ROW_WIND1_TO, "To"), 10, 3000, 150, 25, 0, K_NUM, " m" },
+	[BP_W2S] = { TRX(BALL_ROW_WIND2, "Zone 2 wind"), 0, 300, 0, 5, 1, K_NUM, " m/s" },
+	[BP_W2D] = { TRX(BALL_ROW_WIND2_FROM, "Zone 2 from"), 1, 12, 9, 1, 0, K_NUM, "" },
+	[BP_W2U] = { TRX(BALL_ROW_WIND2_TO, "Zone 2 to"), 10, 3000, 400, 25, 0, K_NUM, " m" },
+	[BP_W3S] = { TRX(BALL_ROW_WIND3, "Zone 3 wind"), 0, 300, 0, 5, 1, K_NUM, " m/s" },
+	[BP_W3D] = { TRX(BALL_ROW_WIND3_FROM, "Zone 3 from"), 1, 12, 9, 1, 0, K_NUM, "" },
+	[BP_SCOPE] = { TRX(BALL_ROW_SCOPE, "Scope"), PK_SCOPE, 0, 4, 1, 0, K_PICK, "" },
+	[BP_RET] = { TRX(BALL_ROW_RETICLE, "Reticle"), PK_RET, 0, 0, 1, 0, K_PICK, "" },
+	[BP_CUNIT] = { TRX(BALL_ROW_TURRETS, "Turrets"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_CCLICK] = { TRX(BALL_ROW_CLICK, "Click"), 0, 2, 0, 1, 0, K_ENUM, "" },
+	[BP_CFFP] = { TRX(BALL_ROW_PLANE, "Focal plane"), 0, 1, 1, 1, 0, K_ENUM, "" },
+	[BP_CLO] = { TRX(BALL_ROW_POWER_LOW, "Lowest power"), 10, 400, 40, 5, 1, K_NUM, "x" },
+	[BP_CHI] = { TRX(BALL_ROW_POWER_HIGH, "Highest power"), 10, 600, 160, 5, 1, K_NUM, "x" },
+	[BP_MAG] = { TRX(BALL_ROW_POWER, "Power"), 10, 600, 120, 5, 1, K_NUM, "x" },
+	[BP_DFROM] = { TRX(BALL_ROW_DOPE_FROM, "From"), 10, 2000, 100, 25, 0, K_NUM, " m" },
+	[BP_DSTEP] = { TRX(BALL_ROW_DOPE_STEP, "Every"), 5, 500, 50, 5, 0, K_NUM, " m" },
+	[BP_DTO] = { TRX(BALL_ROW_DOPE_TO, "To"), 20, 3000, 600, 25, 0, K_NUM, " m" },
+	[BP_TARGET] = { TRX(BALL_ROW_TARGET, "Target"), PK_TARGET, 0, TG_RINGS, 1, 0, K_PICK, "" },
+	[BP_THEME] = { TRX(BALL_ROW_RANGE_THEME, "Range"), 0, TH_COUNT - 1, TH_ALPINE, 1, 0, K_ENUM, "" },
+	[BP_CHRONO] = { TRX(BALL_ROW_CHRONO, "Chronograph"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_CHRONO_M] = { TRX(BALL_ROW_CHRONO_AT, "Chrono at"), 2, 20, 5, 1, 0, K_NUM, " m" },
+	[BP_GROUP] = { TRX(BALL_ROW_GROUP, "Rifle's group"), 0, 50, 5, 1, 1, K_NUM, " MOA" },
+	[BP_AUTODIAL] = { TRX(BALL_ROW_AUTODIAL, "Turrets"), 0, 1, 1, 1, 0, K_ENUM, "" },
+	[BP_FLASHER] = { TRX(BALL_ROW_FLASHER, "Hit flasher"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_SHOTCALL] = { TRX(BALL_ROW_SHOTCALL, "Eliminator X under"), 0, 5000, 1000, 50, 0, K_NUM, " ft-lb" },
+};
+
+static const tr_id_t on_off[2] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_ON, "On") };
+static const tr_id_t drag_names[2] = { TRX(BALL_VALUE_G1, "G1"), TRX(BALL_VALUE_G7, "G7") };
+static const tr_id_t hand_names[2] = { TRX(BALL_VALUE_RIGHT, "Right"), TRX(BALL_VALUE_LEFT, "Left") };
+static const tr_id_t psrc_names[2] = { TRX(BALL_VALUE_ALTITUDE, "Altitude"), TRX(BALL_VALUE_STATION, "Station") };
+static const tr_id_t unit_names[2] = { TRX(BALL_VALUE_MRAD, "MRAD"), TRX(BALL_VALUE_MOA, "MOA") };
+static const tr_id_t click_names[3] = { TRX(BALL_VALUE_CLICK_TENTH, "0.1 / 1/4 MOA"),
+	TRX(BALL_VALUE_CLICK_HALF, "0.05 / 1/8 MOA"), TRX(BALL_VALUE_CLICK_BIG, "0.2 / 1/2 MOA") };
+static const tr_id_t plane_names[2] = { TRX(BALL_VALUE_SFP, "SFP"), TRX(BALL_VALUE_FFP, "FFP") };
+static const tr_id_t theme_names[TH_COUNT] = { TRX(BALL_VALUE_ALPINE, "Alpine"), TRX(BALL_VALUE_DESERT, "Desert"),
+	TRX(BALL_VALUE_NIGHT, "Desert, night vision") };
+static const tr_id_t dial_names[2] = { TRX(BALL_VALUE_DIAL_ZERO, "At zero"),
+	TRX(BALL_VALUE_DIAL_SOLUTION, "Dialed for target") };
+const tr_id_t ball_target_names[TG_COUNT] = {
+	TRX(BALL_VALUE_RINGS, "Rings"), TRX(BALL_VALUE_GRID_CM, "1 cm grid"), TRX(BALL_VALUE_GRID_IN, "1 in grid"),
+	TRX(BALL_VALUE_DEER, "Deer"), TRX(BALL_VALUE_GONG, "12\" gong"), TRX(BALL_VALUE_IPSC, "IPSC steel"),
+	TRX(BALL_VALUE_MAGPIE, "Magpie"), TRX(BALL_VALUE_RABBIT, "Rabbit"), TRX(BALL_VALUE_BIGFOOT, "Bigfoot"),
+	TRX(BALL_VALUE_ALIEN, "Green alien"),
+	TRX(BALL_VALUE_REPTILIAN, "Reptilian"),
+};
+
+// Each calibre's bullet diameter, 0.001 in (spin drift)
+static const uint16_t cal_dia[AMMO_CALS] = {
+	[AMMO_CAL_65CM] = 264, [AMMO_CAL_65PRC] = 264, [AMMO_CAL_7PRC] = 284, [AMMO_CAL_243] = 243,
+	[AMMO_CAL_270] = 277, [AMMO_CAL_308] = 308, [AMMO_CAL_223] = 224, [AMMO_CAL_338LM] = 338,
+	[AMMO_CAL_300BLK] = 308, [AMMO_CAL_22AIR] = 217,
+};
+
+// --- The profile: defaults, the stored record (version 1, the count, then each value as int16 little endian) ---
+
+static bool loaded;
+static uint32_t serial = 1, solved_serial;	// moves with each change; what the solutions were worked out for
+static bool save_due;
+static uint32_t changed_ms;
+
+void ball_changed(void)
+{
+	serial++;
+	save_due = true;
+	changed_ms = ui_st.now_ms;
+	ui_scope_changed();
+}
+
+static int16_t clamp16(int32_t v, int16_t lo, int16_t hi)
+{
+	return (int16_t)(v < lo ? lo : v > hi ? hi : v);
+}
+
+void ui_ballistics_reset(void)
+{
+	loaded = false;
+	ui_scope_changed();
+}
+
+void ball_load(void)
+{
+	if (loaded)
+		return;
+	loaded = true;
+	for (uint8_t i = 0; i < BP_COUNT; i++)
+		ball_p[i] = defs[i].def;
+	static uint8_t rec[UI_BALL_REC_MAX];
+	uint16_t n = ui_svc_ballistics_load(rec, sizeof rec);
+	if (n >= 2 && rec[0] == 1) {
+		uint8_t count = rec[1] < BP_COUNT ? rec[1] : BP_COUNT;
+		for (uint8_t i = 0; i < count && 2u + 2u * i + 1u < n; i++) {
+			int16_t v = (int16_t)(rec[2 + 2 * i] | rec[3 + 2 * i] << 8);
+			const bp_def_t *d = &defs[i];
+			if (d->kind == K_PICK || (v >= d->lo && v <= d->hi))
+				ball_p[i] = v;
+		}
+	}
+	if (ball_p[BP_CAL] < 0 || ball_p[BP_CAL] >= AMMO_CALS)
+		ball_p[BP_CAL] = 0;
+	if (ball_p[BP_SCOPE] < 0 || ball_p[BP_SCOPE] > OPT_SCOPES)
+		ball_p[BP_SCOPE] = defs[BP_SCOPE].def;
+	if (ball_p[BP_TARGET] < 0 || ball_p[BP_TARGET] >= TG_COUNT)
+		ball_p[BP_TARGET] = 0;
+	if (ball_p[BP_LOAD] >= AMMO_COUNT || (ball_p[BP_LOAD] >= 0 && ammo_loads[ball_p[BP_LOAD]].cal != ball_p[BP_CAL]))
+		ball_p[BP_LOAD] = -1;
+	serial++;
+}
+
+static bool save_now(void)
+{
+	static uint8_t rec[2 + 2 * BP_COUNT];
+	rec[0] = 1;
+	rec[1] = BP_COUNT;
+	for (uint8_t i = 0; i < BP_COUNT; i++) {
+		rec[2 + 2 * i] = (uint8_t)ball_p[i];
+		rec[3 + 2 * i] = (uint8_t)((uint16_t)ball_p[i] >> 8);
+	}
+	return ui_svc_ballistics_save(rec, sizeof rec);
+}
+
+// --- The scope, the solver's inputs and the solutions ---
+
+static opt_scope_t custom;
+
+const opt_scope_t *ball_scope(void)
+{
+	if (ball_p[BP_SCOPE] >= 0 && ball_p[BP_SCOPE] < OPT_SCOPES)
+		return &opt_scopes[ball_p[BP_SCOPE]];
+	static const uint16_t clicks[2][3] = { { 100, 50, 200 }, { 250, 125, 500 } };
+	uint8_t u = ball_p[BP_CUNIT] ? OPT_MOA : OPT_MIL;
+	opt_custom(&custom, u, clicks[u == OPT_MOA][ball_p[BP_CCLICK] % 3], ball_p[BP_CFFP] != 0,
+		   (uint16_t)ball_p[BP_CLO], (uint16_t)ball_p[BP_CHI]);
+	return &custom;
+}
+
+const opt_reticle_t *ball_reticle(void)
+{
+	const opt_scope_t *s = ball_scope();
+	uint8_t n = opt_reticle_count(s), i = (uint8_t)(ball_p[BP_RET] >= 0 && ball_p[BP_RET] < n ? ball_p[BP_RET] : 0);
+	return &opt_reticles[s->reticles[i]];
+}
+
+// The standard atmosphere's pressure at an altitude, 0.1 hPa: a table every 250 m from -500 m, on a line between
+static int32_t press_at(int32_t alt_m)
+{
+	static const uint16_t p[] = { 10741, 10437, 10132, 9840, 9546, 9264, 8988, 8722, 8456, 8200, 7950, 7708, 7469,
+		7236, 7012, 6792, 6581, 6372, 6166, 5969, 5774, 5585, 5402, 5222, 5047, 4876, 4720 };
+	int32_t i = (alt_m + 500) / 250, f = (alt_m + 500) % 250;
+	if (alt_m < -500) {
+		i = 0;
+		f = 0;
+	} else if (i >= (int32_t)(sizeof p / sizeof p[0]) - 1) {
+		i = (int32_t)(sizeof p / sizeof p[0]) - 2;
+		f = 250;
+	}
+	return p[i] + ((int32_t)p[i + 1] - p[i]) * f / 250;
+}
+
+void ball_inputs(ball_rifle_t *r, ball_env_t *e)
+{
+	memset(r, 0, sizeof *r);
+	memset(e, 0, sizeof *e);
+	r->drag = (uint8_t)ball_p[BP_DRAG];
+	r->bc = (uint16_t)(ball_p[BP_BC] * 10);
+	r->mv_dms = (uint16_t)((int32_t)ball_p[BP_MV] * 3048 / 1000);
+	r->weight_dgr = (uint16_t)ball_p[BP_WEIGHT];
+	r->sight_mm10 = (uint16_t)(ball_p[BP_SIGHT] * 10);
+	r->zero_m = (uint16_t)ball_p[BP_ZERO];
+	r->mv_per_10c = (int16_t)((int32_t)ball_p[BP_TSENS] * 3048 / 1000);
+	r->mv_temp_c10 = (int16_t)(ball_p[BP_MVTEMP] * 10);
+	if (ball_p[BP_SPIN] && ball_p[BP_BLEN] > 0) {
+		r->twist_left = ball_p[BP_TWHAND] != 0;
+		r->twist_in100 = (uint16_t)(ball_p[BP_TWIST] * 10);
+		r->length_in1000 = (uint16_t)((int32_t)ball_p[BP_BLEN] * 1000 / 254);	// 0.1 mm to 0.001 in
+		r->diam_in1000 = (uint16_t)ball_p[BP_BDIA];
+	}
+	e->temp_c10 = (int16_t)(ball_p[BP_TEMP] * 10);
+	e->press_hpa10 = (uint16_t)(ball_p[BP_PSRC] ? ball_p[BP_PRESS] : press_at(ball_p[BP_ALT]));
+	e->rh = (uint8_t)ball_p[BP_RH];
+	e->incline_d10 = (int16_t)(ball_p[BP_INCL] * 10);
+	e->zones = (uint8_t)ball_p[BP_ZONES];
+	for (uint8_t z = 0; z < e->zones && z < BALL_ZONES; z++) {
+		static const uint8_t base[3] = { BP_W1S, BP_W2S, BP_W3S };
+		e->wind[z].speed_dms = (uint16_t)ball_p[base[z]];
+		e->wind[z].from_deg = (uint16_t)(ball_p[base[z] + 1] % 12 * 30);
+		e->wind[z].until_m = z < 2 ? (uint16_t)ball_p[base[z] + 2] : 0;
+	}
+	if (ball_p[BP_CORI]) {
+		ui_position_t pos;
+		e->coriolis = true;
+		e->azimuth_d10 = (uint16_t)(ball_p[BP_BEAR] * 10);
+		e->lat_e7 = ui_svc_position(&pos) && pos.fix ? pos.lat_e7 : (int32_t)ball_p[BP_LAT] * 1000000;
+	}
+}
+
+static ball_point_t main_pt;
+static bool main_ok;
+#define DOPE_MAX	40
+static struct {
+	uint16_t m;
+	int32_t up_urad, wind_urad;	// the corrections: up, right
+	uint16_t fps, ftlb, tof_ms;
+	bool ok;
+} dope[DOPE_MAX];
+static uint8_t dope_n;
+static bool dope_want;			// the chart is on show: solve it too
+
+bool ball_main(ball_point_t *p)
+{
+	*p = main_pt;
+	return main_ok;
+}
+
+uint32_t ball_fps(uint32_t mm_s)
+{
+	return (uint32_t)(((uint64_t)mm_s * 1000 + 152400) / 304800);
+}
+
+uint32_t ball_ftlb(uint32_t joule)
+{
+	return (joule * 7376 + 5000) / 10000;
+}
+
+int32_t ball_clicks(int32_t urad)
+{
+	const opt_scope_t *s = ball_scope();
+	int32_t m = opt_urad_to_m(urad, s->unit);
+	return m >= 0 ? (m + s->click_m / 2) / s->click_m : -((-m + s->click_m / 2) / s->click_m);
+}
+
+void ball_sb_angle(sbuf_t *b, int32_t urad, bool unit)
+{
+	const opt_scope_t *s = ball_scope();
+	int32_t m = opt_urad_to_m(urad < 0 ? -urad : urad, s->unit);
+	sb_u32(b, (uint32_t)(m + 50) / 1000u, 1);
+	sb_chr(b, '.');
+	sb_u32(b, (uint32_t)(m + 50) / 100u % 10u, 1);
+	if (unit)
+		sb_str(b, s->unit == OPT_MOA ? " MOA" : " mil");
+}
+
+static void solve_main(void)
+{
+	ball_rifle_t r;
+	ball_env_t e;
+	ball_inputs(&r, &e);
+	uint16_t m = (uint16_t)ball_p[BP_RANGE];
+	main_ok = ball_solve(&r, &e, &m, 1, &main_pt) && main_pt.ok;
+}
+
+// The solved points' room: the dope chart's, lent to the simulator (both solve in the tick, one at a time)
+static uint16_t rs_buf[DOPE_MAX];
+static ball_point_t pts_buf[DOPE_MAX];
+
+ball_point_t *ball_points(uint16_t **ranges)
+{
+	*ranges = rs_buf;
+	return pts_buf;
+}
+
+static void solve_dope(void)
+{
+	uint16_t *rs = rs_buf;
+	ball_point_t *pts = pts_buf;
+	ball_rifle_t r;
+	ball_env_t e;
+	ball_inputs(&r, &e);
+	uint8_t n = 0;
+	for (int32_t m = ball_p[BP_DFROM]; m <= ball_p[BP_DTO] && n < DOPE_MAX; m += ball_p[BP_DSTEP])
+		rs[n++] = (uint16_t)m;
+	dope_n = 0;
+	if (n == 0 || !ball_solve(&r, &e, rs, n, pts))
+		return;
+	for (uint8_t i = 0; i < n; i++) {
+		dope[i].m = rs[i];
+		dope[i].ok = pts[i].ok;
+		dope[i].up_urad = ball_urad(pts[i].drop_mm, rs[i]);
+		dope[i].wind_urad = ball_urad(pts[i].drift_mm, rs[i]);
+		dope[i].fps = (uint16_t)ball_fps(pts[i].vel_mms);
+		dope[i].ftlb = (uint16_t)ball_ftlb(pts[i].energy_j);
+		dope[i].tof_ms = (uint16_t)(pts[i].tof_us / 1000u);
+	}
+	dope_n = n;
+}
+
+bool ball_shot(uint16_t range_m, ball_point_t *at, uint16_t chrono_m, ball_point_t *at_chrono)
+{
+	ball_rifle_t r;
+	ball_env_t e;
+	ball_inputs(&r, &e);
+	uint16_t rs[2] = { chrono_m, range_m };
+	static ball_point_t pts[2];
+	bool two = chrono_m != 0 && chrono_m < range_m;
+	if (!ball_solve(&r, &e, two ? rs : &rs[1], two ? 2 : 1, pts))
+		return false;
+	*at = pts[two ? 1 : 0];
+	if (at_chrono != NULL)
+		*at_chrono = pts[0];
+	return at->ok;
+}
+
+// Night vision shows the reticle only where it lights up: on that range only scopes with an illuminated reticle
+static bool scope_ok(int16_t i)
+{
+	return ball_p[BP_THEME] != TH_NIGHT || i >= OPT_SCOPES || (opt_scopes[i].flags & OPT_ILLUM);
+}
+
+// The night range with a scope whose reticle doesn't light: the first one that does, said so
+static void night_scope(void)
+{
+	if (scope_ok(ball_p[BP_SCOPE]))
+		return;
+	for (int16_t i = 0; i < OPT_SCOPES; i++)
+		if (opt_scopes[i].flags & OPT_ILLUM) {
+			ball_p[BP_SCOPE] = i;
+			ball_p[BP_RET] = 0;
+			break;
+		}
+	ui_toast(tr(TRX(BALL_TOAST_NIGHT_SCOPE, "Night vision: scope with a lit reticle")));
+}
+
+// --- Picking a value from a list (SCR_BALL_PICK, arg: PK_*) ---
+
+static uint16_t pick_count(void)
+{
+	uint8_t n;
+	switch (ui_frame()->arg) {
+	case PK_CAL:
+		return AMMO_CALS;
+	case PK_LOAD:
+		ammo_first((uint8_t)ball_p[BP_CAL], &n);
+		return n;
+	case PK_SCOPE:
+		return OPT_SCOPES + 1u;
+	case PK_RET:
+		return opt_reticle_count(ball_scope());
+	default:
+		return TG_COUNT;
+	}
+}
+
+static const char *pick_name(uint16_t i)
+{
+	uint8_t n;
+	switch (ui_frame()->arg) {
+	case PK_CAL:
+		return ammo_cal_names[i];
+	case PK_LOAD:
+		return ammo_loads[ammo_first((uint8_t)ball_p[BP_CAL], &n) + i].name;
+	case PK_SCOPE:
+		return i < OPT_SCOPES ? opt_scopes[i].name : tr(TRX(BALL_VALUE_CUSTOM_SCOPE, "Custom scope"));
+	case PK_RET:
+		return opt_reticles[ball_scope()->reticles[i]].name;
+	default:
+		return tr(ball_target_names[i]);
+	}
+}
+
+static int16_t pick_now(void)
+{
+	uint8_t n;
+	switch (ui_frame()->arg) {
+	case PK_CAL:
+		return ball_p[BP_CAL];
+	case PK_LOAD:
+		return ball_p[BP_LOAD] < 0 ? -1 : (int16_t)(ball_p[BP_LOAD] - ammo_first((uint8_t)ball_p[BP_CAL], &n));
+	case PK_SCOPE:
+		return ball_p[BP_SCOPE];
+	case PK_RET:
+		return ball_p[BP_RET];
+	default:
+		return ball_p[BP_TARGET];
+	}
+}
+
+// A factory load: its BC, drag model, weight, and its velocity where the maker gives one (an air rifle's stays)
+static void load_apply(int16_t i)
+{
+	ball_p[BP_LOAD] = i;
+	if (i < 0)
+		return;
+	const ammo_t *a = &ammo_loads[i];
+	ball_p[BP_BC] = (int16_t)(a->bc / 10);
+	ball_p[BP_DRAG] = a->drag;
+	ball_p[BP_WEIGHT] = (int16_t)a->weight_dgr;
+	if (a->mv_dms != 0)
+		ball_p[BP_MV] = (int16_t)(((uint32_t)a->mv_dms * 1000 + 1524) / 3048);
+}
+
+static void pick_item(uint16_t i, ui_item_t *it)
+{
+	str_copy(it->label, sizeof it->label, pick_name(i));
+	if ((int16_t)i == pick_now())
+		it->flags |= UI_ITEM_TEMP;
+	if (ui_frame()->arg == PK_SCOPE && !scope_ok((int16_t)i))
+		it->flags |= UI_ITEM_DIM;
+	if (ui_frame()->arg == PK_LOAD) {
+		uint8_t n;
+		const ammo_t *a = &ammo_loads[ammo_first((uint8_t)ball_p[BP_CAL], &n) + i];
+		sbuf_t b;
+		sb_init(&b, it->value, sizeof it->value);
+		sb_str(&b, a->drag == BALL_G7 ? "G7 ." : "G1 .");
+		sb_u32(&b, a->bc / 10u, 3);
+	}
+}
+
+static void pick_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	uint8_t n;
+	switch (ui_frame()->arg) {
+	case PK_CAL:
+		if (ball_p[BP_CAL] != (int16_t)i) {
+			ball_p[BP_CAL] = (int16_t)i;
+			ball_p[BP_BDIA] = (int16_t)cal_dia[i];
+			load_apply((int16_t)ammo_first((uint8_t)i, &n));
+		}
+		break;
+	case PK_LOAD:
+		load_apply((int16_t)(ammo_first((uint8_t)ball_p[BP_CAL], &n) + i));
+		break;
+	case PK_SCOPE: {
+		if (!scope_ok((int16_t)i)) {
+			ui_toast(tr(TRX(BALL_TOAST_NOT_LIT, "No lit reticle: not for night vision")));
+			return;
+		}
+		ball_p[BP_SCOPE] = (int16_t)i;
+		ball_p[BP_RET] = 0;
+		const opt_scope_t *s = ball_scope();
+		ball_p[BP_MAG] = clamp16(ball_p[BP_MAG], (int16_t)s->mag_lo10, (int16_t)s->mag_hi10);
+		break;
+	}
+	case PK_RET:
+		ball_p[BP_RET] = (int16_t)i;
+		break;
+	default:
+		ball_p[BP_TARGET] = (int16_t)i;
+		break;
+	}
+	ball_changed();
+	ui_pop();
+}
+
+static void pick_enter(void)
+{
+	int16_t now = pick_now();
+	ui_frame()->focus = now > 0 ? (uint16_t)now : 0;
+}
+
+static const char *pick_title(void)
+{
+	static const tr_id_t t[PK_COUNT] = { TRX(BALL_TITLE_CALIBRE, "Calibre"), TRX(BALL_TITLE_LOAD, "Load"),
+		TRX(BALL_TITLE_SCOPE, "Scope"), TRX(BALL_TITLE_RETICLE, "Reticle"), TRX(BALL_TITLE_TARGET, "Target") };
+	return tr(t[ui_frame()->arg % PK_COUNT]);
+}
+
+const ui_scr_def_t ui_ball_pick_screen = {
+	.name = "ball-pick", .flags = SF_LIST, .hint = TRX(BALL_HINT_PICK, "OK pick  Back"),
+	.count = pick_count, .item = pick_item, .select = pick_select, .enter = pick_enter, .title = pick_title,
+};
+
+// --- The rows of the calculator's screens: a value (BP_*) or one of these ---
+
+enum {
+	RW_RIFLE = 0x80, RW_WEATHER, RW_WIND, RW_SCOPE, RW_DOPE, RW_SIM, RW_MARK, RW_FROM_MAP, RW_GPS_ALT, RW_SHOW,
+};
+
+static const uint8_t rows_main[] = { BP_RANGE, RW_RIFLE, RW_WEATHER, RW_WIND, BP_INCL, RW_SCOPE, RW_DOPE, RW_SIM,
+	BP_CORI, BP_BEAR,
+#if CONFIG_NAVIGATE
+	RW_MARK, RW_FROM_MAP,
+#endif
+};
+static const uint8_t rows_rifle[] = { BP_CAL, BP_LOAD, BP_BC, BP_DRAG, BP_MV, BP_WEIGHT, BP_SIGHT, BP_ZERO, BP_SPIN,
+	BP_TWIST, BP_TWHAND, BP_BLEN, BP_BDIA, BP_TSENS, BP_MVTEMP };
+static const uint8_t rows_weather[] = { BP_TEMP, BP_PSRC, BP_ALT, BP_PRESS, BP_RH, RW_GPS_ALT, BP_LAT };
+static const uint8_t rows_wind[] = { BP_ZONES, BP_W1S, BP_W1D, BP_W1U, BP_W2S, BP_W2D, BP_W2U, BP_W3S, BP_W3D };
+static const uint8_t rows_scope[] = { BP_SCOPE, BP_RET, BP_MAG, BP_CUNIT, BP_CCLICK, BP_CFFP, BP_CLO, BP_CHI };
+static const uint8_t rows_dopeset[] = { RW_SHOW, BP_DFROM, BP_DSTEP, BP_DTO };
+static const uint8_t rows_simmenu[] = { BP_TARGET, BP_THEME, BP_RANGE, BP_AUTODIAL, BP_FLASHER, BP_CHRONO,
+	BP_CHRONO_M, BP_GROUP, BP_MAG, BP_RET, BP_SHOTCALL };
+
+static const uint8_t *rows_of(uint8_t *n)
+{
+	switch (ui_frame()->scr) {
+	case SCR_BALL_RIFLE:
+		*n = sizeof rows_rifle;
+		return rows_rifle;
+	case SCR_BALL_WEATHER:
+		*n = sizeof rows_weather;
+		return rows_weather;
+	case SCR_BALL_WIND:
+		*n = sizeof rows_wind;
+		return rows_wind;
+	case SCR_BALL_SCOPE:
+		*n = sizeof rows_scope;
+		return rows_scope;
+	case SCR_BALL_DOPESET:
+		*n = sizeof rows_dopeset;
+		return rows_dopeset;
+	case SCR_SCOPE_MENU:
+		*n = sizeof rows_simmenu;
+		return rows_simmenu;
+	default:
+		*n = sizeof rows_main;
+		return rows_main;
+	}
+}
+
+static uint16_t rows_count(void)
+{
+	uint8_t n;
+	rows_of(&n);
+	return n;
+}
+
+// The value being changed: its row's value (BP_*), what it is now, and whether digits have been typed
+static uint8_t ed_id = 0xFF;
+static int32_t ed_v;
+static bool ed_typed;
+
+static void sb_fixed(sbuf_t *b, int32_t v, uint8_t dec)
+{
+	static const uint16_t p10[4] = { 1, 10, 100, 1000 };
+	if (v < 0) {
+		sb_chr(b, '-');
+		v = -v;
+	}
+	sb_u32(b, (uint32_t)v / p10[dec], 1);
+	if (dec > 0) {
+		sb_chr(b, '.');
+		sb_u32(b, (uint32_t)v % p10[dec], dec);
+	}
+}
+
+// A product's name, then shorter where the row has less room: without the maker's first word, then its next two
+// words, then nothing (font.h's text alternates)
+static void sb_name_alts(sbuf_t *b, const char *name)
+{
+	const char *rest = strchr(name, ' ');
+	sb_str(b, TEXT_ALT_OPEN);
+	sb_str(b, name);
+	if (rest != NULL) {
+		rest++;
+		sb_str(b, TEXT_ALT_NEXT);
+		sb_str(b, rest);
+		const char *two = strchr(rest, ' ');
+		two = two != NULL ? strchr(two + 1, ' ') : NULL;
+		if (two != NULL) {
+			sb_str(b, TEXT_ALT_NEXT);
+			for (const char *c = rest; c < two; c++)
+				sb_chr(b, *c);
+		}
+	}
+	sb_str(b, TEXT_ALT_NEXT TEXT_ALT_CLOSE);
+}
+
+static void value_text(sbuf_t *b, uint8_t id, int32_t v)
+{
+	const bp_def_t *d = &defs[id];
+	switch (id) {
+	case BP_CAL:
+		sb_str(b, ammo_cal_names[ball_p[BP_CAL]]);
+		return;
+	case BP_LOAD:
+		if (ball_p[BP_LOAD] < 0)
+			sb_str(b, tr(TRX(BALL_VALUE_OWN_LOAD, "Own load")));
+		else
+			sb_name_alts(b, ammo_loads[ball_p[BP_LOAD]].name);
+		return;
+	case BP_SCOPE:
+		if (ball_p[BP_SCOPE] < OPT_SCOPES)
+			sb_name_alts(b, opt_scopes[ball_p[BP_SCOPE]].name);
+		else
+			sb_str(b, tr(TRX(BALL_VALUE_CUSTOM_SCOPE, "Custom scope")));
+		return;
+	case BP_RET:
+		sb_str(b, ball_reticle()->name);
+		return;
+	case BP_TARGET:
+		sb_str(b, tr(ball_target_names[ball_p[BP_TARGET] % TG_COUNT]));
+		return;
+	case BP_DRAG:
+		sb_str(b, tr(drag_names[v & 1]));
+		return;
+	case BP_TWHAND:
+		sb_str(b, tr(hand_names[v & 1]));
+		return;
+	case BP_PSRC:
+		sb_str(b, tr(psrc_names[v & 1]));
+		return;
+	case BP_CUNIT:
+		sb_str(b, tr(unit_names[v & 1]));
+		return;
+	case BP_CCLICK:
+		sb_str(b, tr(click_names[v % 3]));
+		return;
+	case BP_CFFP:
+		sb_str(b, tr(plane_names[v & 1]));
+		return;
+	case BP_THEME:
+		sb_str(b, tr(theme_names[v % TH_COUNT]));
+		return;
+	case BP_AUTODIAL:
+		sb_str(b, tr(dial_names[v & 1]));
+		return;
+	case BP_W1D:
+	case BP_W2D:
+	case BP_W3D:
+		sb_u32(b, (uint32_t)v, 1);
+		sb_str(b, tr(TRX(BALL_VALUE_OCLOCK, " o'clock")));
+		return;
+	case BP_TWIST:
+		sb_str(b, "1:");
+		break;
+	case BP_LAT:
+		sb_fixed(b, v < 0 ? -v : v, 1);
+		sb_str(b, v < 0 ? DEG " S" : DEG " N");
+		return;
+	default:
+		if (d->kind == K_ENUM) {
+			sb_str(b, tr(on_off[v & 1]));
+			return;
+		}
+		break;
+	}
+	if (id == BP_BLEN && v == 0 && ed_id != id) {
+		sb_str(b, TR(VALUE_NOT_SET, "Not set"));
+		return;
+	}
+	if ((id == BP_INCL || id == BP_TSENS) && v > 0)
+		sb_chr(b, '+');
+	sb_fixed(b, v, d->dec);
+	sb_str(b, d->unit);
+}
+
+// The scope's power as the simulator shows it, kept in the scope's range
+static void mag_clamp(void)
+{
+	const opt_scope_t *s = ball_scope();
+	ball_p[BP_MAG] = clamp16(ball_p[BP_MAG], (int16_t)s->mag_lo10, (int16_t)s->mag_hi10);
+}
+
+// A row not in use with the values above it: dimmed (it can still be changed)
+static bool row_dim(uint8_t id)
+{
+	bool custom_scope = ball_p[BP_SCOPE] >= OPT_SCOPES;
+	switch (id) {
+	case BP_BEAR:
+		return !ball_p[BP_CORI];
+	case BP_TWIST:
+	case BP_TWHAND:
+	case BP_BLEN:
+	case BP_BDIA:
+		return !ball_p[BP_SPIN];
+	case BP_MVTEMP:
+		return ball_p[BP_TSENS] == 0;
+	case BP_ALT:
+		return ball_p[BP_PSRC] != 0;
+	case BP_PRESS:
+		return ball_p[BP_PSRC] == 0;
+	case BP_LAT:
+		return !ball_p[BP_CORI];
+	case BP_W2S:
+	case BP_W2D:
+	case BP_W1U:
+		return ball_p[BP_ZONES] < 2;
+	case BP_W2U:
+	case BP_W3S:
+	case BP_W3D:
+		return ball_p[BP_ZONES] < 3;
+	case BP_CUNIT:
+	case BP_CCLICK:
+	case BP_CFFP:
+	case BP_CLO:
+	case BP_CHI:
+		return !custom_scope;
+	case BP_MAG:
+		return (ball_scope()->flags & OPT_FIXED) != 0;
+	case BP_CHRONO_M:
+		return !ball_p[BP_CHRONO];
+	case BP_FLASHER:
+		return ball_p[BP_TARGET] != TG_GONG && ball_p[BP_TARGET] != TG_IPSC;
+	default:
+		return false;
+	}
+}
+
+static void rows_item(uint16_t i, ui_item_t *it)
+{
+	uint8_t n;
+	const uint8_t *rows = rows_of(&n);
+	if (i >= n)
+		return;
+	uint8_t id = rows[i];
+	sbuf_t b, vb;
+	sb_init(&b, it->label, sizeof it->label);
+	sb_init(&vb, it->value, sizeof it->value);
+	if (i < 10)
+		item_num_set(it, (uint16_t)(i + 1u));
+	if (id < BP_COUNT) {
+		sb_str(&b, tr(defs[id].name));
+		value_text(&vb, id, id == ed_id ? ed_v : ball_p[id]);
+		if (id == ed_id) {
+			if (ed_typed)
+				sb_chr(&vb, '_');
+			it->flags |= UI_ITEM_EDIT;
+		} else if (row_dim(id)) {
+			it->flags |= UI_ITEM_DIM;
+		}
+		return;
+	}
+	ball_point_t p;
+	switch (id) {
+	case RW_RIFLE:
+		sb_str(&b, tr(TRX(BALL_ROW_RIFLE, "Rifle")));
+		value_text(&vb, BP_LOAD, 0);
+		break;
+	case RW_WEATHER:
+		sb_str(&b, tr(TRX(BALL_ROW_WEATHER, "Weather")));
+		value_text(&vb, BP_TEMP, ball_p[BP_TEMP]);
+		sb_chr(&vb, ' ');
+		if (ball_p[BP_PSRC]) {
+			value_text(&vb, BP_PRESS, ball_p[BP_PRESS]);
+		} else {
+			value_text(&vb, BP_ALT, ball_p[BP_ALT]);
+		}
+		break;
+	case RW_WIND:
+		sb_str(&b, tr(TRX(BALL_ROW_WIND, "Wind")));
+		if (ball_p[BP_W1S] == 0 && ball_p[BP_ZONES] == 1) {
+			sb_str(&vb, tr(TRX(BALL_VALUE_NO_WIND, "None")));
+		} else {
+			value_text(&vb, BP_W1S, ball_p[BP_W1S]);
+			sb_chr(&vb, ' ');
+			value_text(&vb, BP_W1D, ball_p[BP_W1D]);
+			if (ball_p[BP_ZONES] > 1)
+				sb_str(&vb, " +");
+		}
+		break;
+	case RW_SCOPE:
+		sb_str(&b, tr(TRX(BALL_ROW_SCOPE_MENU, "Scope")));
+		value_text(&vb, BP_SCOPE, 0);
+		break;
+	case RW_DOPE:
+		sb_str(&b, tr(TRX(BALL_ROW_DOPE, "Dope chart")));
+		sb_u32(&vb, (uint32_t)ball_p[BP_DFROM], 1);
+		sb_chr(&vb, '-');
+		sb_u32(&vb, (uint32_t)ball_p[BP_DTO], 1);
+		sb_str(&vb, " m");
+		break;
+	case RW_SIM:
+		sb_str(&b, tr(TRX(BALL_ROW_SIM, "Scope simulator")));
+		sb_str(&vb, tr(ball_target_names[ball_p[BP_TARGET] % TG_COUNT]));
+		break;
+	case RW_MARK:
+		sb_str(&b, tr(TRX(BALL_ROW_MARK, "Mark target on map")));
+		break;
+	case RW_FROM_MAP:
+		sb_str(&b, tr(TRX(BALL_ROW_FROM_MAP, "Range from map")));
+		break;
+	case RW_GPS_ALT:
+		sb_str(&b, tr(TRX(BALL_ROW_GPS_ALT, "Altitude from GPS")));
+		break;
+	case RW_SHOW:
+		sb_str(&b, tr(TRX(BALL_ROW_SHOW_CHART, "Show the chart")));
+		break;
+	}
+	(void)p;
+}
+
+// A value set: what follows from it, then the solutions again
+static void set_value(uint8_t id, int32_t v)
+{
+	const bp_def_t *d = &defs[id];
+	if (id == BP_BEAR)
+		v = (v % 360 + 360) % 360;
+	ball_p[id] = clamp16(v, d->lo, d->hi);
+	switch (id) {
+	case BP_BC:
+	case BP_DRAG:
+	case BP_WEIGHT:
+		ball_p[BP_LOAD] = -1;	// the factory load's figures changed: its own now
+		break;
+	case BP_MV:
+		if (ball_p[BP_LOAD] >= 0 && ammo_loads[ball_p[BP_LOAD]].mv_dms != 0)
+			ball_p[BP_LOAD] = -1;
+		break;
+	case BP_CUNIT:
+	case BP_CLO:
+	case BP_CHI:
+		if (ball_p[BP_CHI] < ball_p[BP_CLO])
+			ball_p[id == BP_CLO ? BP_CHI : BP_CLO] = ball_p[id];
+		mag_clamp();
+		break;
+	case BP_MAG:
+		mag_clamp();
+		break;
+	case BP_THEME:
+		night_scope();
+		mag_clamp();
+		break;
+	}
+	ball_changed();
+}
+
+#if CONFIG_NAVIGATE
+static uint8_t mark_step;	// marking a target: 1 the target asked for, 2 the shot too (it waits for the first)
+static int32_t mark_lat, mark_lon;
+static uint32_t mark_ms;
+
+// The target where the range and bearing put it from here (the range along the slope: its level part on the map)
+static void mark_target(void)
+{
+	ui_position_t pos;
+	if (!ui_svc_position(&pos) || !pos.fix) {
+		ui_toast(tr(TRX(BALL_TOAST_NO_FIX, "Needs a GPS fix")));
+		return;
+	}
+	int32_t level_dm = (int32_t)ball_p[BP_RANGE] * 10 * nav_cos_q14(ball_p[BP_INCL]) / 16384;
+	int32_t east = level_dm * nav_sin_q14(ball_p[BP_BEAR]) / 16384, north = level_dm * nav_cos_q14(ball_p[BP_BEAR]) /
+		16384;
+	nav_move(pos.lat_e7, pos.lon_e7, east, north, &mark_lat, &mark_lon);
+	static char name[12];
+	sbuf_t b;
+	sb_init(&b, name, sizeof name);
+	sb_str(&b, "Tgt ");
+	sb_u32(&b, (uint32_t)ball_p[BP_RANGE], 1);
+	sb_chr(&b, 'm');
+	if (ui_svc_nav_mark_sym(false, mark_lat, mark_lon, name, NAV_SYM_TARGET) == 0) {
+		ui_toast(tr(TRX(BALL_TOAST_MARK_FAILED, "Couldn't mark the target")));
+		return;
+	}
+	mark_step = 2;
+	mark_ms = ui_st.now_ms;
+	ui_toast(tr(TRX(BALL_TOAST_MARKED, "Target and shot marked on the map")));
+}
+
+// The shot's place, once the target's mark is stored (one mark at a time)
+static void mark_tick(uint32_t now)
+{
+	if (mark_step != 2)
+		return;
+	if (ui_svc_nav_mark_sym(true, 0, 0, "Shot", NAV_SYM_SHOT) != 0 || now - mark_ms > 5000u)
+		mark_step = 0;
+}
+
+// The newest target on the map: its range (along the slope) and bearing from here
+static nav_wpt_t found;
+static bool found_any;
+static bool find_target(const nav_wpt_t *w, void *ctx)
+{
+	(void)ctx;
+	if (w->symbol == NAV_SYM_TARGET && (!found_any || w->time > found.time || w->number > found.number)) {
+		found = *w;
+		found_any = true;
+	}
+	return true;
+}
+
+static void range_from_map(void)
+{
+	ui_position_t pos;
+	if (!ui_svc_position(&pos) || !pos.fix) {
+		ui_toast(tr(TRX(BALL_TOAST_NO_FIX, "Needs a GPS fix")));
+		return;
+	}
+	found_any = false;
+	ui_svc_nav_wpt_each(find_target, NULL);
+	if (!found_any) {
+		ui_toast(tr(TRX(BALL_TOAST_NO_TARGET, "No target marked on the map")));
+		return;
+	}
+	uint32_t level = nav_distance_m(pos.lat_e7, pos.lon_e7, found.lat, found.lon);
+	int32_t c = nav_cos_q14(ball_p[BP_INCL]);
+	ball_p[BP_RANGE] = clamp16((int32_t)((int64_t)level * 16384 / (c > 0 ? c : 1)), defs[BP_RANGE].lo,
+				   defs[BP_RANGE].hi);
+	ball_p[BP_BEAR] = (int16_t)(nav_bearing(pos.lat_e7, pos.lon_e7, found.lat, found.lon) % 360u);
+	ball_changed();
+	ui_toast(tr(TRX(BALL_TOAST_FROM_MAP, "Range and bearing from the map")));
+}
+#endif
+
+static void rows_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	uint8_t n;
+	const uint8_t *rows = rows_of(&n);
+	if (i >= n)
+		return;
+	uint8_t id = rows[i];
+	if (ed_id != 0xFF) {
+		set_value(ed_id, ed_v);
+		ed_id = 0xFF;
+		ui_dirty();
+		return;
+	}
+	if (id < BP_COUNT) {
+		const bp_def_t *d = &defs[id];
+		if (d->kind == K_PICK) {
+			ui_push(SCR_BALL_PICK, (uint16_t)d->lo);
+		} else if (d->kind == K_ENUM) {
+			set_value(id, ball_p[id] >= d->hi ? d->lo : ball_p[id] + 1);
+		} else {
+			ed_id = id;
+			ed_v = ball_p[id];
+			ed_typed = false;
+		}
+		ui_dirty();
+		return;
+	}
+	switch (id) {
+	case RW_RIFLE:
+		ui_push(SCR_BALL_RIFLE, 0);
+		break;
+	case RW_WEATHER:
+		ui_push(SCR_BALL_WEATHER, 0);
+		break;
+	case RW_WIND:
+		ui_push(SCR_BALL_WIND, 0);
+		break;
+	case RW_SCOPE:
+		ui_push(SCR_BALL_SCOPE, 0);
+		break;
+	case RW_DOPE:
+		ui_push(SCR_BALL_DOPESET, 0);
+		break;
+	case RW_SIM:
+		ui_push(SCR_SCOPE, 0);
+		break;
+	case RW_SHOW:
+		ui_push(SCR_BALL_DOPE, 0);
+		break;
+	case RW_GPS_ALT: {
+		ui_position_t pos;
+		if (ui_svc_position(&pos) && pos.fix && pos.alt_ok) {
+			set_value(BP_ALT, pos.alt_m);
+			set_value(BP_PSRC, 0);
+			ui_toast(tr(TRX(BALL_TOAST_ALT_SET, "Altitude set from GPS")));
+		} else {
+			ui_toast(tr(TRX(BALL_TOAST_NO_ALT, "No GPS altitude yet")));
+		}
+		break;
+	}
+#if CONFIG_NAVIGATE
+	case RW_MARK:
+		mark_target();
+		break;
+	case RW_FROM_MAP:
+		range_from_map();
+		break;
+#endif
+	}
+}
+
+// Changing a number: digits type it in from the right, Up and Down step it, * its sign, OK keeps it, Back drops it
+static bool rows_key(const input_event_t *ev)
+{
+	if (ed_id == 0xFF)
+		return false;
+	const bp_def_t *d = &defs[ed_id];
+	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT;
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+		ed_id = 0xFF;
+		ui_dirty();
+		return true;
+	}
+	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && ev->gesture == GESTURE_PRESS) {
+		int32_t dgt = ev->action - ACT_DIGIT_0, neg = ed_v < 0;
+		int32_t mag = ed_typed ? (neg ? -ed_v : ed_v) * 10 + dgt : dgt;
+		if (mag <= 32767 && mag <= (d->hi > -d->lo ? d->hi : -d->lo) * 10)
+			ed_v = neg && ed_typed ? -mag : mag;
+		ed_typed = true;
+		ui_dirty();
+		return true;
+	}
+	if (ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS) {
+		if (d->lo < 0)
+			ed_v = -ed_v;
+		ui_dirty();
+		return true;
+	}
+	int step = 0;
+	if (ev->action == ACT_ENC_STEP)
+		step = ev->value > 0 ? 1 : ev->value < 0 ? -1 : 0;
+	else if (press && (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_RIGHT))
+		step = 1;
+	else if (press && (ev->action == ACT_NAV_DOWN || ev->action == ACT_NAV_LEFT))
+		step = -1;
+	if (step != 0) {
+		ed_v += step * d->step;
+		if (ed_id == BP_BEAR)
+			ed_v = (ed_v % 360 + 360) % 360;
+		ed_v = clamp16(ed_v, d->lo, d->hi);
+		ed_typed = false;
+		ui_dirty();
+		return true;
+	}
+	return false;	// OK: rows_select keeps it
+}
+
+static const char *rows_hint(void)
+{
+	if (ed_id != 0xFF)
+		return defs[ed_id].lo < 0 ? tr(TRX(BALL_HINT_EDIT_SIGN, "0-9 type  Up Down  * -  OK set")) :
+			tr(TRX(BALL_HINT_EDIT, "0-9 type  Up Down  OK set  Back"));
+	return tr(TRX(BALL_HINT_ROWS, "OK change  Back"));
+}
+
+// Leaving a screen drops a change not kept
+static void rows_enter(void)
+{
+	ed_id = 0xFF;
+	ball_load();
+}
+
+// The solution at the range, over the rows: the corrections in the scope's unit and its clicks, then the bullet there
+static const char *main_body(void)
+{
+	static char text[120];
+	sbuf_t b;
+	sb_init(&b, text, sizeof text);
+	ball_point_t p;
+	if (!ball_main(&p)) {
+		sb_str(&b, tr(TRX(BALL_BODY_OUT_OF_REACH, "Out of reach: check the range and the load")));
+		return text;
+	}
+	uint16_t m = (uint16_t)ball_p[BP_RANGE];
+	int32_t up = ball_urad(p.drop_mm, m), wind = ball_urad(p.drift_mm, m);
+	int32_t cu = ball_clicks(up), cw = ball_clicks(wind);
+	sb_str(&b, up >= 0 ? tr(TRX(BALL_BODY_UP, "Up ")) : tr(TRX(BALL_BODY_DOWN, "Down ")));
+	ball_sb_angle(&b, up, true);
+	sb_str(&b, ", ");
+	sb_u32(&b, (uint32_t)(cu < 0 ? -cu : cu), 1);
+	sb_str(&b, tr(TRX(BALL_BODY_CLICKS, " clk")));
+	const opt_scope_t *s = ball_scope();
+	int32_t limit = s->dial_t ? s->dial_t : s->elev_t / 2;	// tenths of the unit above the zero
+	if (opt_urad_to_m(up, s->unit) > limit * 100)
+		sb_str(&b, tr(TRX(BALL_BODY_PAST_TURRET, " (past the turret: hold over)")));
+	sb_chr(&b, '\n');
+	if (cw == 0) {
+		sb_str(&b, tr(TRX(BALL_BODY_NO_WIND, "Wind: none")));
+	} else {
+		sb_str(&b, wind < 0 ? tr(TRX(BALL_BODY_LEFT, "Left ")) : tr(TRX(BALL_BODY_RIGHT, "Right ")));
+		ball_sb_angle(&b, wind, true);
+		sb_str(&b, ", ");
+		sb_u32(&b, (uint32_t)(cw < 0 ? -cw : cw), 1);
+		sb_str(&b, tr(TRX(BALL_BODY_CLICKS, " clk")));
+	}
+	sb_chr(&b, '\n');
+	sb_u32(&b, ball_fps(p.vel_mms), 1);
+	sb_str(&b, " fps  ");
+	sb_u32(&b, ball_ftlb(p.energy_j), 1);
+	sb_str(&b, " ft-lb");
+	return text;
+}
+
+const ui_scr_def_t ui_ball_screen = {
+	.name = "ballistics", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN, .prefix = TRX(BALL_TITLE, "Ballistics"),
+	.hint_fn = rows_hint, .count = rows_count, .item = rows_item, .select = rows_select, .key = rows_key,
+	.enter = rows_enter, .body = main_body,
+};
+
+const ui_scr_def_t ui_ball_rifle_screen = {
+	.name = "ball-rifle", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN, .prefix = TRX(BALL_TITLE_RIFLE, "Rifle"),
+	.hint_fn = rows_hint, .count = rows_count, .item = rows_item, .select = rows_select, .key = rows_key,
+	.enter = rows_enter,
+};
+
+const ui_scr_def_t ui_ball_weather_screen = {
+	.name = "ball-weather", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN,
+	.prefix = TRX(BALL_TITLE_WEATHER, "Weather"), .hint_fn = rows_hint, .count = rows_count, .item = rows_item,
+	.select = rows_select, .key = rows_key, .enter = rows_enter,
+};
+
+const ui_scr_def_t ui_ball_wind_screen = {
+	.name = "ball-wind", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN, .prefix = TRX(BALL_TITLE_WIND, "Wind"),
+	.hint_fn = rows_hint, .count = rows_count, .item = rows_item, .select = rows_select, .key = rows_key,
+	.enter = rows_enter,
+};
+
+const ui_scr_def_t ui_ball_scope_screen = {
+	.name = "ball-scope", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN, .prefix = TRX(BALL_TITLE_SCOPE, "Scope"),
+	.hint_fn = rows_hint, .count = rows_count, .item = rows_item, .select = rows_select, .key = rows_key,
+	.enter = rows_enter,
+};
+
+const ui_scr_def_t ui_ball_dopeset_screen = {
+	.name = "ball-dope-set", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN,
+	.prefix = TRX(BALL_TITLE_DOPE, "Dope chart"), .hint_fn = rows_hint, .count = rows_count, .item = rows_item,
+	.select = rows_select, .key = rows_key, .enter = rows_enter,
+};
+
+const ui_scr_def_t ui_scope_menu_screen = {
+	.name = "scope-menu", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN,
+	.prefix = TRX(BALL_TITLE_SIM_MENU, "Simulator"), .hint_fn = rows_hint, .count = rows_count, .item = rows_item,
+	.select = rows_select, .key = rows_key, .enter = rows_enter,
+};
+
+// --- The dope chart: a row a range, the elevation in the scope's unit and clicks, the wind's clicks, speed, energy ---
+
+static uint16_t dope_top;
+
+static void dope_enter(void)
+{
+	dope_want = true;
+	dope_top = 0;
+	solved_serial = 0;	// solve it at the next tick
+}
+
+static void dope_draw(void)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *f = L->small;
+	int w = gfx_width();
+	static char buf[16];
+	sbuf_t b;
+	gfx_clear(ui_col.bg);
+	int y = ui_draw_top(ui_view(), &ui_st, tr(TRX(BALL_TITLE_DOPE, "Dope chart")), NULL) + 2;
+	const opt_scope_t *s = ball_scope();
+	// The columns' right edges: range, angle, clicks up, wind clicks, fps, ft-lb
+	const int col[6] = { w * 16 / 100, w * 33 / 100, w * 47 / 100, w * 63 / 100, w * 81 / 100, w - 2 };
+	static const char *const head_mil[6] = { "m", "mil", "clk", "wind", "fps", "ft-lb" };
+	static const char *const head_moa[6] = { "m", "MOA", "clk", "wind", "fps", "ft-lb" };
+	const char *const *head = s->unit == OPT_MOA ? head_moa : head_mil;
+	for (int c = 0; c < 6; c++)
+		gfx_text(f, col[c] - gfx_text_width(f, head[c]), y, head[c], ui_col.dim);
+	y += f->h;
+	gfx_hline(0, y, w, ui_col.line);
+	y += 2;
+	int rows = (L->hint_y - y) / f->h;
+	if (dope_n == 0) {
+		gfx_text(f, 2, y, tr(TRX(BALL_BODY_WORKING, "Working it out...")), ui_col.dim);
+	}
+	if (dope_top + rows > dope_n)
+		dope_top = (uint16_t)(dope_n > rows ? dope_n - rows : 0);
+	for (int r = 0; r < rows && dope_top + r < dope_n; r++, y += f->h) {
+		const typeof(dope[0]) *d = &dope[dope_top + r];
+		color_t c = d->ok ? ui_col.fg : ui_col.dim;
+		if (d->m == ball_p[BP_RANGE])
+			c = ui_col.focus;
+		for (int k = 0; k < 6; k++) {
+			sb_init(&b, buf, sizeof buf);
+			int32_t cl;
+			switch (k) {
+			case 0:
+				sb_u32(&b, d->m, 1);
+				break;
+			case 1:
+				if (d->up_urad < 0)
+					sb_chr(&b, '-');
+				ball_sb_angle(&b, d->up_urad, false);
+				break;
+			case 2:
+				cl = ball_clicks(d->up_urad);
+				sb_i32(&b, cl);
+				break;
+			case 3:
+				cl = ball_clicks(d->wind_urad);
+				if (cl != 0)
+					sb_chr(&b, cl < 0 ? 'L' : 'R');
+				sb_u32(&b, (uint32_t)(cl < 0 ? -cl : cl), 1);
+				break;
+			case 4:
+				sb_u32(&b, d->fps, 1);
+				break;
+			default:
+				sb_u32(&b, d->ftlb, 1);
+				break;
+			}
+			if (!d->ok && k > 0)
+				sb_init(&b, buf, sizeof buf), sb_chr(&b, '-');
+			gfx_text(f, col[k] - gfx_text_width(f, buf), y, buf, c);
+		}
+	}
+	ui_draw_bottom(&ui_st, tr(TRX(BALL_HINT_DOPE, "Up Down scroll  Back")));
+}
+
+static bool dope_key(const input_event_t *ev)
+{
+	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT;
+	if (press && ev->action == ACT_NAV_UP && dope_top > 0) {
+		dope_top--;
+		ui_dirty();
+		return true;
+	}
+	if (press && ev->action == ACT_NAV_DOWN && dope_top + 1u < dope_n) {
+		dope_top++;
+		ui_dirty();
+		return true;
+	}
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS)
+		dope_want = false;	// and the list pops
+	return false;
+}
+
+const ui_scr_def_t ui_ball_dope_screen = {
+	.name = "ball-dope", .flags = 0, .prefix = TRX(BALL_TITLE_DOPE, "Dope chart"),
+	.hint = TRX(BALL_HINT_DOPE, "Up Down scroll  Back"), .draw = dope_draw, .key = dope_key, .enter = dope_enter,
+};
+
+// --- The tick: the solutions after a change, the profile saved once the changes stop for a while ---
+
+bool ui_ballistics_tick(uint32_t now)
+{
+	if (!loaded)
+		return false;
+	bool dirty = false;
+	uint8_t scr = ui_frame()->scr;
+	bool here = scr == SCR_BALL || scr == SCR_BALL_RIFLE || scr == SCR_BALL_WEATHER || scr == SCR_BALL_WIND ||
+		    scr == SCR_BALL_SCOPE || scr == SCR_BALL_DOPESET || scr == SCR_BALL_DOPE || scr == SCR_SCOPE ||
+		    scr == SCR_SCOPE_MENU || scr == SCR_BALL_PICK;
+	if (here && solved_serial != serial) {
+		solve_main();
+		if (scr == SCR_BALL_DOPE || dope_want)
+			solve_dope();
+		solved_serial = serial;
+		dirty = true;
+	}
+	if (save_due && (now - changed_ms > 3000u || !here) && save_now())
+		save_due = false;
+#if CONFIG_NAVIGATE
+	mark_tick(now);
+#endif
+	if (scr == SCR_SCOPE && ui_scope_tick(now))
+		dirty = true;
+	return dirty;
+}
+
+#endif

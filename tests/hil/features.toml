@@ -628,3 +628,9 @@ source = ["core/debuglink/debuglink_dmrip.c", "core/debuglink/dl_dmrip.c", "core
 [feature.audio_probe]
 switch = "AUDIO_PROBE"
 spec = "docs/spec/usb-audio.md"
+
+[feature.ballistics]
+switch = "BALLISTICS"
+spec = "docs/spec/ballistics.md"
+source = ["core/ballistics/ballistics.c", "core/ballistics/ammo.c", "core/ballistics/optics.c",
+          "core/ballistics/steel.c", "core/ui/ui_ballistics.c", "core/ui/ui_scope.c"]

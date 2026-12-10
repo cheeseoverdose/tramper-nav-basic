@@ -81,7 +81,17 @@ WEAK const ui_zone_rows_t *ui_svc_zone_rows(uint16_t zone, uint16_t first, uint8
 WEAK uint8_t ui_svc_receivers(void) { return 1; }
 WEAK bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out) { (void)pane; (void)out; return false; }
 WEAK void ui_svc_beep(uint8_t beep) { (void)beep; }
+WEAK void ui_svc_beep_gain(uint8_t beep, uint8_t gain, uint32_t delay_ms)
+{
+	(void)beep;
+	(void)gain;
+	(void)delay_ms;
+}
 WEAK void ui_svc_vibrate(uint8_t vibe) { (void)vibe; }
+#if CONFIG_BALLISTICS
+WEAK uint16_t ui_svc_ballistics_load(uint8_t *buf, uint16_t max) { (void)buf; (void)max; return 0; }
+WEAK bool ui_svc_ballistics_save(const uint8_t *buf, uint16_t len) { (void)buf; (void)len; return true; }
+#endif
 WEAK void ui_svc_ptt_block(bool blocked) { (void)blocked; }
 WEAK void ui_svc_dtmf_block(bool blocked) { (void)blocked; }
 WEAK void ui_svc_volume_hold(bool hold) { (void)hold; }
@@ -163,6 +173,11 @@ WEAK uint16_t ui_svc_nav_mark_at(int32_t lat, int32_t lon, const char *name)
 	(void)lat;
 	(void)lon;
 	(void)name;
+	return 0;
+}
+WEAK uint16_t ui_svc_nav_mark_sym(bool here, int32_t lat, int32_t lon, const char *name, uint8_t symbol)
+{
+	(void)here; (void)lat; (void)lon; (void)name; (void)symbol;
 	return 0;
 }
 WEAK void ui_svc_nav_set_settings(const nav_settings_t *s) { (void)s; }

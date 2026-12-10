@@ -54,7 +54,13 @@ typedef struct {
 	int16_t alt_m;
 	uint32_t time;		// when it was marked, as nav_fix_t.time
 	uint16_t slot;		// where it is stored now (navigate_wpt_at), as a read found it
+	uint8_t symbol;		// NAV_SYM_*: what it marks
 } nav_wpt_t;
+
+// Waypoint symbols: a plain waypoint; the hunter's calculator's target and the place it was shot from (marked
+// together: the map joins each shot to the target marked within NAV_HUNT_PAIR_S of it)
+enum { NAV_SYM_NONE, NAV_SYM_TARGET, NAV_SYM_SHOT };
+#define NAV_HUNT_PAIR_S	120u
 
 typedef struct {
 	int32_t lat, lon;
@@ -117,6 +123,7 @@ typedef struct {
 	bool aprs_simplex;	// APRS heard: only the positions heard direct shown (else through digipeaters too)
 	uint8_t aprs_range;	// APRS range: stations shown this many NAV_APRS_RANGE_STEP_M from the radio at most
 	bool aprs_old;		// Old APRS tracks: every position logged shown, not only NAV_APRS_SHOW_S of them
+	bool hunt_hidden;	// the hunter's calculator's targets and shots left off the map
 } nav_settings_t;
 
 #define NAV_APRS_RANGE_STEP_M	10000u	// nav_settings_t.aprs_range: 10 to 100 km in steps of 10,
@@ -183,6 +190,8 @@ void navigate_view(nav_view_t *out);
 uint16_t navigate_mark(const char *name);
 // The same at a point (the map's crosshair); needs no fix
 uint16_t navigate_mark_at(int32_t lat, int32_t lon, const char *name);
+// A waypoint with a symbol (NAV_SYM_*): here (the fix) or at lat, lon
+uint16_t navigate_mark_sym(bool here, int32_t lat, int32_t lon, const char *name, uint8_t symbol);
 // A waypoint goes, out of every course too
 bool navigate_wpt_delete(uint16_t number);
 // Every waypoint goes, and every course with them (a course is a list of them); every course alone. Queued for the

@@ -48,6 +48,12 @@ static const beep_seg_t p_call_alert[] = { { 1400, 40 }, { 1100, 40 }, { 1400, 4
 // into a bright D6 ding that rings out (1.75 s)
 static const beep_seg_t p_boot[] = { { BEEP_HZ_NOISE, 750 }, { 0, 250 }, { 1000 | BEEP_HZ_GLIDE, 150 }, { 3100, 0 },
 				     { 1175 | BEEP_HZ_DING, 600 } };
+// The scope simulator (core/ui/ui_scope.c): a rifle shot, the noise's brightness falling from 3.8 kHz as it fades
+// (300 ms); a 12 inch gong and a full-size silhouette plate ringing (the bigger plate lower and longer); a spray can
+static const beep_seg_t p_shot[] = { { 3800 | BEEP_HZ_BURST, 300 }, { 0, 0 } };
+static const beep_seg_t p_gong[] = { { 620 | BEEP_HZ_GONG, 1800 } };
+static const beep_seg_t p_gong_big[] = { { 330 | BEEP_HZ_GONG, 2600 } };
+static const beep_seg_t p_spray[] = { { 3900 | BEEP_HZ_BURST, 650 }, { 3300, 0 } };
 // The speaker test (tests/hil/test_speaker.py): silence with the route up (a pop or a click there is the route's, not
 // the sweep's), the sweep, a short tail
 static const beep_seg_t p_sweep[] = { { 0, 400 }, { BEEP_HZ_SWEEP, 4000 }, { 0, 200 } };
@@ -73,6 +79,10 @@ static const struct {
 	[BEEP_SYSTEM_BACK] = PAT(p_system_back),
 	[BEEP_CALL_ALERT] = PAT(p_call_alert),
 	[BEEP_BOOT] = PAT(p_boot),
+	[BEEP_SHOT] = PAT(p_shot),
+	[BEEP_GONG] = PAT(p_gong),
+	[BEEP_GONG_BIG] = PAT(p_gong_big),
+	[BEEP_SPRAY] = PAT(p_spray),
 };
 
 // One period of a sine, Q15
@@ -180,8 +190,17 @@ bool beep_busy(void)
 
 void beep_play(beep_t b, uint8_t level, bool shared)
 {
+	beep_play_gain(b, level, 100, shared);
+}
+
+void beep_play_gain(beep_t b, uint8_t level, uint8_t gain, bool shared)
+{
 	if (b <= BEEP_NONE || (b >= BEEP_COUNT && (!CONFIG_SIG_TONES || b != BEEP_CUSTOM)) || level == 0) {
 		return;
+	}
+	if (gain < 100) {
+		uint32_t l = (uint32_t)level * gain / 100u;
+		level = (uint8_t)(l == 0 ? 1u : l);
 	}
 	stats.last = (uint8_t)b;
 	if (aud == NULL || aud->start == NULL) {
@@ -293,7 +312,7 @@ void beep_service(bool shared, uint32_t now_ms)
 }
 
 // The voices: a sine, white noise (BEEP_HZ_NOISE), a ding (BEEP_HZ_DING) and pulses (BEEP_HZ_PULSE)
-enum { VOICE_SINE, VOICE_NOISE, VOICE_DING, VOICE_PULSE };
+enum { VOICE_SINE, VOICE_NOISE, VOICE_DING, VOICE_PULSE, VOICE_BURST, VOICE_GONG };
 #define PULSE_Q15	131072		// a pulse's height: 4 times the level, about a tone's loudness (a narrow pulse is
 					// quiet for its peak)
 #define NOISE_Q15	24576		// 0.75 of the level: a little under a tone's loudness, as noise sounds louder
@@ -304,6 +323,13 @@ static const int16_t ding_gain[3] = { 10813, 9830, 20316 };
 #define DING_SLOW	1174405
 #define DING_FAST_FALL	16744983
 #define DING_SLOW_FALL	16770227
+// A plate's partials: their pitch over its hz (Q8: 1, 1.59, 2.23, 2.92), their gains (Q15, the sum under full scale)
+// and how long each rings to 1/e at 600 Hz, ms (a lower plate rings longer, as 600 / hz). Its clank: 6 ms of noise
+static const uint16_t gong_ratio[4] = { 256, 407, 571, 748 };
+static const int16_t gong_gain[4] = { 12000, 9000, 6200, 4000 };
+static const uint16_t gong_ring_ms[4] = { 700, 480, 300, 170 };
+#define GONG_CLANK	48	// samples
+#define BURST_ALPHA_Q2	103	// 2 pi / 8000 Hz in Q15, times 4: a one-pole low-pass's alpha is f * 103 / 4
 
 // log2(x) for x > 0, Q16: the bit length, then the mantissa's by a cubic (within 0.0013)
 static int32_t log2_q16(uint32_t x)
@@ -330,6 +356,25 @@ static void gen_load(beep_gen_t *g)
 		g->dstep = (uint32_t)((((uint64_t)(BEEP_SWEEP_HI_HZ - BEEP_SWEEP_LO_HZ) << 32) / AUDIO_RATE_HZ) / g->len);
 	} else if (s->hz == BEEP_HZ_NOISE) {
 		g->voice = VOICE_NOISE;
+	} else if ((s->hz & BEEP_HZ_BURST) != 0 && hz != 0) {
+		// the low-pass corner, Hz in Q16, sliding to the next step's (or to nothing) evenly over the step
+		g->voice = VOICE_BURST;
+		uint32_t to = g->i + 1u < g->n ? g->seg[g->i + 1u].hz & ~BEEP_HZ_FLAGS : 0u;
+		to = to > BEEP_HZ_NOISE ? to : 0u;
+		g->step = hz << 16;
+		g->dstep = g->len == 0 ? 0u : to >= hz ? ((to - hz) << 16) / g->len : 0u - (((hz - to) << 16) / g->len);
+		g->ring[0] = 0;
+	} else if ((s->hz & BEEP_HZ_GONG) == BEEP_HZ_GONG && hz != 0) {
+		g->voice = VOICE_GONG;
+		g->ring[0] = 1 << 24;	// the clank
+		for (uint32_t k = 0; k < 4u; k++) {
+			g->ph[k] = 0;
+			g->dph[k] = (uint32_t)(((uint64_t)hz * gong_ratio[k] << 24) / AUDIO_RATE_HZ);
+			uint32_t ms = (uint32_t)gong_ring_ms[k] * 600u / hz;
+			uint32_t n = ms * (AUDIO_RATE_HZ / 1000u);
+			g->env[k] = 1 << 24;
+			g->fall[k] = (int32_t)((1u << 24) - (n != 0 ? (1u << 24) / n : (1u << 24)));	// e^-1/n near enough
+		}
 	} else if ((s->hz & BEEP_HZ_DING) != 0) {
 		g->voice = VOICE_DING;
 		g->ring[0] = DING_FAST;
@@ -390,12 +435,15 @@ static bool beep_gen_next(beep_gen_t *g, int32_t *v)
 		return false;
 	}
 	int32_t out = 0;
-	if (g->step != 0 || g->voice == VOICE_NOISE) {
+	if (g->step != 0 || g->voice == VOICE_NOISE || g->voice == VOICE_BURST) {
 		uint32_t done = g->len - g->left;
 		uint32_t edge = done < g->left ? done : g->left - 1;
 		int32_t amp = g->amp;
 		if (edge < RAMP_SAMPLES && g->voice != VOICE_PULSE) {
 			amp = amp * (int32_t)edge / RAMP_SAMPLES;
+		}
+		if (g->voice == VOICE_BURST && g->len != 0) {
+			amp = (int32_t)(((int64_t)amp * g->left) / g->len);	// fading to nothing over the step
 		}
 		int32_t w;
 		if (g->voice == VOICE_NOISE) {
@@ -405,6 +453,36 @@ static bool beep_gen_next(beep_gen_t *g, int32_t *v)
 			x ^= x << 5;
 			g->noise = x;
 			w = (((int32_t)(x >> 16) - 32768) * NOISE_Q15) >> 15;
+		} else if (g->voice == VOICE_BURST) {
+			uint32_t x = g->noise;
+			x ^= x << 13;
+			x ^= x >> 17;
+			x ^= x << 5;
+			g->noise = x;
+			int32_t r = (int32_t)(x >> 16) - 32768;
+			int32_t al = (int32_t)((g->step >> 16) * BURST_ALPHA_Q2 / 4u);
+			al = al > 32767 ? 32767 : al;
+			g->ring[0] += (int32_t)(((int64_t)al * (r - g->ring[0])) >> 15);
+			w = g->ring[0];
+		} else if (g->voice == VOICE_GONG) {
+			w = 0;
+			for (uint32_t k = 0; k < 4u; k++) {
+				int32_t p = (int32_t)(((int64_t)sine_at(g->ph[k]) * gong_gain[k]) >> 15);
+				w += (int32_t)(((int64_t)p * g->env[k]) >> 24);
+				g->ph[k] += g->dph[k];
+				g->env[k] = (int32_t)(((int64_t)g->env[k] * g->fall[k]) >> 24);
+			}
+			if (g->len - g->left < GONG_CLANK) {
+				// the strike: noise under a fast fall, the first few milliseconds only
+				uint32_t x = g->noise;
+				x ^= x << 13;
+				x ^= x >> 17;
+				x ^= x << 5;
+				g->noise = x;
+				w += (int32_t)((((int64_t)((int32_t)(x >> 16) - 32768)) * g->ring[0]) >> 25);
+				g->ring[0] = (int32_t)(((int64_t)g->ring[0] * 15938355) >> 24);	// 0.95 a sample
+			}
+			w = w > 32767 ? 32767 : w < -32767 ? -32767 : w;
 		} else if (g->voice == VOICE_DING) {
 			// the overtones at 1, 2 and 3 times the phase (their turns wrap with it), then the two falling parts
 			w = 0;

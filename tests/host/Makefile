@@ -749,14 +749,17 @@ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c 
            $(CORE)/ui/ui_navigate.c $(CORE)/navigate/nav_geo.c $(CORE)/navigate/basemap.c $(CORE)/navigate/basemap_data.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
-           $(CORE)/support/support_info.c sim/ui_sim.c sim/ui_png.c
+           $(CORE)/support/support_info.c $(CORE)/ui/ui_ballistics.c $(CORE)/ui/ui_scope.c \
+           $(CORE)/ballistics/ballistics.c $(CORE)/ballistics/optics.c $(CORE)/ballistics/ammo.c $(CORE)/ballistics/steel.c \
+           sim/ui_sim.c sim/ui_png.c
 # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/MAINTAINERS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
 UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/hal -I. -Iout/gen \
            '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE \
-           -DCONFIG_NAV_BASEMAP=1
-UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/navigate/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
+           -DCONFIG_NAV_BASEMAP=1 -DCONFIG_BALLISTICS=1
+UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/navigate/*.h $(CORE)/ballistics/*.h \
+	$(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite
 
@@ -1527,6 +1530,19 @@ run: run-basemap
 run-basemap: basemapTest
 	./basemapTest
 .PHONY: run-basemap
+
+# The hunter's calculator's solver (core/ballistics, docs/spec/ballistics.md) against a double-precision reference of
+# the same model and a published trajectory table. libm only for the reference
+TESTS   += ballisticsTest
+BALLT   := $(CORE)/ballistics/ballistics.c $(CORE)/ballistics/optics.c $(CORE)/ballistics/ammo.c \
+	$(CORE)/ballistics/steel.c 	$(CORE)/navigate/nav_geo.c
+ballisticsTest: ballisticsTest.c $(BALLT) $(wildcard $(CORE)/ballistics/*.h) $(CORE)/navigate/nav_geo.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ ballisticsTest.c $(BALLT) -lm
+
+run: run-ballistics
+run-ballistics: ballisticsTest
+	./ballisticsTest
+.PHONY: run-ballistics
 
 TESTS   += satelliteStoreTest
 SAT_STORE := $(CORE)/debuglink/debuglink_satellite.c $(CORE)/satellite/store.c $(CORE)/satellite/orbit.c \

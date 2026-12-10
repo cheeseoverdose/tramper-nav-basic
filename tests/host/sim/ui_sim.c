@@ -2103,7 +2103,33 @@ void ui_svc_beep(uint8_t beep)
 	if (beep_hook != NULL)
 		beep_hook(beep, now_ms);
 }
+void ui_svc_beep_gain(uint8_t beep, uint8_t gain, uint32_t delay_ms)
+{
+	sim_rec.beep_gain = gain;
+	sim_rec.beep_delay_ms = delay_ms;
+	ui_svc_beep(beep);
+}
 void ui_svc_vibrate(uint8_t vibe) { sim_rec.vibes++; sim_rec.last_vibe = vibe; }
+#if CONFIG_BALLISTICS
+// The calculator's profile: a record kept here, as the codeplug's settings area would
+static uint8_t ball_rec[UI_BALL_REC_MAX];
+static uint16_t ball_len;
+uint16_t ui_svc_ballistics_load(uint8_t *buf, uint16_t max)
+{
+	uint16_t n = ball_len < max ? ball_len : max;
+	memcpy(buf, ball_rec, n);
+	return n;
+}
+bool ui_svc_ballistics_save(const uint8_t *buf, uint16_t len)
+{
+	if (len > sizeof ball_rec)
+		return false;
+	memcpy(ball_rec, buf, len);
+	ball_len = len;
+	sim_rec.ball_saves++;
+	return true;
+}
+#endif
 static bool ptt_blocked;	// ui_svc_ptt_block: the input layer keeps PTT presses from the radio
 void ui_svc_ptt_block(bool blocked) { ptt_blocked = blocked; }
 void ui_svc_volume_hold(bool hold) { vol_held = hold; }
@@ -2729,6 +2755,14 @@ uint16_t ui_svc_nav_mark_at(int32_t lat, int32_t lon, const char *name)
 	return sim_nav.marked;
 }
 
+uint16_t ui_svc_nav_mark_sym(bool here, int32_t lat, int32_t lon, const char *name, uint8_t symbol)
+{
+	uint16_t n = here ? ui_svc_nav_mark(name) : ui_svc_nav_mark_at(lat, lon, name);
+	if (n != 0)
+		sim_nav.w[sim_nav.n - 1u].symbol = symbol;
+	return n;
+}
+
 void ui_svc_nav_set_settings(const nav_settings_t *set) { sim_nav.set = *set; sim_nav.serial++; }
 
 static int sim_course_index(uint16_t number)
@@ -3300,6 +3334,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_NAVIGATE
 	sim_nav_reset();
 #endif
+#if CONFIG_BALLISTICS
+	ball_len = 0;		// a fresh radio: the calculator's defaults
+#endif
 #if CONFIG_SATELLITE_TLE
 	sim_satellite_predicting = false;
 	sim_satellite_no_passes = false;
@@ -3576,6 +3613,9 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "vfo") == 0) snprintf(got, sizeof got, "%u", view.vfo);
 	else if (strcmp(key, "freq") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.rx_hz);
 	else if (strcmp(key, "txfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.tx_hz);
+#if CONFIG_BALLISTICS
+	else if (strcmp(key, "lrf") == 0) snprintf(got, sizeof got, "%d", (int)ui_scope_lrf());
+#endif
 #if CONFIG_NAVIGATE
 	else if (strcmp(key, "navwpts") == 0) snprintf(got, sizeof got, "%u", sim_nav.n);
 	else if (strcmp(key, "navpoints") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_nav.points);

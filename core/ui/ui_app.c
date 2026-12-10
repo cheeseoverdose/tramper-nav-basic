@@ -33,7 +33,7 @@
 #include "hotspot/hotspot.h"
 #endif
 
-#define UI_STACK_MAX		6
+#define UI_STACK_MAX		8	// the scope simulator's pickers are seven levels from Home (Tools > Ballistics)
 #define TOAST_MS		1800
 #define VOLUME_MS		3000	// the volume screen closes this long after the last key, the knob's bar after its last turn
 #define ENTRY_TIMEOUT_MS	10000
@@ -1998,6 +1998,9 @@ void ui_app_init(void)
 #if CONFIG_NAVIGATE
 	ui_navigate_reset();
 #endif
+#if CONFIG_BALLISTICS
+	ui_ballistics_reset();
+#endif
 	recent_n = 0;
 #if CONFIG_DMR
 	recent_seen_ms = 0;
@@ -2405,7 +2408,7 @@ void ui_app_key(const input_event_t *ev)
 	const ui_scr_def_t *d = ui_scr[stack[sp].scr];
 	if (ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS && stack[sp].scr != SCR_QUICK &&
 			stack[sp].scr != SCR_DIAG && stack[sp].scr != SCR_HOME && !typing &&
-			!ON_BL_TEST()) {	// * steps the rate in the backlight tests
+			!(d->flags & SF_OWN_QUICK) && !ON_BL_TEST()) {	// * steps the rate in the backlight tests
 		ui_push(SCR_QUICK, 0);
 		return;
 	}
@@ -2571,6 +2574,10 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 #endif
 #if CONFIG_NAVIGATE
 	if (ui_navigate_tick())
+		dirty = true;
+#endif
+#if CONFIG_BALLISTICS
+	if (ui_ballistics_tick(now_ms))
 		dirty = true;
 #endif
 #if CONFIG_DMR_TRUNK

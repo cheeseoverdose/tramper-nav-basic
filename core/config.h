@@ -402,6 +402,10 @@
 #ifndef CONFIG_NAV_BASEMAP
 #define CONFIG_NAV_BASEMAP		0
 #endif
+// The hunter's calculator and its scope simulator (core/ballistics, docs/spec/ballistics.md). Needs UI_COLOR
+#ifndef CONFIG_BALLISTICS
+#define CONFIG_BALLISTICS		0
+#endif
 #ifndef CONFIG_NET_KISS
 #define CONFIG_NET_KISS			(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
 #endif

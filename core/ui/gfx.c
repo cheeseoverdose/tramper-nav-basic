@@ -495,6 +495,89 @@ static void seg(int x0, int y0, int x1, int y1, int t, color_t fg)
 	}
 }
 
+// --- Shapes (gfx.h): lines, triangles, circles and ellipses, for the pictures some screens draw ---
+
+void gfx_line(int x0, int y0, int x1, int y1, int t, color_t c)
+{
+	if (t < 1)
+		t = 1;
+	seg(x0 - (t - 1) / 2, y0 - (t - 1) / 2, x1 - (t - 1) / 2, y1 - (t - 1) / 2, t, c);
+}
+
+static int edge_x(int xa, int ya, int xb, int yb, int y)
+{
+	return yb == ya ? xa : xa + (xb - xa) * (y - ya) / (yb - ya);
+}
+
+void gfx_tri(int x0, int y0, int x1, int y1, int x2, int y2, color_t c)
+{
+	int t;
+#define SWAP(a, b) do { t = a; a = b; b = t; } while (0)
+	if (y1 < y0) { SWAP(x0, x1); SWAP(y0, y1); }
+	if (y2 < y0) { SWAP(x0, x2); SWAP(y0, y2); }
+	if (y2 < y1) { SWAP(x1, x2); SWAP(y1, y2); }
+#undef SWAP
+	for (int y = y0; y <= y2; y++) {
+		int xa = edge_x(x0, y0, x2, y2, y);
+		int xb = y < y1 ? edge_x(x0, y0, x1, y1, y) : edge_x(x1, y1, x2, y2, y);
+		if (xa > xb) {
+			int s = xa;
+			xa = xb;
+			xb = s;
+		}
+		gfx_hline(xa, y, xb - xa + 1, c);
+	}
+}
+
+void gfx_quad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, color_t c)
+{
+	gfx_tri(x0, y0, x1, y1, x2, y2, c);
+	gfx_tri(x0, y0, x2, y2, x3, y3, c);
+}
+
+void gfx_circle(int cx, int cy, int r, color_t c)
+{
+	int x = r, y = 0, err = 1 - r;
+	while (x >= y) {
+		gfx_pixel(cx + x, cy + y, c); gfx_pixel(cx - x, cy + y, c);
+		gfx_pixel(cx + x, cy - y, c); gfx_pixel(cx - x, cy - y, c);
+		gfx_pixel(cx + y, cy + x, c); gfx_pixel(cx - y, cy + x, c);
+		gfx_pixel(cx + y, cy - x, c); gfx_pixel(cx - y, cy - x, c);
+		y++;
+		if (err < 0) {
+			err += 2 * y + 1;
+		} else {
+			x--;
+			err += 2 * (y - x) + 1;
+		}
+	}
+}
+
+void gfx_disc(int cx, int cy, int r, color_t c)
+{
+	gfx_ellipse(cx, cy, r, r, c);
+}
+
+void gfx_ellipse(int cx, int cy, int rx, int ry, color_t c)
+{
+	if (rx < 0 || ry < 0)
+		return;
+	if (ry == 0) {
+		gfx_hline(cx - rx, cy, 2 * rx + 1, c);
+		return;
+	}
+	// Each row's half width: rx sqrt(1 - (dy / ry)^2), the square root stepped down from the last row's
+	int64_t rx2 = (int64_t)rx * rx, ry2 = (int64_t)ry * ry;
+	int dx = rx;
+	for (int dy = 0; dy <= ry; dy++) {
+		while (dx > 0 && (int64_t)dx * dx * ry2 + (int64_t)dy * dy * rx2 > rx2 * ry2 + rx2 / 2 + ry2 / 2)
+			dx--;
+		gfx_hline(cx - dx, cy + dy, 2 * dx + 1, c);
+		if (dy != 0)
+			gfx_hline(cx - dx, cy - dy, 2 * dx + 1, c);
+	}
+}
+
 // The icon glyphs (font.h), in the box of the font's capital H (less a column on the right in the larger fonts), so
 // they sit with the text; a space follows them
 static void icon_glyph(const font_t *f, int x, int y, uint8_t c, color_t fg)

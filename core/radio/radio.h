@@ -778,6 +778,9 @@ void radio_req_beep(uint8_t beep);
 // The same delay_ms later (0 = now): a speaker test can start on a radio whose cable mutes the speaker, after the
 // cable is out. A later request replaces one not yet played
 void radio_req_beep_after(uint8_t beep, uint32_t delay_ms);
+// A beep at gain percent (1..100) of the settings' level, delay_ms from now (0: now): a sound heard from afar (the scope
+// simulator's plates, the sound's flight included)
+void radio_req_beep_gain(uint8_t beep, uint8_t gain, uint32_t delay_ms);
 // A vibration pattern (radio/vibe.h vibe_t) on the board's motor (CONFIG_VIBRATE; nothing on a radio without
 // hal_power_t.vibrate). Whether an alert vibrates is the caller's setting
 void radio_req_vibrate(uint8_t pattern);

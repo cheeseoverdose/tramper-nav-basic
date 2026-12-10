@@ -73,6 +73,11 @@ extern const ui_scr_def_t ui_satellite_passes_screen;	// ui_satellite.c
 #endif
 #if CONFIG_DUAL_WATCH
 extern const ui_scr_def_t ui_dual_screen, ui_dual_pick_screen, ui_dual_zone_screen;	// ui_dual.c
+#if CONFIG_BALLISTICS
+extern const ui_scr_def_t ui_ball_screen, ui_ball_rifle_screen, ui_ball_weather_screen, ui_ball_wind_screen,
+	ui_ball_scope_screen, ui_ball_pick_screen, ui_ball_dopeset_screen, ui_ball_dope_screen;	// ui_ballistics.c
+extern const ui_scr_def_t ui_scope_screen, ui_scope_menu_screen;	// ui_scope.c, ui_ballistics.c
+#endif
 #endif
 
 static void item_num(ui_item_t *it, uint16_t n)
@@ -6430,9 +6435,10 @@ void ui_crash_tick(uint32_t now_ms)
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
 // Tramper Nav Basic: Navigation is 9 (also OK on Position, and a side key) and Satellite 0. The zone offer, shown only
 // while another radio's zone waits, has the 0 in a build without satellite, else no digit (its banner opens it too). A
-// build without navigation keeps the numbers above: Satellite 9, the offer 0
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_NAVIGATE, T_SATELLITE, T_ZONE_OFFER,
-	T_COUNT };
+// build without navigation keeps the numbers above: Satellite 9, the offer 0. Ballistics (the hunter's calculator)
+// comes after them with no digit
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_NAVIGATE, T_SATELLITE, T_BALLISTICS,
+	T_ZONE_OFFER, T_COUNT };
 
 // A tool's number on the keypad (10: 0; 0: none)
 static uint16_t tool_number(uint16_t i)
@@ -6441,6 +6447,7 @@ static uint16_t tool_number(uint16_t i)
 	case T_NAVIGATE: return 9u;
 	case T_SATELLITE: return CONFIG_NAVIGATE ? 10u : 9u;
 	case T_ZONE_OFFER: return CONFIG_NAVIGATE && CONFIG_SATELLITE_TLE ? 0u : 10u;
+	case T_BALLISTICS: return 0u;
 	default: return (uint16_t)(i + 1u);
 	}
 }
@@ -6453,7 +6460,7 @@ static bool tool_shown(uint16_t i)
 		return offer_waiting();	// only while another radio's zone waits
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
-	       (i != T_NAVIGATE || CONFIG_NAVIGATE);
+	       (i != T_NAVIGATE || CONFIG_NAVIGATE) && (i != T_BALLISTICS || CONFIG_BALLISTICS);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -6509,6 +6516,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(NAV_TITLE_NAVIGATION, "Navigation"), TRN(SATELLITE_2, "Satellite"),
+					 TRX(TOOLS_ROW_BALLISTICS, "Ballistics"),
 					 TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
@@ -6603,6 +6611,9 @@ static void tools_select(uint16_t row, bool hold)
 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
 #if CONFIG_NAVIGATE
 	case T_NAVIGATE: ui_push(SCR_NAV, 0); break;
+#endif
+#if CONFIG_BALLISTICS
+	case T_BALLISTICS: ui_push(SCR_BALL, 0); break;
 #endif
 	default: break;
 	}
@@ -8405,5 +8416,12 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_DUAL_WATCH
 	[SCR_DUAL] = &ui_dual_screen, [SCR_DUAL_PICK] = &ui_dual_pick_screen,
 	[SCR_DUAL_ZONE] = &ui_dual_zone_screen,
+#endif
+#if CONFIG_BALLISTICS
+	[SCR_BALL] = &ui_ball_screen, [SCR_BALL_RIFLE] = &ui_ball_rifle_screen,
+	[SCR_BALL_WEATHER] = &ui_ball_weather_screen, [SCR_BALL_WIND] = &ui_ball_wind_screen,
+	[SCR_BALL_SCOPE] = &ui_ball_scope_screen, [SCR_BALL_PICK] = &ui_ball_pick_screen,
+	[SCR_BALL_DOPESET] = &ui_ball_dopeset_screen, [SCR_BALL_DOPE] = &ui_ball_dope_screen,
+	[SCR_SCOPE] = &ui_scope_screen, [SCR_SCOPE_MENU] = &ui_scope_menu_screen,
 #endif
 };

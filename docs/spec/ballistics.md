@@ -1,0 +1,156 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The Tramper Nav Basic Authors -->
+
+# Ballistics
+
+A hunter's ballistic calculator and a riflescope range simulator, under Tools. Built with `CONFIG_BALLISTICS`
+(needs `CONFIG_UI_COLOR`). Code: `core/ballistics/` (solver, ammunition, optics, steel), `core/ui/ui_ballistics.c`
+(calculator), `core/ui/ui_scope.c` (simulator). Which radios build it: [feature-matrix.md](../feature-matrix.md).
+
+## 1. Units
+
+| Quantity | Unit |
+|---|---|
+| Velocity (muzzle, chronograph, dope chart, at the target) | fps |
+| Energy | ft-lb |
+| Bullet weight | grains |
+| Distance, sight height, bullet length | m, mm |
+| Temperature, pressure | C, hPa |
+| Corrections | the scope's unit: mil or MOA |
+
+## 2. Solver
+
+`ball_solve()`: integer point-mass trajectory against the G1 or G7 drag table. No floating point.
+
+| Input | Range |
+|---|---|
+| BC | 0.01 to 2 (air rifle pellets from 0.016) |
+| Muzzle velocity | 100 to 1500 m/s |
+| Zero range | 10 to 1000 m |
+| Range | under 4000 m; a range not reached in 8 s is not ok |
+| Temperature, pressure | -40 to +60 C, 300 to 1100 hPa |
+| Incline | within 75 degrees |
+
+- Air density from temperature, station pressure (entered, or from altitude by the standard atmosphere) and humidity.
+- Wind in up to 3 zones along the path, each with speed and the clock direction it comes from.
+- Optional: spin drift (Miller stability from twist, its hand, bullet length and diameter), Coriolis (bearing and
+  latitude, from the GPS when it has a fix), powder temperature sensitivity.
+- The zero: the bore's angle that brings the bullet back to the line of sight at the zero range.
+- Working state is static: one caller at a time, from the UI task's tick, never while drawing.
+
+## 3. Ammunition
+
+`core/ballistics/ammo.c`: 102 presets in 11 calibers (the .50 BMG Hornady 750 gr A-MAX Match among them), each with the maker's published BC (G1 or G7), muzzle
+velocity and weight. Air rifle pellets and slugs have no muzzle velocity: it is the user's chronograph figure.
+Picking a load fills BC, drag model, velocity and weight; editing any of them leaves the preset.
+
+## 4. Profile
+
+All inputs are `int16_t` values `ball_p[BP_*]`, stored as one codeplug settings record, key `0x000A`
+([codeplug-settings.md](codeplug-settings.md)): version byte 1, count, then the values little-endian. Saved 3 s after
+the last change. A value out of its range on load takes its default. New values go at the end.
+
+## 5. Optics
+
+`core/ballistics/optics.c`: each scope's power range, field of view at both ends (cm at 100 m), focal plane,
+objective, click, one turn of the elevation turret, travel, the elevation dial's limit over zero, reticles, turret
+kind and zero stop. `OPT_GUESS` marks a figure the maker does not publish. A reticle is a pattern of marks at its
+published spacings, drawn generically (`approx` when the maker publishes no full table).
+
+### 5.1 Turrets
+
+| Kind | Shows the turn by |
+|---|---|
+| `TU_PLAIN`, `TU_CAPPED` | the numbers on the knob alone |
+| `TU_REVTRAK` | a flag in a window under the knob: 1, sliding to 2 over the first turn's last tenth; two rows of numbers, the upper one for the second turn; engraved steps climbing to it |
+| `TU_ROWS` | a second row of numbers on the scale |
+| `TU_ZL2` | the zero lock's button stands up in the first turn and sinks into the cap once a full turn is dialed |
+| `TU_DT` | a colored band under the knob in the second turn |
+| `TU_PEK` | no clicks: lasered quarter-minute marks; a sensor reads it to 0.1 MOA |
+
+The zero stop allows `zero_stop` clicks under zero (5 on the RevTrak scopes, 0 at zero, -1: none, down to the
+travel's end). The elevation stops at the dial's limit or half the travel.
+
+### 5.2 Laser rangefinding scope (`OPT_LRF`)
+
+A hold scope: its capped turrets stay at zero. The range button (`*`) fires the laser along the reticle's center.
+
+- What it reads: the first thing on the beam. The target (with a spot half a milliradian across, so a graze reads),
+  the gong's stand, else the ground: the slope's plane through the bench's feet, reached where the beam has come down
+  the eye's height (600 mm), out to the far ground's edge 40 ranges away, or uphill the crest just past the target.
+  Sky and mountains give no reading.
+- Limits: 34 m (37 yd) to 1829 m (2000 yd) on paper or steel, 1646 m (1800 yd) on hide or dirt.
+- A reading: the holdover there from the profile in still air (the scope's inclinometer and air sensors: here the
+  weather page), lit on a column of 177 points down 35 MOA at 20x. The column is in the rear focal plane, so the
+  points are farther apart at lower power; the scope moves the lit point to match. Past the column at this power:
+  ZOOM OUT. Over 63 MOA, or a range the bullet does not reach: TOO FAR.
+- No reading: RANGE ERROR, and the default holds every 100 m to 900 m light.
+- Display (rear focal plane): the reading; the ShotCall X when the energy there is under the simulator's setting;
+  battery, DA AUTO, temperature; the wind as the number of the reticle's wind marks to hold for a 10 mph wind across;
+  energy and speed there; the level.
+- Long `5`: the aim moves so the lit point is on the target.
+
+### 5.3 Digital elevation dial scope (`OPT_PEK`)
+
+The dial has no clicks: Up and Down move it 0.1 MOA, held 0.5 MOA, silently. Windage clicks a quarter minute.
+
+- A table of come-ups from the zero out, 40 rows every quarter of the zero range (5 m at least), with the profile's
+  wind and incline, is worked out when the profile changes.
+- The display (rear focal plane) shows the distance the dial is set for, read back from the table; under the zero
+  `<` and the zero range, past the table `>` and its last range. Under it the wind's hold there (L or R, MOA); the
+  battery; the inclinometer's mark on the left when the rifle points up or down (the distance is along the line of
+  sight then); the level.
+- `*` dials the solution for the target.
+
+## 6. Sounds and steel
+
+Beeps `BEEP_SHOT`, `BEEP_GONG`, `BEEP_GONG_BIG`, `BEEP_SPRAY` ([radio-features.md](radio-features.md)). A plate's ring
+is a delayed beep with a gain (`radio_req_beep_gain()`): the delay is the bullet's flight plus the distance over the
+speed of sound at the weather page's air; the gain falls as 1/r past 100 m and grows with the square root of the
+energy.
+
+`core/ballistics/steel.c`: a plate swings as a compound pendulum on its chains and twists about them, from the
+bullet's momentum, in Q16 steps of 1/512 s, damped. 12 inch gong: 305 mm, 5.46 kg. IPSC silhouette: 450 x 760 mm,
+19.4 kg.
+
+## 7. Calculator
+
+Tools > Ballistics. Main page: range, the correction (up and wind in the scope's unit and clicks), velocity and
+energy there. Pages: rifle (load picker, BC, drag, velocity, weight, sight height, zero, powder sensitivity, spin
+drift), weather (temperature, pressure or altitude, humidity), wind (zones), incline, scope (scope and reticle
+pickers, or a custom scope), dope chart (from, step, to), simulator, Coriolis and bearing. Numbers are typed in
+place: digits from the right, Up and Down step, `*` the sign, OK sets, Back cancels.
+
+Map targets (with `CONFIG_NAVIGATE`): Mark target saves a target waypoint where the map's cursor is, then a shot
+waypoint where the radio is; Range from map takes the range and bearing from the radio to the last target.
+
+## 8. Simulator
+
+The view through the scope at the profile's range, on a range with mountains, a wind flag halfway, and the target.
+
+| Key | Action |
+|---|---|
+| OK | fire |
+| Up, Down, Left, Right | elevation and windage, a click a press, to the stops |
+| 2 4 6 8 | aim (about 3 pixels a press: finer at higher power); long: 5 times |
+| 5 | aim back on the target |
+| 1, 3 | power down, up; long: the ends |
+| 7 | target camera |
+| 9 | spray can (plates), or a fresh target |
+| 0 | turrets to zero |
+| `*` | dial the solution, or range (5.2) |
+| # | menu: target, range theme, range, turrets at zero or dialed, hit flasher, chronograph and its distance, group, power, reticle, ShotCall X energy |
+
+- Aim: on the target by default, the turrets dialed from a 100 m zero (or left at zero).
+- The view: the field of view at the power; the exit pupil under 2.5 mm darkens it; the reticle true at every power
+  in the first focal plane, at its calibrated power in the second.
+- Targets: paper rings or grids, a 12 inch gong, an IPSC plate (both on a rebar stand, an optional hit flasher on the
+  left leg flashing HIT in Morse), deer, magpie, rabbit, Bigfoot (2.3 m), green alien (1.07 m), reptilian (2.13 m:
+  green with snakelike scales, glowing red eyes, three clawed fingers, as the 1988 Scape Ore Swamp witness told it).
+- Strikes: holes about the bullet's diameter; on steel the paint comes off in a splash growing with the energy; a
+  miss low or beside raises dust, more with energy and less with distance.
+- Themes: alpine (snow above a snowline), desert (saguaro, tumbleweed, rattlesnake), desert at night through night
+  vision (green, grainy; only scopes with an illuminated reticle).
+- Mountains: two ranges of triangle-wave ridges, the near one shaded where its face turns from light from the left
+  (looking up-left along the slope), the far one hazier.
+- Chronograph: an optical chronograph at a chosen distance up to 20 m; its display reads the speed in fps.

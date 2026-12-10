@@ -197,8 +197,19 @@ bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len);
 #endif
 
 // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---
-typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT, UI_BEEP_BOOT } ui_beep_t;
+typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT, UI_BEEP_BOOT,
+	UI_BEEP_SHOT, UI_BEEP_GONG, UI_BEEP_GONG_BIG, UI_BEEP_SPRAY } ui_beep_t;
 void ui_svc_beep(uint8_t beep);
+// The same at gain percent (1..100) of the level, delay_ms from now (0: now): a sound heard from afar
+void ui_svc_beep_gain(uint8_t beep, uint8_t gain, uint32_t delay_ms);
+#if CONFIG_BALLISTICS
+// The hunter's calculator's profile (ui_ballistics.c), a record of the codeplug's settings area
+// (CODEPLUG_KEY_BALLISTICS): its length read into buf (0: none stored), and a write as a storage job (false: busy or
+// failed to start: try again later)
+#define UI_BALL_REC_MAX	128u	// the record's longest
+uint16_t ui_svc_ballistics_load(uint8_t *buf, uint16_t max);
+bool ui_svc_ballistics_save(const uint8_t *buf, uint16_t len);
+#endif
 // --- Vibration (radio-features 4.1): a pattern on the board's motor; the UI asks only when Settings > Sound >
 // Vibrate is on. Weak no-op without CONFIG_VIBRATE ---
 typedef enum { UI_VIBE_MESSAGE, UI_VIBE_CALL, UI_VIBE_EMERGENCY } ui_vibe_t;
@@ -283,6 +294,7 @@ uint16_t ui_svc_nav_wpt_each(bool (*fn)(const nav_wpt_t *w, void *ctx), void *ct
 uint32_t ui_svc_nav_track_each(uint32_t max, bool (*fn)(const nav_point_t *p, void *ctx), void *ctx);
 bool ui_svc_nav_track_oldest(nav_point_t *out);
 uint16_t ui_svc_nav_mark_at(int32_t lat, int32_t lon, const char *name);
+uint16_t ui_svc_nav_mark_sym(bool here, int32_t lat, int32_t lon, const char *name, uint8_t symbol);
 void ui_svc_nav_set_settings(const nav_settings_t *s);
 bool ui_svc_nav_goto_course(uint16_t number, bool reverse);
 bool ui_svc_nav_tracback(void);

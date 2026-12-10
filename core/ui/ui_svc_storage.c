@@ -786,6 +786,9 @@ static struct {
 		contact_t contact;	// the contact editor's, at index channel (one job at a time: RAM is short)
 #endif
 		char name[CODEPLUG_NAME_LEN + 1];	// a name field's new text, UI_NAME_* in channel
+#if CONFIG_BALLISTICS
+		uint8_t ball[UI_BALL_REC_MAX];	// the calculator's profile, its length in channel
+#endif
 #if CONFIG_DMR
 		contact_t target;	// save_target_job's search: the stored contact found
 #endif
@@ -1069,6 +1072,33 @@ static void sig_change(sig_rec_t *r, uint8_t id, int32_t value)
 		r->ms10[k] = (uint8_t)(x >> 12 & 0x7Fu);
 	}
 }
+
+#if CONFIG_BALLISTICS
+// The hunter's calculator's profile: a record key whose only home is the codeplug, as the signaling tones' (a write
+// that can't be made is a failure)
+uint16_t ui_svc_ballistics_load(uint8_t *buf, uint16_t max)
+{
+	int n = codeplug_kv_get(CODEPLUG_KEY_BALLISTICS, buf, max);
+	return n > 0 ? (uint16_t)(n < max ? n : max) : 0u;
+}
+
+static void ball_job(void *ctx)
+{
+	(void)ctx;
+	codeplug_kv_op_t op = { CODEPLUG_KEY_BALLISTICS, job.channel, job.ball };
+	if (!codeplug_kv_write(&op, 1))
+		save_failed(TRX(BALL_ERR_SAVE, "Couldn't save the ballistics profile"));
+}
+
+bool ui_svc_ballistics_save(const uint8_t *buf, uint16_t len)
+{
+	if (len == 0 || len > UI_BALL_REC_MAX || job_busy())
+		return false;
+	memcpy(job.ball, buf, len);
+	job.channel = len;
+	return storage_job_post(ball_job, NULL);
+}
+#endif
 
 static void sig_job(void *ctx)
 {

@@ -62,6 +62,7 @@ static const struct {
 static const char *const ui_beeps[] = {
 	[UI_BEEP_KEY] = "KEY", [UI_BEEP_ERROR] = "ERROR", [UI_BEEP_MESSAGE] = "MESSAGE",
 	[UI_BEEP_BATTERY_LOW] = "BATTERY_LOW", [UI_BEEP_CALL_ALERT] = "CALL_ALERT", [UI_BEEP_BOOT] = "BOOT",
+	[UI_BEEP_SHOT] = "SHOT", [UI_BEEP_GONG] = "GONG", [UI_BEEP_GONG_BIG] = "GONG_BIG", [UI_BEEP_SPRAY] = "SPRAY",
 };
 
 // One step of a scene. A step waits out the gap unless it's quiet, plays its radio core beep if it has one, runs its
@@ -109,6 +110,10 @@ static const step_t steps[] = {
 	{ "Back on the trunked system after its fallback channel", NULL, "SYSTEM_BACK", false, false, 0 },
 	{ "Emergency heard", "emergency:3105678", "EMERGENCY", false, false, 0 },
 	{ NULL, "back", NULL, false, false, 500 },
+	{ "Ballistics range: a shot, the gong and the IPSC plate ringing, the spray can", NULL, "SHOT", false, false, 300 },
+	{ NULL, NULL, "GONG", false, false, 300 },
+	{ NULL, NULL, "GONG_BIG", false, false, 300 },
+	{ NULL, NULL, "SPRAY", false, false, 300 },
 	{ "Power-up: static, then the splash, a zip and a ding", "static", "BOOT", false, false, 800 },
 	{ NULL, "splash", NULL, false, true, 3700 },	// last: nothing redraws over the splash
 };

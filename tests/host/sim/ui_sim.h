@@ -86,6 +86,9 @@ typedef struct {
 	uint8_t last_aprs_flags;
 	uint32_t beeps;			// beeps asked of the radio (any kind)
 	uint8_t last_beep;		// ui_beep_t of the last one
+	uint8_t beep_gain;		// the gain of the last ui_svc_beep_gain, percent
+	uint32_t beep_delay_ms;		// ... and its delay
+	uint32_t ball_saves;		// the hunter's calculator's profile written
 	uint32_t vibes;			// vibrations asked of the radio (any pattern)
 	uint8_t last_vibe;		// ui_vibe_t of the last one
 	uint32_t tot_s;		// settings handed to the radio core (ui_svc_apply)

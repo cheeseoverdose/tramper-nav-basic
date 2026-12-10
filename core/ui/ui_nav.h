@@ -59,6 +59,13 @@ typedef enum {
 	SCR_NAV, SCR_NAV_MENU, SCR_NAV_WPTS, SCR_NAV_WPT, SCR_NAV_PICK, SCR_NAV_COURSES, SCR_NAV_COURSE, SCR_NAV_COURSE_PT,
 	SCR_NAV_SETTINGS, SCR_NAV_MEMORY, SCR_NAV_FULL, SCR_NAV_CONFIRM,
 #endif
+#if CONFIG_BALLISTICS
+	// The hunter's calculator (ui_ballistics.c, docs/spec/ballistics.md 7): the solution and the profile's rows; the
+	// rifle, the weather, the wind, the scope; a value picked from a list (arg: which); the dope chart's range and the
+	// chart; the scope simulator (ui_scope.c) and its menu
+	SCR_BALL, SCR_BALL_RIFLE, SCR_BALL_WEATHER, SCR_BALL_WIND, SCR_BALL_SCOPE, SCR_BALL_PICK, SCR_BALL_DOPESET,
+	SCR_BALL_DOPE, SCR_SCOPE, SCR_SCOPE_MENU,
+#endif
 	SCR_COUNT
 } ui_scr_t;
 
@@ -70,6 +77,7 @@ typedef enum {
 #define SF_FIND		0x10u	// digits type the query (Find)
 #define SF_NO_STRIP	0x20u	// no status strip while the radio is idle (About: the owner's call); RX / TX bring it back
 #define SF_HINT_FN	0x40u	// the hint is built when drawn (hint_fn), not a marked text (hint)
+#define SF_OWN_QUICK	0x80u	// * goes to the screen's key handler, not to quick settings
 
 typedef struct {
 	uint8_t scr;
@@ -100,6 +108,13 @@ void ui_navigate_reset(void);	// at ui_app_init: the nearly full alert can come 
 // The name editor (SCR_TEXT, ui_menus.c) on target (max characters); done runs once the text is kept
 void ui_menus_name_text(char *target, uint8_t max, void (*done)(void));
 #endif
+#endif
+
+#if CONFIG_BALLISTICS
+// The hunter's calculator (ui_ballistics.c): once a pass (true: draw again)
+bool ui_ballistics_tick(uint32_t now_ms);
+void ui_ballistics_reset(void);	// at ui_app_init: the profile is read again when it is next wanted
+int32_t ui_scope_lrf(void);	// the simulator's Eliminator: its reading, m (0 none, -1 RANGE ERROR, -2 TOO FAR)
 #endif
 
 // A filtered list's raw row and its label (NULL: empty); false stops the pass

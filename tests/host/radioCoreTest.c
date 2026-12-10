@@ -4403,6 +4403,12 @@ void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 	radio_req_t r = { RREQ_BEEP, b, delay_ms };
 	radio_sm_request(&sm, &r, now);
 }
+void radio_req_beep_gain(uint8_t b, uint8_t gain, uint32_t delay_ms)
+{
+	radio_req_t r = { RREQ_BEEP, b, (uint32_t)(gain == 0 || gain > 100 ? 100u : gain) << 24 |
+			  (delay_ms > 0xFFFFFFu ? 0xFFFFFFu : delay_ms) };
+	radio_sm_request(&sm, &r, now);
+}
 void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
 void radio_req_dmr_target(uint32_t id, bool p) { req(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0))); }
 void radio_req_dmr_target_clear(void) { req(RREQ_DMR_TARGET_CLEAR, 0); }

@@ -90,7 +90,40 @@ typedef struct {
 	{ "Nav another page and back: still moved, 5 to recenter", "ok 6 2 ok 6", NEXT " " PREV, \
 	  "screen=nav shows=250_m_90 toast=5_to_recenter", 2, false },
 
+// The ballistics screens (ui_ballistics.c, ui_scope.c, docs/spec/ballistics.md 7 and 8): Tools > Ballistics, its pages
+// by their row digits; the simulator with the default scope (the fifth), and with the Eliminator (31 down from it)
+// and the Theos 6-36 MRAD (17 down)
+#define BALL		"ok 6 up ok "
+#define BALL_SCOPE(n)	BALL "6 1 " n " ok back 8 "
+#define DOWN17		"down down down down down down down down down down down down down down down down down "
+#define DOWN31		DOWN17 "down down down down down down down down down down down down down down "
+
 static const flow_t flows[] = {
+#if CONFIG_BALLISTICS
+	{ "Ballistics opens from Tools", "", BALL, "screen=ballistics", 4, false },
+	{ "Ballistics the rifle page", BALL, "2", "screen=ball-rifle", 1, false },
+	{ "Ballistics the weather page", BALL, "3", "screen=ball-weather", 1, false },
+	{ "Ballistics the wind page", BALL, "4", "screen=ball-wind", 1, false },
+	{ "Ballistics the scope page", BALL, "6", "screen=ball-scope", 1, false },
+	{ "Ballistics the scope picker", BALL "6", "1", "screen=ball-pick", 1, false },
+	{ "Ballistics the dope chart's settings", BALL, "7", "screen=ball-dope-set", 1, false },
+	{ "Ballistics the simulator", BALL, "8", "screen=scope", 1, false },
+	{ "Ballistics the simulator's menu", BALL "8", "ctx", "screen=scope-menu", 1, false },
+	{ "Ballistics * dials the simulator's turrets, not quick settings", BALL "8", "quick",
+	  "screen=scope toast=Dialed_for_the_target", 1, false },
+	{ "Ballistics the Eliminator's * ranges the target", BALL_SCOPE(DOWN31), "quick wait:200", "screen=scope lrf=300",
+	  2, true },
+	{ "Ballistics the Eliminator ranges the sky: RANGE ERROR", BALL_SCOPE(DOWN31) "long:2 long:2 long:2 long:2 "
+	  "long:2 long:2 long:2 long:2 long:2 long:2 long:2 long:2 long:2 long:2 long:2 long:2 long:2 long:2 long:2 long:2",
+	  "quick wait:200", "screen=scope lrf=-1", 2, true },
+	{ "Ballistics the Eliminator under the target: the ground behind it", BALL_SCOPE(DOWN31) "long:8 long:8 long:8 "
+	  "long:8 long:8 long:8 long:8 long:8 long:8 long:8", "quick wait:200", "screen=scope lrf=423", 2, true },
+	{ "Ballistics the Eliminator lower still: the ground in front", BALL_SCOPE(DOWN31) "long:8 long:8 long:8 long:8 "
+	  "long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8",
+	  "quick wait:200", "screen=scope lrf=165", 2, true },
+	{ "Ballistics the Theos stops 5 clicks under zero", BALL_SCOPE(DOWN17) "0", "down down down down down down",
+	  "screen=scope toast=Turret_at_its_stop shows=D0.5", 6, true },
+#endif
 #if CONFIG_NAVIGATE
 	// Navigation (ui_navigate.c, docs/spec/navigate.md). OK on Position puts the map in place of the GPS pages, so it
 	// is as deep as they are (P4)

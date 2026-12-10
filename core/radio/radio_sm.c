@@ -271,17 +271,24 @@ static bool beep_shared_now(void)
 #endif
 
 // A beep at the settings' level: mixed into the voice stream when one runs, else on its own stream
-static void beep(radio_sm_t *sm, uint8_t b)
+// gain: percent of the level (100: as set)
+static void beep_gain(radio_sm_t *sm, uint8_t b, uint8_t gain)
 {
 #if CONFIG_BEEP
 	if (radio_tone_off(sm->set.tones_off, b)) {
 		return;		// Settings > Sound turned it off (the codeplug's settings area)
 	}
-	beep_play((beep_t)b, beep_level_now(sm), beep_shared_now());
+	beep_play_gain((beep_t)b, beep_level_now(sm), gain, beep_shared_now());
 #else
 	(void)sm;
 	(void)b;
+	(void)gain;
 #endif
+}
+
+static void beep(radio_sm_t *sm, uint8_t b)
+{
+	beep_gain(sm, b, 100);
 }
 
 // --- Signaling tones (sigtone.h, docs/spec/radio-features.md 4.3) ---
@@ -9349,17 +9356,22 @@ static void beep_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 	if (req->arg == BEEP_KEY && !sm->set.key_beep) {
 		return;
 	}
+	uint32_t delay = req->arg2 & 0xFFFFFFu;
+	uint8_t gain = (uint8_t)(req->arg2 >> 24);
+	gain = gain == 0 || gain > 100 ? 100u : gain;
 #if CONFIG_BEEP
-	if (req->arg2 != 0) {	// later (a speaker test on a radio whose cable mutes the speaker): one at a time
+	if (delay != 0) {	// later (a speaker test on a radio whose cable mutes the speaker): one at a time
 		sm->beep_due = (uint8_t)req->arg;
-		sm->beep_due_ms = now_ms + req->arg2;
+		sm->beep_due_ms = now_ms + delay;
+		sm->beep_due_gain = gain;
 		return;
 	}
 	sm->beep_due = BEEP_NONE;
 #else
 	(void)now_ms;
+	(void)delay;
 #endif
-	beep(sm, (uint8_t)req->arg);
+	beep_gain(sm, (uint8_t)req->arg, gain);
 }
 
 #if CONFIG_FM_TX_TONES
@@ -10010,7 +10022,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->beep_due != BEEP_NONE && (int32_t)(now_ms - sm->beep_due_ms) >= 0) {
 		uint8_t b = sm->beep_due;
 		sm->beep_due = BEEP_NONE;
-		beep(sm, b);
+		beep_gain(sm, b, sm->beep_due_gain);
 	}
 	beep_service(shared, now_ms);
 #endif

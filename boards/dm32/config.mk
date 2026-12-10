@@ -39,6 +39,8 @@ CONFIG_VOX ?= n
 # Tramper Nav Basic: the North Island's overview map on the navigation map page (docs/spec/navigate.md 7), with
 # navigation
 CONFIG_NAV_BASEMAP ?= $(CONFIG_NAVIGATE)
+# Tramper Nav Basic: the hunter's calculator and its scope simulator (Tools > Ballistics)
+CONFIG_BALLISTICS ?= y
 # Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
 CONFIG_LANG_ES ?= n
 # Tramper Nav Basic: off for the night2 home screen and the ballistics calculator: P25 with its trunking and NXDN (the
