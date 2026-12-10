@@ -81,7 +81,7 @@ A hold scope: its capped turrets stay at zero. The range button (`*`) fires the 
   Sky and mountains give no reading.
 - Limits: 34 m (37 yd) to 1829 m (2000 yd) on paper or steel, 1646 m (1800 yd) on hide or dirt.
 - A reading: the holdover there from the profile in still air (the scope's inclinometer and air sensors: here the
-  weather page), lit on a column of 177 points down 35 MOA at 20x. The column is in the rear focal plane, so the
+  weather page), lit on a column of 177 points 1/5 MOA apart at 20x (35.2 MOA). The column is in the rear focal plane, so the
   points are farther apart at lower power; the scope moves the lit point to match. Past the column at this power:
   ZOOM OUT. Over 63 MOA, or a range the bullet does not reach: TOO FAR.
 - No reading: RANGE ERROR, and the default holds every 100 m to 900 m light.

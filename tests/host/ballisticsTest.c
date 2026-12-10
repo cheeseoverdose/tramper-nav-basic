@@ -452,8 +452,8 @@ static void test_optics(void)
 		if (s->flags & OPT_LRF)
 			CHECK(!(s->flags & OPT_FFP) && s->reticles[0] == RET_X177);
 	}
-	// the Eliminator's lights: 177 points down 35 MOA at 20x is a fifth of a minute apart
-	CHECK(OPT_LED_MOA20 * 1000 / (OPT_LED_POINTS - 1) == 198);
+	// the Eliminator's lights: 177 points a fifth of a minute apart at 20x reach 35.2 MOA
+	CHECK(OPT_LED_PITCH == 200 && (OPT_LED_POINTS - 1) * OPT_LED_PITCH / 100 == 352);
 	for (int k = 0; k < RET_COUNT; k++)
 		CHECK(opt_reticles[k].name != NULL && opt_reticles[k].style <= RS_LED);
 	// Helix 6-24 FFP: 6.7 m at 6x, 1.7 m at 24x, and at 12x (a third of the way) the field x power on a line:

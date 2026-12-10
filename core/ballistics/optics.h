@@ -86,7 +86,9 @@ typedef struct {
 // marks
 enum { TU_PLAIN, TU_REVTRAK, TU_RISE, TU_ZL2, TU_DT, TU_CAPPED, TU_PEK };
 
-// The Eliminator's lights: 177 points down 35 MOA at 20x, the highest holdover it shows at low power
+// The Eliminator's lights: 177 points 1/5 MOA apart at 20x (Burris), so down 35.2 MOA; the highest holdover it shows
+// at low power
+#define OPT_LED_PITCH	200	// thousandths of a minute between the lights at 20x
 #define OPT_LED_POINTS	177
 #define OPT_LED_MOA20	35
 #define OPT_LED_MOA_MAX	63

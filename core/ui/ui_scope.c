@@ -1578,12 +1578,12 @@ static void lrf_range(void)
 	sim.lrf.state = LRF_OK;
 }
 
-// The lit point for a holdover at this power: the nearest of the column's lights (177 of them down 35 MOA at 20x,
+// The lit point for a holdover at this power: the nearest of the column's lights (177 of them 1/5 MOA apart at 20x,
 // farther apart at lower powers; the highest it shows is 63 MOA), urad under the center; -1 past the column
 static int32_t lrf_light(int32_t hold, int32_t mag10)
 {
-	int32_t pitch_q8 = 11570 * 256 / (mag10 > 0 ? mag10 : 10);	// 35 MOA / 176 at 20x
-	int32_t lim = 10181 * 200 / (mag10 > 0 ? mag10 : 10);
+	int32_t pitch_q8 = 11636 * 256 / (mag10 > 0 ? mag10 : 10);	// 0.2 MOA (58.18 urad) at 20x
+	int32_t lim = 10240 * 200 / (mag10 > 0 ? mag10 : 10);		// 176 of them: 35.2 MOA
 	if (lim > 18326)
 		lim = 18326;
 	if (hold > lim)
