@@ -2,19 +2,16 @@
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The built-in basemap's readers (basemap.h, docs/spec/navigate.md 7). The blob is little-endian and read a byte at a
 // time (its fields fall on any address): a 64-byte header, then the lines (chunks of up to 255 vertices, each with its
-// box, short lines several to a chunk, the deltas in Exp-Golomb codes), the named points, the spot heights and the
-// height grid (a row index, then each row's runs in nibbles).
+// box, short lines several to a chunk, the deltas in Exp-Golomb codes), the named points and the spot heights.
 #include "config.h"
 #if CONFIG_NAV_BASEMAP
 #include "navigate/basemap.h"
 
 #define BM_MAGIC	0x4D424E54u	// "TNBM"
-#define BM_VERSION	2u
+#define BM_VERSION	3u
 #define BM_HEADER	64u
 #define BM_CHUNK_HDR	16u
 #define BM_POINT_HDR	5u
-#define BM_EDGES	6u
-#define BM_NO_EDGE	0xFFFFu
 #define BM_SPOT_REC	3u	// a spot height's bytes after its latitude's varint
 
 static uint16_t g16(const uint8_t *p)
@@ -33,12 +30,10 @@ bool basemap_ok(void)
 	if (nav_basemap_size < BM_HEADER || g32(h) != BM_MAGIC || h[4] != BM_VERSION || g16(h + 6) != BM_HEADER ||
 	    g16(h + 16) == 0)
 		return false;
-	uint32_t lo = g32(h + 28), ll = g32(h + 32), po = g32(h + 36), pl = g32(h + 40), go = g32(h + 44), so = g32(h + 60);
+	uint32_t lo = g32(h + 28), ll = g32(h + 32), po = g32(h + 36), pl = g32(h + 40), se = g32(h + 44), so = g32(h + 60);
 	if (lo < BM_HEADER || lo + ll > nav_basemap_size || po < BM_HEADER || po + pl > nav_basemap_size)
 		return false;
-	if ((h[5] & 2u) != 0 && (so < po + pl || so + 4u > go || go > nav_basemap_size))
-		return false;
-	return (h[5] & 1u) == 0 || go + 2u * g16(h + 20) <= nav_basemap_size;
+	return (h[5] & 2u) == 0 || (so >= po + pl && so + 4u <= se && se <= nav_basemap_size);
 }
 
 // The origin and the step, and a box in steps from the origin (a step wider all round: a vertex on the edge counts)
@@ -120,7 +115,7 @@ static int32_t zz_u(const uint8_t **pp, const uint8_t *end)
 	return (int32_t)v;
 }
 
-void basemap_lines(const bm_box_t *box, uint8_t max_cls, bm_vertex_fn fn, void *ctx)
+void basemap_lines(const bm_box_t *box, uint8_t max_cls, uint8_t kinds, bm_vertex_fn fn, void *ctx)
 {
 	if (!basemap_ok())
 		return;
@@ -132,8 +127,9 @@ void basemap_lines(const bm_box_t *box, uint8_t max_cls, bm_vertex_fn fn, void *
 		const uint8_t *q = p + BM_CHUNK_HDR, *next = q + g16(p + 2);
 		if (next > end || (kc >> 4) > max_cls)
 			return;	// damaged, or the finer classes from here on
-		if (g16(p + 8) >= f.la0 && g16(p + 4) <= f.la1 && g16(p + 10) >= f.lo0 && g16(p + 6) <= f.lo1) {
-			uint8_t kind = (uint8_t)(kc & 0x0Fu);
+		uint8_t kind = (uint8_t)(kc & 0x0Fu);
+		if (kind < 8u && ((kinds >> kind) & 1u) && g16(p + 8) >= f.la0 && g16(p + 4) <= f.la1 &&
+		    g16(p + 10) >= f.lo0 && g16(p + 6) <= f.lo1) {
 			int32_t la = g16(p + 12), lo = g16(p + 14);
 			if (!fn(kind, true, f.lat + la * f.unit, f.lon + lo * f.unit, ctx))
 				return;
@@ -241,117 +237,4 @@ void basemap_points(const bm_box_t *box, uint8_t max_cls, bm_point_fn fn, void *
 	(void)spots(spots_skip(s, se, n2), se, n3, 3, &f, fn, ctx);
 }
 
-bool basemap_grid(bm_grid_t *out)
-{
-	const uint8_t *h = nav_basemap;
-	if (!basemap_ok() || (h[5] & 1u) == 0 || g16(h + 18) == 0 || g16(h + 20) == 0)
-		return false;
-	int32_t unit = g16(h + 16);
-	out->cols = g16(h + 18);
-	out->rows = g16(h + 20);
-	out->lat0 = (int32_t)g32(h + 8);
-	out->lon0 = (int32_t)g32(h + 12);
-	out->cell_lat = g16(h + 22) * unit;
-	out->cell_lon = g16(h + 24) * unit;
-	out->bands = 2;
-	for (uint32_t i = 0; i < BM_EDGES && g16(h + 48 + 2 * i) != BM_NO_EDGE; i++)
-		out->bands++;
-	return out->cell_lat > 0 && out->cell_lon > 0;
-}
-
-uint16_t basemap_band_floor(uint8_t band)
-{
-	return band < 2 || band - 2u >= BM_EDGES ? 0 : g16(nav_basemap + 48 + 2 * (band - 2u));
-}
-
-// Where the band lookups are in two rows: the run that starts at cell col of row (-1: none), its band and length, and
-// the nibble after it. A screen row reads the grid's rows a pair at a time, mostly left to right, so a lookup moves on
-// from the last
-typedef struct {
-	const uint8_t *p;
-	int16_t row, col, len;
-	uint8_t half, band;	// half: the low nibble of *p is next
-} run_cur_t;
-static run_cur_t cur[2] = { { 0, -1, 0, 0, 0, 0 }, { 0, -1, 0, 0, 0, 0 } };
-static uint8_t cur_old;	// the slot to take for a row neither has
-
-static unsigned nib(run_cur_t *c)
-{
-	unsigned v = c->half ? (unsigned)(*c->p & 0x0Fu) : (unsigned)(*c->p >> 4);
-	if (c->half)
-		c->p++;
-	c->half ^= 1u;
-	return v;
-}
-
-// A run's length (navigate.md 7.2): a nibble from base, else 15 and a byte, else 15, 255 and 12 bits
-static int32_t run_len(run_cur_t *c, int32_t base)
-{
-	unsigned n = nib(c);
-	if (n < 15u)
-		return base + (int32_t)n;
-	unsigned b = nib(c) << 4;
-	b |= nib(c);
-	if (b < 255u)
-		return base + 15 + (int32_t)b;
-	unsigned v = nib(c) << 8;
-	v |= nib(c) << 4;
-	v |= nib(c);
-	return base + 15 + 255 + (int32_t)v;
-}
-
-// The next run: a band up or down for 1-6 cells (0-11), up or down for a length (12, 13), a band for a length (14)
-static bool run_next(run_cur_t *c, const uint8_t *end)
-{
-	if (c->p >= end)
-		return false;
-	c->col = (int16_t)(c->col + c->len);
-	unsigned k = nib(c);
-	if (k < 12u) {
-		c->band = (uint8_t)(k < 6u ? c->band + 1u : c->band - 1u);
-		c->len = (int16_t)((k < 6u ? k : k - 6u) + 1u);
-	} else if (k < 14u) {
-		c->band = (uint8_t)(k == 12u ? c->band + 1u : c->band - 1u);
-		c->len = (int16_t)run_len(c, 7);
-	} else if (k == 14u) {
-		c->band = (uint8_t)nib(c);
-		c->len = (int16_t)run_len(c, 1);
-	} else {
-		return false;	// damaged
-	}
-	return c->len > 0 && c->band < 8u;
-}
-
-uint8_t basemap_band(int32_t col, int32_t row)
-{
-	const uint8_t *h = nav_basemap;
-	int32_t cols = g16(h + 18), rows = g16(h + 20);
-	if (col < 0 || row < 0 || col >= cols || row >= rows || (h[5] & 1u) == 0)
-		return 0;
-	unsigned k = cur[0].row == row ? 0u : cur[1].row == row ? 1u : 2u;
-	if (k == 2u) {
-		k = cur_old;
-		cur_old ^= 1u;
-	} else {
-		cur_old = (uint8_t)(k ^ 1u);
-	}
-	run_cur_t *c = &cur[k];
-	if (c->row != row || c->col > col) {
-		const uint8_t *g = nav_basemap + g32(h + 44);
-		c->row = (int16_t)row;
-		c->col = 0;
-		c->len = 0;
-		c->band = 0;
-		c->half = 0;
-		c->p = g + 2u * (uint32_t)rows + g16(g + 2u * (uint32_t)row);
-	}
-	const uint8_t *end = nav_basemap + nav_basemap_size;
-	while (col >= c->col + c->len) {
-		if (!run_next(c, end)) {
-			c->row = -1;	// damaged: from the start again next time, the sea meanwhile
-			return 0;
-		}
-	}
-	return c->band;
-}
 #endif

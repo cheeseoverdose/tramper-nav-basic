@@ -900,8 +900,8 @@ static void marker(int x, int y, const nav_view_t *v, int rot)
 }
 
 #if CONFIG_NAV_BASEMAP
-// --- The basemap (navigate/basemap.h): the region's height bands, water, roads, towns, peaks, spot heights and huts
-// under the track, more of it the closer the scale ---
+// --- The basemap (navigate/basemap.h): the region's water, roads, tracks, towns, peaks, spot heights and huts under
+// the track, more of it the closer the scale ---
 
 // The finest class a scale shows (docs/spec/navigate.md 7.3): lines and towns reach classes 1 and 2 a scale further
 // out than the marks (peaks, spot heights and huts), which crowd sooner; class 3 of both from 2 km in
@@ -912,91 +912,173 @@ static uint8_t bm_class(uint32_t bar_m, bool marks)
 	return bar_m >= 100000u ? 0 : bar_m >= 20000u ? 1 : bar_m >= 5000u ? 2 : 3;
 }
 
-// The height bands only on the color themes but High contrast (and not on Night's reds)
-static bool bm_tints(void)
-{
-	return !plain() && ui_theme_get() != UI_THEME_HIGH_CONTRAST;
-}
-
-// A land band's colors: four tints, low green to high gray, and between each two a band of both mixed (seven bands: 1,
-// 1+2, 2, 2+3, 3, 3+4, 4), so the palette of a 4 bpp panel spends four entries on them. Dark: dim enough that the
-// track and the names stay the brightest; light: pale. Returns the second color (the same when the band is one tint)
-static color_t bm_band_color(uint8_t band, uint8_t bands, color_t *mix)
-{
-	static const color_t dark[] = { RGB565(0x14, 0x2C, 0x18), RGB565(0x28, 0x34, 0x14), RGB565(0x3C, 0x32, 0x1C),
-		RGB565(0x56, 0x50, 0x4A) };
-	static const color_t light[] = { RGB565(0xDC, 0xEE, 0xD4), RGB565(0xEC, 0xEA, 0xC8), RGB565(0xE6, 0xD2, 0xAE),
-		RGB565(0xDE, 0xDA, 0xD6) };
-	const color_t *t = light_bg() ? light : dark;
-	unsigned land = bands > 1u ? bands - 1u : 1u, i = band - 1u < land ? band - 1u : land - 1u;
-	unsigned at = land > 4u ? i * 6u / (land - 1u) : i * 2u;	// in halves of a tint
-	*mix = t[(at + 1u) / 2u > 3u ? 3u : (at + 1u) / 2u];
-	return t[at / 2u > 3u ? 3u : at / 2u];
-}
-
+// Water: its lines (the coast, the lakes' shores, the rivers) in blue, the foreground on the plain displays
 static color_t bm_water(void)
 {
 	return plain() ? ui_col.fg : light_bg() ? RGB565(0x20, 0x60, 0xC8) : RGB565(0x40, 0x90, 0xF0);
 }
 
-// Where a screen point (dx right, dy down of the plot's center) is on the grid, cells x 65536
-static void bm_grid_at(const proj_t *pj, const bm_grid_t *g, int dx, int dy, int64_t *col, int64_t *row)
+// ... and the sea and the lakes filled: a dark blue on the dark themes, under the names and the track, which stay the
+// brighter; a pale one on Light; on the plain displays the dim color in a sparse grid of dots
+static color_t bm_water_fill(void)
 {
-	int64_t e1 = (int64_t)dx * pj->bar_m * 10 / BAR_PX, n1 = -(int64_t)dy * pj->bar_m * 10 / BAR_PX;
-	// the plot's turn undone
-	int64_t e = (e1 * pj->rc + n1 * pj->rs) / 16384, n = (n1 * pj->rc - e1 * pj->rs) / 16384;
-	int32_t lat, lon;
-	nav_move(pj->lat, pj->lon, (int32_t)e, (int32_t)n, &lat, &lon);
-	*col = ((int64_t)lon - g->lon0) * 65536 / g->cell_lon;
-	*row = ((int64_t)lat - g->lat0) * 65536 / g->cell_lat;
+	return plain() ? ui_col.dim : light_bg() ? RGB565(0xCC, 0xE2, 0xF8) : RGB565(0x10, 0x2C, 0x58);
 }
 
-// The band at a grid point (cells x 65536, from the first cell's center): the four nearest cells' bands
-// interpolated, so the edges between bands run smooth across the cells rather than along them
-static uint8_t bm_band_at(int64_t col, int64_t row)
+// The ground under a point of the plot: e1 right of its center and n1 above it, tenths of a meter on the plot's axes
+static void bm_ground_at(const proj_t *pj, int64_t e1, int64_t n1, int32_t *lat, int32_t *lon)
 {
-	int32_t i = (int32_t)(col >> 16), j = (int32_t)(row >> 16);
-	uint32_t fx = (uint32_t)(col & 0xFFFF) >> 8, fy = (uint32_t)(row & 0xFFFF) >> 8;
-	uint32_t top = basemap_band(i, j) * (256u - fx) + basemap_band(i + 1, j) * fx;
-	uint32_t bot = basemap_band(i, j + 1) * (256u - fx) + basemap_band(i + 1, j + 1) * fx;
-	return (uint8_t)((top * (256u - fy) + bot * fy + 32768u) >> 16);
+	int64_t e = (e1 * pj->rc + n1 * pj->rs) / 16384, n = (n1 * pj->rc - e1 * pj->rs) / 16384;	// the turn undone
+	nav_move(pj->lat, pj->lon, (int32_t)e, (int32_t)n, lat, lon);
 }
 
-// The height bands, a 2 x 2 pixel block at a time, as runs of one color along each line
-static void __attribute__((noinline)) bm_ground(const proj_t *pj, int w, int y0, int y1)
+// The water fill (docs/spec/navigate.md 7.4): a pixel is water when its center is inside an odd number of the rings
+// (the region's edge, the coast, the lakes' shores), as a ray from it to the left crosses them. Each ring's crossings
+// with the rows' centers are marked in the frame buffer, which holds only the background on the plot until then: a
+// mark flips the first pixel right of a crossing between the background and the fill's color (pixel 0 for one left
+// of the plot), and a walk along each row then fills from a mark to the next. The rings are read in a box round the
+// plot and its rows run on FILL_FAR_DM to the left: past the region's edge from any view near it, and from one far off
+// they are all to the left, in pairs
+#define FILL_ROWS	320		// the rows the fill does (a taller plot goes without under them)
+#define FILL_FAR_DM	25000000	// 2500 km
+
+typedef struct {
+	const proj_t *pj;
+	int w, y0, rows;
+	color_t ink, bg, bgv;	// the fill's color, a mark meanwhile; the background, and as gfx_get_pixel reads it
+	bool have;
+	int32_t x, y;		// the ring's vertex before, on the screen
+	uint8_t inner[FILL_ROWS / 8];	// the rows with a mark right of pixel 0
+} bm_fill_t;
+
+// A crossing in row r: the first pixel right of it (pixel 0 for one left of the plot) flips
+static void fill_mark(bm_fill_t *f, int32_t x, int r)
 {
-	bm_grid_t g;
-	if (!bm_tints() || !basemap_grid(&g))
-		return;
-	// the grid at the center and 64 pixels right of and below it: the steps a pixel
-	int64_t c0, r0, c1, r1, c2, r2;
-	bm_grid_at(pj, &g, 0, 0, &c0, &r0);
-	bm_grid_at(pj, &g, 64, 0, &c1, &r1);
-	bm_grid_at(pj, &g, 0, 64, &c2, &r2);
-	int64_t cx = (c1 - c0) / 64, rx = (r1 - r0) / 64, cy = (c2 - c0) / 64, ry = (r2 - r0) / 64;
-	for (int y = y0; y <= y1; y += 2) {
-		// a block's band at its center; cell centers at +0.5
-		int64_t col = c0 + cx * (1 - pj->cx) + cy * (y + 1 - pj->cy) - 32768;
-		int64_t row = r0 + rx * (1 - pj->cx) + ry * (y + 1 - pj->cy) - 32768;
-		int run = 0;
-		uint8_t band = bm_band_at(col, row);
-		for (int x = 2; x <= w; x += 2) {
-			col += 2 * cx;
-			row += 2 * rx;
-			uint8_t b = x < w ? bm_band_at(col, row) : 0xFFu;
-			if (b == band)
+	int y = f->y0 + r;
+	if (x <= 0)
+		x = 0;
+	else
+		f->inner[r >> 3] |= (uint8_t)(1u << (r & 7));
+	gfx_pixel((int)x, y, gfx_get_pixel((int)x, y) == f->bgv ? f->ink : f->bg);
+}
+
+// An edge's crossings with the rows' centers: the rows from its upper end to above its lower one, so a vertex two edges
+// share counts once
+static void fill_edge(bm_fill_t *f, int32_t xa, int32_t ya, int32_t xb, int32_t yb)
+{
+	if (ya == yb || (xa >= f->w && xb >= f->w))
+		return;	// along a row, or right of the plot
+	if (ya > yb) {
+		int32_t t = xa;
+		xa = xb;
+		xb = t;
+		t = ya;
+		ya = yb;
+		yb = t;
+	}
+	int32_t r0 = ya - f->y0 > 0 ? ya - f->y0 : 0, r1 = yb - f->y0 < f->rows ? yb - f->y0 : f->rows;
+	int64_t den = 2 * (int64_t)(yb - ya);
+	for (int32_t r = r0; r < r1; r++) {
+		int32_t x = 0;
+		if (xa >= 0 || xb >= 0) {
+			// at the row's center y + 1/2 the edge is at xa + (xb - xa)(y + 1/2 - ya)/(yb - ya); the first pixel
+			// right of it, floor(that - 1/2) + 1
+			int64_t num = (int64_t)(xb - xa) * (2 * (int64_t)(f->y0 + r - ya) + 1) + (2 * (int64_t)xa - 1) * (den / 2);
+			int64_t q = num >= 0 ? num / den : -((-num + den - 1) / den);
+			if (q + 1 >= f->w)
 				continue;
-			if (band != 0) {
-				int h = y + 1 <= y1 ? 2 : 1;
-				color_t mix, c = bm_band_color(band, g.bands, &mix);
-				gfx_fill(run, y, x - run, h, c);
-				// a mixed band: every other block the second tint, a checkerboard down the lines
-				for (int bx = run + (((run + y) >> 1) & 1 ? 0 : 2); mix != c && bx < x; bx += 4)
-					gfx_fill(bx, y, 2, h, mix);
-			}
-			run = x;
-			band = b;
+			x = (int32_t)(q + 1);
 		}
+		fill_mark(f, x, r);
+	}
+}
+
+static bool fill_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void *ctx)
+{
+	(void)kind;
+	bm_fill_t *f = ctx;
+	int32_t x, y;
+	project(f->pj, lat, lon, &x, &y);
+	if (!first && f->have)
+		fill_edge(f, f->x, f->y, x, y);
+	f->have = true;
+	f->x = x;
+	f->y = y;
+	return true;
+}
+
+// Water from x0 to x1 in row y: the fill's color, or on the plain displays its dots (every 4 pixels on every 3rd row,
+// staggered), the marks between them back to the background
+static void fill_run(const bm_fill_t *f, int x0, int x1, int y)
+{
+	if (!plain()) {
+		gfx_fill(x0, y, x1 - x0, 1, f->ink);
+		return;
+	}
+	for (int x = x0; x < x1; x++)
+		gfx_pixel(x, y, y % 3 == 0 && (x + y / 3 * 2) % 4 == 0 ? f->ink : f->bg);
+}
+
+// The box the rings are read in: the plot's corners and its top and bottom rows' far left ends, two pixels wider all
+// round; turned, a row's run across the region curves a little on the ground, so a 32nd more. Its own frame, gone
+// before the rings are read
+static void __attribute__((noinline)) fill_box(const proj_t *pj, int w, int y0, int y1, bm_box_t *b)
+{
+	int32_t k = (int32_t)pj->bar_m * 10;	// tenths of a meter in BAR_PX pixels
+	b->lat0 = b->lon0 = INT32_MAX;
+	b->lat1 = b->lon1 = INT32_MIN;
+	for (int i = 0; i < 6; i++) {
+		int c = i % 3, py = i < 3 ? y0 - 2 : y1 + 3;	// left, right, far left; top, bottom
+		int32_t lat, lon;
+		bm_ground_at(pj, c == 2 ? -(int64_t)FILL_FAR_DM : (int64_t)((c ? w + 2 : -2) - pj->cx) * k / BAR_PX,
+			     (int64_t)(pj->cy - py) * k / BAR_PX, &lat, &lon);
+		b->lat0 = lat < b->lat0 ? lat : b->lat0;
+		b->lat1 = lat > b->lat1 ? lat : b->lat1;
+		b->lon0 = lon < b->lon0 ? lon : b->lon0;
+		b->lon1 = lon > b->lon1 ? lon : b->lon1;
+	}
+	if (pj->rs != 0) {
+		int32_t dla = (b->lat1 - b->lat0) / 32, dlo = (b->lon1 - b->lon0) / 32;
+		b->lat0 -= dla;
+		b->lat1 += dla;
+		b->lon0 -= dlo;
+		b->lon1 += dlo;
+	}
+}
+
+static void __attribute__((noinline)) bm_fill(const proj_t *pj, uint8_t cls, int w, int y0, int y1)
+{
+	bm_box_t b;
+	fill_box(pj, w, y0, y1, &b);
+	bm_fill_t f;
+	memset(&f, 0, sizeof f);
+	f.pj = pj;
+	f.w = w;
+	f.y0 = y0;
+	f.rows = y1 - y0 + 1 < FILL_ROWS ? y1 - y0 + 1 : FILL_ROWS;
+	f.ink = bm_water_fill();
+	f.bg = ui_col.bg;
+	f.bgv = gfx_get_pixel(0, y0);
+	basemap_lines(&b, cls, BM_KIND(BM_COAST) | BM_KIND(BM_LAKE) | BM_KIND(BM_EDGE), fill_vertex, &f);
+	// each row from the left: pixel 0 holds every crossing left of its center; a row with no other mark is one run
+	for (int r = 0; r < f.rows; r++) {
+		int y = y0 + r, start = 0;
+		bool in = gfx_get_pixel(0, y) != f.bgv;
+		if (f.inner[r >> 3] & (1u << (r & 7))) {
+			for (int x = 1; x < w; x++) {
+				if (gfx_get_pixel(x, y) == f.bgv)
+					continue;
+				in = !in;
+				if (in) {
+					start = x;
+				} else {
+					fill_run(&f, start, x, y);
+					gfx_pixel(x, y, f.bg);	// the mark that ends it is out
+				}
+			}
+		}
+		if (in)
+			fill_run(&f, start, w, y);
 	}
 }
 
@@ -1041,7 +1123,7 @@ static void __attribute__((noinline)) bm_lines(const proj_t *pj, const bm_box_t 
 	l.water = bm_water();
 	l.road = ui_col.dim;
 	l.plain = plain();
-	basemap_lines(box, cls, bm_vertex, &l);
+	basemap_lines(box, cls, BM_KINDS_ALL & ~BM_KIND(BM_EDGE), bm_vertex, &l);
 }
 
 typedef struct {
@@ -1291,10 +1373,10 @@ static void draw_map(const nav_view_t *v, int y)
 	(void)take(nx - 7, ny - 1, 15, nh + 3 + f->h);
 	(void)take(sx, sy - f->h, bar + 4 + sw, f->h + 3);
 #if CONFIG_NAV_BASEMAP
-	// The basemap under the rest: its height bands, water and roads
+	// The basemap under the rest: the water filled, then its lines, the roads and the tracks
 	bm_box_t bmb;
 	bm_box(&pj, (w + bottom - y) * 3 / 4, &bmb);
-	bm_ground(&pj, w, y, bottom);
+	bm_fill(&pj, bm_class(bar_m, false), w, y, bottom);
 	bm_lines(&pj, &bmb, bm_class(bar_m, false));
 #endif
 	// The track, newest first

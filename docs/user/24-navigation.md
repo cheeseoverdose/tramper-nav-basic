@@ -52,7 +52,8 @@ to recenter" shows for a moment. Switching the radio off and on centers it.
 ### Basemap
 
 Firmware built with the basemap (`CONFIG_NAV_BASEMAP`) draws the North Island of New Zealand and its islands under your
-track. More appears as you zoom in: the coast, large lakes and the main cities at every scale; highways, rivers and
+track, with the sea and the lakes filled in blue. More appears as you zoom in: the coast, large lakes and the main
+cities at every scale; highways, rivers and
 towns from 50 km; peaks over 1500 m (and the most prominent) from 20 km; roads, tramping tracks and routes, and smaller
 towns from 10 km; huts, peaks over 900 m and the most prominent spot heights from 5 km; short walks, villages, bivvies,
 the other named peaks (from 200 m) and spot heights at 2 km and in. Spot heights are summits with no name, most of them
@@ -60,7 +61,8 @@ near the tracks and huts.
 
 | On the map | Is |
 |---|---|
-| Blue line | Coast, lake or river |
+| Blue | Sea or lake, its shore a line (a sparse dot pattern on the Night theme and monochrome displays) |
+| Blue line | River |
 | Solid gray line | Highway |
 | Dashed gray line | Other road |
 | Short dashes, white (black on Light) | Track: a walk, tramping track or route |
@@ -68,7 +70,6 @@ near the tracks and huts.
 | Triangle | Peak, with its height in meters |
 | Dot and a number | Spot height: a summit's height in meters, to 10 m |
 | House | DOC hut or bivvy |
-| Shading, green to gray | The height of the land in 200 m bands: under 200 m, 200 to 400 m and so on to 1200 m and above (Dark and Light themes) |
 
 The basemap is an overview, not a topographic map: the coast and rivers can be a few hundred meters out, a track up
 to about 40 m, a peak's or spot height up to about 20 m low. The tracks are DOC's; tracks that aren't DOC's (farm, forestry)

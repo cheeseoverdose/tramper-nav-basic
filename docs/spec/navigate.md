@@ -7,8 +7,8 @@ Basic handheld GPS navigation in the style of the older outdoor receivers and GP
 the waypoints, courses through them and the way to a target, a trip computer with the day's sunrise and sunset, and an
 elevation profile. `CONFIG_NAVIGATE` ([build configuration](../build-config.md)), on by default with `CONFIG_GPS`.
 Which radios have it: [feature matrix](../feature-matrix.md). The plot is blank unless the image carries a basemap
-(`CONFIG_NAV_BASEMAP`, [section 7](#7-basemap)): one region's coast, lakes, rivers, roads, tramping tracks, towns,
-peaks, huts and height bands under it.
+(`CONFIG_NAV_BASEMAP`, [section 7](#7-basemap)): one region's sea and lakes, rivers, roads, tramping tracks, towns,
+peaks and huts under it.
 
 | Part | Files |
 |---|---|
@@ -296,22 +296,24 @@ oldest sector's points, so the alert says the oldest track is next to go; markin
 | Name | 10 characters |
 | Track | (track sectors - 1) x 255 points always held: a 1 MB area holds 55 080, about 275 km at 5 m apart, 825 km at 15 m and 2 750 km at 50 m |
 | APRS log | (log sectors - 1) x 170 positions always held: 5 100 in a 1 MB area |
-| RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the APRS stations told apart while the map or the page is drawn (about 350 bytes); the basemap's grid cursors (24 bytes) |
-| Basemap | program flash: the blob (`nav_basemap_size`, 104 KB as built: 47 KB of lines, 25 KB of them tracks, 26 KB of points, 13 KB of spot heights, 18 KB of grid) and about 4 KB of code |
+| RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the APRS stations told apart while the map or the page is drawn (about 350 bytes) |
+| Basemap | program flash: the blob (`nav_basemap_size`, 86 KB as built: 47 KB of lines, 25 KB of them tracks, 26 KB of points, 13 KB of spot heights) and about 4 KB of code |
 
 ## 7. Basemap
 
 `CONFIG_NAV_BASEMAP`, off by default; a board's `config.mk` turns it on with navigation. A blob in the program flash
 (`nav_basemap`, `core/navigate/basemap_data.c`), read in place. The one built is the North Island of New Zealand and
-its islands: a box from 172.55° E to 178.70° E and 34.35° S to 41.70° S, less the top of the South Island.
+its islands: a box from 172.30° E to 178.95° E and 34.10° S to 41.95° S, less the top of the South Island. The sources
+are fetched for a box from 172.55° E to 178.70° E and 34.35° S to 41.70° S; the region reaches 30 to 40 km past it
+over the sea, so the map's water goes on past the capes.
 
 ### 7.1 Sources
 
 | Layer | Source | License |
 |---|---|---|
-| Lakes, rivers, roads (highways and others), the larger towns | Natural Earth 10 m | public domain |
+| Lakes (cut to the coast's land), rivers, roads (highways and others), the larger towns | Natural Earth 10 m | public domain |
 | The coast | the land of the New Zealand Contour-Interpolated 8m DEM (Toitū Te Whenua LINZ), at about 80 m | CC BY 4.0 |
-| Height bands, peak heights, spot heights | the same DEM: the bands from its heights at 0.0025° over 1 km cells; a named peak's height at 8 m (the highest within 150 m of the named point); the spot heights from its summits that stand 30 m or more above their cols at 0.0025°, each placed and measured again at 8 m | CC BY 4.0 |
+| Peak heights, spot heights | the same DEM: a named peak's height at 8 m (the highest within 150 m of the named point); the spot heights from its summits that stand 30 m or more above their cols at 0.0025°, each placed and measured again at 8 m | CC BY 4.0 |
 | Peaks, hills, mountains and volcanoes from 200 m; towns, cities and villages | the New Zealand Gazetteer (Toitū Te Whenua LINZ) | CC BY 4.0 |
 | Huts and bivvies (the list has no open or closed: all of them, each name once) | DOC Huts (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
 | Tracks: walks (DOC's grades Easiest and Easy), tramping tracks and routes (Intermediate, Advanced, Expert), 5,100 km in the region | DOC Walking Experiences, its routes layer (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
@@ -329,25 +331,21 @@ Little-endian, fields at any alignment. Positions are steps from the origin (the
 | Offset | Size | Header field |
 |---|---|---|
 | 0 | 4 | Magic `0x4D424E54` ("TNBM") |
-| 4 | 1 | Version, 2 |
-| 5 | 1 | Flags: bit 0 the height grid is there, bit 1 the spot heights |
+| 4 | 1 | Version, 3 |
+| 5 | 1 | Flags: bit 1 the spot heights (bit 0, version 2's height grid, is never set) |
 | 6 | 2 | Header size, 64 |
 | 8 | 4 | Origin latitude, 1e-7 degree |
 | 12 | 4 | Origin longitude, 1e-7 degree |
 | 16 | 2 | Step, 1e-7 degree (2000: 22 m north to south) |
-| 18 | 2 | Grid columns |
-| 20 | 2 | Grid rows |
-| 22 | 2 | Cell height, steps |
-| 24 | 2 | Cell width, steps |
-| 26 | 2 | Reserved |
+| 18 | 10 | Reserved, 0 |
 | 28 | 8 | Lines: offset, length |
 | 36 | 8 | Points: offset, length |
-| 44 | 4 | Grid offset |
-| 48 | 12 | Band floors, meters, 6 x u16 (`0xFFFF` unused): band 2 starts at the first |
-| 60 | 4 | Spot heights offset (they run to the grid) |
+| 44 | 4 | Where the spot heights end |
+| 48 | 12 | Reserved, 0 |
+| 60 | 4 | Spot heights offset |
 
 Lines are chunks of up to 255 vertices; a longer line goes on in the next chunk from the last vertex. A chunk: kind
-(low 4 bits: coast, lake, river, highway, road, track) and class (high 4 bits), the deltas' code order k (0 to 7), the
+(low 4 bits: coast, lake, river, highway, road, track, edge) and class (high 4 bits), the deltas' code order k (0 to 7), the
 deltas' length in bytes (u16), the box (south, west, north, east, u16 steps each), the first vertex (latitude,
 longitude), then the other vertices as latitude and longitude deltas. Each delta is zig-zag (0, -1, 1, -2 as 0, 1, 2,
 3) and an Exp-Golomb code of order k: v + 2^k in binary, high bit first, after as many 0 bits as it has bits past
@@ -366,21 +364,10 @@ latitude, each a varint (7 bits a byte, the top bit set when more follow) of the
 first from the origin), then 3 bytes: the steps east in the low 15 bits, the height in tens of meters in the top 9.
 `basemap_points` gives them after the named points, kind `BM_SPOT`, an empty name.
 
-The grid: one u16 per row, the row's offset from the end of that index, then the rows from the south, each from a
-byte's high nibble as runs of one band, from band 0 at the west edge:
-
-| Nibble | Run |
-|---|---|
-| 0 to 5 | a band up, 1 to 6 cells |
-| 6 to 11 | a band down, 1 to 6 cells |
-| 12, 13 | a band up, a band down, for a length from 7 |
-| 14 | the band in the next nibble, for a length from 1 |
-
-A length is a nibble (0 to 14 more than its base), else 15 and a byte in two nibbles (15 to 269 more), else 15, 255 and
-12 bits in three nibbles (270 to 4365 more). Band 0 is sea or outside the region; 1 to 7 are land under 200 m, then
-in 200 m steps to 1200 m and above (the header's floors). A cell is sea when less than half of it is land, else its
-land's mean height, then the median of that and its land neighbors' (the eight round it), so one cell above or below
-its neighbors doesn't speckle the bands (a summit is a spot height).
+The coast's islands, the lakes' shores and the edge are closed rings: a ring's chunks go on one from the last's last
+vertex, and its last vertex is its first. The edge is the region's outline (class 0, never drawn): the water fill's
+outer ring (7.4). A lake is cut to the coast's land, so the water is the region less the land plus the lakes: inside an
+odd number of the rings.
 
 ### 7.3 Classes
 
@@ -407,16 +394,20 @@ peak or spot height of its class or coarser.
 
 ### 7.4 Drawing
 
-Under the track, in this order: the height bands, then the lines, then the points' symbols (a town a ring, a peak a
+Under the track, in this order: the water, then the lines, then the points' symbols (a town a ring, a peak a
 triangle, a hut a house), then the waypoints, then the points' names where they fit (the waypoints' names first) and
-the spot heights, each a dot and its height in meters, dim, where the height fits beside the dot. The bands are shaded
-in 2 x 2 pixel blocks, each the band at its center from the four nearest cells' bands weighed by distance, so their
-edges run smooth across cells; on the Dark and Light themes only (not High contrast, Night or a monochrome panel).
-Seven land bands take four tints, low green to high gray: bands 1, 3, 5 and 7 one tint each, and 2, 4 and 6 the tints
-on either side in a checkerboard of the blocks, so the bands spend four of a 4 bpp panel's sixteen colors. Water is blue (the foreground on plain displays), roads are dim, highways solid and other roads
+the spot heights, each a dot and its height in meters, dim, where the height fits beside the dot.
+
+The water is the sea and the lakes: a dark blue on the dark themes (Dark, High contrast), under the names and the
+track, which stay brighter; a pale blue on Light; on a plain display (monochrome, Night) the dim color in a sparse
+grid of dots, every 4 pixels on every 3rd row. A pixel is water when its center is inside an odd number of the rings of
+the classes the scale draws (the edge, the coast, the lakes), as a ray from it to the left crosses them. The coast,
+lake and edge chunks are read in a box round the plot and its rows run 2500 km to the left (north up: the plot's
+latitudes west of its east edge); each edge's crossings with the rows' centers mark the first pixel right of each in
+the frame buffer (pixel 0 for one left of the plot), and a walk along each row fills from a mark to the next. Outside
+the region (the top of the South Island, beyond the box) nothing is filled: the map has no data there.
+
+Water's lines are blue over it (the foreground on plain displays), roads are dim, highways solid and other roads
 dashed (4 pixels on, 4 off), tracks in the foreground in short dashes (2 and 2), as a topographic map draws them. On
 a plain display water and highways are dashed too, so the track log is the one solid line. A peak's name has its
 height.
-
-`basemap_band` keeps a cursor in each of two rows: a screen line reads two grid rows, mostly left to right, so a lookup
-starts where the last one in its row ended, and goes back to the row's start only when it moves west.

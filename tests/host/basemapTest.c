@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The navigation map's built-in basemap (core/navigate/basemap.c, docs/spec/navigate.md 7) against its data
 // (basemap_data.c, tools/gen_basemap.py): the header, every line and point decoded inside the region, the coast where
-// the capes are, a tramping track past its hut, the culling by box and by class, the towns, peaks, huts and spot
-// heights, and the height grid looked up in any order.
+// the capes are, a tramping track past its hut, the culling by box, by class and by kind, the towns, peaks, huts and
+// spot heights, and the water the rings make (the region's edge, the coast, the lakes) where it is known.
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -24,7 +24,7 @@ static int failures, checks;
 #define E7(d)	((int32_t)((d) * 1e7))
 
 // The region (tools/gen_basemap.py REGION_BOX) with a little room: a vertex rounds to the step
-static const bm_box_t region = { E7(-41.71), E7(172.54), E7(-34.34), E7(178.71) };
+static const bm_box_t region = { E7(-41.96), E7(172.29), E7(-34.09), E7(178.96) };
 
 // Places a line passes near: the capes on the coast, Lake Taupo's shore
 typedef struct {
@@ -88,10 +88,10 @@ static void test_lines(void)
 {
 	walk_t all, coarse, taupo, sea;
 	memset(&all, 0, sizeof all);
-	basemap_lines(&region, BM_CLASS_MAX, walk, &all);
-	printf("lines: %u coast, %u lake, %u river, %u highway, %u road, %u track vertices in %u lines\n",
+	basemap_lines(&region, BM_CLASS_MAX, BM_KINDS_ALL, walk, &all);
+	printf("lines: %u coast, %u lake, %u river, %u highway, %u road, %u track, %u edge vertices in %u lines\n",
 	       all.vertices[BM_COAST], all.vertices[BM_LAKE], all.vertices[BM_RIVER], all.vertices[BM_ROAD_MAJOR],
-	       all.vertices[BM_ROAD], all.vertices[BM_TRACK], all.lines);
+	       all.vertices[BM_ROAD], all.vertices[BM_TRACK], all.vertices[BM_EDGE], all.lines);
 	CHECK(all.vertices[BM_COAST] > 500);
 	CHECK(all.vertices[BM_LAKE] > 20);
 	CHECK(all.vertices[BM_RIVER] > 20);
@@ -99,26 +99,33 @@ static void test_lines(void)
 	CHECK(all.vertices[BM_TRACK] > 2000);
 	CHECK(all.outside == 0);
 	CHECK(all.bad_first == 0);
-	CHECK(all.vertices[6] + all.vertices[7] == 0);
+	CHECK(all.vertices[BM_EDGE] >= 5 && all.vertices[BM_EDGE] < 20 && all.vertices[7] == 0);
 	for (unsigned i = 0; i < NEARS; i++) {
 		printf("  %s: %u m from the nearest vertex\n", nears[i].name, nears[i].best_m);
 		CHECK(nears[i].best_m < 3000u);	// the deltas add up: a decoding slip would carry the line far off
 	}
 	// the overview class alone: less, the coast still there
 	memset(&coarse, 0, sizeof coarse);
-	basemap_lines(&region, 0, walk, &coarse);
+	basemap_lines(&region, 0, BM_KINDS_ALL, walk, &coarse);
 	CHECK(total(&coarse) < total(&all));
 	CHECK(coarse.vertices[BM_COAST] > 300);
 	CHECK(coarse.vertices[BM_ROAD] == 0);
 	// a box on Lake Taupo meets its shore; one out in the Pacific meets nothing
 	memset(&taupo, 0, sizeof taupo);
 	bm_box_t b = around(-38.80, 175.90, 0.15);
-	basemap_lines(&b, 0, walk, &taupo);
+	basemap_lines(&b, 0, BM_KINDS_ALL, walk, &taupo);
 	CHECK(taupo.vertices[BM_LAKE] > 0);
 	memset(&sea, 0, sizeof sea);
 	b = around(-36.20, 177.90, 0.15);
-	basemap_lines(&b, BM_CLASS_MAX, walk, &sea);
-	CHECK(total(&sea) == 0);
+	basemap_lines(&b, BM_CLASS_MAX, BM_KINDS_ALL & ~BM_KIND(BM_EDGE), walk, &sea);
+	CHECK(total(&sea) == 0);	// the region's edge alone, round everything
+	// the kinds asked for alone
+	walk_t water;
+	memset(&water, 0, sizeof water);
+	basemap_lines(&region, BM_CLASS_MAX, BM_KIND(BM_COAST) | BM_KIND(BM_LAKE) | BM_KIND(BM_EDGE), walk, &water);
+	CHECK(water.vertices[BM_COAST] == all.vertices[BM_COAST] && water.vertices[BM_LAKE] == all.vertices[BM_LAKE] &&
+	      water.vertices[BM_EDGE] == all.vertices[BM_EDGE] && total(&water) == water.vertices[BM_COAST] +
+	      water.vertices[BM_LAKE] + water.vertices[BM_EDGE]);
 }
 
 // Every point, and the ones a test looks for
@@ -278,56 +285,91 @@ static void test_tracks(void)
 	basemap_points(&region, BM_CLASS_MAX, find_hut, &s);
 	CHECK(s.lat != 0);
 	bm_box_t b = { s.lat - 100000, s.lon - 100000, s.lat + 100000, s.lon + 100000 };
-	basemap_lines(&b, BM_CLASS_MAX, near_seg, &s);
+	basemap_lines(&b, BM_CLASS_MAX, BM_KINDS_ALL, near_seg, &s);
 	printf("tracks: Mangatepopo Hut %.0f m from the nearest track\n", s.best);
 	CHECK(s.best < 250.0);	// the Tongariro Northern Circuit and the Alpine Crossing start there
 }
 
-// The cell a point is in
-static uint8_t band_at(const bm_grid_t *g, double lat, double lon)
+// Water at a point: the rings (the region's edge, the coast, the lakes) a ray west from it crosses, an odd number.
+// Each ring's lines in order, a ring going on across chunks from the vertex it ended at
+typedef struct {
+	double lat, lon;	// the point
+	double plat, plon;	// the vertex before
+	bool have;
+	unsigned crossings, open;	// crossings; rings not back at their first vertex
+	double flat, flon;	// the ring's first vertex
+} ray_t;
+
+static bool ray_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void *ctx)
 {
-	int32_t col = (E7(lon) - g->lon0) / g->cell_lon, row = (E7(lat) - g->lat0) / g->cell_lat;
-	return basemap_band(col, row);
+	(void)kind;
+	ray_t *r = ctx;
+	double la = lat / 1e7, lo = lon / 1e7;
+	if (first) {
+		if (r->have && !(la == r->plat && lo == r->plon)) {
+			// a new ring, unless a chunk goes on from where the last one ended
+			if (!(r->plat == r->flat && r->plon == r->flon))
+				r->open++;
+			r->flat = la;
+			r->flon = lo;
+		} else if (!r->have) {
+			r->flat = la;
+			r->flon = lo;
+		}
+	} else if ((r->plat > r->lat) != (la > r->lat)) {
+		double x = r->plon + (lo - r->plon) * (r->lat - r->plat) / (la - r->plat);
+		if (x < r->lon)
+			r->crossings++;
+	}
+	r->have = true;
+	r->plat = la;
+	r->plon = lo;
+	return true;
 }
 
-static void test_grid(void)
+static bool water_at(double lat, double lon, uint8_t cls)
 {
-	bm_grid_t g;
-	CHECK(basemap_grid(&g));
-	printf("grid: %u x %u cells of %d x %d (1e-7 degree), %u bands\n", g.cols, g.rows, (int)g.cell_lat, (int)g.cell_lon,
-	       g.bands);
-	CHECK(g.cols > 100 && g.rows > 100);
-	CHECK(g.bands == 8);
-	CHECK(basemap_band_floor(1) == 0 && basemap_band_floor(2) == 200 && basemap_band_floor(4) == 600 &&
-	      basemap_band_floor(7) == 1200);
-	CHECK(band_at(&g, -39.2830, 175.5680) == 7);	// Ruapehu
-	CHECK(band_at(&g, -40.8370, 175.4410) >= 4);	// the Tararua Range by Mitre: 600 m and up
-	CHECK(band_at(&g, -37.7870, 175.2790) == 1);	// Hamilton
-	CHECK(band_at(&g, -39.5000, 173.2000) == 0);	// the Tasman Sea off Taranaki
-	CHECK(band_at(&g, -36.2000, 177.9000) == 0);	// the Pacific
-	CHECK(basemap_band(-1, 0) == 0 && basemap_band(0, -1) == 0);
-	CHECK(basemap_band(g.cols, 0) == 0 && basemap_band(0, g.rows) == 0);
-	// Each row read forwards, backwards and two rows at a time (the cursors) gives the same bands
-	static uint8_t fwd[4096];
-	uint32_t land = 0, bad = 0;
-	for (int32_t r = 0; r < g.rows; r++) {
-		for (int32_t c = 0; c < g.cols && c < 4096; c++) {
-			fwd[c] = basemap_band(c, r);
-			if (fwd[c] != 0)
-				land++;
-			if (fwd[c] >= g.bands)
-				bad++;
-		}
-		for (int32_t c = g.cols - 1; c >= 0; c--) {
-			if (c < 4096 && basemap_band(c, r) != fwd[c])
-				bad++;
-			if (r + 1 < g.rows)
-				(void)basemap_band(c, r + 1);	// the other cursor between
-		}
+	ray_t r;
+	memset(&r, 0, sizeof r);
+	r.lat = lat;
+	r.lon = lon;
+	bm_box_t all = { E7(-60.0), E7(160.0), E7(-20.0), E7(190.0) };
+	basemap_lines(&all, cls, BM_KIND(BM_COAST) | BM_KIND(BM_LAKE) | BM_KIND(BM_EDGE), ray_vertex, &r);
+	if (r.have && !(r.plat == r.flat && r.plon == r.flon))
+		r.open++;
+	CHECK(r.open == 0);	// every ring closes
+	return (r.crossings & 1u) != 0;
+}
+
+static void test_water(void)
+{
+	static const struct {
+		const char *name;
+		double lat, lon;
+		bool water;
+	} at[] = {
+		{ "the Tasman Sea off Taranaki", -39.50, 173.20, true },
+		{ "the Pacific off East Cape", -36.20, 177.90, true },
+		{ "the Hauraki Gulf", -36.55, 175.10, true },
+		{ "Cook Strait east of the cut", -41.50, 174.75, true },
+		{ "the sea past Cape Reinga, in the region", -34.25, 172.70, true },
+		{ "Lake Taupo", -38.80, 175.90, true },
+		{ "Hamilton", -37.787, 175.279, false },
+		{ "Ruapehu", -39.283, 175.568, false },
+		{ "Taihape", -39.68, 175.80, false },
+		{ "Tokoroa", -38.22, 175.87, false },
+		{ "Nelson, cut from the region", -41.27, 173.28, false },
+		{ "the sea north of the region", -33.80, 173.00, false },
+		{ "Boston", 42.36, -71.06, false },
+	};
+	for (unsigned i = 0; i < sizeof at / sizeof at[0]; i++) {
+		bool w = water_at(at[i].lat, at[i].lon, BM_CLASS_MAX);
+		if (w != at[i].water)
+			printf("water: %s is %s\n", at[i].name, w ? "water" : "not water");
+		CHECK(w == at[i].water);
 	}
-	printf("grid: %u land cells\n", land);
-	CHECK(bad == 0);
-	CHECK(land > (uint32_t)g.cols * g.rows / 8u);
+	// the overview class has the coast and the larger lakes: Taupo still water, Hamilton land
+	CHECK(water_at(-38.80, 175.90, 0) && !water_at(-37.787, 175.279, 0));
 }
 
 int main(void)
@@ -337,7 +379,7 @@ int main(void)
 	test_lines();
 	test_points();
 	test_tracks();
-	test_grid();
+	test_water();
 	printf("basemapTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

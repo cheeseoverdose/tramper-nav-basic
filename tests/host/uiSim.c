@@ -587,6 +587,9 @@ static const struct { const char *name; unsigned flags; } gallery_color[] = {
 #endif
 	{ "channels", G_COLORS | G_THEMES },	// the focus row in the color
 	{ "settings_display", G_THEMES },
+#if CONFIG_NAVIGATE && CONFIG_NAV_BASEMAP
+	{ "nav_map_basemap_100km", G_THEMES },	// the water: dark blue, pale blue, dots on Night
+#endif
 };
 
 static unsigned gallery_flags(size_t i)
