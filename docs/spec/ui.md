@@ -24,7 +24,7 @@ the code is laid out, who owns the data behind each screen, and how the UI is te
 | `ui_find.c` | type-to-find (T9 word starts, numbers, channel positions) |
 | `ui_svc.h`, `ui_svc_stub.c` | the thin interface to data other packages own, with weak "not in this build" stubs (section 4) |
 | `ui_svc_radio.c`, `ui_svc_data.c`, `ui_svc_storage.c` | the strong implementations on the radio core, the DMR data service and the settings store / codeplug editing |
-| `ui.c` | the UI task: splash (a wolf over a red disc, NATE DOG stenciled on a plate taking bullet holes, the anthem's opening under it (`BEEP_BOOT`), board and version and the two CPS boot text lines small along the top; `ui_draw_splash` in ui_splash.c), 50 ms frame pacing, backlight, status copy for the debug link |
+| `ui.c` | the UI task: splash (a wolf over a red disc, NATE DOG stenciled on a plate taking bullet holes, the boot jingle under it (`BEEP_BOOT`), board and version and the two CPS boot text lines small along the top; `ui_draw_splash` in ui_splash.c), 50 ms frame pacing, backlight, status copy for the debug link |
 
 `ui_app.c` and `ui_menus.c` never call the RTOS. The firmware drives them from `ui.c`; the host simulator
 (section 7) drives the same files.

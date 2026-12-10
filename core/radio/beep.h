@@ -34,7 +34,7 @@ typedef enum {
 	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
-	BEEP_BOOT,		// power-up: the opening of the national anthem under the splash (the UI asks for it)
+	BEEP_BOOT,		// power-up: the boot jingle under the splash (the UI asks for it)
 	BEEP_COUNT
 } beep_t;
 
@@ -43,9 +43,13 @@ typedef enum {
 #define BEEP_CUSTOM	((beep_t)BEEP_COUNT)
 
 typedef struct {
-	uint16_t hz;		// 0 = silence, BEEP_HZ_SWEEP = the sweep
+	uint16_t hz;		// 0 = silence, BEEP_HZ_SWEEP = the sweep; with BEEP_HZ_BUZZ, the buzz voice
 	uint16_t ms;
 } beep_seg_t;
+
+// A step's hz with this bit set plays in the buzz voice, an old phone's: a narrow pulse (12.5%) with as many of its
+// overtones as fit under 3.6 kHz (the 8 kHz stream's band), rather than a sine
+#define BEEP_HZ_BUZZ		0x8000u
 
 // A segment with this hz is a linear sweep from BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ over its length, phase continuous
 #define BEEP_HZ_SWEEP		1u
@@ -63,7 +67,7 @@ typedef struct {
 	uint8_t last;		// the last pattern asked for (beep_t), played or dropped
 } beep_stats_t;
 
-#define BEEP_SEGS_MAX	13	// steps of a fixed pattern (the call alert ring is the longest)
+#define BEEP_SEGS_MAX	25	// steps of a fixed pattern (the boot jingle is the longest)
 #define BEEP_CUSTOM_MAX	10	// steps of a custom pattern (SIG_STEPS)
 
 // audio NULL: beeps are counted as dropped
@@ -77,6 +81,7 @@ typedef struct {
 	uint32_t len;		// samples in the step
 	uint32_t phase, step, dstep;
 	int32_t amp;		// Q15 of full scale
+	uint8_t nh;		// the step's overtones in the buzz voice (BEEP_HZ_BUZZ); 0, a sine
 } beep_gen_t;
 void beep_gen_start(beep_gen_t *g, const beep_seg_t *s, uint8_t n, int32_t amp_q15);
 // Fill count samples; the unplayed rest is zero. True while the sequence still has samples after this call

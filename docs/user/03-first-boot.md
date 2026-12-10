@@ -9,8 +9,8 @@ click. The [Radio reference](23-radios.md) says where the switch is on each radi
 second, then the radio opens the Home screen. Keys pressed during the boot screen are ignored.
 
 The boot screen shows a snarling wolf over a red disc, with NATE DOG stenciled on a steel plate along the bottom. Bullet
-holes go into the plate one after another, and the radio plays the opening of God Defend New Zealand (Tone volume 0
-keeps it quiet). Along the top, small,
+holes go into the plate one after another, and the radio plays its boot jingle, a short waltz in the buzzy voice of an
+old phone's ringtone (Tone volume 0 keeps it quiet). Along the top, small,
 it shows the radio model and the firmware version: the release name, such as v26.11 (the year and month it came out),
 or for a build between releases the commit it was built from. Under them come the two boot text lines from the
 codeplug, if you set them: 16 characters each, for example your callsign and name.
