@@ -96,7 +96,11 @@ static void colors(uint8_t theme, uint8_t dim)
 		0x2f5a35 };
 	static const uint32_t desert[] = { 0x9ccbea, 0xb9a8a6, 0x9b6f52, 0x7a5340, 0xe8cf9c, 0xdcbd86, 0xb89462,
 		0x3f7d3b };
-	const uint32_t *t = theme == TH_ALPINE ? alpine : desert;
+	// the snowfield: an overcast sky, the far forest (and firs past 800 m), firs past 300 m, bark, the snow far and
+	// near, its drifts' shade, the near firs
+	static const uint32_t snow[] = { 0xd3dbe2, 0x9aa8b4, 0x5e7268, 0x4a4640, 0xe4eaef, 0xf2f5f7, 0xc6d0da,
+		0x2f4a3b };
+	const uint32_t *t = theme == TH_ALPINE ? alpine : theme == TH_SNOW ? snow : desert;
 	for (int i = 0; i <= C_PLANT; i++)
 		col[i] = RGB565(t[i] >> 16, t[i] >> 8 & 0xFF, t[i] & 0xFF);
 	col[C_WHITE] = RGB565(0xF2, 0xF0, 0xE8);
@@ -106,7 +110,8 @@ static void colors(uint8_t theme, uint8_t dim)
 	col[C_RED] = RGB565(0xff, 0x3b, 0x30);
 	col[C_SKIN] = RGB565(0x4f, 0x8a, 0x3c);		// the reptilian: wet green, a paler belly
 	col[C_BELLY] = RGB565(0x9b, 0xb3, 0x5a);
-	col[C_DUST] = theme != TH_ALPINE ? RGB565(0xd9, 0xc2, 0x96) : RGB565(0xa8, 0x93, 0x74);
+	col[C_DUST] = theme == TH_SNOW ? RGB565(0xdd, 0xe5, 0xec) : theme != TH_ALPINE ? RGB565(0xd9, 0xc2, 0x96) :
+		RGB565(0xa8, 0x93, 0x74);
 	if (theme == TH_NIGHT) {
 		// night vision: each color's lightness in the tube's green, the night's sky darker than the land; the
 		// reticle's own light (red) stays
@@ -335,6 +340,18 @@ static void mountains(const view_t *v, int x0, int x1, int sky_y, int32_t horizo
 	}
 }
 
+// The snowfield's far edge: a forest kilometers off, a hazy band of fir tops
+static const wave_t firs[] = { { 700, 420, 0 }, { 260, 170, 90 }, { 1900, 230, 400 } };
+
+static void treeline(const view_t *v, int x0, int x1, int sky_y, int32_t horizon)
+{
+	for (int x = x0; x < x1; x++) {
+		int top = px_y(v, horizon + 120 + waves(firs, 3, col_az(v, x)));
+		if (top < sky_y)
+			gfx_vline(x, top, sky_y - top, col[C_SKY2]);
+	}
+}
+
 static void draw_land(const view_t *v, int x0, int y0, int x1, int y1, uint8_t theme, int32_t incl_d)
 {
 	int32_t horizon = -v->los - (int32_t)((int64_t)EYE_MM * 1000 / (v->d * 40));	// far ground's edge
@@ -348,8 +365,12 @@ static void draw_land(const view_t *v, int x0, int y0, int x1, int y1, uint8_t t
 	int sky_end = sky_y < y1 ? sky_y : y1;
 	if (sky_end > y0)
 		gfx_fill(x0, y0, x1 - x0, sky_end - y0, col[C_SKY]);
-	if (!uphill && sky_end > y0)
-		mountains(v, x0, x1, sky_end, horizon, theme);
+	if (!uphill && sky_end > y0) {
+		if (theme == TH_SNOW)
+			treeline(v, x0, x1, sky_end, horizon);
+		else
+			mountains(v, x0, x1, sky_end, horizon, theme);
+	}
 	// the far ground: from the horizon (or the crest) to the target's ground line
 	if (base_y > sky_y)
 		gfx_fill(x0, sky_y, x1 - x0, base_y - sky_y, col[C_FAR]);
@@ -378,7 +399,9 @@ static void draw_tufts(const view_t *v, uint8_t theme, uint16_t mag10)
 		if (hp < 1 || hp > 60 || px < -20 || px > gfx_width() + 20)
 			continue;
 		bool blur = mag10 > 100 && (s < v->d * 6 / 10 || s > v->d * 14 / 10);
-		if (theme != TH_ALPINE) {
+		if (theme == TH_SNOW) {
+			gfx_ellipse(px, py - hp / 6, hp + 1, hp / 5 + 1, col[C_TUFT]);	// a drift's shaded lee
+		} else if (theme != TH_ALPINE) {
 			if (hsh & 1)
 				gfx_ellipse(px, py - hp / 3, hp / 2 + 1, hp / 3 + 1, col[C_TUFT]);	// a stone
 			else
@@ -429,6 +452,99 @@ static void draw_flag(const view_t *v, uint32_t now)
 	int w = len / 3 > 1 ? len / 3 : 1;
 	gfx_tri(bx, ty, bx, ty + w, bx + (int)dx, ty + (int)dy + w / 2, col[C_RED]);
 	gfx_line(bx, ty + w / 2, bx + (int)dx / 2, ty + (int)dy / 2 + w / 2, 1, col[C_WHITE]);
+}
+
+// --- The snowfield's firs: where they stand (out from the bench, across from the line of fire), how tall ---
+
+typedef struct {
+	uint16_t s;		// m
+	int16_t x_dm;		// across, 0.1 m, right +
+	uint8_t h_dm;		// height, 0.1 m
+} fir_t;
+// 44 placed at random (a fixed seed: the same field every time), 70 m to 2 km out, anywhere within 70 mrad of the
+// line of fire but a lane along it
+static const fir_t fir[] = { { 71, -37, 135 }, { 76, -36, 99 }, { 82, 40, 109 }, { 88, -61, 101 },
+	{ 95, -62, 121 }, { 104, -40, 68 }, { 110, -36, 81 }, { 120, 63, 51 }, { 131, -56, 52 }, { 142, -80, 60 },
+	{ 152, 97, 55 }, { 167, -68, 100 }, { 180, 101, 125 }, { 191, -72, 113 }, { 208, -104, 106 },
+	{ 225, 68, 68 }, { 242, 66, 135 }, { 261, -48, 86 }, { 284, 197, 77 }, { 307, -141, 65 },
+	{ 328, 191, 137 }, { 363, -54, 124 }, { 388, -80, 104 }, { 418, -110, 73 }, { 458, 195, 60 },
+	{ 489, 181, 57 }, { 531, 236, 84 }, { 582, -80, 118 }, { 627, 180, 57 }, { 671, 68, 77 },
+	{ 717, -378, 63 }, { 779, -60, 92 }, { 856, -581, 127 }, { 911, 272, 94 }, { 980, -580, 103 },
+	{ 1086, -563, 106 }, { 1143, 284, 101 }, { 1267, -614, 133 }, { 1369, 480, 96 }, { 1456, -459, 74 },
+	{ 1604, 381, 110 }, { 1729, 1060, 109 }, { 1841, 1051, 74 }, { 1977, -724, 126 } };
+#define FIRS	(sizeof fir / sizeof fir[0])
+
+// A fir from the side: a short trunk, three tiers of branches, snow along each tier's lower edge and on the top.
+// Hazier the farther (dark green near, grey-green past 300 m, the far forest's blue-grey past 800 m); at high power
+// one well short of or past the target's range (where the scope is focused) loses its detail
+static void draw_fir(const view_t *v, const fir_t *f, uint16_t mag10)
+{
+	int32_t h = f->h_dm * 100, x = f->x_dm * 100;
+	int base = px_y(v, g_el(v, 0, f->s)), top = px_y(v, g_el(v, h, f->s)), cx = px_x(v, g_az(x, f->s));
+	int ht = base - top;
+	if (ht < 3)
+		return;
+	int hw = px_len(v, g_az(h * 22 / 100, f->s));
+	color_t green = col[f->s < 300 ? C_PLANT : f->s < 800 ? C_MTN : C_SKY2];
+	bool soft = ht < 6 || (mag10 > 80 && (f->s * 2 < v->d || f->s > v->d * 2));
+	gfx_fill(cx - hw / 10, base - ht * 15 / 100, hw / 5 + 1, ht * 15 / 100 + 1, f->s < 300 ? col[C_MTN2] : green);
+	for (int k = 0; k < 3; k++) {
+		int yb = base - ht * (12 + 28 * k) / 100, yt = k == 2 ? top : base - ht * (52 + 24 * k) / 100;
+		int w = hw * (100 - 24 * k) / 100;
+		gfx_tri(cx, yt, cx - w, yb, cx + w, yb, green);
+		if (soft)
+			continue;
+		gfx_hline(cx - w * 8 / 10, yb, w * 16 / 10 + 1, col[C_WHITE]);
+		gfx_line(cx - w * 3 / 10, yt + (yb - yt) * 3 / 10, cx - w * 7 / 10, yb - (yb - yt) / 6, 1, col[C_WHITE]);
+	}
+	if (!soft)
+		gfx_disc(cx, top + 1, ht / 40 + 1, col[C_WHITE]);
+}
+
+// The firs past the target (far) or short of it (near), far to near
+static void draw_firs(const view_t *v, bool near, uint16_t mag10)
+{
+	for (int i = (int)FIRS - 1; i >= 0; i--)
+		if ((fir[i].s < v->d) == near)
+			draw_fir(v, &fir[i], mag10);
+}
+
+// Where the beam meets a fir: the nearest one it passes through (its spot half a milliradian across), m; 0 none
+static uint32_t lrf_firs(int32_t climb)
+{
+	for (unsigned i = 0; i < FIRS; i++) {
+		const fir_t *f = &fir[i];
+		int32_t h = f->h_dm * 100, spot = f->s / 2;
+		int32_t bx = (int32_t)((int64_t)sim.aim_x * f->s / 1000) - f->x_dm * 100;	// the beam across, mm
+		int32_t by = EYE_MM + (int32_t)((int64_t)climb * f->s / 1000);		// over the snow, mm
+		if (bx < 0)
+			bx = -bx;
+		if (by < -spot || by > h + spot)
+			continue;
+		int32_t half = by < h * 12 / 100 ? h * 2 / 100 : h * 22 / 100 * (h - by) / (h * 88 / 100);
+		if (bx <= half + spot)
+			return f->s;
+	}
+	return 0;
+}
+
+// Snow falling between the scope and the target, drifting with the wind
+static void snowfall(int cx, int cy, int R, uint32_t now)
+{
+	int32_t cross, along;
+	wind_at(ball_p[BP_RANGE] / 4, &cross, &along);
+	for (uint32_t i = 0; i < 70; i++) {
+		uint32_t hs = hash(i * 7919u + 3u);
+		int32_t fall = 18 + (int32_t)(hs >> 24 & 31u), drift = 6 + cross / 4;
+		int32_t x = (int32_t)(hs % (uint32_t)(2 * R)) + drift * (int32_t)(now % 100000u) / 1000;
+		int32_t y = (int32_t)((hs >> 12) % (uint32_t)(2 * R)) + fall * (int32_t)(now % 100000u) / 1000;
+		x = ((x % (2 * R)) + 2 * R) % (2 * R);
+		y %= 2 * R;
+		if (hs & 0x100u)
+			gfx_pixel(cx - R + x, cy - R + y, col[C_WHITE]);
+		else
+			gfx_fill(cx - R + x, cy - R + y, 2, 2, col[C_WHITE]);
+	}
 }
 
 // The desert's saguaro, tumbleweed and rattlesnake
@@ -1313,6 +1429,9 @@ static uint32_t lrf_cast(bool *hard)
 		     (ax <= legx + 40 + spot && y >= top - 10 - spot && y <= top + 10 + spot);
 	}
 	*hard = false;
+	uint32_t tree = ball_p[BP_THEME] == TH_SNOW ? lrf_firs(climb) : 0;
+	if (tree != 0 && (!on || tree < (uint32_t)d) && (sg < 0 || tree < sg))
+		return tree;
 	if (on && (sg < 0 || sg >= d)) {
 		*hard = tg == TG_RINGS || tg == TG_GRID_CM || tg == TG_GRID_IN || tg == TG_GONG || tg == TG_IPSC;
 		return (uint32_t)d;
@@ -1839,7 +1958,7 @@ static void scope_draw(void)
 	gfx_clip(cx - R, cy - R, 2 * R + 1, 2 * R + 1);
 	draw_land(&v, cx - R, cy - R, cx + R + 1, cy + R + 1, (uint8_t)ball_p[BP_THEME], ball_p[BP_INCL]);
 	bool night = ball_p[BP_THEME] == TH_NIGHT;
-	if (ball_p[BP_THEME] != TH_ALPINE)
+	if (ball_p[BP_THEME] == TH_DESERT || ball_p[BP_THEME] == TH_NIGHT)
 		draw_desert(&v, now);
 	if (night) {
 		// stars over the land, fixed to the sky, a few twinkling
@@ -1851,9 +1970,14 @@ static void scope_draw(void)
 				gfx_pixel(sx, sy, col[C_WHITE]);
 		}
 	}
+	bool snow = ball_p[BP_THEME] == TH_SNOW;
+	if (snow)
+		draw_firs(&v, false, (uint16_t)mag);
 	draw_tufts(&v, (uint8_t)ball_p[BP_THEME], (uint16_t)mag);
 	draw_flag(&v, now);
 	target(&v, now);
+	if (snow)
+		draw_firs(&v, true, (uint16_t)mag);
 	// a miss's dust: a cloud that grows, rises and thins out over a second or so
 	if (sim.dust_ms && now - sim.dust_ms < 1500u) {
 		uint32_t t = now - sim.dust_ms;
@@ -1872,6 +1996,8 @@ static void scope_draw(void)
 			gfx_ellipse(px + ox, py + oy, pr * 2 / 3, pr / 2 > 0 ? pr / 2 : 1, dc);
 		}
 	}
+	if (snow)
+		snowfall(cx, cy, R, now);
 	if (night) {
 		// the tube's grain: a scatter of light and dark specks, new each frame
 		for (int k = 0; k < 600; k++) {

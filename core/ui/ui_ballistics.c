@@ -97,7 +97,7 @@ static const tr_id_t click_names[3] = { TRX(BALL_VALUE_CLICK_TENTH, "0.1 / 1/4 M
 	TRX(BALL_VALUE_CLICK_HALF, "0.05 / 1/8 MOA"), TRX(BALL_VALUE_CLICK_BIG, "0.2 / 1/2 MOA") };
 static const tr_id_t plane_names[2] = { TRX(BALL_VALUE_SFP, "SFP"), TRX(BALL_VALUE_FFP, "FFP") };
 static const tr_id_t theme_names[TH_COUNT] = { TRX(BALL_VALUE_ALPINE, "Alpine"), TRX(BALL_VALUE_DESERT, "Desert"),
-	TRX(BALL_VALUE_NIGHT, "Desert, night vision") };
+	TRX(BALL_VALUE_NIGHT, "Desert, night vision"), TRX(BALL_VALUE_SNOW, "Snowfield") };
 static const tr_id_t dial_names[2] = { TRX(BALL_VALUE_DIAL_ZERO, "At zero"),
 	TRX(BALL_VALUE_DIAL_SOLUTION, "Dialed for target") };
 const tr_id_t ball_target_names[TG_COUNT] = {

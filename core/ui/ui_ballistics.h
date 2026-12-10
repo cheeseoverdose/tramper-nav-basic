@@ -27,7 +27,7 @@ enum {
 
 // The simulator's targets and ranges (BP_TARGET, BP_THEME)
 enum { TG_RINGS, TG_GRID_CM, TG_GRID_IN, TG_DEER, TG_GONG, TG_IPSC, TG_MAGPIE, TG_RABBIT, TG_BIGFOOT, TG_ALIEN, TG_REPTILE, TG_COUNT };
-enum { TH_ALPINE, TH_DESERT, TH_NIGHT, TH_COUNT };	// TH_NIGHT: the desert at night through night vision
+enum { TH_ALPINE, TH_DESERT, TH_NIGHT, TH_SNOW, TH_COUNT };	// TH_NIGHT: the desert at night through night vision
 
 extern int16_t ball_p[BP_COUNT];
 extern const tr_id_t ball_target_names[TG_COUNT];

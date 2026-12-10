@@ -76,7 +76,7 @@ travel's end). The elevation stops at the dial's limit or half the travel.
 A hold scope: its capped turrets stay at zero. The range button (`*`) fires the laser along the reticle's center.
 
 - What it reads: the first thing on the beam. The target (with a spot half a milliradian across, so a graze reads),
-  the gong's stand, else the ground: the slope's plane through the bench's feet, reached where the beam has come down
+  the gong's stand, a fir on the snowfield, else the ground: the slope's plane through the bench's feet, reached where the beam has come down
   the eye's height (600 mm), out to the far ground's edge 40 ranges away, or uphill the crest just past the target.
   Sky and mountains give no reading.
 - Limits: 34 m (37 yd) to 1829 m (2000 yd) on paper or steel, 1646 m (1800 yd) on hide or dirt.
@@ -150,7 +150,11 @@ The view through the scope at the profile's range, on a range with mountains, a 
 - Strikes: holes about the bullet's diameter; on steel the paint comes off in a splash growing with the energy; a
   miss low or beside raises dust, more with energy and less with distance.
 - Themes: alpine (snow above a snowline), desert (saguaro, tumbleweed, rattlesnake), desert at night through night
-  vision (green, grainy; only scopes with an illuminated reticle).
+  vision (green, grainy; only scopes with an illuminated reticle), snowfield (overcast, snow falling with the wind, a
+  forest line far off, 44 firs placed at random from 70 m to 2 km, off a lane along the line of fire).
+- Depth on the snowfield: firs hazier with distance (dark green, grey-green past 300 m, blue-grey past 800 m); at
+  over 8x a fir under half or over twice the target's range (out of the scope's focus) loses its detail. The laser
+  reads the firs too (5.2): the nearest one the beam passes through.
 - Mountains: two ranges of triangle-wave ridges, the near one shaded where its face turns from light from the left
   (looking up-left along the slope), the far one hazier.
 - Chronograph: an optical chronograph at a chosen distance up to 20 m; its display reads the speed in fps.
