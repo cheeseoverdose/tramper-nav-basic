@@ -56,10 +56,19 @@ static const ball_cd_t drag_g7[] = {
 	{ 5000, 10604 },
 };
 
+// A sphere (shot, buckshot): its drag coefficient against Mach number, 0.47 at low speed rising through the
+// transonic range to about 0.9; the rise set so a lead pellet slows as published shotshell tables have it (E. D.
+// Lowry's: #4 lead from 1330 fps keeps about 870 fps at 30 yards), which is gentler than a smooth sphere's in a
+// tunnel. With it a ball's BC is its sectional density
+static const ball_cd_t drag_sphere[] = {
+	{ 0, 30802 }, { 500, 30802 }, { 600, 31457 }, { 700, 32113 }, { 800, 32768 }, { 900, 36045 }, { 1000, 44564 },
+	{ 1100, 52429 }, { 1200, 55706 }, { 1400, 57672 }, { 1600, 58982 }, { 3000, 58982 } };
+
 static const struct {
 	const ball_cd_t *t;
 	uint8_t n;
 } drags[BALL_DRAGS] = {
+	[BALL_SPHERE] = { drag_sphere, sizeof drag_sphere / sizeof drag_sphere[0] },
 	[BALL_G1] = { drag_g1, sizeof drag_g1 / sizeof drag_g1[0] },
 	[BALL_G7] = { drag_g7, sizeof drag_g7 / sizeof drag_g7[0] },
 };

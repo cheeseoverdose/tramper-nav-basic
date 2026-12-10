@@ -11,6 +11,7 @@
 #include <string.h>
 #include "ui_nav.h"
 #include "ui_ballistics.h"
+#include "ballistics/shot.h"
 #include "ballistics/ammo.h"
 #include "navigate/nav_geo.h"
 #include "gfx.h"
@@ -85,6 +86,12 @@ static const bp_def_t defs[BP_COUNT] = {
 	[BP_GROUP] = { TRX(BALL_ROW_GROUP, "Rifle's group"), 0, 50, 5, 1, 1, K_NUM, " MOA" },
 	[BP_AUTODIAL] = { TRX(BALL_ROW_AUTODIAL, "Turrets"), 0, 1, 1, 1, 0, K_ENUM, "" },
 	[BP_FLASHER] = { TRX(BALL_ROW_FLASHER, "Hit flasher"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_GUN] = { TRX(BALL_ROW_GUN, "Gun"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_SHOT] = { TRX(BALL_ROW_SHOT, "Shot"), 0, SHOT_COUNT - 1, SHOT_4, 1, 0, K_ENUM, "" },
+	[BP_PAYLOAD] = { TRX(BALL_ROW_PAYLOAD, "Load"), 28, 36, 32, 1, 0, K_NUM, " g" },
+	[BP_SHOTMAT] = { TRX(BALL_ROW_SHOTMAT, "Shot metal"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_SHELL] = { TRX(BALL_ROW_SHELL, "Shell"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_CHOKE] = { TRX(BALL_ROW_CHOKE, "Choke"), 0, CHOKE_COUNT - 1, CHOKE_MOD, 1, 0, K_ENUM, "" },
 	[BP_FACING] = { TRX(BALL_ROW_FACING, "Live target"), 0, FC_COUNT - 1, FC_BROADSIDE, 1, 0, K_ENUM, "" },
 	[BP_SHOTCALL] = { TRX(BALL_ROW_SHOTCALL, "Eliminator X under"), 0, 5000, 1000, 50, 0, K_NUM, " ft-lb" },
 };
@@ -97,6 +104,12 @@ static const tr_id_t unit_names[2] = { TRX(BALL_VALUE_MRAD, "MRAD"), TRX(BALL_VA
 static const tr_id_t click_names[3] = { TRX(BALL_VALUE_CLICK_TENTH, "0.1 / 1/4 MOA"),
 	TRX(BALL_VALUE_CLICK_HALF, "0.05 / 1/8 MOA"), TRX(BALL_VALUE_CLICK_BIG, "0.2 / 1/2 MOA") };
 static const tr_id_t plane_names[2] = { TRX(BALL_VALUE_SFP, "SFP"), TRX(BALL_VALUE_FFP, "FFP") };
+static const tr_id_t gun_names[2] = { TRX(BALL_VALUE_RIFLE, "Rifle"), TRX(BALL_VALUE_SHOTGUN, "Shotgun 12 ga") };
+static const tr_id_t metal_names[2] = { TRX(BALL_VALUE_LEAD, "Lead"), TRX(BALL_VALUE_STEEL, "Steel") };
+static const tr_id_t shell_names[2] = { TRX(BALL_VALUE_SHELL70, "2 3/4 in"), TRX(BALL_VALUE_SHELL76, "3 in") };
+static const tr_id_t choke_names[CHOKE_COUNT] = { TRX(BALL_VALUE_CYL, "Cylinder"), TRX(BALL_VALUE_IC, "Improved cyl."),
+	TRX(BALL_VALUE_MOD, "Modified"), TRX(BALL_VALUE_IM, "Improved mod."), TRX(BALL_VALUE_FULL, "Full"),
+	TRX(BALL_VALUE_XFULL, "Extra full") };
 static const tr_id_t facing_names[FC_COUNT] = { TRX(BALL_VALUE_BROADSIDE, "Broadside"),
 	TRX(BALL_VALUE_QUARTER_AWAY, "Quartering away"), TRX(BALL_VALUE_QUARTER_TO, "Quartering to"),
 	TRX(BALL_VALUE_FACING, "Facing"), TRX(BALL_VALUE_AWAY, "Facing away") };
@@ -236,7 +249,17 @@ void ball_inputs(ball_rifle_t *r, ball_env_t *e)
 	r->zero_m = (uint16_t)(ball_scope()->flags & OPT_DOT ? 50 : ball_p[BP_ZERO]);	// a red dot: 50 m, no turrets
 	r->mv_per_10c = (int16_t)((int32_t)ball_p[BP_TSENS] * 3048 / 1000);
 	r->mv_temp_c10 = (int16_t)(ball_p[BP_MVTEMP] * 10);
-	if (ball_p[BP_SPIN] && ball_p[BP_BLEN] > 0) {
+	if (ball_p[BP_GUN]) {
+		uint8_t sh = (uint8_t)ball_p[BP_SHOT];
+		bool st = ball_p[BP_SHOTMAT] != 0;
+		r->drag = sh == SHOT_SLUG ? BALL_G1 : BALL_SPHERE;
+		r->bc = shot_bc(sh, st);
+		r->mv_dms = (uint16_t)((uint32_t)shot_fps(sh, st, ball_p[BP_SHELL] != 0, (uint16_t)ball_p[BP_PAYLOAD]) * 3048u /
+					1000u);
+		r->weight_dgr = (uint16_t)(shot_mass_ug(sh, st) * 10u / 64799u);
+		r->mv_per_10c = 0;
+	}
+	if (!ball_p[BP_GUN] && ball_p[BP_SPIN] && ball_p[BP_BLEN] > 0) {
 		r->twist_left = ball_p[BP_TWHAND] != 0;
 		r->twist_in100 = (uint16_t)(ball_p[BP_TWIST] * 10);
 		r->length_in1000 = (uint16_t)((int32_t)ball_p[BP_BLEN] * 1000 / 254);	// 0.1 mm to 0.001 in
@@ -539,7 +562,9 @@ static const uint8_t rows_main[] = { BP_RANGE, RW_RIFLE, RW_WEATHER, RW_WIND, BP
 	RW_MARK, RW_FROM_MAP,
 #endif
 };
-static const uint8_t rows_rifle[] = { BP_CAL, BP_LOAD, BP_BC, BP_DRAG, BP_MV, BP_WEIGHT, BP_SIGHT, BP_ZERO, BP_SPIN,
+static const uint8_t rows_shotgun[] = { BP_GUN, BP_SHOT, BP_PAYLOAD, BP_SHOTMAT, BP_SHELL, BP_CHOKE, BP_SIGHT,
+	BP_ZERO };
+static const uint8_t rows_rifle[] = { BP_GUN, BP_CAL, BP_LOAD, BP_BC, BP_DRAG, BP_MV, BP_WEIGHT, BP_SIGHT, BP_ZERO, BP_SPIN,
 	BP_TWIST, BP_TWHAND, BP_BLEN, BP_BDIA, BP_TSENS, BP_MVTEMP };
 static const uint8_t rows_weather[] = { BP_TEMP, BP_PSRC, BP_ALT, BP_PRESS, BP_RH, RW_GPS_ALT, BP_LAT };
 static const uint8_t rows_wind[] = { BP_ZONES, BP_W1S, BP_W1D, BP_W1U, BP_W2S, BP_W2D, BP_W2U, BP_W3S, BP_W3D };
@@ -552,6 +577,10 @@ static const uint8_t *rows_of(uint8_t *n)
 {
 	switch (ui_frame()->scr) {
 	case SCR_BALL_RIFLE:
+		if (ball_p[BP_GUN]) {
+			*n = sizeof rows_shotgun;
+			return rows_shotgun;
+		}
 		*n = sizeof rows_rifle;
 		return rows_rifle;
 	case SCR_BALL_WEATHER:
@@ -631,6 +660,18 @@ static void value_text(sbuf_t *b, uint8_t id, int32_t v)
 		sb_str(b, ammo_cal_names[ball_p[BP_CAL]]);
 		return;
 	case BP_LOAD:
+		if (ball_p[BP_GUN]) {		// the shotgun's load: "#4 Lead 32 g", "00 buck x9", "Slug"
+			uint8_t sh = (uint8_t)ball_p[BP_SHOT] % SHOT_COUNT;
+			sb_str(b, shot_names[sh]);
+			if (sh < SHOT_BUCK00) {
+				sb_chr(b, ' ');
+				sb_str(b, tr(metal_names[ball_p[BP_SHOTMAT] & 1]));
+				sb_chr(b, ' ');
+				sb_u32(b, (uint32_t)ball_p[BP_PAYLOAD], 1);
+				sb_str(b, " g");
+			}
+			return;
+		}
 		if (ball_p[BP_LOAD] < 0)
 			sb_str(b, tr(TRX(BALL_VALUE_OWN_LOAD, "Own load")));
 		else
@@ -671,6 +712,21 @@ static void value_text(sbuf_t *b, uint8_t id, int32_t v)
 		return;
 	case BP_FACING:
 		sb_str(b, tr(facing_names[v % FC_COUNT]));
+		return;
+	case BP_GUN:
+		sb_str(b, tr(gun_names[v & 1]));
+		return;
+	case BP_SHOT:
+		sb_str(b, shot_names[v % SHOT_COUNT]);
+		return;
+	case BP_SHOTMAT:
+		sb_str(b, tr(metal_names[v & 1]));
+		return;
+	case BP_SHELL:
+		sb_str(b, tr(shell_names[v & 1]));
+		return;
+	case BP_CHOKE:
+		sb_str(b, tr(choke_names[v % CHOKE_COUNT]));
 		return;
 	case BP_AUTODIAL:
 		sb_str(b, tr(dial_names[v & 1]));
@@ -866,6 +922,15 @@ static void set_value(uint8_t id, int32_t v)
 		break;
 	case BP_MAG:
 		mag_clamp();
+		break;
+	case BP_GUN:
+		// to the shotgun: a shotgun's zero and range, if they were a rifle's
+		if (ball_p[BP_GUN]) {
+			if (ball_p[BP_ZERO] > 50)
+				ball_p[BP_ZERO] = 35;
+			if (ball_p[BP_RANGE] > 80)
+				ball_p[BP_RANGE] = 30;
+		}
 		break;
 	case BP_THEME:
 		night_scope();

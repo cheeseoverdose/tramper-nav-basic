@@ -11,6 +11,7 @@
 #include "ballistics/optics.h"
 #include "ballistics/ammo.h"
 #include "ballistics/steel.h"
+#include "ballistics/shot.h"
 
 static int failures, checks;
 
@@ -541,9 +542,27 @@ static void test_steel(void)
 	CHECK(abs(ct - 32768) < 8 && cp == 65536 && abs(rise - 150) <= 1);
 }
 
+// Shot: #4 lead about 0.21 g (32 g: about 155 pellets, as 1 1/8 oz of #4 counts), steel lighter (more of them);
+// a BC that is the ball's sectional density; Rio's velocities; a full choke's pattern 70 % in 30 in at 40 yd
+static void test_shot(void)
+{
+	uint32_t m = shot_mass_ug(SHOT_4, false);
+	CHECK(m > 200000u && m < 215000u);
+	uint16_t n = shot_count(SHOT_4, false, 32);
+	CHECK(n > 145 && n < 160);
+	CHECK(shot_count(SHOT_4, true, 32) > n);
+	CHECK(shot_count(SHOT_BUCK00, false, 32) == 9 && shot_count(SHOT_BUCK4, false, 34) == 27);
+	uint16_t bc = shot_bc(SHOT_4, false);		// 0.000456 lb / 0.0169 in2 = 0.027
+	CHECK(bc > 255 && bc < 285);
+	CHECK(shot_fps(SHOT_5, false, false, 32) == 1280 && shot_fps(SHOT_5, true, false, 36) == 1350 &&
+	      shot_fps(SHOT_2, true, true, 36) == 1400);
+	CHECK(shot_sigma_urad(SHOT_4, CHOKE_FULL, false) == 6713 && shot_sigma_urad(SHOT_SLUG, CHOKE_FULL, false) == 0);
+}
+
 int main(void)
 {
 	test_optics();
+	test_shot();
 	test_ammo();
 	test_steel();
 	test_reference();

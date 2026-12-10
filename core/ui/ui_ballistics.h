@@ -23,6 +23,8 @@ enum {
 	BP_TARGET, BP_THEME, BP_CHRONO, BP_CHRONO_M, BP_GROUP, BP_AUTODIAL, BP_FLASHER,
 	BP_SHOTCALL,	// the Eliminator's ShotCall X: under this energy at the reading (0: never)
 	BP_FACING,	// how a live target stands to the shooter: FC_*
+	BP_GUN,		// 0 a rifle (the load above), 1 a 12 gauge shotgun (the shot below)
+	BP_SHOT, BP_PAYLOAD, BP_SHOTMAT, BP_SHELL, BP_CHOKE,	// SHOT_*, g, lead or steel, 2 3/4 or 3 in, CHOKE_*
 	BP_COUNT
 };
 

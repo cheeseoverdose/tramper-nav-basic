@@ -44,6 +44,20 @@ A hunter's ballistic calculator and a riflescope range simulator, under Tools. B
 velocity and weight. Air rifle pellets and slugs have no muzzle velocity: it is the user's chronograph figure.
 Picking a load fills BC, drag model, velocity and weight; editing any of them leaves the preset.
 
+### 3.1 Shotgun
+
+The rifle page's Gun row switches to a 12 gauge shotgun (`core/ballistics/shot.c`): shot BB to #7 (US sizes) in lead
+(11.0 g/cm3) or steel (7.86), 28 to 36 g, 2 3/4 or 3 inch shells; 9 pellet 00 and 27 pellet #4 buckshot; a slug.
+
+| Figure | Source |
+|---|---|
+| Velocity | Rio's published loads: lead Game Load 32 g 1280 fps, 36 g 1250; BlueSteel 32 g 1360, 36 g 1350; Royal BlueSteel Magnum (3 in) 36 g 1400; #4 buck 1345; between them on a line; the 28 g loads, 3 inch lead, 00 buck (1325) and the slug (1560, G1 BC 0.08) assumed |
+| Pellets | the payload over a pellet's mass (32 g of #4 lead: about 155) |
+| Flight | one pellet against a sphere's drag (`BALL_SPHERE`), its BC its sectional density; the drag's transonic rise set so #4 lead from 1330 fps keeps about 870 fps at 30 yards, as published shotshell tables have it |
+| Pattern | the choke's share of the pellets in a 30 inch circle at 40 yards (lead: cylinder 40 %, improved cylinder 50, modified 60, improved modified 65, full 70, extra full 75; steel 5 points tighter), taken as a Rayleigh spread growing with the distance |
+
+Switching to the shotgun brings a rifle's zero and range in to 35 m and 30 m.
+
 ## 4. Profile
 
 All inputs are `int16_t` values `ball_p[BP_*]`, stored as one codeplug settings record, key `0x000A`

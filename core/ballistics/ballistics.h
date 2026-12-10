@@ -13,7 +13,7 @@
 #include <stdbool.h>
 
 #define BALL_ZONES	3	// wind zones along the way
-enum { BALL_G1, BALL_G7, BALL_DRAGS };
+enum { BALL_G1, BALL_G7, BALL_SPHERE, BALL_DRAGS };	// BALL_SPHERE: shot and buckshot (BC = the ball's SD)
 
 typedef struct {
 	uint8_t drag;		// BALL_G1, BALL_G7
