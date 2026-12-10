@@ -1257,8 +1257,13 @@ static void drum(int x, int y, int w, int h, int32_t m_show, bool elev)
 	int32_t rev = s->rev_m ? (int32_t)s->rev_m * 10 : 10000;
 	int32_t turn = m_show >= 0 ? m_show / rev : -1;
 	uint8_t tu = elev ? s->turret : TU_PLAIN;
-	bool rows = tu == TU_ROWS || tu == TU_REVTRAK;
-	gfx_round_fill(x, y, w, h, body);
+	bool rows = tu == TU_REVTRAK;
+	// Helix Gen 2: the knob climbs as it turns (9 pixels a turn here), uncovering the scale on its base
+	int rise = tu == TU_RISE && m_show > 0 ? (int)((int64_t)m_show * 9 / rev) : 0;
+	rise = rise > 24 ? 24 : rise;
+	int base_y = y + 10 + (h - 10 - ui_layout.small->h - 2);	// where the knob's skirt sits at zero
+	y -= rise;
+	gfx_round_fill(x, y, w, h + rise, body);
 	// the knurled cap, the maker's ring under it; ZL2: the zero lock's button stands up in the first turn
 	for (int kx = x + 3; kx < x + w - 3; kx += 3)
 		gfx_vline(kx, y + 2, 5, face);
@@ -1318,6 +1323,19 @@ static void drum(int x, int y, int w, int h, int32_t m_show, bool elev)
 	}
 	gfx_clip_off();
 	gfx_vline(x + w / 2, wy - 1, wh + 1, col[C_RED]);	// the index line
+	if (rise > 0) {
+		// the scale under the knob: a line and the turn's first value for each turn uncovered
+		gfx_fill(x + 3, base_y - rise, w - 6, rise, col[C_STEEL]);
+		for (int k = 1; 9 * k <= rise; k++) {
+			int ly = base_y - 9 * k;
+			gfx_hline(x + 3, ly, w - 6, col[C_BLACK]);
+			static char sc[6];
+			sbuf_t sb;
+			sb_init(&sb, sc, sizeof sc);
+			sb_u32(&sb, (uint32_t)(k * rev / 1000), 1);
+			gfx_text(small, x + 5, ly + 1, sc, col[C_BLACK]);
+		}
+	}
 	// under the knob: a double turn's band in the second turn
 	if (tu == TU_DT && turn >= 1)
 		gfx_fill(x + 3, wy + wh, w - 6, 2, col[C_RED]);
@@ -1332,7 +1350,7 @@ static void drum(int x, int y, int w, int h, int32_t m_show, bool elev)
 	sb_u32(&b, (uint32_t)(mv + 50) / 1000u, 1);
 	sb_chr(&b, '.');
 	sb_u32(&b, (uint32_t)(mv + 50) / 100u % 10u, 1);
-	int ty = y + h - f->h - 1;
+	int ty = y + rise + h - f->h - 1;
 	if (tu == TU_REVTRAK) {
 		// the flag: 1 in the first turn, sliding over to 2 in its last tenth (between 11 and 12 mil on a Theos)
 		int fx = x + w - 13, fy = ty + 2, fh = f->h - 4;

@@ -80,11 +80,11 @@ typedef struct {
 
 // Elevation turrets as their makers build them: numbers on the knob alone; Element's RevTrak (Theos, Nexus Gen 2), a
 // window under the knob whose flag turns from 1 to 2 in the second turn, the knob's upper row of numbers for it;
-// Element's Helix Gen 2, a second row of numbers on the scale; Leupold's CDS-ZL2, the zero lock's button on the cap
+// Element's Helix Gen 2, a knob that climbs as it turns, uncovering a scale on its base, a mark and its value a turn; Leupold's CDS-ZL2, the zero lock's button on the cap
 // sinks once a whole turn is dialed; Schmidt & Bender's double turn, a colored band under the knob in the second turn;
 // capped turrets (dialed with the cap off), numbers alone; Burris's PEK, a clickless knob with lasered quarter-minute
 // marks
-enum { TU_PLAIN, TU_REVTRAK, TU_ROWS, TU_ZL2, TU_DT, TU_CAPPED, TU_PEK };
+enum { TU_PLAIN, TU_REVTRAK, TU_RISE, TU_ZL2, TU_DT, TU_CAPPED, TU_PEK };
 
 // The Eliminator's lights: 177 points down 35 MOA at 20x, the highest holdover it shows at low power
 #define OPT_LED_POINTS	177

@@ -63,7 +63,7 @@ published spacings, drawn generically (`approx` when the maker publishes no full
 |---|---|
 | `TU_PLAIN`, `TU_CAPPED` | the numbers on the knob alone |
 | `TU_REVTRAK` | a flag in a window under the knob: 1, sliding to 2 over the first turn's last tenth; two rows of numbers, the upper one for the second turn; engraved steps climbing to it |
-| `TU_ROWS` | a second row of numbers on the scale |
+| `TU_RISE` | the knob climbs as it turns, uncovering a scale on its base: a line and the turn's first value for each turn |
 | `TU_ZL2` | the zero lock's button stands up in the first turn and sinks into the cap once a full turn is dialed |
 | `TU_DT` | a colored band under the knob in the second turn |
 | `TU_PEK` | no clicks: lasered quarter-minute marks; a sensor reads it to 0.1 MOA |
