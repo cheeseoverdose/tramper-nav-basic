@@ -259,17 +259,31 @@ it and a quartering facing shows it broadside. Its middle is 725 mm up.
 
 Each side has its parts in the order a shot meets them (core/ballistics/vehicle.c): each an extent across and up,
 the depth it spans along the shot, a lean or a rake, its material and how much of it is in the way (one sheet, or a
-part's walls with air between: a door's skins, an engine's walls, a radiator's tubes). From the side: the door's skin,
-its side-impact beam, the window winder's rail and motor, the inner panel and the trim; the pillars, the sill, the
-roof rail; the tempered side windows; the seats (foam on a steel frame), headrests, the console, the dashboard and the
-beam in it, the steering wheel; under the hood the engine, the gearbox, the battery, the radiator and its water, the
-subframe, the strut towers; the bumpers, their beams, the lights; the fuel tank under the back seat, the rear subframe,
-the exhaust, the spare wheel; the wheels (the tire's two sidewalls, the wheel's spokes, the brake disc, the hub); the
-far side the near side's mirror. From the front: the bumper, plate and grille, the bumper beam, the headlights, the A/C
-condenser and the radiator, the fan, the alternator, the engine block, the gearbox, the battery, the firewall, the
-windshield and its pillars, the dashboard, the steering wheel and column, the seats, the console, the back seat and
-the bulkhead behind it, the parcel shelf, the rear window, the fuel tank, the exhaust, the spare wheel, the trunk, the
-rear bumper, the taillights, and the wheels end on. From behind, the front's parts turned round.
+part's walls with air between: a door's skins, an engine's walls, a radiator's tubes). A part round across the way (a
+brake disc or a hub end on) is in the way for its chord at the shot's height. Some parts are only drawn (the roof,
+the floor, the hood and trunk lid from the side: no shot runs along a sheet; the tires' treads and the rims' barrels,
+in the way as their sides).
+
+- From the side: the fenders and quarter panels; the doors (the skin, the side-impact beam, the window's lower half
+  down in the door, its winder's rail and motor, the speaker, the inner panel, the trim and its armrest); the A, B
+  and C pillars, the sills and the roof rails (box sections of high-strength steel); the side windows; the
+  wheelhouses' inner walls; the seats on their rails (the pan, the cushion, the back and its frame, the headrest),
+  the back seat; the tunnel and the exhaust pipe in it, the console; the dashboard, its beam, the heater box, the
+  steering wheel. Under the hood an inline four across the bay: the block (its four bores), the head and cam cover,
+  the oil pan and its oil, the exhaust manifold in front, the intake behind; the gearbox, the alternator, the
+  battery, the fan, the radiator and its water, the A/C condenser; the frame rails, the front subframe, the steering
+  rack, the drive shafts, the struts (a damper in its spring) and their towers; the bumpers, their beams, the lights;
+  the fuel tank under the back seat, the rear subframe and springs, the rails, the muffler, the spare wheel; the
+  wheels (the tire's two sidewalls, the five spokes, the vented brake disc, its caliper, the hub, the knuckle).
+- From the front: the bumper, plate and grille, the bumper beam, the headlights, the frame rails, the condenser,
+  the radiator, the fan; the hood; the engine end on (the exhaust manifold, the block with the one bore the shot
+  crosses, the head, the cam cover, the oil pan, the intake), the alternator, the gearbox, the battery; the
+  subframe, the rack, the drive shafts, the struts and towers, the firewall; the windshield and its pillars, the
+  dashboard, its beam, the heater box, the steering wheel and column; the seats, the console, the exhaust pipe, the
+  back seat, the bulkhead, the parcel shelf, the rear window; the fuel tank, the rear subframe and springs, the
+  muffler, the spare wheel; the trunk lid and rear panel, the bumper beam and bumper, the taillights; the wheels end
+  on (the tread and the rim's barrel front and back, the brake disc and hub round across the way, the caliper behind
+  the disc). From behind, the front's parts turned round.
 
 | Material | What a millimeter takes |
 |---|---|
@@ -301,15 +315,24 @@ What the shots did stays until a fresh car (9) or another target: holes (bare st
 plastic), the windshield's star of cracks, a side or rear window gone (the dark cabin and crumbs), broken lights, a
 tire going flat (a 9 mm hole in a sidewall empties it in about 105 s, in the tread in about 3 s; as the hole's area,
 twice as fast over 2000 fps, 2 s to 20 min), the car settling onto a flat tire (that corner 65 mm down, the body rigid
-over the tires, the tire squashed and spread on the ground), steam out of a holed radiator after 2 s, fuel and coolant
-dripping into puddles.
+over the tires, the tire squashed and spread on the ground), steam out of a holed radiator after 2 s, fuel, coolant and
+oil dripping into puddles.
 
-A shot shows a cutaway for 8 s where the camera goes: a slice of the car along the bullet's path, the shooter's side on
-the left, the car's shape behind it dim (from the side its front, from the ends its side); on it every part the slice
-cuts, in its material's color with the air between them (a part's walls as walls), the bullet's line through them
-(turned where a windshield turned it, its bits ahead where it broke up), a red dot where it stopped or an arrow out the
-far side; under it the parts it went through in order, how it ended (out at its speed, or stopped and by what) and the
-most telling effect: a fuel or radiator or battery leak, flattened on the block, a tire's time to flat, the turn at
+A shot shows a cutaway for 8 s where the camera goes (on a screen 200 pixels wide or more, most of its width): a
+slice of the car along the bullet's path, the shooter's side on the left, the car's shape behind it dim (from the
+side its front, from the ends its side), the ground under it. On it every part the slice cuts, drawn as what it is:
+the outer skins in the car's paint, steel and iron gray, aluminum pale, glass and coolant blue, plastic and rubber
+black (a tire's section edged gray), foam brown, fuel red, oil brown; box sections (rails, subframes, sills,
+pillars, the tunnel, the strut towers, the pans and manifolds) hollow; tubes (the door beams, the dashboard's beam,
+the rack) round in section or a hollow bar along the way; the engine's block with its bores, the pistons in them
+(across: the outer two up, the inner two down), the rods and the crank along its foot (end on: the one bore with the
+water jacket either side, the crank's throw and counterweight); the head with its cams and valves; the gearbox's
+gears; the battery's plates and terminals; the radiator's tubes and tanks; a brake disc's two faces (end on the disc
+and its hat), its red caliper; the springs coiled on their dampers; the seats, the headrests on their posts; the
+steering wheel's rim in section; a wheel's spokes end on. Over them the bullet's line through the parts (turned
+where a windshield turned it, its bits ahead where it broke up), a red dot where it stopped or an arrow out the far
+side; under it the parts it went through in order, how it ended (out at its speed, or stopped and by what) and the
+most telling effect: a fuel, radiator, oil or battery leak, flattened on the block, a tire's time to flat, the turn at
 the windshield, a window shattered, a light broken, or what the bullet kept. The toast gives the effect (or how it
 ended).
 

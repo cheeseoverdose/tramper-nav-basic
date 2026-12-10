@@ -1900,9 +1900,10 @@ static void draw_car(const view_t *v, const cview_t *c, uint32_t now)
 			      40 + ph * 80 / 1500, ph < 1000 ? col[C_WHITE] : col[C_SKY]);
 		}
 	}
-	static const struct { uint8_t c; int16_t xs, xf; } leak_at[] = { { VC_FUEL, -850, 0 }, { VC_RADIATOR, 1950, 0 } };
-	for (unsigned k = 0; k < 2; k++) {
-		if (!car.comp_ms[leak_at[k].c] || (vw != V_SIDE && leak_at[k].c == VC_RADIATOR && vw == V_REAR))
+	static const struct { uint8_t c; int16_t xs, xf; } leak_at[] = { { VC_FUEL, -850, 0 }, { VC_RADIATOR, 1950, 0 },
+		{ VC_OIL, 1650, -50 } };
+	for (unsigned k = 0; k < sizeof leak_at / sizeof leak_at[0]; k++) {
+		if (!car.comp_ms[leak_at[k].c] || (vw == V_REAR && leak_at[k].c != VC_FUEL))
 			continue;
 		int32_t lx = vw == V_SIDE ? leak_at[k].xs : leak_at[k].xf, f = car_done_q8(leak_at[k].c, now, 60000u);
 		int32_t drop = (int32_t)((now - car.comp_ms[leak_at[k].c]) % 700u) * 160 / 700;
@@ -3533,18 +3534,29 @@ static const tr_id_t car_part_names[VK_COUNT] = {
 	[VK_PLATE] = TRX(BALL_CAR_PLATE, "Number plate"), [VK_HEADLIGHT] = TRX(BALL_CAR_HEADLIGHT, "Headlight"),
 	[VK_TAILLIGHT] = TRX(BALL_CAR_TAILLIGHT, "Taillight"), [VK_MIRROR] = TRX(BALL_CAR_MIRROR, "Mirror"),
 	[VK_TRUNK] = TRX(BALL_CAR_TRUNK, "Trunk"), [VK_PARCEL] = TRX(BALL_CAR_PARCEL, "Parcel shelf"),
+	[VK_SPEAKER] = TRX(BALL_CAR_SPEAKER, "Speaker"), [VK_ROOF] = TRX(BALL_CAR_ROOF, "Roof"),
+	[VK_FLOOR] = TRX(BALL_CAR_FLOOR, "Floor"), [VK_TUNNEL] = TRX(BALL_CAR_TUNNEL, "Tunnel"),
+	[VK_HEAD] = TRX(BALL_CAR_HEAD, "Cylinder head"), [VK_OIL_PAN] = TRX(BALL_CAR_OIL_PAN, "Oil pan"),
+	[VK_CALIPER] = TRX(BALL_CAR_CALIPER, "Brake caliper"), [VK_SHAFT] = TRX(BALL_CAR_SHAFT, "Drive shaft"),
+	[VK_SPRING] = TRX(BALL_CAR_SPRING, "Spring"), [VK_RAIL] = TRX(BALL_CAR_RAIL, "Frame rail"),
+	[VK_HVAC] = TRX(BALL_CAR_HVAC, "Heater box"), [VK_MANIFOLD] = TRX(BALL_CAR_MANIFOLD, "Exhaust manifold"),
+	[VK_INTAKE] = TRX(BALL_CAR_INTAKE, "Intake"), [VK_RACK] = TRX(BALL_CAR_RACK, "Steering rack"),
+	[VK_HOOD] = TRX(BALL_CAR_HOOD, "Hood"), [VK_KNUCKLE] = TRX(BALL_CAR_KNUCKLE, "Knuckle"),
 };
 
-// A part's group for the path's words: a door's skin, beam, winder, inner panel and trim are the door; a seat's
-// frame and headrest the seat; a wheel's tire, spokes, disc and hub the wheel; the radiator's core, condenser and fan
+// A part's group for the path's words: a door's skin, beam, winder, speaker, inner panel and trim are the door; a
+// seat's frame and headrest the seat; a wheel's tire, spokes, hub and knuckle the wheel (its brake its own); the
+// radiator's core, condenser and fan; the engine's manifold and intake the engine's head
 static uint8_t car_group(uint8_t k)
 {
 	switch (k) {
-	case VK_DOOR_INNER: case VK_TRIM: case VK_BEAM: case VK_REGULATOR: return VK_DOOR;
+	case VK_DOOR_INNER: case VK_TRIM: case VK_BEAM: case VK_REGULATOR: case VK_SPEAKER: return VK_DOOR;
 	case VK_SEAT_FRAME: case VK_HEADREST: return VK_SEAT;
-	case VK_TIRE: case VK_TREAD: case VK_RIM: case VK_BRAKE: case VK_HUB: return VK_RIM;
+	case VK_TIRE: case VK_TREAD: case VK_RIM: case VK_HUB: case VK_KNUCKLE: return VK_RIM;
+	case VK_CALIPER: return VK_BRAKE;
 	case VK_CONDENSER: case VK_FAN: return VK_RADIATOR;
 	case VK_BUMPER_BEAM: return VK_BUMPER;
+	case VK_MANIFOLD: case VK_INTAKE: return VK_HEAD;
 	default: return k;
 	}
 }
@@ -3569,8 +3581,8 @@ static void car_words(sbuf_t *out, sbuf_t *effect)
 		sb_str(out, tr(car_part_names[car_kind(&sh->hit[sh->n - 1u])]));
 	}
 	// the effect: a leak or a flat tire before glass; glass before what the bullet itself suffered
-	static const uint8_t order[] = { VK_FUEL, VK_RADIATOR, VK_ENGINE, VK_BATTERY, VK_TIRE, VK_TREAD, VK_WINDSHIELD,
-		VK_WINDOW, VK_REAR_WINDOW, VK_HEADLIGHT, VK_TAILLIGHT };
+	static const uint8_t order[] = { VK_FUEL, VK_RADIATOR, VK_OIL_PAN, VK_ENGINE, VK_BATTERY, VK_TIRE, VK_TREAD,
+		VK_WINDSHIELD, VK_WINDOW, VK_REAR_WINDOW, VK_HEADLIGHT, VK_TAILLIGHT };
 	for (unsigned o = 0; o < sizeof order; o++)
 		for (uint8_t i = 0; i < sh->n; i++) {
 			const veh_hit_t *h = &sh->hit[i];
@@ -3583,6 +3595,9 @@ static void car_words(sbuf_t *out, sbuf_t *effect)
 				return;
 			case VK_RADIATOR:
 				sb_str(effect, tr(TRX(BALL_CAR_RAD_LEAK, "Radiator leaks")));
+				return;
+			case VK_OIL_PAN:
+				sb_str(effect, tr(TRX(BALL_CAR_OIL_LEAK, "Oil leaks")));
 				return;
 			case VK_ENGINE:
 				sb_str(effect, h->how & VH_STOPPED ? tr(TRX(BALL_CAR_ENGINE_STOP, "Flattened on block")) :
@@ -3696,30 +3711,432 @@ static void car_strike(uint32_t now, int32_t x, int32_t y)
 	sim.dust_kind = 3;	// sparks off the metal
 }
 
+// The cutaway's slice on the screen: along the shot (d, mm from 160 mm before the car) left to right, up (y, mm from
+// the ground to 1.5 m) bottom to top
+typedef struct {
+	int x, y, w, h;
+	int32_t span;	// mm across its width
+} cut_t;
+
+static int cut_d(const cut_t *c, int32_t d)
+{
+	return c->x + (int)((int64_t)(d + 160) * c->w / c->span);
+}
+
+static int cut_y(const cut_t *c, int32_t y)
+{
+	return c->y + c->h - (int)((int64_t)y * c->h / 1500);
+}
+
+static int32_t cut_mm(const cut_t *c, int r)
+{
+	return (int32_t)((int64_t)(c->y + c->h - r) * 1500 / c->h);
+}
+
+// A part's look in the cutaway: drawn solid; as a hollow box section (rails, sills, pillars, subframes, pans); as a
+// tube (round in section, or a hollow bar along the way); or as what it is (CUT_OWN: the engine, its head, the
+// gearbox, a brake, a spring, a seat...)
+enum { CUT_FILL, CUT_BOX, CUT_TUBE, CUT_OWN };
+
+static uint8_t cut_style(const veh_part_t *p)
+{
+	switch (p->kind) {
+	case VK_PILLAR: case VK_SILL: case VK_ROOF_RAIL: case VK_SUBFRAME: case VK_RAIL: case VK_BUMPER_BEAM:
+	case VK_TUNNEL: case VK_INTAKE: case VK_MANIFOLD: case VK_STRUT: case VK_HVAC:
+		return CUT_BOX;
+	case VK_OIL_PAN: case VK_EXHAUST:
+		return p->mat == VM_OIL ? CUT_FILL : CUT_BOX;
+	case VK_BEAM: case VK_RACK:
+		return CUT_TUBE;
+	case VK_ENGINE: case VK_HEAD: case VK_GEARBOX: case VK_ALTERNATOR: case VK_BATTERY: case VK_RADIATOR:
+	case VK_CONDENSER: case VK_FAN: case VK_BRAKE: case VK_HUB: case VK_SPRING: case VK_SEAT: case VK_HEADREST:
+	case VK_STEERING: case VK_SPEAKER: case VK_CALIPER:
+		return p->mat == VM_WATER || (p->kind == VK_HEAD && p->mat == VM_PLASTIC) ? CUT_FILL : CUT_OWN;
+	default:
+		return CUT_FILL;
+	}
+}
+
+// Its color: the paint on the outer skins, a red caliper, the lenses; else its material's (iron and steel gray,
+// aluminum pale, glass and coolant blue, plastic and rubber black on the car's dim shape, foam brown, fuel red, oil
+// brown)
+static color_t cut_color(const veh_part_t *p)
+{
+	static const uint8_t mat_col[VM_COUNT] = { [VM_STEEL] = C_STEEL, [VM_HSS] = C_WHITE, [VM_IRON] = C_STEEL,
+		[VM_ALU] = C_SKY2, [VM_GLASS_LAM] = C_SKY, [VM_GLASS_TMP] = C_SKY, [VM_LEAD] = C_STEEL,
+		[VM_PLASTIC] = C_BLACK, [VM_FOAM] = C_WOOD, [VM_RUBBER] = C_BLACK, [VM_FUEL] = C_RED, [VM_WATER] = C_SKY,
+		[VM_OIL] = C_WOOD };
+	switch (p->kind) {
+	case VK_PANEL: case VK_DOOR: case VK_HOOD: case VK_ROOF: case VK_TRUNK: case VK_BUMPER: case VK_MIRROR:
+		return p->mat == VM_STEEL || p->mat == VM_PLASTIC ? col[C_HIDE] : col[mat_col[p->mat]];
+	case VK_CALIPER: case VK_TAILLIGHT:
+		return col[C_RED];
+	case VK_HEADLIGHT: case VK_PLATE:
+		return col[C_WHITE];
+	default:
+		return col[mat_col[p->mat < VM_COUNT ? p->mat : VM_STEEL]];
+	}
+}
+
+// Where the part lies in the slice at a pixel row: its span along the shot in pixels (false: not on this row). A
+// ring round across the way (a tire end on) gives its near side here and its far side in *b0..*b1
+static bool cut_row(const cut_t *c, const veh_part_t *p, int r, int *a0, int *a1, int *b0, int *b1)
+{
+	int32_t ya = cut_mm(c, r), d0, d1;
+	*b0 = 1;
+	*b1 = 0;
+	if (!veh_part_at(p, car.x, ya))
+		return false;
+	veh_part_span(p, ya, &d0, &d1);
+	if (d1 < d0)
+		return false;
+	*a0 = cut_d(c, d0);
+	*a1 = cut_d(c, d1);
+	if ((p->flags & VP_DISC) && p->hole_pc) {
+		// its middle not of it: the hole's chord out of the span
+		int32_t dc = (p->d0 + p->d1) / 2, rd = (p->d1 - p->d0) / 2 * p->hole_pc / 100;
+		int32_t cy = (p->y0 + p->y1) / 2, ry = (p->y1 - p->y0) / 2 * p->hole_pc / 100, dy = ya - cy;
+		if (ry > 0 && dy * dy < ry * ry) {
+			int32_t h = (int32_t)((int64_t)rd * isqrt((int64_t)ry * ry - (int64_t)dy * dy) / ry);
+			*b0 = cut_d(c, dc + h);
+			*b1 = *a1;
+			*a1 = cut_d(c, dc - h);
+		}
+	}
+	return true;
+}
+
+// The rows a part is on in the slice and its widest reach along the shot, pixels (false: not in the slice)
+static bool cut_box(const cut_t *c, const veh_part_t *p, int *x0, int *y0, int *x1, int *y1)
+{
+	*x0 = INT16_MAX;
+	*x1 = INT16_MIN;
+	*y0 = INT16_MAX;
+	*y1 = INT16_MIN;
+	for (int r = cut_y(c, p->y1); r <= cut_y(c, p->y0); r++) {
+		int a0, a1, b0, b1;
+		if (!cut_row(c, p, r, &a0, &a1, &b0, &b1))
+			continue;
+		*x0 = a0 < *x0 ? a0 : *x0;
+		*x1 = (b1 >= b0 ? b1 : a1) > *x1 ? (b1 >= b0 ? b1 : a1) : *x1;
+		*y0 = r < *y0 ? r : *y0;
+		*y1 = r > *y1 ? r : *y1;
+	}
+	return *x1 >= *x0;
+}
+
+static void cut_fill(int x0, int y0, int x1, int y1, color_t k)
+{
+	if (x1 >= x0 && y1 >= y0)
+		gfx_fill(x0, y0, x1 - x0 + 1, y1 - y0 + 1, k);
+}
+
+// A part drawn solid, row by row (a part of several walls as its walls, the air between them dark). Rubber, black,
+// gets a gray edge either side so a tire's section shows against the dark round it, and its walls 2 pixels at least
+static void cut_solid(const cut_t *c, const veh_part_t *p, color_t k)
+{
+	int32_t walls = p->plates ? p->plates : 1, span = p->d1 - p->d0;
+	bool thin = p->thick && (int32_t)p->thick / 10 * 2 < span && walls < 12 && !(p->flags & VP_DISC);
+	if (p->mat == VM_RUBBER && !thin)
+		for (int r = cut_y(c, p->y1); r <= cut_y(c, p->y0); r++) {
+			int a0, a1, b0, b1;
+			if (!cut_row(c, p, r, &a0, &a1, &b0, &b1))
+				continue;
+			gfx_hline(a0 - 1, r, (a1 - a0 > 2 ? a1 - a0 : 2) + 2, col[C_STEEL]);
+			if (b1 >= b0)
+				gfx_hline(b0 - 1, r, (b1 - b0 > 2 ? b1 - b0 : 2) + 2, col[C_STEEL]);
+		}
+	for (int r = cut_y(c, p->y1); r <= cut_y(c, p->y0); r++) {
+		int a0, a1, b0, b1;
+		if (!cut_row(c, p, r, &a0, &a1, &b0, &b1))
+			continue;
+		if (!thin) {
+			int mw = p->mat == VM_RUBBER ? 2 : 1;	// a tire's walls at least 2 pixels: its section reads
+			gfx_hline(a0, r, a1 - a0 > mw ? a1 - a0 : mw, k);
+			if (b1 >= b0)
+				gfx_hline(b0, r, b1 - b0 > mw ? b1 - b0 : mw, k);
+			continue;
+		}
+		int32_t d0 = cut_mm(c, r), dd0, dd1;
+		veh_part_span(p, d0, &dd0, &dd1);
+		for (int32_t w = 0; w < walls; w++) {
+			int32_t dw = walls == 1 ? dd0 : dd0 + span * w / (walls - 1);
+			int a = cut_d(c, dw), b = cut_d(c, dw + p->thick / 10 / walls);
+			gfx_hline(a, r, b > a ? b - a : 1, k);
+		}
+	}
+}
+
+// A hollow box section (or a tube along the way): its walls round the part's rows, the air inside dark
+static void cut_hollow(const cut_t *c, const veh_part_t *p, color_t k)
+{
+	int top = INT16_MAX, bot = INT16_MIN;
+	for (int r = cut_y(c, p->y1); r <= cut_y(c, p->y0); r++) {
+		int a0, a1, b0, b1;
+		if (!cut_row(c, p, r, &a0, &a1, &b0, &b1))
+			continue;
+		top = r < top ? r : top;
+		bot = r;
+	}
+	for (int r = top; r <= bot; r++) {
+		int a0, a1, b0, b1;
+		if (!cut_row(c, p, r, &a0, &a1, &b0, &b1))
+			continue;
+		if (r == top || r == bot) {
+			gfx_hline(a0, r, a1 > a0 ? a1 - a0 + 1 : 1, k);
+		} else {
+			gfx_pixel(a0, r, k);
+			gfx_pixel(a1, r, k);
+		}
+	}
+}
+
+// An inline four's block across its crank (from the side the car is shot through it across): its four bores, the
+// pistons in them (an inline four's: the outer two up, the inner two down), the rods to the crank along its foot.
+// Along its crank (shot from the front or behind), the one bore the slice cuts, the water jacket either side, the
+// piston, the rod and the crank's throw and counterweight
+static void cut_engine(int x0, int y0, int x1, int y1, bool across)
+{
+	int w = x1 - x0 + 1, h = y1 - y0 + 1;
+	cut_fill(x0, y0, x1, y1, col[C_STEEL]);
+	int deck = y0 + 1, bore_h = h * 55 / 100, crank = y0 + h * 80 / 100, throw = h / 10 > 1 ? h / 10 : 1;
+	int n = across ? 4 : 1;
+	int pitch = across ? (w - 4) / 4 : w;
+	for (int i = 0; i < n; i++) {
+		int bx = across ? x0 + 2 + i * pitch + pitch / 8 : x0 + w * 35 / 100;
+		int bw = across ? pitch * 3 / 4 : w * 30 / 100;
+		if (bw < 1)
+			bw = 1;
+		if (!across) {
+			cut_fill(bx - 2, deck + 1, bx - 2, deck + bore_h - 2, col[C_SKY]);	// the water jacket
+			cut_fill(bx + bw + 1, deck + 1, bx + bw + 1, deck + bore_h - 2, col[C_SKY]);
+		}
+		cut_fill(bx, deck, bx + bw - 1, deck + bore_h - 1, col[C_BLACK]);
+		bool up = !across || i == 0 || i == 3;
+		int ph = bore_h * 30 / 100 > 1 ? bore_h * 30 / 100 : 1;
+		int pt = up ? deck + 1 : deck + bore_h - ph - 1;
+		cut_fill(bx, pt, bx + bw - 1, pt + ph - 1, col[C_SKY2]);
+		int pin = bx + bw / 2, cy = crank + (up ? -throw : throw);
+		gfx_line(pin, pt + ph, pin, cy, 1, col[C_WHITE]);
+		gfx_disc(pin, cy, throw > 2 ? 2 : 1, col[C_WHITE]);
+	}
+	if (across) {
+		gfx_hline(x0 + 1, crank, w - 2, col[C_HIDE2]);	// the crank along the block's foot
+	} else {
+		int cx = x0 + w * 50 / 100;
+		gfx_disc(cx, crank, throw + 2, col[C_HIDE2]);	// the crank end on, its counterweight below
+		gfx_disc(cx, crank + throw + 1, throw, col[C_HIDE2]);
+		gfx_disc(cx, crank - throw, 1, col[C_WHITE]);
+	}
+}
+
+// The head on the block: aluminum, its cams (across: along the head with a lobe over each bore; along: the two
+// cams end on) and the valves down from them
+static void cut_head(int x0, int y0, int x1, int y1, bool across)
+{
+	int w = x1 - x0 + 1, h = y1 - y0 + 1;
+	cut_fill(x0, y0, x1, y1, col[C_SKY2]);
+	if (across) {
+		for (int k = 0; k < 2; k++) {
+			int cy = y0 + h * (30 + 35 * k) / 100;
+			gfx_hline(x0 + 2, cy, w - 4, col[C_HIDE2]);
+			for (int i = 0; i < 4; i++) {
+				int vx = x0 + 2 + (w - 4) * (2 * i + 1) / 8 + (k ? 1 : -1);
+				gfx_pixel(vx, cy - 1, col[C_HIDE2]);			// the lobe
+				gfx_vline(vx, cy + 1, y1 - cy, col[C_WHITE]);	// the valve
+			}
+		}
+	} else {
+		int r = h / 5 > 1 ? h / 5 : 1;
+		for (int k = 0; k < 2; k++) {
+			int cx = x0 + w * (30 + 40 * k) / 100, cy = y0 + h / 3;
+			gfx_disc(cx, cy, r, col[C_HIDE2]);
+			gfx_line(cx, cy + r, x0 + w / 2 + (k ? 1 : -1), y1, 1, col[C_WHITE]);
+		}
+	}
+}
+
+// A coil spring round its damper
+static void cut_spring(int x0, int y0, int x1, int y1)
+{
+	int w = x1 - x0 + 1, mid = x0 + w / 2;
+	cut_fill(mid - w / 6, y0, mid + w / 6, y1, col[C_STEEL]);
+	for (int yy = y0; yy + 2 <= y1; yy += 3)
+		gfx_line(x0, yy, x1, yy + 2, 1, col[C_WHITE]);
+}
+
+// One part in the slice, drawn as what it is
+static void cut_part(const cut_t *c, const veh_part_t *p, bool own_pass)
+{
+	uint8_t st = cut_style(p);
+	if ((st == CUT_FILL) == own_pass)
+		return;
+	color_t k = cut_color(p);
+	int x0, y0, x1, y1;
+	if (st == CUT_FILL) {
+		if (p->flags & VP_SPOKES && p->flags & VP_DISC) {
+			// a wheel's spokes on its outer face, end on: five, one straight up, and the middle
+			if (!cut_box(c, p, &x0, &y0, &x1, &y1))
+				return;
+			int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2 > 0 ? (x1 - x0) / 2 : 1;
+			int ry = (y1 - y0) / 2 > 0 ? (y1 - y0) / 2 : 1;
+			gfx_disc(cx, cy, rx / 5, k);
+			for (int i = 0; i < 5; i++) {
+				int32_t a = 90 + 72 * i;
+				gfx_line(cx, cy, cx + rx * nav_cos_q14(a) / 16384, cy - ry * nav_sin_q14(a) / 16384, 2, k);
+			}
+			return;
+		}
+		cut_solid(c, p, k);
+		return;
+	}
+	if (!cut_box(c, p, &x0, &y0, &x1, &y1))
+		return;
+	int w = x1 - x0 + 1, h = y1 - y0 + 1;
+	bool across = car.view == VV_SIDE;
+	switch (st) {
+	case CUT_BOX:
+		cut_hollow(c, p, k);
+		return;
+	case CUT_TUBE:
+		if (w <= 2 * h) {
+			int rx = w / 2 > 0 ? w / 2 : 1, ry = h / 2 > 0 ? h / 2 : 1;
+			gfx_ellipse(x0 + w / 2, y0 + h / 2, rx, ry, k);
+			if (rx > 1 && ry > 1)
+				gfx_ellipse(x0 + w / 2, y0 + h / 2, rx - 1, ry - 1, col[C_BLACK]);
+		} else {
+			cut_hollow(c, p, k);
+		}
+		return;
+	default:
+		break;
+	}
+	switch (p->kind) {
+	case VK_ENGINE:
+		cut_engine(x0, y0, x1, y1, across);
+		break;
+	case VK_HEAD:
+		cut_head(x0, y0, x1, y1, across);
+		break;
+	case VK_GEARBOX:
+		// the case and its gears
+		cut_hollow(c, p, k);
+		for (int i = 0; i < 3; i++) {
+			int r = (w < h ? w : h) / 5;
+			gfx_circle(x0 + w * (25 + 25 * i) / 100, y0 + h * (i == 1 ? 60 : 40) / 100, r > 1 ? r : 1, col[C_WHITE]);
+		}
+		break;
+	case VK_ALTERNATOR:
+		cut_fill(x0, y0, x1, y1, k);
+		gfx_disc(x0 + w / 2, y0 + h / 2, (w < h ? w : h) / 3, col[C_HIDE2]);
+		break;
+	case VK_BATTERY:
+		// the case, its lead plates, the terminals on top (the positive red)
+		cut_fill(x0, y0, x1, y1, col[C_BLACK]);
+		for (int xx = x0 + 2; xx < x1 - 1; xx += 2)
+			gfx_vline(xx, y0 + h / 4, h / 2, col[C_STEEL]);
+		cut_fill(x0 + w / 6, y0 - 1, x0 + w / 6 + 1, y0, col[C_RED]);
+		cut_fill(x1 - w / 6 - 1, y0 - 1, x1 - w / 6, y0, col[C_STEEL]);
+		break;
+	case VK_RADIATOR:
+	case VK_CONDENSER:
+		// its tubes over the coolant, the tanks at top and bottom
+		if (w > 4) {
+			for (int xx = x0; xx <= x1; xx += 3)
+				gfx_vline(xx, y0, h, k);
+			gfx_hline(x0, y0, w, col[C_HIDE2]);
+			gfx_hline(x0, y1, w, col[C_HIDE2]);
+		} else {
+			cut_solid(c, p, k);
+			for (int yy = y0; yy <= y1; yy += 2)
+				gfx_hline(x0, yy, w, col[C_WHITE]);	// its fins edge on
+		}
+		break;
+	case VK_FAN:
+		cut_fill(x0, y0, x1, y1, col[C_BLACK]);
+		gfx_disc(x0 + w / 2, y0 + h / 2, (w < h ? w : h) / 4 > 0 ? (w < h ? w : h) / 4 : 1, col[C_STEEL]);
+		break;
+	case VK_BRAKE:
+		// the disc: side on its two faces and the vanes' gap; end on the disc with its hat
+		cut_solid(c, p, k);
+		if (p->flags & VP_DISC)
+			gfx_disc(x0 + w / 2, y0 + h / 2, (w < h ? w : h) * 22 / 100, col[C_HIDE2]);
+		break;
+	case VK_CALIPER:
+		cut_fill(x0, y0, x1, y1, k);
+		if (w > 3 && h > 3)
+			cut_fill(x0 + 1, y0 + h / 3, x1 - 1, y0 + h / 3, col[C_BLACK]);	// the pads' slot
+		break;
+	case VK_HUB:
+		cut_solid(c, p, k);
+		gfx_disc(x0 + w / 2, y0 + h / 2, (w < h ? w : h) / 4, col[C_HIDE2]);	// the bearing
+		break;
+	case VK_SPRING:
+		cut_spring(x0, y0, x1, y1);
+		break;
+	case VK_SEAT:
+		cut_solid(c, p, k);
+		break;
+	case VK_HEADREST:
+		cut_solid(c, p, k);
+		gfx_vline(x0 + w / 3, y1, cut_y(c, p->y0) - y1 + 4, col[C_STEEL]);	// its posts into the back
+		gfx_vline(x1 - w / 3, y1, cut_y(c, p->y0) - y1 + 4, col[C_STEEL]);
+		break;
+	case VK_STEERING:
+		if (p->plates > 1) {
+			gfx_line(x0, y1, x1, y0, 2, col[C_STEEL]);	// the column up to the wheel
+		} else if (across) {
+			// the wheel side on: its rim's two sections, the hub with the airbag, the spokes between
+			int rr = w / 6 > 1 ? w / 6 : 1;
+			gfx_line(x0 + w / 2, y0 + rr, x0 + w / 2, y1 - rr, 1, col[C_STEEL]);
+			gfx_disc(x0 + w / 2, y0 + rr, rr, col[C_HIDE2]);
+			gfx_disc(x0 + w / 2, y1 - rr, rr, col[C_HIDE2]);
+			cut_fill(x0 + w / 2 - rr, y0 + h / 2 - rr, x0 + w / 2 + rr, y0 + h / 2 + rr, col[C_HIDE2]);
+		} else {
+			gfx_line(x0, y0, x1, y1, 2, col[C_HIDE2]);	// the wheel edge on, raked toward the driver
+			gfx_disc(x0 + w / 2, y0 + h / 2, 2, col[C_STEEL]);
+		}
+		break;
+	case VK_SPEAKER:
+		// its magnet, its cone open to the cabin
+		cut_fill(x0, y0 + h / 3, x0 + w / 3, y1 - h / 3, col[C_STEEL]);
+		gfx_tri(x0 + w / 3, y0 + h / 2, x1, y0, x1, y1, col[C_HIDE2]);
+		break;
+	default:
+		cut_solid(c, p, k);
+		break;
+	}
+}
+
 // The cutaway for 8 s after a shot: a slice of the car along the bullet's path, the shooter's side on the left, the car's
 // shape behind it dim (from the side its front view, from the ends its side view), on it every part the slice cuts
-// in its material's color with the air between them, the bullet's line through them (turned at a windshield, bits of
-// it where it broke up), where it stopped or its way out; under it the parts in order, how it ended, the effect
+// drawn as what it is (the engine's bores, pistons and crank, the head's cams, box sections hollow, the brake and
+// its red caliper, springs on their dampers, the seats, the shell's sheets), the bullet's line through them (turned
+// at a windshield, bits of it where it broke up), where it stopped or its way out; under it the parts in order, how it
+// ended, the effect
 static void car_panel(int x, int y, int w, uint32_t now)
 {
 	(void)now;
 	const font_t *f = &font_5x8;
 	const veh_view_t *vv = veh_view(car.view);
 	// the car's depth and the mirrors' 160 mm either side; a long car shot short of its middle: as far as the shot went
-	int32_t span = vv->depth + 320;
-	if (!car.shot.exit && car.shot.stop_d + 900 < span && span > 2200)
-		span = car.shot.stop_d + 900 > 2200 ? car.shot.stop_d + 900 : 2200;
-	int sw = w - 6;
-	int sh = (int)(1500 * sw / span);
-	int h = sh + 3 * (f->h + 1) + 10;
+	cut_t cs;
+	cs.span = vv->depth + 320;
+	if (!car.shot.exit && car.shot.stop_d + 900 < cs.span && cs.span > 2200)
+		cs.span = car.shot.stop_d + 900 > 2200 ? car.shot.stop_d + 900 : 2200;
+	cs.w = w - 6;
+	cs.h = (int)(1500 * cs.w / cs.span);
+	int h = cs.h + 3 * (f->h + 1) + 10;
 	gfx_fill(x, y, w, h, col[C_BLACK]);
 	gfx_rect(x, y, w, h, col[C_STEEL]);
-	int sx = x + 3, sy = y + 3;
-#define DPX(d) (sx + (int)(((int32_t)(d) + 160) * sw / span))
-#define YPX(yy) (sy + sh - (int)((int32_t)(yy) * sh / 1500))
-	gfx_clip(sx, sy, sw, sh);
+	cs.x = x + 3;
+	cs.y = y + 3;
+	const cut_t *c = &cs;
+#define DPX(d) cut_d(c, d)
+#define YPX(yy) cut_y(c, yy)
+	gfx_clip(cs.x, cs.y, cs.w, cs.h);
 	// the car's shape behind, dim: its front from the side (across it), its side from the ends (along it)
-	view_t pv = { .d = 1000, .kq = (int32_t)(((int64_t)sw << 16) / span) };
+	view_t pv = { .d = 1000, .kq = (int32_t)(((int64_t)cs.w << 16) / cs.span) };
 	pv.cy = YPX(725);
 	int32_t xs_was = xs_q16;
 	if (car.view == VV_SIDE) {
@@ -3735,41 +4152,19 @@ static void car_panel(int x, int y, int w, uint32_t now)
 	}
 	shape_ink = -1;
 	xs_q16 = xs_was;
-	// every part in the slice, a row at a time, in its material's color
-	static const uint8_t mat_col[VM_COUNT] = { [VM_STEEL] = C_STEEL, [VM_HSS] = C_WHITE, [VM_IRON] = C_STEEL,
-		[VM_ALU] = C_WHITE, [VM_GLASS_LAM] = C_SKY, [VM_GLASS_TMP] = C_SKY, [VM_LEAD] = C_STEEL,
-		[VM_PLASTIC] = C_HIDE, [VM_FOAM] = C_WOOD, [VM_RUBBER] = C_WOOD, [VM_FUEL] = C_RED, [VM_WATER] = C_SKY };
-	for (uint8_t i = 0; i < vv->n; i++)
-		for (uint8_t far = 0; far < 2; far++) {
-			if (far && !(vv->p[i].flags & (VP_BOTH | VP_PAIR)))
-				continue;
-			veh_part_t p;
-			veh_part(car.view, i, far != 0, &p);
-			int32_t lean = p.s0 < p.s1 ? p.s0 : p.s1;
-			if (car.x < p.x0 + (p.y1 - p.y0) * (lean < 0 ? lean : 0) / 100 - 10 ||
-			    car.x > p.x1 + (p.y1 - p.y0) * (lean > 0 ? lean : (p.s1 > 0 ? p.s1 : 0)) / 100 + 10)
-				continue;
-			// a part whose material is a few walls across its depth (a frame, a radiator's tubes, the engine's
-			// walls) drawn as those walls with the air between; the rest solid
-			int32_t walls = p.plates ? p.plates : 1, span_d = p.d1 - p.d0;
-			bool thin = p.thick && (int32_t)p.thick / 10 * 2 < span_d && walls < 12;
-			for (int r = YPX(p.y1); r <= YPX(p.y0); r++) {
-				int32_t ya = (int32_t)(sy + sh - r) * 1500 / sh;
-				if (!veh_part_at(&p, car.x, ya))
+	gfx_hline(cs.x, YPX(0), cs.w, col[C_WOOD]);	// the ground
+	// every part in the slice: the solid ones, then the hollow ones and those drawn as what they are on them
+	for (int pass = 0; pass < 2; pass++)
+		for (uint8_t i = 0; i < vv->n; i++)
+			for (uint8_t far = 0; far < 2; far++) {
+				if ((far && !(vv->p[i].flags & (VP_BOTH | VP_PAIR))) || (vv->p[i].flags & VP_HIDDEN))
 					continue;
-				int32_t d0 = veh_part_d0(&p, ya);
-				if (!thin) {
-					int a = DPX(d0), bpx = DPX(d0 + span_d);
-					gfx_hline(a, r, bpx > a ? bpx - a : 1, col[mat_col[p.mat]]);
-					continue;
-				}
-				for (int32_t k = 0; k < walls; k++) {
-					int32_t dw = walls == 1 ? d0 : d0 + span_d * k / (walls - 1);
-					int a = DPX(dw), bpx = DPX(dw + p.thick / 10 / walls);
-					gfx_hline(a, r, bpx > a ? bpx - a : 1, col[mat_col[p.mat]]);
-				}
+				veh_part_t p;
+				veh_part(car.view, i, far != 0, &p);
+				if (car.x < p.x0 - 600 || car.x > p.x1 + 600)
+					continue;	// nowhere near the slice (a leaning part reaches a little past its box)
+				cut_part(c, &p, pass == 1);
 			}
-		}
 	// the bullet's line: in from the left at the shot's height, turned where a windshield turned it, to where it
 	// stopped (a red dot) or out the far side (an arrow); broken up, its bits on ahead
 	const veh_shot_t *shot = &car.shot;
@@ -3819,7 +4214,7 @@ static void car_panel(int x, int y, int w, uint32_t now)
 		last = g;
 		last_far = far;
 	}
-	int ty = sy + sh + 4;
+	int ty = cs.y + cs.h + 4;
 	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
 	gfx_text(f, x + 3, ty, fit, col[C_WHITE]);
 	static char eff[32];
@@ -4647,8 +5042,9 @@ static void scope_draw(void)
 	if (ball_p[BP_CHRONO])
 		chrono(2, top + 2, iw, ih);
 	if (tg == TG_CAR && car.ms && now - car.ms < 8000u) {
-		int pw = R + 20 > 120 ? 120 : R + 20;
-		car_panel(w - pw - 2, top + 2, pw, now);	// 8 s: the car's damage stays in view after
+		// 8 s, as wide as a tall screen lets it be (the parts' insides want the room); the car's damage after
+		int pw = w >= 200 ? (w - 24 > 180 ? 180 : w - 24) : (R + 20 > 120 ? 120 : R + 20);
+		car_panel(w - pw - 2, top + 2, pw, now);
 	} else if (sim.wound.ms && tg == TG_GEL) {
 		int pw = R + 20 > 120 ? 120 : R + 20;
 		gel_panel(w - pw - 2, top + 2, pw, pw * 2 / 3);	// till the next shot or a fresh block

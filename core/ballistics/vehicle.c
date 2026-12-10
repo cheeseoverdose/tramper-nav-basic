@@ -19,7 +19,7 @@ static const struct {
 	[VM_STEEL] = { 1, 60 }, [VM_HSS] = { 1, 100 }, [VM_IRON] = { 1, 75 }, [VM_ALU] = { 1, 30 },
 	[VM_GLASS_LAM] = { 1, 15 }, [VM_GLASS_TMP] = { 1, 10 }, [VM_LEAD] = { 1, 25 },
 	[VM_PLASTIC] = { 0, 200 }, [VM_FOAM] = { 0, 8 }, [VM_RUBBER] = { 0, 130 }, [VM_FUEL] = { 0, 75 },
-	[VM_WATER] = { 0, 100 },
+	[VM_WATER] = { 0, 100 }, [VM_OIL] = { 0, 85 },
 };
 
 // A generic sedan, 4.6 m long, 1.8 m wide, 1.45 m tall, its wheels 2.7 m apart (650 mm tires on 17 in wheels), its
@@ -33,151 +33,236 @@ static const struct {
 	{ x0, x1, y0, y1, d0, d1, s0, s1, 0, 0, mat, kind, fl, comp, th, n }
 #define PR(x0, x1, y0, y1, d0, d1, s0, s1, rake, mat, th, n, kind, fl, comp) \
 	{ x0, x1, y0, y1, d0, d1, s0, s1, rake, 0, mat, kind, fl, comp, th, n }
-#define TIRE(cx, d0, d1, comp) \
-	{ (cx) - 325, (cx) + 325, 0, 650, d0, d1, 0, 0, 0, 66, VM_RUBBER, VK_TIRE, VP_ROUND | VP_BOTH, comp, 100, 1 }
+#define RING(x0, x1, y0, y1, d0, d1, hole, mat, th, kind, fl, comp) \
+	{ x0, x1, y0, y1, d0, d1, 0, 0, 0, hole, mat, kind, fl, comp, th, 1 }
+// drawn only: the shell's horizontal parts (no shot runs along a sheet)
+#define D(x0, x1, y0, y1, d0, d1, mat, kind, fl) \
+	{ x0, x1, y0, y1, d0, d1, 0, 0, 0, 0, mat, kind, (fl) | VP_DECOR, VC_NONE, 0, 1 }
+#define DR(x0, x1, y0, y1, d0, d1, rake, mat, kind, fl) \
+	{ x0, x1, y0, y1, d0, d1, 0, 0, rake, 0, mat, kind, (fl) | VP_DECOR, VC_NONE, 0, 1 }
+// a wheel from the side: the tire's outer sidewall, the five spokes, the brake disc (vented: two faces), its caliper
+// behind it, the hub, the knuckle round the bearing, the tire's inner sidewall; drawn, the tread and the rim's barrel
+// round them
 #define WHEEL(cx, comp) \
-	TIRE(cx, 0, 10, comp), \
+	RING((cx) - 325, (cx) + 325, 0, 650, 0, 10, 66, VM_RUBBER, 100, VK_TIRE, VP_ROUND | VP_BOTH, comp), \
+	RING((cx) - 325, (cx) + 325, 0, 650, 0, 225, 94, VM_RUBBER, 0, VK_TREAD, VP_ROUND | VP_BOTH | VP_DECOR, VC_NONE), \
+	RING((cx) - 215, (cx) + 215, 110, 540, 20, 215, 95, VM_ALU, 0, VK_RIM, VP_ROUND | VP_BOTH | VP_DECOR, VC_NONE), \
 	P((cx) - 215, (cx) + 215, 110, 540, 20, 60, VM_ALU, 80, VK_RIM, VP_ROUND | VP_SPOKES | VP_BOTH, VC_NONE), \
-	P((cx) - 160, (cx) + 160, 165, 485, 90, 118, VM_IRON, 280, VK_BRAKE, VP_ROUND | VP_BOTH, VC_NONE), \
+	PN((cx) - 160, (cx) + 160, 165, 485, 90, 118, VM_IRON, 200, 2, VK_BRAKE, VP_ROUND | VP_BOTH, VC_NONE), \
+	P((cx) - 215, (cx) - 115, 260, 390, 75, 135, VM_IRON, 350, VK_CALIPER, VP_BOTH, VC_NONE), \
 	P((cx) - 70, (cx) + 70, 255, 395, 118, 220, VM_STEEL, 300, VK_HUB, VP_ROUND | VP_BOTH, VC_NONE), \
-	TIRE(cx, 215, 225, comp)
+	P((cx) - 85, (cx) + 85, 190, 460, 220, 285, VM_IRON, 250, VK_KNUCKLE, VP_BOTH, VC_NONE), \
+	RING((cx) - 325, (cx) + 325, 0, 650, 215, 225, 66, VM_RUBBER, 100, VK_TIRE, VP_ROUND | VP_BOTH, comp)
 
 static const veh_part_t side[] = {
-	// the shell: fenders, doors (skin, side-impact beam, window winder, inner panel, trim), pillars, sill, roof rail
+	// the shell, drawn: the hood, the roof, the floor and the trunk's, the trunk lid, the parcel shelf
+	D(1000, 2250, 900, 910, 60, 1740, VM_STEEL, VK_HOOD, 0),
+	D(-1300, 1000, 1435, 1450, 60, 1740, VM_STEEL, VK_ROOF, 0),
+	D(-1650, 1100, 200, 210, 150, 1650, VM_STEEL, VK_FLOOR, 0),
+	D(-2250, -1650, 300, 310, 150, 1650, VM_STEEL, VK_FLOOR, 0),
+	D(-2250, -1650, 935, 945, 60, 1740, VM_STEEL, VK_TRUNK, 0),
+	D(-1650, -1250, 1050, 1070, 100, 1700, VM_PLASTIC, VK_PARCEL, 0),
+	// the fenders and quarter panels; the doors: the skin, the side-impact beam (a tube), the window's lower half down
+	// in the door, its winder's rail and motor, the speaker, the inner panel, the trim and its armrest
 	P(950, 2250, 300, 900, 0, 10, VM_STEEL, 8, VK_PANEL, VP_ARCH | VP_BOTH, VC_NONE),
 	P(-2250, -1050, 300, 1000, 0, 10, VM_STEEL, 8, VK_PANEL, VP_ARCH | VP_BOTH, VC_NONE),
+	// the wheelhouses' inner walls (a shot in over a tire goes through one into the engine bay or the trunk)
+	P(1000, 1700, 330, 880, 290, 298, VM_STEEL, 8, VK_LINER, VP_BOTH, VC_NONE),
+	P(-1700, -1000, 330, 880, 290, 298, VM_STEEL, 8, VK_LINER, VP_BOTH, VC_NONE),
 	P(-150, 950, 300, 1000, 0, 10, VM_STEEL, 8, VK_DOOR, VP_BOTH, VC_NONE),
 	P(-1050, -250, 300, 1000, 0, 10, VM_STEEL, 8, VK_DOOR, VP_ARCH | VP_BOTH, VC_NONE),
-	PN(-100, 900, 450, 560, 40, 80, VM_HSS, 40, 2, VK_BEAM, VP_BOTH, VC_NONE),
-	PN(-1000, -300, 450, 560, 40, 80, VM_HSS, 40, 2, VK_BEAM, VP_BOTH, VC_NONE),
+	PN(-100, 900, 470, 530, 40, 80, VM_HSS, 40, 2, VK_BEAM, VP_BOTH, VC_NONE),
+	PN(-1000, -300, 470, 530, 40, 80, VM_HSS, 40, 2, VK_BEAM, VP_BOTH, VC_NONE),
+	P(-150, 950, 860, 1000, 48, 52, VM_GLASS_TMP, 40, VK_WINDOW, VP_BOTH, VC_WIN_NF),
+	P(-1050, -250, 860, 1000, 48, 52, VM_GLASS_TMP, 40, VK_WINDOW, VP_BOTH, VC_WIN_NR),
 	PN(350, 450, 600, 980, 55, 95, VM_STEEL, 40, 2, VK_REGULATOR, VP_BOTH, VC_NONE),
 	PN(180, 330, 640, 780, 50, 100, VM_STEEL, 40, 2, VK_REGULATOR, VP_BOTH, VC_NONE),
 	PN(-700, -600, 600, 980, 55, 95, VM_STEEL, 40, 2, VK_REGULATOR, VP_BOTH, VC_NONE),
+	P(650, 820, 340, 460, 45, 100, VM_STEEL, 120, VK_SPEAKER, VP_BOTH, VC_NONE),
 	P(-150, 950, 300, 1000, 100, 110, VM_STEEL, 7, VK_DOOR_INNER, VP_BOTH, VC_NONE),
 	P(-1050, -250, 300, 1000, 100, 110, VM_STEEL, 7, VK_DOOR_INNER, VP_BOTH, VC_NONE),
 	P(-150, 950, 330, 1000, 112, 140, VM_PLASTIC, 30, VK_TRIM, VP_BOTH, VC_NONE),
 	P(-1050, -250, 330, 1000, 112, 140, VM_PLASTIC, 30, VK_TRIM, VP_BOTH, VC_NONE),
+	P(-100, 700, 600, 680, 140, 210, VM_PLASTIC, 60, VK_TRIM, VP_BOTH, VC_NONE),
+	// the pillars, the sill and the roof rail: boxes of high-strength steel; the windows, up
 	PN(-250, -150, 300, 1420, 0, 120, VM_HSS, 60, 3, VK_PILLAR, VP_BOTH, VC_NONE),
 	PL(880, 980, 1000, 1420, 0, 120, -119, -119, VM_HSS, 60, 3, VK_PILLAR, VP_BOTH, VC_NONE),
 	PL(-1250, -1050, 1000, 1420, 0, 120, 60, 60, VM_HSS, 60, 3, VK_PILLAR, VP_BOTH, VC_NONE),
 	PN(-1050, 950, 160, 300, 0, 150, VM_HSS, 40, 2, VK_SILL, VP_BOTH, VC_NONE),
 	PN(-950, 450, 1380, 1450, 0, 80, VM_HSS, 40, 2, VK_ROOF_RAIL, VP_BOTH, VC_NONE),
-	// tempered side windows, up
 	PL(-150, 880, 1000, 1400, 30, 34, 0, -119, VM_GLASS_TMP, 40, 1, VK_WINDOW, VP_BOTH, VC_WIN_NF),
 	PL(-1050, -250, 1000, 1380, 30, 34, 60, 0, VM_GLASS_TMP, 40, 1, VK_WINDOW, VP_BOTH, VC_WIN_NR),
-	// in the cabin: the seats (foam on a steel frame), headrests, the console, the dashboard and the beam in it,
-	// the steering wheel on this side
-	P(0, 650, 300, 560, 250, 800, VM_FOAM, 0, VK_SEAT, VP_BOTH, VC_NONE),
-	P(0, 650, 300, 400, 260, 790, VM_STEEL, 15, VK_SEAT_FRAME, VP_BOTH, VC_NONE),
-	PL(-80, 120, 560, 1150, 250, 800, -25, -25, VM_FOAM, 0, 1, VK_SEAT, VP_BOTH, VC_NONE),
-	PL(-80, 120, 560, 1150, 260, 790, -25, -25, VM_STEEL, 30, 2, VK_SEAT_FRAME, VP_BOTH, VC_NONE),
+	// the cabin: the front seats on their rails (the pan and frame, the cushion, the back and its frame leaning back,
+	// the headrest), the back seat, the console on the tunnel and the exhaust pipe in it, the dashboard, its beam, the
+	// heater box behind it, the steering wheel on this side
+	PN(0, 650, 220, 250, 270, 300, VM_STEEL, 40, 2, VK_SEAT_FRAME, VP_BOTH, VC_NONE),
+	PN(0, 650, 220, 250, 750, 780, VM_STEEL, 40, 2, VK_SEAT_FRAME, VP_BOTH, VC_NONE),
+	P(0, 650, 300, 340, 260, 790, VM_STEEL, 15, VK_SEAT_FRAME, VP_BOTH, VC_NONE),
+	P(0, 650, 340, 520, 250, 800, VM_FOAM, 0, VK_SEAT, VP_BOTH, VC_NONE),
+	PL(-80, 120, 520, 1150, 250, 800, -25, -25, VM_FOAM, 0, 1, VK_SEAT, VP_BOTH, VC_NONE),
+	PL(-80, 120, 520, 1150, 260, 790, -25, -25, VM_STEEL, 30, 2, VK_SEAT_FRAME, VP_BOTH, VC_NONE),
 	P(-240, -60, 1170, 1350, 360, 690, VM_FOAM, 0, VK_HEADREST, VP_BOTH, VC_NONE),
 	P(-1000, -350, 370, 560, 200, 1600, VM_FOAM, 0, VK_SEAT, 0, VC_NONE),
-	PN(-1000, -350, 370, 430, 210, 1590, VM_STEEL, 30, 2, VK_SEAT_FRAME, 0, VC_NONE),
+	PN(-1000, -350, 330, 370, 210, 1590, VM_STEEL, 30, 2, VK_SEAT_FRAME, 0, VC_NONE),
 	PL(-1150, -950, 560, 1100, 200, 1600, -20, -20, VM_FOAM, 0, 1, VK_SEAT, 0, VC_NONE),
 	P(-1220, -1080, 1110, 1290, 250, 650, VM_FOAM, 0, VK_HEADREST, VP_BOTH, VC_NONE),
-	P(-350, 800, 300, 650, 820, 980, VM_PLASTIC, 30, VK_CONSOLE, 0, VC_NONE),
+	PN(-1000, 1100, 210, 380, 820, 980, VM_STEEL, 16, 2, VK_TUNNEL, 0, VC_NONE),
+	PN(-1500, 1100, 240, 300, 870, 930, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
+	P(-350, 800, 380, 650, 820, 980, VM_PLASTIC, 30, VK_CONSOLE, 0, VC_NONE),
 	P(700, 1050, 700, 1050, 120, 1680, VM_PLASTIC, 600, VK_DASH, 0, VC_NONE),
 	PN(850, 950, 780, 860, 120, 1680, VM_STEEL, 30, 2, VK_BEAM, 0, VC_NONE),
+	PN(800, 1000, 400, 690, 650, 1150, VM_PLASTIC, 60, 2, VK_HVAC, 0, VC_NONE),
 	P(620, 760, 850, 1250, 300, 700, VM_STEEL, 20, VK_STEERING, 0, VC_NONE),
-	// under the hood: the engine (a block of iron 120 mm along its crank), its gearbox, the battery, the radiator
-	// across the front, the strut towers, the bumper and its beam, the headlights
-	PN(1450, 1900, 350, 850, 450, 1300, VM_IRON, 600, 6, VK_ENGINE, 0, VC_NONE),
-	PN(1350, 1750, 300, 700, 1300, 1650, VM_ALU, 400, 4, VK_GEARBOX, 0, VC_NONE),
-	PN(1900, 2150, 600, 850, 180, 450, VM_LEAD, 200, 10, VK_BATTERY, 0, VC_NONE),
+	// under the hood: an inline four across the bay (its crank across the car): the block (iron, 60 mm of walls
+	// across its four bores), the head and cam cover, the oil pan and its oil, the exhaust manifold in front, the
+	// intake behind; the gearbox on the left, the alternator, the battery, the fan, the radiator and its water, the
+	// A/C condenser in front of it
+	PN(1450, 1850, 330, 760, 520, 1000, VM_IRON, 600, 6, VK_ENGINE, 0, VC_NONE),
+	PN(1470, 1830, 760, 870, 520, 1000, VM_ALU, 300, 3, VK_HEAD, 0, VC_NONE),
+	P(1500, 1800, 870, 905, 540, 980, VM_PLASTIC, 30, VK_HEAD, 0, VC_NONE),
+	PN(1480, 1820, 260, 330, 540, 980, VM_STEEL, 15, 2, VK_OIL_PAN, 0, VC_OIL),
+	P(1490, 1810, 265, 300, 545, 975, VM_OIL, 0, VK_OIL_PAN, 0, VC_OIL),
+	PN(1850, 1960, 450, 720, 560, 960, VM_IRON, 160, 2, VK_MANIFOLD, 0, VC_NONE),
+	PN(1330, 1450, 600, 860, 540, 980, VM_PLASTIC, 80, 2, VK_INTAKE, 0, VC_NONE),
+	PN(1400, 1800, 300, 700, 1000, 1450, VM_ALU, 400, 4, VK_GEARBOX, 0, VC_NONE),
+	PN(1850, 1980, 700, 830, 440, 550, VM_IRON, 300, 2, VK_ALTERNATOR, 0, VC_NONE),
+	PN(1960, 2160, 600, 850, 160, 420, VM_LEAD, 200, 10, VK_BATTERY, 0, VC_NONE),
+	P(1980, 2025, 340, 740, 450, 1350, VM_PLASTIC, 30, VK_FAN, 0, VC_NONE),
 	PN(2030, 2120, 330, 780, 250, 1550, VM_ALU, 150, 10, VK_RADIATOR, 0, VC_RADIATOR),
 	P(2030, 2120, 330, 780, 260, 1540, VM_WATER, 200, VK_RADIATOR, 0, VC_RADIATOR),
-	PN(1100, 1650, 200, 330, 300, 1500, VM_STEEL, 60, 3, VK_SUBFRAME, 0, VC_NONE),
-	PN(1250, 1350, 400, 470, 300, 1500, VM_STEEL, 40, 2, VK_SUBFRAME, 0, VC_NONE),
-	P(1250, 1450, 650, 900, 120, 300, VM_STEEL, 30, VK_STRUT, VP_BOTH, VC_NONE),
+	PN(2125, 2150, 330, 780, 250, 1550, VM_ALU, 15, 3, VK_CONDENSER, 0, VC_RADIATOR),
+	// the front's frame: the rails (boxes) from the bumper beam back, the subframe under the engine, the steering
+	// rack, the drive shafts to the wheels, the struts (a damper in its spring) and their towers
+	PN(1200, 2200, 330, 470, 300, 400, VM_HSS, 40, 2, VK_RAIL, VP_BOTH, VC_NONE),
+	PN(1100, 1650, 200, 330, 400, 1400, VM_STEEL, 60, 3, VK_SUBFRAME, 0, VC_NONE),
+	PN(1250, 1350, 400, 450, 400, 1400, VM_STEEL, 40, 2, VK_RACK, 0, VC_NONE),
+	P(1325, 1375, 305, 345, 285, 1000, VM_STEEL, 250, VK_SHAFT, 0, VC_NONE),
+	P(1325, 1375, 305, 345, 1450, 1515, VM_STEEL, 250, VK_SHAFT, 0, VC_NONE),
+	PN(1300, 1400, 460, 850, 170, 260, VM_STEEL, 40, 2, VK_SPRING, VP_BOTH, VC_NONE),
+	P(1250, 1450, 850, 960, 120, 300, VM_STEEL, 30, VK_STRUT, VP_BOTH, VC_NONE),
+	// the nose: the bumper, its beam, the headlights
 	P(2050, 2300, 200, 600, 0, 250, VM_PLASTIC, 30, VK_BUMPER, VP_BOTH, VC_NONE),
-	PN(2100, 2200, 350, 500, 100, 1700, VM_STEEL, 40, 2, VK_BUMPER_BEAM, 0, VC_NONE),
+	PN(2160, 2240, 350, 500, 100, 1700, VM_STEEL, 40, 2, VK_BUMPER_BEAM, 0, VC_NONE),
 	P(2050, 2280, 680, 860, 0, 300, VM_PLASTIC, 60, VK_HEADLIGHT, VP_BOTH, VC_LIGHT_RF),
 	// behind: the bumper, its beam, the taillights, the spare wheel, the fuel tank under the back seat, the rear
-	// subframe, the exhaust
+	// subframe and springs, the rails, the muffler
 	P(-2300, -2050, 200, 650, 0, 250, VM_PLASTIC, 30, VK_BUMPER, VP_BOTH, VC_NONE),
 	PN(-2200, -2100, 380, 520, 100, 1700, VM_STEEL, 40, 2, VK_BUMPER_BEAM, 0, VC_NONE),
 	P(-2300, -2100, 780, 960, 0, 250, VM_PLASTIC, 40, VK_TAILLIGHT, VP_BOTH, VC_LIGHT_RR),
-	P(-2050, -1500, 200, 420, 500, 1300, VM_RUBBER, 200, VK_SPARE, 0, VC_NONE),
-	PN(-2050, -1500, 200, 420, 600, 1200, VM_STEEL, 30, 2, VK_SPARE, 0, VC_NONE),
+	P(-2050, -1500, 320, 520, 500, 1300, VM_RUBBER, 200, VK_SPARE, 0, VC_NONE),
+	PN(-2050, -1500, 320, 520, 600, 1200, VM_STEEL, 30, 2, VK_SPARE, 0, VC_NONE),
 	P(-1250, -450, 160, 360, 350, 360, VM_STEEL, 8, VK_FUEL, 0, VC_FUEL),
 	P(-1250, -450, 160, 360, 360, 1440, VM_FUEL, 0, VK_FUEL, 0, VC_FUEL),
 	P(-1250, -450, 160, 360, 1440, 1450, VM_STEEL, 8, VK_FUEL, 0, VC_FUEL),
 	PN(-1650, -1050, 250, 450, 300, 1500, VM_STEEL, 60, 3, VK_SUBFRAME, 0, VC_NONE),
-	PN(-2100, -1500, 160, 320, 1000, 1450, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
+	PN(-1400, -1300, 450, 850, 170, 260, VM_STEEL, 40, 2, VK_SPRING, VP_BOTH, VC_NONE),
+	PN(-2200, -1700, 320, 440, 300, 400, VM_HSS, 40, 2, VK_RAIL, VP_BOTH, VC_NONE),
+	PN(-2100, -1500, 180, 300, 1000, 1450, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
 	P(850, 1000, 1000, 1120, -160, 0, VM_PLASTIC, 30, VK_MIRROR, VP_BOTH, VC_NONE),
-	// the wheels: the tire's sidewall, the wheel's spokes, the brake disc, the hub, the tire's inner sidewall
 	WHEEL(1350, VC_TIRE_RF),
 	WHEEL(-1350, VC_TIRE_RR),
 };
 
 // From the front, across (+ to the viewer's right: the car's left), d back from the front bumper. The car's left of
-// a pair (VP_PAIR) is the one given, its right the mirror
+// a pair (VP_PAIR) is the one given, its right the mirror. A wheel end on: the tread and the rim's barrel drawn as
+// rings, in the way as their front and back; the spokes drawn on the outer face; the brake disc and the hub round
+// across the way; the caliper behind the disc
 #define FWHEEL(dc, comp) \
-	P(670, 900, 0, 650, (dc) - 325, (dc) - 305, VM_RUBBER, 160, VK_TREAD, VP_PAIR, comp), \
-	P(670, 900, 110, 540, (dc) - 215, (dc) - 205, VM_ALU, 60, VK_RIM, VP_PAIR, VC_NONE), \
-	P(700, 728, 165, 485, (dc) - 160, (dc) + 160, VM_IRON, 0, VK_BRAKE, VP_PAIR, VC_NONE), \
-	P(728, 800, 255, 395, (dc) - 70, (dc) + 70, VM_STEEL, 300, VK_HUB, VP_PAIR, VC_NONE), \
-	P(670, 900, 110, 540, (dc) + 205, (dc) + 215, VM_ALU, 60, VK_RIM, VP_PAIR, VC_NONE), \
-	P(670, 900, 0, 650, (dc) + 305, (dc) + 325, VM_RUBBER, 160, VK_TREAD, VP_PAIR, comp)
+	RING(670, 900, 0, 650, (dc) - 325, (dc) + 325, 94, VM_RUBBER, 0, VK_TREAD, VP_DISC | VP_PAIR | VP_DECOR, VC_NONE), \
+	RING(675, 895, 110, 540, (dc) - 215, (dc) + 215, 95, VM_ALU, 0, VK_RIM, VP_DISC | VP_PAIR | VP_DECOR, VC_NONE), \
+	RING(860, 895, 110, 540, (dc) - 215, (dc) + 215, 0, VM_ALU, 0, VK_RIM, VP_DISC | VP_SPOKES | VP_PAIR | VP_DECOR, \
+	     VC_NONE), \
+	P(670, 900, 0, 650, (dc) - 325, (dc) - 305, VM_RUBBER, 160, VK_TREAD, VP_PAIR | VP_HIDDEN, comp), \
+	P(670, 900, 110, 540, (dc) - 215, (dc) - 205, VM_ALU, 60, VK_RIM, VP_PAIR | VP_HIDDEN, VC_NONE), \
+	RING(700, 728, 165, 485, (dc) - 160, (dc) + 160, 0, VM_IRON, 0, VK_BRAKE, VP_DISC | VP_PAIR, VC_NONE), \
+	P(690, 760, 270, 420, (dc) + 135, (dc) + 205, VM_IRON, 350, VK_CALIPER, VP_PAIR, VC_NONE), \
+	RING(728, 800, 255, 395, (dc) - 70, (dc) + 70, 0, VM_STEEL, 300, VK_HUB, VP_DISC | VP_PAIR, VC_NONE), \
+	P(670, 900, 110, 540, (dc) + 205, (dc) + 215, VM_ALU, 60, VK_RIM, VP_PAIR | VP_HIDDEN, VC_NONE), \
+	P(670, 900, 0, 650, (dc) + 305, (dc) + 325, VM_RUBBER, 160, VK_TREAD, VP_PAIR | VP_HIDDEN, comp)
 
 static const veh_part_t front[] = {
-	// the nose: bumper, plate, grille, the bumper beam, the headlights, the A/C condenser and the radiator, the fan
+	// the shell: the hood rising to the windshield and the trunk lid falling from the rear window (a shot over the
+	// nose or the tail goes in through them); drawn only, the roof, the floor and the tunnel, the trunk's floor
+	PR(-800, 800, 800, 1000, 100, 108, 0, 0, 52, VM_STEEL, 8, 1, VK_HOOD, 0, VC_NONE),
+	PR(-850, 850, 950, 1050, 4450, 4458, 0, 0, -60, VM_STEEL, 8, 1, VK_TRUNK, 0, VC_NONE),
+	D(-700, 700, 1435, 1450, 2000, 3800, VM_STEEL, VK_ROOF, 0),
+	D(-800, 800, 200, 210, 1150, 3450, VM_STEEL, VK_FLOOR, 0),
+	D(-110, 110, 210, 380, 1160, 3300, VM_STEEL, VK_TUNNEL, 0),
+	D(-850, 850, 300, 310, 3850, 4450, VM_STEEL, VK_FLOOR, 0),
+	// the nose: bumper, plate, grille, the bumper beam, the headlights, the frame's rails (boxes) back from the beam,
+	// the A/C condenser and the radiator, the fan
 	P(-900, 900, 180, 560, 0, 15, VM_PLASTIC, 30, VK_BUMPER, 0, VC_NONE),
 	P(-260, 260, 330, 440, -10, 0, VM_ALU, 10, VK_PLATE, 0, VC_NONE),
 	P(-450, 450, 450, 720, 0, 40, VM_PLASTIC, 30, VK_GRILLE, 0, VC_NONE),
 	PN(-750, 750, 350, 500, 80, 180, VM_STEEL, 40, 2, VK_BUMPER_BEAM, 0, VC_NONE),
 	P(540, 880, 620, 820, 0, 250, VM_PLASTIC, 60, VK_HEADLIGHT, VP_PAIR, VC_LIGHT_LF),
+	PN(500, 600, 330, 470, 180, 1150, VM_HSS, 40, 2, VK_RAIL, VP_PAIR, VC_NONE),
 	PN(-650, 650, 300, 760, 200, 225, VM_ALU, 15, 3, VK_CONDENSER, 0, VC_RADIATOR),
 	PN(-650, 650, 300, 760, 235, 290, VM_ALU, 20, 4, VK_RADIATOR, 0, VC_RADIATOR),
 	P(-650, 650, 300, 760, 240, 285, VM_WATER, 300, VK_RADIATOR, 0, VC_RADIATOR),
 	P(-480, 480, 330, 740, 295, 370, VM_PLASTIC, 30, VK_FAN, 0, VC_NONE),
-	// the engine bay: the alternator, the block (150 mm of iron front to back), the gearbox, the battery, the strut
-	// towers, the firewall
-	PN(280, 460, 620, 780, 380, 460, VM_IRON, 300, 2, VK_ALTERNATOR, 0, VC_NONE),
-	PN(-380, 280, 350, 860, 450, 900, VM_IRON, 1000, 8, VK_ENGINE, 0, VC_NONE),
-	PN(280, 720, 300, 700, 470, 900, VM_ALU, 600, 4, VK_GEARBOX, 0, VC_NONE),
+	// the engine bay: the inline four across it, seen end on (one bore along the way): the exhaust manifold in front,
+	// the block (iron: its walls, the bore's and the water jacket's, about 45 mm), the head and cam cover, the oil pan
+	// and its oil, the intake behind; the alternator, the gearbox, the battery
+	PN(-340, 240, 450, 720, 380, 450, VM_IRON, 160, 2, VK_MANIFOLD, 0, VC_NONE),
+	PN(-380, 280, 330, 760, 450, 900, VM_IRON, 450, 4, VK_ENGINE, 0, VC_NONE),
+	PN(-360, 260, 760, 870, 470, 880, VM_ALU, 400, 3, VK_HEAD, 0, VC_NONE),
+	P(-340, 240, 870, 905, 490, 860, VM_PLASTIC, 30, VK_HEAD, 0, VC_NONE),
+	PN(-340, 240, 260, 330, 480, 870, VM_STEEL, 15, 2, VK_OIL_PAN, 0, VC_OIL),
+	P(-330, 230, 265, 300, 485, 865, VM_OIL, 0, VK_OIL_PAN, 0, VC_OIL),
+	PN(-340, 240, 600, 860, 900, 1000, VM_PLASTIC, 80, 2, VK_INTAKE, 0, VC_NONE),
+	PN(280, 460, 620, 780, 380, 445, VM_IRON, 300, 2, VK_ALTERNATOR, 0, VC_NONE),
+	PN(280, 600, 300, 700, 470, 900, VM_ALU, 600, 4, VK_GEARBOX, 0, VC_NONE),
 	PN(-700, -420, 600, 850, 300, 520, VM_LEAD, 200, 10, VK_BATTERY, 0, VC_NONE),
+	// under it: the front subframe (boxes), the steering rack, the drive shafts, the struts and their springs, the
+	// strut towers, the firewall
 	PN(-650, 650, 220, 380, 600, 1100, VM_STEEL, 60, 3, VK_SUBFRAME, 0, VC_NONE),
-	P(600, 760, 650, 900, 750, 950, VM_STEEL, 30, VK_STRUT, VP_PAIR, VC_NONE),
+	PN(-650, 650, 400, 450, 1040, 1100, VM_STEEL, 40, 2, VK_RACK, 0, VC_NONE),
+	P(-650, 650, 305, 345, 930, 970, VM_STEEL, 250, VK_SHAFT, 0, VC_NONE),
+	PN(620, 720, 460, 850, 905, 995, VM_STEEL, 40, 2, VK_SPRING, VP_PAIR, VC_NONE),
+	P(600, 760, 850, 960, 880, 1020, VM_STEEL, 30, VK_STRUT, VP_PAIR, VC_NONE),
 	P(-800, 800, 300, 1000, 1150, 1162, VM_STEEL, 12, VK_FIREWALL, 0, VC_NONE),
-	// the windshield (6 mm laminated, raked 58 degrees: 11 mm in the way) and its pillars, the dashboard and its
-	// beam, the steering wheel and column on the right (the viewer's left)
+	// the windshield (6 mm laminated, raked 58 degrees: 11 mm in the way) and its pillars, the dashboard, its beam,
+	// the heater box under it, the steering wheel and column on the right (the viewer's left)
 	PR(-740, 740, 1000, 1400, 1180, 1200, 0, 0, 16, VM_GLASS_LAM, 113, 1, VK_WINDSHIELD, 0, VC_WINDSHIELD),
 	PR(740, 820, 1000, 1400, 1180, 1260, -15, -15, 16, VM_HSS, 80, 3, VK_PILLAR, VP_PAIR, VC_NONE),
 	P(-800, 800, 700, 1000, 1170, 1500, VM_PLASTIC, 600, VK_DASH, 0, VC_NONE),
 	PN(-800, 800, 800, 880, 1250, 1330, VM_STEEL, 30, 2, VK_BEAM, 0, VC_NONE),
-	P(-650, -250, 850, 1230, 1480, 1560, VM_STEEL, 20, VK_STEERING, 0, VC_NONE),
-	PN(-500, -400, 850, 1000, 1300, 1480, VM_STEEL, 40, 2, VK_STEERING, 0, VC_NONE),
-	// the cabin: the front seats (cushion, frame, back leaning back, headrest), the console, the back seat, the
-	// bulkhead behind it, the parcel shelf, the rear window (tempered, raked the other way)
-	P(120, 700, 300, 560, 1700, 2250, VM_FOAM, 0, VK_SEAT, VP_PAIR, VC_NONE),
-	P(120, 700, 300, 400, 1710, 2240, VM_STEEL, 15, VK_SEAT_FRAME, VP_PAIR, VC_NONE),
-	PR(120, 700, 560, 1150, 2200, 2360, 0, 0, 3, VM_FOAM, 0, 1, VK_SEAT, VP_PAIR, VC_NONE),
-	PR(120, 700, 560, 1150, 2300, 2340, 0, 0, 3, VM_STEEL, 15, 1, VK_SEAT_FRAME, VP_PAIR, VC_NONE),
+	PN(-250, 250, 400, 690, 1180, 1420, VM_PLASTIC, 60, 2, VK_HVAC, 0, VC_NONE),
+	P(-650, -250, 850, 1230, 1510, 1590, VM_STEEL, 20, VK_STEERING, 0, VC_NONE),
+	PN(-500, -400, 850, 1000, 1300, 1510, VM_STEEL, 40, 2, VK_STEERING, 0, VC_NONE),
+	// the cabin: the front seats on their rails (the pan and frame, the cushion, the back leaning back and its frame,
+	// the headrest), the console, the exhaust pipe down the tunnel, the back seat and its frame, the bulkhead behind
+	// it, the parcel shelf, the rear window (tempered, raked the other way)
+	D(150, 670, 220, 250, 1650, 2300, VM_STEEL, VK_SEAT_FRAME, VP_PAIR),
+	P(120, 700, 300, 340, 1710, 2240, VM_STEEL, 15, VK_SEAT_FRAME, VP_PAIR, VC_NONE),
+	P(120, 700, 340, 520, 1700, 2250, VM_FOAM, 0, VK_SEAT, VP_PAIR, VC_NONE),
+	PR(120, 700, 520, 1150, 2200, 2360, 0, 0, 3, VM_FOAM, 0, 1, VK_SEAT, VP_PAIR, VC_NONE),
+	PR(120, 700, 520, 1150, 2300, 2340, 0, 0, 3, VM_STEEL, 15, 1, VK_SEAT_FRAME, VP_PAIR, VC_NONE),
 	P(270, 550, 1170, 1350, 2400, 2500, VM_FOAM, 0, VK_HEADREST, VP_PAIR, VC_NONE),
-	P(-120, 120, 300, 700, 1500, 2400, VM_PLASTIC, 60, VK_CONSOLE, 0, VC_NONE),
+	P(-120, 120, 380, 700, 1500, 2400, VM_PLASTIC, 60, VK_CONSOLE, 0, VC_NONE),
+	PN(-40, 40, 230, 290, 1000, 3350, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
 	P(-750, 750, 370, 560, 2700, 3250, VM_FOAM, 0, VK_SEAT, 0, VC_NONE),
-	P(-750, 750, 370, 430, 2710, 3240, VM_STEEL, 15, VK_SEAT_FRAME, 0, VC_NONE),
+	P(-750, 750, 330, 370, 2710, 3240, VM_STEEL, 15, VK_SEAT_FRAME, 0, VC_NONE),
 	PR(-750, 750, 560, 1100, 3200, 3380, 0, 0, 3, VM_FOAM, 0, 1, VK_SEAT, 0, VC_NONE),
 	P(250, 550, 1110, 1290, 3330, 3430, VM_FOAM, 0, VK_HEADREST, VP_PAIR, VC_NONE),
 	P(-750, 750, 560, 1080, 3390, 3400, VM_STEEL, 10, VK_PANEL, 0, VC_NONE),
 	P(-750, 750, 1080, 1120, 3300, 3800, VM_PLASTIC, 100, VK_PARCEL, 0, VC_NONE),
 	PR(-700, 700, 1050, 1400, 3850, 3858, 0, 0, -15, VM_GLASS_TMP, 70, 1, VK_REAR_WINDOW, 0, VC_REAR_WINDOW),
-	// under it: the fuel tank (its walls and the fuel), the rear subframe, the exhaust, the spare wheel
+	// under it: the fuel tank (its walls and the fuel), the rear subframe, the springs, the muffler, the spare wheel
 	P(-600, 600, 160, 360, 2650, 2660, VM_STEEL, 8, VK_FUEL, 0, VC_FUEL),
 	P(-600, 600, 160, 360, 2660, 3240, VM_FUEL, 0, VK_FUEL, 0, VC_FUEL),
 	P(-600, 600, 160, 360, 3240, 3250, VM_STEEL, 8, VK_FUEL, 0, VC_FUEL),
 	PN(-700, 700, 250, 450, 3300, 3500, VM_STEEL, 60, 3, VK_SUBFRAME, 0, VC_NONE),
-	PN(250, 650, 160, 320, 3400, 4500, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
-	P(-450, 450, 200, 400, 3900, 4400, VM_RUBBER, 200, VK_SPARE, 0, VC_NONE),
-	PN(-450, 450, 200, 400, 4000, 4300, VM_STEEL, 30, 2, VK_SPARE, 0, VC_NONE),
+	PN(560, 660, 450, 850, 3605, 3695, VM_STEEL, 40, 2, VK_SPRING, VP_PAIR, VC_NONE),
+	PN(250, 650, 180, 300, 3500, 4100, VM_STEEL, 30, 2, VK_EXHAUST, 0, VC_NONE),
+	P(-450, 450, 320, 520, 3900, 4400, VM_RUBBER, 200, VK_SPARE, 0, VC_NONE),
+	PN(-450, 450, 320, 520, 4000, 4300, VM_STEEL, 30, 2, VK_SPARE, 0, VC_NONE),
 	// the tail: the trunk's rear panel, the bumper beam, the bumper, the taillights
 	P(-850, 850, 560, 1000, 4450, 4462, VM_STEEL, 12, VK_TRUNK, 0, VC_NONE),
 	PN(-750, 750, 380, 520, 4420, 4520, VM_STEEL, 40, 2, VK_BUMPER_BEAM, 0, VC_NONE),
 	P(-900, 900, 200, 560, 4585, 4600, VM_PLASTIC, 30, VK_BUMPER, 0, VC_NONE),
 	P(560, 880, 760, 950, 4350, 4600, VM_PLASTIC, 40, VK_TAILLIGHT, VP_PAIR, VC_LIGHT_LR),
-	// the wheels end on: the tread, the wheel's barrel, the brake disc edge on, the hub, the barrel, the tread
 	FWHEEL(950, VC_TIRE_LF),
 	FWHEEL(3650, VC_TIRE_LR),
 };
@@ -244,9 +329,24 @@ void veh_part(uint8_t view, uint8_t i, bool far, veh_part_t *out)
 	}
 }
 
-int32_t veh_part_d0(const veh_part_t *p, int32_t y)
+void veh_part_span(const veh_part_t *p, int32_t y, int32_t *d0, int32_t *d1)
 {
-	return p->d0 + (y - p->y0) * p->rake / 10;
+	if (p->flags & VP_DISC) {
+		// round across the way (an ellipse in its box): its chord at this height
+		int32_t dc = (p->d0 + p->d1) / 2, rd = (p->d1 - p->d0) / 2, cy = (p->y0 + p->y1) / 2, ry = (p->y1 - p->y0) / 2;
+		int64_t dy = y - cy;
+		if (ry <= 0 || dy * dy > (int64_t)ry * ry) {
+			*d0 = 1;
+			*d1 = 0;
+			return;
+		}
+		int32_t h = (int32_t)((int64_t)rd * nav_isqrt64((uint64_t)((int64_t)ry * ry - dy * dy)) / ry);
+		*d0 = dc - h;
+		*d1 = dc + h;
+		return;
+	}
+	*d0 = p->d0 + (y - p->y0) * p->rake / 10;
+	*d1 = *d0 + (p->d1 - p->d0);
 }
 
 bool veh_part_at(const veh_part_t *p, int32_t x, int32_t y)
@@ -257,6 +357,8 @@ bool veh_part_at(const veh_part_t *p, int32_t x, int32_t y)
 	int32_t x0 = p->x0 + up * p->s0 / 100, x1 = p->x1 + up * p->s1 / 100;
 	if (x < x0 || x > x1)
 		return false;
+	if (p->flags & VP_DISC)
+		return true;	// round across the way: veh_part_span has its shape
 	if (p->flags & VP_ARCH) {
 		// the wheels' arches: 370 mm round each axle
 		for (int k = -1; k <= 1; k += 2) {
@@ -291,7 +393,7 @@ bool veh_part_at(const veh_part_t *p, int32_t x, int32_t y)
 
 // The parts a shot may meet, nearest first (the far side's and the pairs' mirrors made): one buffer, the UI's task
 // alone shoots
-#define CAND_MAX	120
+#define CAND_MAX	160
 static struct {
 	int16_t d;
 	uint8_t i;
@@ -310,13 +412,15 @@ void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_sh
 	for (uint8_t i = 0; i < vv->n; i++)
 		for (uint8_t far = 0; far < 2; far++) {
 			veh_part_t p;
-			if (far && !(vv->p[i].flags & (VP_BOTH | VP_PAIR)))
+			if ((far && !(vv->p[i].flags & (VP_BOTH | VP_PAIR))) || (vv->p[i].flags & VP_DECOR))
 				continue;
 			veh_part(view, i, far != 0, &p);
 			if (nc == CAND_MAX)
 				break;
 			// sorted by where it lies at the shot's height
-			int16_t d = (int16_t)veh_part_d0(&p, y);
+			int32_t a, z;
+			veh_part_span(&p, y, &a, &z);
+			int16_t d = (int16_t)(z < a ? p.d0 : a);
 			unsigned k = nc++;
 			while (k > 0 && cand[k - 1].d > d) {
 				cand[k] = cand[k - 1];
@@ -347,8 +451,9 @@ void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_sh
 		veh_part_t p;
 		veh_part(view, cand[k].i, cand[k].far != 0, &p);
 		int32_t yc = Y_AT(cand[k].d);
-		int32_t d_in = veh_part_d0(&p, yc), d_out = d_in + (p.d1 - p.d0);
-		if (!veh_part_at(&p, x, yc))
+		int32_t d_in, d_out;
+		veh_part_span(&p, yc, &d_in, &d_out);
+		if (d_out < d_in || !veh_part_at(&p, x, yc))
 			continue;
 		veh_hit_t *h = out->n < VEH_HITS ? &out->hit[out->n++] : NULL;
 		if (h) {

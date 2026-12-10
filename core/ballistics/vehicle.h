@@ -12,7 +12,7 @@
 
 // Materials
 enum { VM_STEEL, VM_HSS, VM_IRON, VM_ALU, VM_GLASS_LAM, VM_GLASS_TMP, VM_LEAD, VM_PLASTIC, VM_FOAM, VM_RUBBER,
-	VM_FUEL, VM_WATER, VM_COUNT };
+	VM_FUEL, VM_WATER, VM_OIL, VM_COUNT };
 
 // What a part is (its name and what a hit on it does)
 enum {
@@ -21,18 +21,22 @@ enum {
 	VK_STEERING, VK_ENGINE, VK_GEARBOX, VK_ALTERNATOR, VK_BATTERY, VK_RADIATOR, VK_CONDENSER, VK_FAN,
 	VK_FIREWALL, VK_TIRE, VK_TREAD, VK_RIM, VK_BRAKE, VK_HUB, VK_LINER, VK_STRUT, VK_FUEL, VK_EXHAUST,
 	VK_SPARE, VK_SUBFRAME, VK_BUMPER, VK_BUMPER_BEAM, VK_GRILLE, VK_PLATE, VK_HEADLIGHT, VK_TAILLIGHT,
-	VK_MIRROR, VK_TRUNK, VK_PARCEL, VK_COUNT
+	VK_MIRROR, VK_TRUNK, VK_PARCEL, VK_SPEAKER, VK_ROOF, VK_FLOOR, VK_TUNNEL, VK_HEAD, VK_OIL_PAN, VK_CALIPER,
+	VK_SHAFT, VK_SPRING, VK_RAIL, VK_HVAC, VK_MANIFOLD, VK_INTAKE, VK_RACK, VK_HOOD, VK_KNUCKLE, VK_COUNT
 };
 
 // The car's parts that keep what a hit did to them (a shattered window, a tire going flat): VC_*
 enum { VC_NONE, VC_WIN_NF, VC_WIN_NR, VC_WIN_FF, VC_WIN_FR, VC_WINDSHIELD, VC_REAR_WINDOW, VC_TIRE_LF, VC_TIRE_LR,
-	VC_TIRE_RF, VC_TIRE_RR, VC_RADIATOR, VC_FUEL, VC_LIGHT_LF, VC_LIGHT_RF, VC_LIGHT_LR, VC_LIGHT_RR, VC_COUNT };
+	VC_TIRE_RF, VC_TIRE_RR, VC_RADIATOR, VC_FUEL, VC_LIGHT_LF, VC_LIGHT_RF, VC_LIGHT_LR, VC_LIGHT_RR, VC_OIL, VC_COUNT };
 
 #define VP_ROUND	0x01u	// an ellipse in its box
 #define VP_SPOKES	0x02u	// a wheel's face: only on its five spokes
 #define VP_BOTH		0x04u	// a side view's part: on the far side too, as in a mirror
 #define VP_PAIR		0x08u	// an end view's part: on both sides of the middle
 #define VP_ARCH		0x10u	// a side panel: not over the wheels' arches
+#define VP_DISC		0x20u	// round across the shot's way (a brake disc end on): along it its chord at each height
+#define VP_DECOR	0x40u	// drawn in the cutaway, never in the way (the roof and floor, a tire's tread side on)
+#define VP_HIDDEN	0x80u	// in the way, not drawn (a ring's two sides end on: the cutaway draws the ring)
 
 typedef struct {
 	int16_t x0, x1, y0, y1;	// its extent in the view, mm: across (from the side: along the car, + forward), up
@@ -90,7 +94,7 @@ typedef struct {
 #define VH_STRIPPED	0x20u	// ... and stripped its jacket
 #define VH_SPLIT	0x40u	// it broke up here (a segmented bullet, a fast light one on glass, a soft one on iron)
 
-#define VEH_HITS	16
+#define VEH_HITS	24
 
 typedef struct {
 	veh_hit_t hit[VEH_HITS];
@@ -109,8 +113,9 @@ void veh_shoot(uint8_t view, int32_t x, int32_t y, const veh_bullet_t *b, veh_sh
 void veh_part(uint8_t view, uint8_t i, bool far, veh_part_t *out);
 // On the part at (x, y): its edges' lean, its round shape, its ring, its spokes
 bool veh_part_at(const veh_part_t *p, int32_t x, int32_t y);
-// Its depth at height y (raked glass)
-int32_t veh_part_d0(const veh_part_t *p, int32_t y);
+// Where the part lies along the shot at height y, mm (raked: as high as that; a disc: its chord); *d1 < *d0: not
+// at that height
+void veh_part_span(const veh_part_t *p, int32_t y, int32_t *d0, int32_t *d1);
 
 // A tire's time to go flat, s: a hole in the sidewall leaks as its area (a 9 mm bullet's about 105 s, a .22's
 // minutes), the tread tears (a few seconds); a fast rifle bullet tumbles out of a bigger hole

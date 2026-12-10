@@ -579,6 +579,27 @@ static void test_vehicle(void)
 	CHECK(veh_flat_s(VK_TIRE, 57, 1070) > 200 && veh_flat_s(VK_TIRE, 57, 3200) < veh_flat_s(VK_TIRE, 57, 1070));
 	veh_shoot(VV_SIDE, 1620, 325, &fmj9, &s);
 	CHECK(s.n >= 2 && veh_kind_of(VV_SIDE, &s.hit[0]) == VK_TIRE);
+	// over a tire, in through the wheelhouse's inner wall to the engine; through a wheel's spokes into its brake
+	// caliper; over the nose, in through the hood to the cylinder head; low on the nose, the oil pan
+	veh_shoot(VV_SIDE, 1638, 550, &fmj9, &s);
+	CHECK(s.n >= 2 && veh_kind_of(VV_SIDE, &s.hit[0]) == VK_LINER && veh_kind_of(VV_SIDE, &s.hit[1]) == VK_ENGINE);
+	veh_shoot(VV_SIDE, 1185, 330, &fmj9, &s);
+	CHECK(!s.exit && veh_kind_of(VV_SIDE, &s.hit[s.n - 1]) == VK_CALIPER);
+	veh_shoot(VV_FRONT, 0, 834, &fmj9, &s);
+	CHECK(s.n >= 2 && veh_kind_of(VV_FRONT, &s.hit[0]) == VK_HOOD && veh_kind_of(VV_FRONT, &s.hit[1]) == VK_HEAD);
+	veh_shoot(VV_FRONT, 0, 290, &fmj9, &s);
+	CHECK(s.n >= 2 && veh_kind_of(VV_FRONT, &s.hit[1]) == VK_OIL_PAN);
+	// a brake disc end on is round: a shot near its rim crosses a short chord of it, one at its middle all of it
+	veh_part_t dp;
+	int32_t a0, a1, m0, m1;
+	for (uint8_t i = 0; i < veh_view(VV_FRONT)->n; i++) {
+		veh_part(VV_FRONT, i, false, &dp);
+		if (dp.kind == VK_BRAKE)
+			break;
+	}
+	veh_part_span(&dp, 170, &a0, &a1);
+	veh_part_span(&dp, 325, &m0, &m1);
+	CHECK(dp.kind == VK_BRAKE && a1 - a0 > 0 && a1 - a0 < 80 && m1 - m0 >= 318);
 	// the far side's parts are the near side's mirror; the rear view is the front's turned round
 	veh_part_t a, b;
 	veh_part(VV_SIDE, 0, false, &a);

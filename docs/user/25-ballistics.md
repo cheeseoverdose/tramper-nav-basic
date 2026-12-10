@@ -87,4 +87,4 @@ engine, the glass, and the panel for 8 seconds shows the car cut along the bulle
 the bullet stopped or how fast it came out the far side. A windshield turns a bullet down and can strip its jacket; side
 windows shatter and fall out; the engine block stops most bullets. What the shots did stays until you press **9** for
 a fresh car: holes, cracked glass, broken lights, a tire going flat (the car settles onto it), a leaking radiator
-steaming, fuel dripping.
+steaming, fuel or oil dripping.
