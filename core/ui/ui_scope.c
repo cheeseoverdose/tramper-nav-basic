@@ -112,7 +112,10 @@ static void colors(uint8_t theme, uint8_t dim)
 	// near, its drifts' shade, the near firs
 	static const uint32_t snow[] = { 0xd3dbe2, 0x9aa8b4, 0x5e7268, 0x4a4640, 0xe4eaef, 0xf2f5f7, 0xc6d0da,
 		0x2f4a3b };
-	const uint32_t *t = theme == TH_ALPINE ? alpine : theme == TH_SNOW ? snow : desert;
+	// Area 51: the Nevada sky and haze, rugged brown ranges, the dry lake's pale bed, sand, scrub, the Humvees' tan
+	static const uint32_t a51[] = { 0x9fcbe8, 0xb7a99f, 0x8f7563, 0x5a4a3c, 0xe4d9c4, 0xd2bf97, 0x9a8a6c,
+		0x7d6b45 };
+	const uint32_t *t = theme == TH_ALPINE ? alpine : theme == TH_SNOW ? snow : theme == TH_A51 ? a51 : desert;
 	for (int i = 0; i <= C_PLANT; i++)
 		col[i] = RGB565(t[i] >> 16, t[i] >> 8 & 0xFF, t[i] & 0xFF);
 	col[C_WHITE] = RGB565(0xF2, 0xF0, 0xE8);
@@ -419,7 +422,10 @@ static void draw_tufts(const view_t *v, uint8_t theme, uint16_t mag10)
 		if (hp < 1 || hp > 60 || px < -20 || px > gfx_width() + 20)
 			continue;
 		bool blur = mag10 > 100 && (s < v->d * 6 / 10 || s > v->d * 14 / 10);
-		if (theme == TH_SNOW) {
+		if (theme == TH_A51) {
+			if (i % 3 == 0)		// sparse sagebrush on the lake's edge
+				gfx_ellipse(px, py - hp / 4, hp / 3 + 1, hp / 4 + 1, col[C_TUFT]);
+		} else if (theme == TH_SNOW) {
 			gfx_ellipse(px, py - hp / 6, hp + 1, hp / 5 + 1, col[C_TUFT]);	// a drift's shaded lee
 		} else if (theme != TH_ALPINE) {
 			if (hsh & 1)
@@ -565,6 +571,112 @@ static void snowfall(int cx, int cy, int R, uint32_t now)
 		else
 			gfx_fill(cx - R + x, cy - R + y, 2, 2, col[C_WHITE]);
 	}
+}
+
+// --- Area 51: an air base far off across the dry lake, a razor wire fence, Humvees on patrol, now and then a UFO ---
+
+// A box at s meters out, mm across and up (on the ground there)
+static void box_at(const view_t *v, int32_t s, int32_t x0, int32_t y0, int32_t x1, int32_t y1, color_t c)
+{
+	int a = px_x(v, g_az(x0, s)), b = px_x(v, g_az(x1, s)), t = px_y(v, g_el(v, y1, s)), u = px_y(v, g_el(v, y0, s));
+	gfx_fill(a, t, b - a > 0 ? b - a : 1, u - t > 0 ? u - t : 1, c);
+}
+
+#define FENCE_M	800
+static const struct {
+	int16_t s, speed_dm;	// m out; m/s x 10 across (+ right)
+	int16_t x0;		// m across at the start
+} hv[] = { { 260, 90, -20 }, { 620, -140, 60 }, { 1450, 110, -150 } };
+
+// Where a Humvee is across, mm: driving across and back into view, 70 mrad either side of the line of fire
+static int32_t hv_x(unsigned i, uint32_t now)
+{
+	int32_t w = hv[i].s * 70;	// mm, half the run: 70 mrad either side
+	int64_t x = (int64_t)hv[i].x0 * 1000 + (int64_t)hv[i].speed_dm * (int64_t)(now % 3600000u) / 10;
+	return (int32_t)(((x + w) % (2 * w) + 2 * w) % (2 * w)) - w;
+}
+
+static void humvee(const view_t *v, unsigned i, uint32_t now)
+{
+	int32_t s = hv[i].s, x = hv_x(i, now), dir = hv[i].speed_dm > 0 ? 1 : -1;
+	color_t tan = col[C_PLANT], dark = col[C_MTN2];
+	// its dust behind it
+	for (int k = 1; k <= 3; k++) {
+		int32_t dx = x - dir * (2400 + k * 700);
+		int px = px_x(v, g_az(dx, s)), py = px_y(v, g_el(v, 300 + k * 150, s)), r = px_len(v, g_az(250 + k * 200, s));
+		gfx_ellipse(px, py, r + 1, r * 2 / 3 + 1, col[C_DUST]);
+	}
+	box_at(v, s, x - 2400, 500, x + 2400, 1500, tan);			// the body
+	box_at(v, s, x - 1100 * dir - 200, 1500, x + 1400 * dir, 1900, tan);	// the cab
+	box_at(v, s, x - 900, 1560, x + 1100, 1800, dark);			// its windows
+	box_at(v, s, x - 300, 1900, x + 400, 2300, dark);			// the gunner's ring
+	for (int k = -1; k <= 1; k += 2) {
+		int px = px_x(v, g_az(x + k * 1600, s)), py = px_y(v, g_el(v, 450, s)), r = px_len(v, g_az(450, s));
+		gfx_disc(px, py, r > 0 ? r : 1, col[C_BLACK]);
+	}
+}
+
+static void draw_area51(const view_t *v, uint32_t now, bool near)
+{
+	if (!near) {
+		// the base, 6 km off on the lake bed: hangars, the tower, the runway along the horizon
+		static const int16_t hang[][3] = { { -95, 14, 4 }, { -76, 16, 5 }, { -55, 12, 4 }, { 40, 18, 5 } };	// mrad
+		int32_t s = 6000;
+		for (unsigned k = 0; k < sizeof hang / sizeof hang[0]; k++) {
+			int32_t xm = hang[k][0] * s, w = hang[k][1] * s / 2, h = hang[k][2] * s;
+			box_at(v, s, xm - w, 0, xm + w, h, col[C_SKY2]);
+			box_at(v, s, xm - w, h - h / 6, xm + w, h, col[C_WHITE]);
+		}
+		box_at(v, s, -25 * s - 600, 0, -25 * s + 600, 7 * s, col[C_SKY2]);	// the tower
+		box_at(v, s, -25 * s - 1500, 7 * s - 1800, -25 * s + 1500, 7 * s, col[C_MTN]);
+		box_at(v, s, -200 * s, 0, 160 * s, 200, col[C_MTN2]);			// the runway
+		// a UFO across the sky every 23 s, lights blinking: 6 s from 120 mrad left to 120 right, 15 mrad up
+		uint32_t ph = now % 23000u;
+		if (ph < 6000u) {
+			int32_t az = -120000 + (int32_t)ph * 40, el = 15000 + (int32_t)(nav_sin_q14((int32_t)(ph / 20u)) / 8);
+			int ux = px_x(v, az), uy = px_y(v, el - v->los), rx = px_len(v, 4500), ry = px_len(v, 1200);
+			gfx_ellipse(ux, uy, rx > 2 ? rx : 2, ry > 1 ? ry : 1, col[C_STEEL]);
+			gfx_ellipse(ux, uy - ry, rx / 3 + 1, ry + 1, col[C_WHITE]);
+			for (int k = -2; k <= 2; k++)
+				if (((ph / 150u) + (uint32_t)k) & 1u)
+					gfx_disc(ux + k * rx / 3, uy + ry / 3, rx / 14 + 1, k & 1 ? col[C_RED] : col[C_WHITE]);
+		}
+	}
+	// the fence: posts every 3 m, three wires, the razor wire coiled along the top, a sign or two
+	if ((FENCE_M < v->d) == near) {
+		int32_t s = FENCE_M, top = 2400;
+		box_at(v, s, -120000, 600, 120000, 620, col[C_MTN2]);
+		box_at(v, s, -120000, 1200, 120000, 1220, col[C_MTN2]);
+		box_at(v, s, -120000, 1800, 120000, 1820, col[C_MTN2]);
+		for (int32_t x = -120000; x <= 120000; x += 3000)
+			box_at(v, s, x - 40, 0, x + 40, top, col[C_MTN2]);
+		int r = px_len(v, g_az(260, s));
+		for (int32_t x = -120000; x <= 120000; x += 1000)
+			gfx_circle(px_x(v, g_az(x, s)), px_y(v, g_el(v, top + 260, s)), r > 1 ? r : 1, col[C_STEEL]);
+		for (int32_t x = -12000; x <= 12000; x += 24000) {
+			box_at(v, s, x - 300, 1000, x + 300, 1450, col[C_WHITE]);
+			box_at(v, s, x - 300, 1330, x + 300, 1450, col[C_RED]);
+		}
+	}
+	for (unsigned i = 0; i < sizeof hv / sizeof hv[0]; i++)
+		if ((hv[i].s < v->d) == near)
+			humvee(v, i, now);
+}
+
+// What the laser meets of it: a Humvee, the fence (the nearest), m; 0 none
+static uint32_t lrf_area51(int32_t climb, uint32_t now)
+{
+	uint32_t best = 0;
+	for (unsigned i = 0; i < sizeof hv / sizeof hv[0]; i++) {
+		int32_t s = hv[i].s, bx = (int32_t)((int64_t)sim.aim_x * s / 1000) - hv_x(i, now);
+		int32_t by = EYE_MM + (int32_t)((int64_t)climb * s / 1000), spot = s / 2;
+		if (by >= -spot && by <= 2300 + spot && bx >= -2400 - spot && bx <= 2400 + spot && (best == 0 || (uint32_t)s < best))
+			best = (uint32_t)s;
+	}
+	int32_t by = EYE_MM + (int32_t)((int64_t)climb * FENCE_M / 1000);
+	if (by >= 0 && by <= 2700 && (best == 0 || FENCE_M < best))
+		best = FENCE_M;
+	return best;
 }
 
 // The desert's saguaro, tumbleweed and rattlesnake
@@ -1532,7 +1644,8 @@ static uint32_t lrf_cast(bool *hard)
 		     (ax <= legx + 40 + spot && y >= top - 10 - spot && y <= top + 10 + spot);
 	}
 	*hard = false;
-	uint32_t tree = ball_p[BP_THEME] == TH_SNOW ? lrf_firs(climb) : 0;
+	uint32_t tree = ball_p[BP_THEME] == TH_SNOW ? lrf_firs(climb) : ball_p[BP_THEME] == TH_A51 ?
+		lrf_area51(climb, ui_st.now_ms) : 0;
 	if (tree != 0 && (!on || tree < (uint32_t)d) && (sg < 0 || tree < sg))
 		return tree;
 	if (on && (sg < 0 || sg >= d)) {
@@ -2317,11 +2430,15 @@ static void scope_draw(void)
 	bool snow = ball_p[BP_THEME] == TH_SNOW;
 	if (snow)
 		draw_firs(&v, false, (uint16_t)mag);
+	if (ball_p[BP_THEME] == TH_A51)
+		draw_area51(&v, now, false);
 	draw_tufts(&v, (uint8_t)ball_p[BP_THEME], (uint16_t)mag);
 	draw_flag(&v, now);
 	target(&v, now);
 	if (snow)
 		draw_firs(&v, true, (uint16_t)mag);
+	if (ball_p[BP_THEME] == TH_A51)
+		draw_area51(&v, now, true);
 	// a miss's dust: a cloud that grows, rises and thins out over a second or so
 	if (sim.dust_ms && now - sim.dust_ms < (sim.dust_kind ? 700u : 1500u)) {
 		uint32_t t = now - sim.dust_ms;

@@ -183,6 +183,10 @@ The view through the scope at the profile's range, on a range with mountains, a 
 - Themes: alpine (snow above a snowline), desert (saguaro, tumbleweed, rattlesnake), desert at night through night
   vision (green, grainy; only scopes with an illuminated reticle), snowfield (overcast, snow falling with the wind, a
   forest line far off, 44 firs placed at random from 70 m to 2 km, off a lane along the line of fire).
+- Area 51: a dry lake bed under rugged brown ranges; an air base 6 km off (hangars, the tower, the runway along the
+  horizon); a razor wire fence at 800 m (posts every 3 m, three wires, coiled wire on top, warning signs); three
+  Humvees driving across at 260 m, 620 m and 1.45 km, 70 mrad either side of the line of fire, raising dust; a UFO
+  crossing the sky every 23 s, its lights blinking. The laser reads the Humvees and the fence.
 - Depth on the snowfield: firs hazier with distance (dark green, grey-green past 300 m, blue-grey past 800 m); at
   over 8x a fir under half or over twice the target's range (out of the scope's focus) loses its detail. The laser
   reads the firs too (5.3): the nearest one the beam passes through.

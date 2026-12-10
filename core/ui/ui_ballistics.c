@@ -101,7 +101,7 @@ static const tr_id_t facing_names[FC_COUNT] = { TRX(BALL_VALUE_BROADSIDE, "Broad
 	TRX(BALL_VALUE_QUARTER_AWAY, "Quartering away"), TRX(BALL_VALUE_QUARTER_TO, "Quartering to"),
 	TRX(BALL_VALUE_FACING, "Facing"), TRX(BALL_VALUE_AWAY, "Facing away") };
 static const tr_id_t theme_names[TH_COUNT] = { TRX(BALL_VALUE_ALPINE, "Alpine"), TRX(BALL_VALUE_DESERT, "Desert"),
-	TRX(BALL_VALUE_NIGHT, "Desert, night vision"), TRX(BALL_VALUE_SNOW, "Snowfield") };
+	TRX(BALL_VALUE_NIGHT, "Desert, night vision"), TRX(BALL_VALUE_SNOW, "Snowfield"), TRX(BALL_VALUE_A51, "Area 51") };
 static const tr_id_t dial_names[2] = { TRX(BALL_VALUE_DIAL_ZERO, "At zero"),
 	TRX(BALL_VALUE_DIAL_SOLUTION, "Dialed for target") };
 const tr_id_t ball_target_names[TG_COUNT] = {
