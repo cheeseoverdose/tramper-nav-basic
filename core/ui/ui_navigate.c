@@ -849,14 +849,19 @@ static bool aprs_draw(const nav_aprs_pt_t *p, void *ctx)
 		ad.ny[i] = (int16_t)y;
 		ad.pending |= bit;
 	}
-	// The callsign where no other name is: right, left, above, below, then the four corners (draw_map says whose
-	// names come first)
+	// The callsign where no other name is: right, left, above, below, the four corners, then right, left, above and
+	// below again 10 pixels further out (a station beside the radio's marker, or in a crowd). On a plate of the
+	// background a pixel wider each side, so the lines under it (tracks, roads, the shore) don't run through it (draw_map
+	// says whose names come first)
 	const font_t *f = ui_layout.tiny;
 	int tw = gfx_text_width(f, p->call), cx = (int)x, cy = (int)y;
-	for (int k = 0; k < 8; k++) {
-		int lx = k < 2 ? (k ? cx - 8 - tw : cx + 8) : k < 4 ? cx - tw / 2 : (k & 1) ? cx - 6 - tw : cx + 6;
-		int ly = k < 2 ? cy - f->h / 2 : k == 2 ? cy - 9 - f->h : k == 3 ? cy + 9 : k < 6 ? cy - 6 - f->h : cy + 6;
-		if (take(lx, ly, tw, f->h)) {
+	for (int k = 0; k < 12; k++) {
+		int j = k < 8 ? k : k - 8, far = k < 8 ? 0 : 10;
+		int lx = j < 2 ? (j ? cx - 8 - far - tw : cx + 8 + far) : j < 4 ? cx - tw / 2 : (j & 1) ? cx - 6 - tw : cx + 6;
+		int ly = j < 2 ? cy - f->h / 2 : j == 2 ? cy - 9 - far - f->h : j == 3 ? cy + 9 + far : j < 6 ? cy - 6 - f->h :
+			 cy + 6;
+		if (take(lx - 1, ly, tw + 2, f->h)) {
+			gfx_fill(lx - 1, ly, tw + 2, f->h, ui_col.bg);
 			gfx_text(f, lx, ly, p->call, ad.c);
 			break;
 		}
