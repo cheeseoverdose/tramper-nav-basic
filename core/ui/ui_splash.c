@@ -3,8 +3,8 @@
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The boot splash: an 8-bit gray wolf facing the viewer, snarling, over a dark red disc, and NATE DOG stenciled in yellow
 // on a steel plate along the bottom, on an old CRT: a dark raster line every third row, the corners rounded off. At
-// start-up TV static comes first (ui_draw_static) while the radio plays its noise, then the splash for a second and a
-// half (ui.c: ui_splash_frame): the plate takes its bullet holes one at a time, each chipping the paint down to bare
+// start-up TV static comes first (ui_draw_static) while the radio plays its noise, then the splash for two and a half
+// seconds (ui.c: ui_splash_frame): the plate takes its bullet holes one at a time, each chipping the paint down to bare
 // metal, while the radio plays a zip and a ding (BEEP_BOOT); halfway the picture glitches for a moment, and at the end
 // it breaks up. Above the wolf, small: board and version, and the owner's two boot text lines when the codeplug has
 // them.

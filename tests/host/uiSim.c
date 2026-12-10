@@ -47,8 +47,8 @@
 static const struct { const char *name, *script; } gallery[] = {
 	{ "boot_static", "static" },	// the static before it, while the radio plays its noise
 	{ "boot", "splash" },
-	{ "boot_glitch", "splash:t730" },	// the glitch halfway
-	{ "boot_glitch_end", "splash:t1490" },	// the picture breaking up at the end
+	{ "boot_glitch", "splash:t1230" },	// the glitch halfway
+	{ "boot_glitch_end", "splash:t2490" },	// the picture breaking up at the end
 	{ "stub_entry", "splash:loader" },	// while the flashing tools have the radio (web flasher)
 	{ "home_dmr", "" },
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },

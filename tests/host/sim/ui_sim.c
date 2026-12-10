@@ -72,7 +72,7 @@
 //                       a walk's track, eight waypoints, two courses
 //   static              the boot static before the splash, frame 1 (static:N frame N; last in a script)
 //   splash              draw the boot screen (put it last: nothing redraws over it); splash:N with its trail N;
-//                       splash:tMS as it is MS ms in at start-up (its glitches: t730 halfway, t1490 at the end)
+//                       splash:tMS as it is MS ms in at start-up (its glitches: t1230 halfway, t2490 at the end)
 //                       stretches walked (of UI_SPLASH_STEPS: the start-up animation's frames), splash:loader the stub's
 //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
 //   shot:<name>         save the screen (sim_set_shot_dir)

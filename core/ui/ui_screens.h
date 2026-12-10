@@ -263,7 +263,7 @@ bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 // splash shows UI_SPLASH_MS: ui_splash_frame(t) draws it as it is t ms in (the holes walked in over the time, a glitch
 // halfway, the picture breaking up at the end), drawing only what changed since the last frame
 #define UI_SPLASH_STEPS	20
-#define UI_SPLASH_MS	1500u
+#define UI_SPLASH_MS	2500u
 void ui_draw_static(uint32_t frame);
 void ui_splash_frame(uint32_t t_ms);
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);

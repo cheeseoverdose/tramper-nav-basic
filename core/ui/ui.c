@@ -139,8 +139,8 @@ static void ui_task(void *arg)
 		ui_draw_splash_start(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
 		gfx_flush();
 	}
-	// The splash's second and a half: the bullet holes go into the plate one at a time, a glitch halfway, the picture
-	// breaking up at the end (ui_splash.c)
+	// The splash's two and a half seconds: the bullet holes go into the plate one at a time, a glitch halfway, the
+	// picture breaking up at the end (ui_splash.c)
 	uint32_t splash_t0 = hal_millis();
 	for (uint32_t t = 0; t < UI_SPLASH_MS; t = hal_millis() - splash_t0) {
 		uint32_t frame_t0 = hal_millis();

@@ -6,7 +6,7 @@
 
 Switch the radio on with its power switch. On the handhelds this is the volume knob, turned clockwise past its
 click. The [Radio reference](23-radios.md) says where the switch is on each radio. After a moment of static the boot
-screen shows for a second and a half, then the radio opens the Home screen. Keys pressed during the boot screen are
+screen shows for two and a half seconds, then the radio opens the Home screen. Keys pressed during the boot screen are
 ignored.
 
 The radio comes on with a moment of TV static on the screen and radio static from the speaker. Then the boot screen
