@@ -481,10 +481,29 @@ static void test_ammo(void)
 		for (uint8_t k = i; k < i + n; k++) {
 			const ammo_t *a = &ammo_loads[k];
 			CHECK(a->cal == c && a->drag < BALL_DRAGS && a->bc >= 100 && a->bc <= 11000 && a->weight_dgr > 100);
-			CHECK(c == AMMO_CAL_22AIR ? a->mv_dms == 0 : a->mv_dms >= 3000 && a->mv_dms <= 12500);
+			CHECK(c == AMMO_CAL_22AIR ? a->mv_dms == 0 : a->mv_dms >= 2000 && a->mv_dms <= 12500);
 		}
 	}
 	CHECK(total == AMMO_COUNT);
+	// the BCs worked out from a maker's 50 yd speed give it back: Winchester's 115 gr FMJ, 1190 fps at the muzzle and
+	// 1071 at 50 yd (ICAO air, as the fit)
+	const ammo_t *w115 = NULL;
+	for (uint8_t k = 0; k < AMMO_COUNT; k++)
+		if (strcmp(ammo_loads[k].name, "Winchester 115 FMJ") == 0)
+			w115 = &ammo_loads[k];
+	CHECK(w115 != NULL && w115->cal == AMMO_CAL_9MM);
+	if (w115 != NULL) {
+		ball_rifle_t r = { .drag = w115->drag, .bc = w115->bc, .mv_dms = w115->mv_dms, .weight_dgr = w115->weight_dgr,
+				   .sight_mm10 = 150, .zero_m = 25 };
+		ball_env_t e = std_air();
+		uint16_t at[] = { 46 };	// 50 yd, to the meter
+		ball_point_t p;
+		CHECK(ball_solve(&r, &e, at, 1, &p));
+		double fps = p.vel_mms / 304.8;	// at 46 m, not 45.7: under 1 fps apart
+		CHECK(fabs(fps - 1071) < 6);
+		if (fabs(fps - 1071) >= 6)
+			printf("  Winchester 115 FMJ at 50 yd: %.0f fps, the maker 1071\n", fps);
+	}
 }
 
 // The highest swing (degrees) of a plate hit by momentum p (g m/s) at x, y mm from its center, and the most twist

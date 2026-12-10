@@ -129,7 +129,8 @@ const tr_id_t ball_target_names[TG_COUNT] = {
 static const uint16_t cal_dia[AMMO_CALS] = {
 	[AMMO_CAL_65CM] = 264, [AMMO_CAL_65PRC] = 264, [AMMO_CAL_7PRC] = 284, [AMMO_CAL_243] = 243,
 	[AMMO_CAL_270] = 277, [AMMO_CAL_308] = 308, [AMMO_CAL_223] = 224, [AMMO_CAL_338LM] = 338,
-	[AMMO_CAL_300BLK] = 308, [AMMO_CAL_22AIR] = 217,
+	[AMMO_CAL_300BLK] = 308, [AMMO_CAL_22AIR] = 217, [AMMO_CAL_50BMG] = 510, [AMMO_CAL_9MM] = 355,
+	[AMMO_CAL_45ACP] = 452, [AMMO_CAL_22LR] = 223, [AMMO_CAL_22WMR] = 224, [AMMO_CAL_17HMR] = 172,
 };
 
 // --- The profile: defaults, the stored record (version 1, the count, then each value as int16 little endian) ---

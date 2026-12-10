@@ -40,9 +40,15 @@ A hunter's ballistic calculator and a riflescope range simulator, under Tools. B
 
 ## 3. Ammunition
 
-`core/ballistics/ammo.c`: 102 presets in 11 calibers (the .50 BMG Hornady 750 gr A-MAX Match among them), each with the maker's published BC (G1 or G7), muzzle
+`core/ballistics/ammo.c`: 135 presets in 16 calibers (the .50 BMG Hornady 750 gr A-MAX Match among them), each with the maker's published BC (G1 or G7), muzzle
 velocity and weight. Air rifle pellets and slugs have no muzzle velocity: it is the user's chronograph figure.
 Picking a load fills BC, drag model, velocity and weight; editing any of them leaves the preset.
+
+Pistol and rimfire loads: 9 mm Luger and .45 ACP (Fiocchi, Sellier & Bellot, Winchester, Hornady); CCI's .22 LR
+(the segmented Mini-Mag, Subsonic, Quiet-22 and Suppressor Max among them), .22 WMR and .17 HMR from CCI's 2025
+catalog. Where the maker gives no BC, it is the G1 BC that turns the maker's muzzle velocity into its 50 yd velocity
+(25 yd for the Uppercut) in ICAO air; a load without one takes its twin's (the Meat Eater the Maxi-Mag 40 JHP's).
+The fit gives the published BCs back within 0.005 where both are known.
 
 ### 3.1 Shotgun
 
@@ -163,12 +169,14 @@ the alien, sparks where a bullet rang off.
 
 | Step | Model |
 |---|---|
-| Bullet build | from the load's name: soft point, bonded, polymer tip, monolithic copper, FMJ, match, air pellet, air slug (one's own load: soft point) |
-| Expansion | fully open at or over the build's opening speed (1600 to 2400 fps), less under it, not at all 600 fps under; FMJ and pellets barely |
+| Bullet build | from the load's name: soft point, bonded, polymer tip, monolithic copper, FMJ, match, air pellet, air slug, pistol JHP, rimfire hollow point, rimfire lead round nose, rimfire segmented (one's own load: soft point) |
+| Expansion | fully open at or over the build's opening speed (1600 to 2400 fps; pistol JHP 950 fps, rimfire HP 1250), less under it, not at all a ramp under (600 fps; JHP 250, rimfire HP 300); FMJ, round nose and pellets barely |
+| Pistol JHP | open to 1.6 times; over 1200 fps it opens too fast and goes less deep (at 1800 fps a soft point's depth) |
+| Segmented (CCI) | opens into three equal pieces after a 3 cm neck: each a third of the momentum, going 100, 80 and 60 % as deep, fanning out about 15 degrees; it keeps 34 % in the main channel |
 | Penetration | momentum over the opened frontal area, by the build (calibrated so a .308 150 gr soft point at 2600 fps goes about 50 cm in soft tissue) |
 | Temporary cavity | the opened diameter times 2 at 1000 fps, growing with speed (about 6.5 times at 2500 fps); half for FMJ and pellets |
 | Neck | the narrow channel before the bullet opens or an FMJ turns: 2 cm polymer tip, 3 cm soft point and bonded, 4 cm copper, 6 cm match, 12 cm FMJ, none for pellets and shot; longer the less it opened (12 cm unopened) |
-| Kept | the weight it keeps: 50 % polymer tip, 65 % soft point, 70 % match, 90 % bonded, 95 % slug, 98 % copper, all of an FMJ (a 5.56 mm FMJ over 2700 fps breaks at its cannelure: 60 %, a 10 cm neck); more the less it opened |
+| Kept | the weight it keeps: 50 % polymer tip, 65 % soft point, 70 % match, 90 % bonded, 95 % slug, 96 % pistol JHP, 90 % rimfire HP (down to 65 % at 1700 fps), 98 % copper, all of an FMJ or a round nose (a 5.56 mm FMJ over 2700 fps breaks at its cannelure: 60 %, a 10 cm neck; a pistol FMJ under 1400 fps does not turn); more the less it opened |
 | Path | the body's depth from that side; 1.4 times quartering on the animals, 1.2 times on the upright |
 | Organs | each side's organs as ellipses with the depths they span along a shot; those the channel passes through, deep enough |
 | Exit | the path longer than the body: the exit about 1.3 times the opened diameter |

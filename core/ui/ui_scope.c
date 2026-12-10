@@ -2299,16 +2299,27 @@ static void pek_hud(int cx, int cy, int R)
 
 #define W_EXIT	0x01u
 #define W_PING	0x04u
+#define W_SEG	0x08u	// it split in three: three channels, the deepest pen, the others 80 and 60 % of it
 
-// The bullet's build from its load's name: how fast it must be going to open, how far it opens, how deep it goes
-enum { BT_SOFT, BT_BONDED, BT_TIPPED, BT_MONO, BT_FMJ, BT_MATCH, BT_PELLET, BT_SLUG, BT_SHOT };
+// The bullet's build from its load's name: how fast it must be going to open, how far it opens, how deep it goes.
+// A pistol's hollow point opens at a pistol's speed, over a narrower span under it (published 10 % gelatin: a 9 mm
+// 124 gr JHP at 1150 fps about 38 cm and 1.6 times; its FMJ goes 70 to 85 cm, a .45's 230 gr FMJ about 75). Rimfire:
+// a lead hollow point opens from about 1100 fps to half again its width and sheds lead (a Stinger at 1640 fps goes
+// 10 to 15 cm, a Velocitor 20 to 25); a lead round nose barely deforms (30 cm or so); CCI's segmented hollow point
+// splits in three equal pieces 3 to 4 cm in, each its own channel, the deepest about 16 cm at 1235 fps (published
+// 10 % gelatin: 16, 13 and 9.5 cm; 13 to 25 cm in others)
+enum { BT_SOFT, BT_BONDED, BT_TIPPED, BT_MONO, BT_FMJ, BT_MATCH, BT_PELLET, BT_SLUG, BT_SHOT, BT_JHP, BT_RHP, BT_LRN,
+	BT_SEG };
 static const struct {
-	uint16_t v_open;	// fps: under it the bullet opens less, not at all 600 fps under
+	uint16_t v_open;	// fps: under it the bullet opens less, not at all ramp fps under
+	uint16_t ramp;
 	uint8_t exp10;		// fully open: its diameter over the bore's, x10
 	uint8_t pen10;		// penetration against a soft point's, x10
-} bt[] = { [BT_SOFT] = { 1800, 20, 10 }, [BT_BONDED] = { 1800, 18, 12 }, [BT_TIPPED] = { 1600, 22, 8 },
-	[BT_MONO] = { 1900, 20, 13 }, [BT_FMJ] = { 9999, 10, 16 }, [BT_MATCH] = { 2400, 14, 13 },
-	[BT_PELLET] = { 9999, 11, 5 }, [BT_SLUG] = { 800, 13, 8 }, [BT_SHOT] = { 9999, 10, 14 } };
+} bt[] = { [BT_SOFT] = { 1800, 600, 20, 10 }, [BT_BONDED] = { 1800, 600, 18, 12 },
+	[BT_TIPPED] = { 1600, 600, 22, 8 }, [BT_MONO] = { 1900, 600, 20, 13 }, [BT_FMJ] = { 9999, 600, 10, 16 },
+	[BT_MATCH] = { 2400, 600, 14, 13 }, [BT_PELLET] = { 9999, 600, 11, 5 }, [BT_SLUG] = { 800, 600, 13, 8 },
+	[BT_SHOT] = { 9999, 600, 10, 14 }, [BT_JHP] = { 950, 250, 16, 18 }, [BT_RHP] = { 1250, 300, 15, 8 },
+	[BT_LRN] = { 9999, 600, 10, 8 }, [BT_SEG] = { 9999, 600, 10, 11 } };
 
 static uint8_t bullet_type(void)
 {
@@ -2317,12 +2328,21 @@ static uint8_t bullet_type(void)
 	if (ball_p[BP_LOAD] < 0)
 		return BT_SOFT;		// one's own load: taken as a soft point
 	const char *n = ammo_loads[ball_p[BP_LOAD]].name;
+	uint8_t cal = ammo_loads[ball_p[BP_LOAD]].cal;
+	bool rim = cal == AMMO_CAL_22LR || cal == AMMO_CAL_22WMR || cal == AMMO_CAL_17HMR;
+	if (rim && strstr(n, "Seg") != NULL)
+		return BT_SEG;
+	if (rim && strstr(n, "LRN") != NULL)
+		return BT_LRN;
+	if (rim && strstr(n, " HP") != NULL)
+		return BT_RHP;		// a rimfire's lead hollow point (not its jacketed ones)
 	static const struct { const char *k; uint8_t t; } keys[] = { { "Slug", BT_SLUG }, { "H&N", BT_PELLET },
 		{ "FMJ", BT_FMJ }, { "Match", BT_MATCH }, { "Scenar", BT_MATCH }, { "A-MAX", BT_MATCH },
 		{ "CX", BT_MONO }, { "TTSX", BT_MONO }, { "Barnes", BT_MONO }, { "Powerhead", BT_MONO },
 		{ "Partition", BT_BONDED }, { "AccuBond", BT_BONDED }, { "Accubond", BT_BONDED }, { "Bonded", BT_BONDED },
 		{ "Ascent", BT_BONDED }, { "Fusion", BT_BONDED }, { "Interbond", BT_BONDED }, { "ELD", BT_TIPPED },
-		{ "V-Max", BT_TIPPED }, { "Tip", BT_TIPPED }, { "SST", BT_TIPPED } };
+		{ "V-Max", BT_TIPPED }, { "Tip", BT_TIPPED }, { "SST", BT_TIPPED }, { "VNT", BT_TIPPED }, { "JHP", BT_JHP },
+		{ "XTP", BT_JHP } };
 	for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)
 		if (strstr(n, keys[i].k) != NULL)
 			return keys[i].t;
@@ -2334,7 +2354,8 @@ static uint8_t bore10(void)
 {
 	static const uint8_t d[AMMO_CALS] = { [AMMO_CAL_65CM] = 67, [AMMO_CAL_65PRC] = 67, [AMMO_CAL_7PRC] = 72,
 		[AMMO_CAL_243] = 62, [AMMO_CAL_270] = 70, [AMMO_CAL_308] = 78, [AMMO_CAL_223] = 57, [AMMO_CAL_338LM] = 86,
-		[AMMO_CAL_300BLK] = 78, [AMMO_CAL_22AIR] = 55, [AMMO_CAL_50BMG] = 130 };
+		[AMMO_CAL_300BLK] = 78, [AMMO_CAL_22AIR] = 55, [AMMO_CAL_50BMG] = 130, [AMMO_CAL_9MM] = 90,
+		[AMMO_CAL_45ACP] = 115, [AMMO_CAL_22LR] = 57, [AMMO_CAL_22WMR] = 57, [AMMO_CAL_17HMR] = 44 };
 	if (ball_p[BP_GUN])
 		return (uint8_t)(shot_diam_um((uint8_t)ball_p[BP_SHOT]) / 100u > 255u ? 255u :
 				 shot_diam_um((uint8_t)ball_p[BP_SHOT]) / 100u);
@@ -2665,12 +2686,17 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 		return;
 	uint8_t t = bullet_type(), b10 = bore10();
 	int32_t v = sim.v_fps, e = (int32_t)sim.e_ftlb;
-	int32_t full = bt[t].exp10, ex = full;
+	int32_t full = bt[t].exp10, ex = full, ramp = bt[t].ramp;
 	if (v < bt[t].v_open)
-		ex = v + 600 <= bt[t].v_open ? 10 : 10 + (full - 10) * (v + 600 - bt[t].v_open) / 600;
+		ex = v + ramp <= bt[t].v_open ? 10 : 10 + (full - 10) * (v + ramp - bt[t].v_open) / ramp;
 	int32_t de = b10 * ex / 10;		// 0.1 mm
-	int64_t pen = (int64_t)sim.p_fine * 1554 / ((int64_t)de * de) * bt[t].pen10 / 10;	// mm
-	uint8_t f = 0;
+	// a hollow point that hits fast opens at once and sheds more: a pistol's deep at its own speed, a magnum
+	// rimfire's (1800 fps and over) a soft point's; a segmented one's pieces each carry a third of it
+	int32_t p10 = bt[t].pen10;
+	if (t == BT_JHP && v > 1200)
+		p10 = v >= 1800 ? 10 : 18 - 8 * (v - 1200) / 600;
+	int64_t pen = (int64_t)sim.p_fine / (t == BT_SEG ? 3 : 1) * 1554 / ((int64_t)de * de) * p10 / 10;	// mm
+	uint8_t f = t == BT_SEG ? W_SEG : 0;
 	if (tg == TG_ALIEN && e < 3000) {
 		pen = 0;		// it rang off
 		f |= W_PING;
@@ -2687,9 +2713,11 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 	// the neck before it opens (or an FMJ turns), and what it keeps: by its build, longer and more the less it opened;
 	// a fast 5.56 mm FMJ breaks up at its cannelure
 	static const uint8_t neck_cm[] = { [BT_SOFT] = 3, [BT_BONDED] = 3, [BT_TIPPED] = 2, [BT_MONO] = 4, [BT_FMJ] = 12,
-		[BT_MATCH] = 6, [BT_PELLET] = 0, [BT_SLUG] = 2, [BT_SHOT] = 0 };
+		[BT_MATCH] = 6, [BT_PELLET] = 0, [BT_SLUG] = 2, [BT_SHOT] = 0, [BT_JHP] = 2, [BT_RHP] = 2, [BT_LRN] = 150,
+		[BT_SEG] = 3 };
 	static const uint8_t kept_pc[] = { [BT_SOFT] = 65, [BT_BONDED] = 90, [BT_TIPPED] = 50, [BT_MONO] = 98,
-		[BT_FMJ] = 100, [BT_MATCH] = 70, [BT_PELLET] = 100, [BT_SLUG] = 95, [BT_SHOT] = 100 };
+		[BT_FMJ] = 100, [BT_MATCH] = 70, [BT_PELLET] = 100, [BT_SLUG] = 95, [BT_SHOT] = 100, [BT_JHP] = 96,
+		[BT_RHP] = 90, [BT_LRN] = 100, [BT_SEG] = 34 };
 	int32_t open = full > 10 ? (ex - 10) * 100 / (full - 10) : 100;	// how far it opened, %
 	int32_t neck = neck_cm[t] * 10, kept = kept_pc[t];
 	if (full > 10) {
@@ -2700,6 +2728,10 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 		neck = 100;
 		kept = 60;
 	}
+	if (t == BT_FMJ && v < 1400)
+		neck = 1500;	// a pistol's round nose: no yaw, straight through to the end
+	if (t == BT_RHP && v > 1300)
+		kept -= (v > 1700 ? 400 : v - 1300) * 25 / 400;	// a hollow point's lead sheds faster the faster it hits
 	int32_t small = small_game(tg);
 	int32_t tc = de * (20 + (v > 1000 ? (v - 1000) * 6 / 200 : 0)) / 100;	// mm: 2 to 8 times the opened bullet
 	if (t == BT_FMJ || t == BT_PELLET)
@@ -2763,6 +2795,38 @@ static void track(int x0, int yc, int w, int half, int32_t body, bool gel, int v
 #define DX(d) (x0 + (int)((int64_t)(d) * w / body))
 #define RY(mm) ((int)((int64_t)(mm) * w * vq8 / body / 256))
 	uint32_t hs = hash(sim.wound.ms + 7u);
+	if (sim.wound.flags & W_SEG) {
+		// one channel to where it splits, then its three pieces fanning out, each tearing its own way, the deepest
+		// straight on, the others turned off to either side (about 15 degrees)
+		int bw = RY(sim.wound.bore10 / 10);
+		bw = bw < 1 ? 1 : bw;
+		gfx_fill(DX(0), yc - bw / 2, DX(neck) - DX(0) + 1, bw, chan);
+		static const int8_t pc[3] = { 100, 80, 60 }, side[3] = { 0, -1, 1 };
+		for (int k = 0; k < 3; k++) {
+			int32_t d1 = sim.wound.pen * pc[k] / 100;
+			if (d1 > body)
+				d1 = body;
+			if (d1 <= neck)
+				continue;
+			int32_t off = side[k] * (d1 - neck) / 4;
+			int ex = DX(d1), ey = yc + RY(off);
+			for (int px = DX(neck); px <= ex; px += 2) {
+				int py = DX(neck) == ex ? ey : yc + (ey - yc) * (px - DX(neck)) / (ex - DX(neck));
+				hs = hash(hs + (uint32_t)px);
+				int h = RY(sim.wound.tc * 10 / 6) * (40 + (int)(hs & 63u)) / 100;
+				h = h > half / 2 ? half / 2 : h;
+				gfx_vline(px, py - h, 2 * h + 1, tear);
+			}
+			gfx_line(DX(neck), yc, ex, ey, 1, chan);
+			if (d1 < sim.wound.pen || !(sim.wound.flags & W_EXIT))
+				gfx_fill(ex - 1, ey - 1, 2, 2, col[C_STEEL]);	// the piece where it stopped
+		}
+		if (sim.wound.flags & W_EXIT) {
+			gfx_line(DX(body) - 3, yc - 3, DX(body), yc, 1, chan);
+			gfx_line(DX(body) - 3, yc + 3, DX(body), yc, 1, chan);
+		}
+		return;
+	}
 	for (int px = DX(c0); clen > 0 && px <= DX(c0 + clen); px += 2) {
 		int32_t d = (int32_t)((int64_t)(px - x0) * body / w);
 		int32_t rr = d <= cmax ? tc / 2 * (d - c0) / (cmax - c0 + 1) : tc / 2 * (c0 + clen - d) / (c0 + clen - cmax + 1);

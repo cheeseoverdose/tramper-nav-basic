@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The factory loads (ammo.h). Sources: the Gun City NZ product pages (stock, and most BCs and velocities); where a page
-// gives no BC, the bullet maker's published figure for the same bullet (marked "BC: bullet maker"); the velocity where
-// the page gives none from the ammunition maker (marked "MV: maker"). H&N's BCs from hn-sport.de
+// gives no BC, the bullet maker's published figure for the same bullet (marked "BC: bullet maker"), the ammunition
+// maker's own (marked "BC: maker"), or the one its published 50 yd velocity takes in standard air (marked "BC: from
+// 50 yd"); the velocity where the page gives none from the ammunition maker (marked "MV: maker"). H&N's BCs from
+// hn-sport.de. Pistol loads: their maker's test barrel (4 to 6 in)
 #include "ammo.h"
 #include "ballistics.h"
 
@@ -10,7 +12,9 @@ const char *const ammo_cal_names[AMMO_CALS] = {
 	[AMMO_CAL_65CM] = "6.5 Creedmoor", [AMMO_CAL_65PRC] = "6.5 PRC", [AMMO_CAL_7PRC] = "7mm PRC",
 	[AMMO_CAL_243] = ".243 Win", [AMMO_CAL_270] = ".270 Win", [AMMO_CAL_308] = ".308 Win",
 	[AMMO_CAL_223] = ".223 Rem", [AMMO_CAL_338LM] = ".338 Lapua Mag", [AMMO_CAL_300BLK] = ".300 Blackout",
-	[AMMO_CAL_22AIR] = ".22 air (H&N)", [AMMO_CAL_50BMG] = ".50 BMG",
+	[AMMO_CAL_22AIR] = ".22 air (H&N)", [AMMO_CAL_50BMG] = ".50 BMG", [AMMO_CAL_9MM] = "9mm Luger",
+	[AMMO_CAL_45ACP] = ".45 ACP", [AMMO_CAL_22LR] = ".22 LR", [AMMO_CAL_22WMR] = ".22 WMR",
+	[AMMO_CAL_17HMR] = ".17 HMR",
 };
 
 const ammo_t ammo_loads[AMMO_COUNT] = {
@@ -116,6 +120,40 @@ const ammo_t ammo_loads[AMMO_COUNT] = {
 	{ "H&N Heavy Slug 36", AMMO_CAL_22AIR, BALL_G1, 1090, 0, 360 },
 	{ "H&N Heavy Slug 40", AMMO_CAL_22AIR, BALL_G1, 1160, 0, 400 },
 	{ "Hornady 750 A-MAX Match", AMMO_CAL_50BMG, BALL_G1, 10500, 8595, 7500 },
+	{ "Fiocchi 115 FMJ", AMMO_CAL_9MM, BALL_G1, 1580, 3801, 1150 },	// BC: maker (its US line's 115 FMJ)
+	{ "Fiocchi 124 FMJ", AMMO_CAL_9MM, BALL_G1, 1480, 3505, 1240 },	// BC: maker
+	{ "Fiocchi 158 FMJ subs.", AMMO_CAL_9MM, BALL_G1, 1590, 2865, 1580 },	// BC: maker
+	{ "S&B 115 FMJ", AMMO_CAL_9MM, BALL_G1, 1160, 3900, 1150 },		// BC, MV: maker
+	{ "S&B 124 FMJ", AMMO_CAL_9MM, BALL_G1, 1520, 3570, 1240 },		// BC: maker
+	{ "S&B 124 JHP", AMMO_CAL_9MM, BALL_G1, 1960, 3660, 1240 },		// BC, MV: maker
+	{ "S&B 150 FMJ subs.", AMMO_CAL_9MM, BALL_G1, 3180, 3050, 1500 },	// BC, MV: maker
+	{ "Winchester 115 FMJ", AMMO_CAL_9MM, BALL_G1, 1450, 3627, 1150 },	// BC: from 50 yd (1071 fps)
+	{ "Winchester 147 JHP", AMMO_CAL_9MM, BALL_G1, 2040, 3018, 1470 },	// BC: from 50 yd (945 fps)
+	{ "Hornady 147 XTP subs.", AMMO_CAL_9MM, BALL_G1, 2120, 2972, 1470 },
+	{ "S&B 230 FMJ", AMMO_CAL_45ACP, BALL_G1, 2130, 2600, 2300 },		// BC: maker
+	{ "Fiocchi 230 FMJ", AMMO_CAL_45ACP, BALL_G1, 1840, 2621, 2300 },	// BC: maker
+	// CCI rimfire: the BCs from its 50 yd velocities (each gives its 100 yd one within 6 fps) unless marked
+	{ "CCI Std Velocity 40 LRN", AMMO_CAL_22LR, BALL_G1, 1240, 3261, 400 },
+	{ "CCI Subsonic 40 HP", AMMO_CAL_22LR, BALL_G1, 1240, 3200, 400 },
+	{ "CCI Stinger 32 HP", AMMO_CAL_22LR, BALL_G1, 840, 4999, 320 },		// BC: maker
+	{ "CCI Velocitor 40 HP", AMMO_CAL_22LR, BALL_G1, 1280, 4374, 400 },
+	{ "CCI Mini-Mag 36 HP", AMMO_CAL_22LR, BALL_G1, 1280, 3840, 360 },
+	{ "CCI Mini-Mag 40 Seg. HP", AMMO_CAL_22LR, BALL_G1, 1330, 3764, 400 },
+	{ "CCI Subsonic 40 Seg. HP", AMMO_CAL_22LR, BALL_G1, 1330, 3200, 400 },	// BC: the Mini-Mag's segmented bullet
+	{ "CCI Quiet-22 40 LRN", AMMO_CAL_22LR, BALL_G1, 1240, 2164, 400 },
+	{ "CCI Quiet-22 40 Seg. HP", AMMO_CAL_22LR, BALL_G1, 1240, 2164, 400 },
+	{ "CCI Suppressor 45 HP", AMMO_CAL_22LR, BALL_G1, 1290, 2957, 450 },
+	{ "CCI Suppressor Max 45 Seg.", AMMO_CAL_22LR, BALL_G1, 1290, 2957, 450 },
+	{ "CCI Uppercut 32 JHP", AMMO_CAL_22LR, BALL_G1, 1000, 2896, 320 },	// BC: from 25 yd (910 fps)
+	{ "CCI 22 Short 27 HP", AMMO_CAL_22LR, BALL_G1, 830, 3368, 270 },		// a 22 Short, in the same bore
+	{ "CCI Maxi-Mag 40 JHP", AMMO_CAL_22WMR, BALL_G1, 1170, 5715, 400 },
+	{ "CCI Maxi-Mag 40 Meat Eater", AMMO_CAL_22WMR, BALL_G1, 1170, 5715, 400 },	// the Maxi-Mag 40 JHP's figures
+	{ "CCI Maxi-Mag +V 30 JHP", AMMO_CAL_22WMR, BALL_G1, 840, 6706, 300 },	// BC: maker
+	{ "CCI V-Max 30", AMMO_CAL_22WMR, BALL_G1, 1170, 6706, 300 },
+	{ "CCI GamePoint 40 JSP", AMMO_CAL_22WMR, BALL_G1, 1360, 5715, 400 },
+	{ "CCI V-Max 17", AMMO_CAL_17HMR, BALL_G1, 1300, 7772, 170 },
+	{ "CCI GamePoint 20 JSP", AMMO_CAL_17HMR, BALL_G1, 1270, 7239, 200 },
+	{ "CCI VNT 17", AMMO_CAL_17HMR, BALL_G1, 1490, 8077, 170 },
 };
 
 uint8_t ammo_first(uint8_t cal, uint8_t *n)
