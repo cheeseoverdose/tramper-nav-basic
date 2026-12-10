@@ -1,10 +1,15 @@
 <!-- Tramper Nav Basic: this section is the fork's; RadioFoundry's README follows it unchanged -->
 # Tramper Nav Basic
 
+> **For the Baofeng DM-32UV only.** This firmware is built, tested and supported for no other radio. The other radios
+> in the source tree and in RadioFoundry's README below are RadioFoundry's: this fork doesn't build them.
+
 **Firmware for the Baofeng DM-32UV, based on [RadioFoundry](https://github.com/radiofoundry/radiofoundry) (MIT
 licensed).** It adds basic GPS navigation in the style of the old handheld GPS receivers: a track log, waypoints, a
-blank map of them, a pointer to a waypoint and a trip computer, and a boot screen to match. Everything RadioFoundry
-does stays as it is. [Navigation guide](docs/user/24-navigation.md) · [Spec](docs/spec/navigate.md)
+blank map of them, a pointer to a waypoint and a trip computer, and a boot screen to match; and a hunter's ballistic
+calculator with a riflescope range simulator (Tools > Ballistics). Everything RadioFoundry does stays as it is.
+[Navigation guide](docs/user/24-navigation.md) · [Ballistics guide](docs/user/25-ballistics.md) ·
+[Spec](docs/spec/navigate.md)
 
 <p>
 <img src="docs/ux/screens/240x320i10x5/boot.png" width="200" alt="Boot screen: a snarling wolf over a red disc, NATE DOG stenciled on a bullet-holed plate">
@@ -15,7 +20,7 @@ does stays as it is. [Navigation guide](docs/user/24-navigation.md) · [Spec](do
 
 | | |
 |---|---|
-| Build | GitHub Actions builds it on every push (**Actions > Build firmware**). Download the artifact `tramper-nav-basic-firmware` and unzip it: `rfoundry_dm32.bin` is the DM-32UV's. Locally: `make BOARD=dm32` ([building](docs/dev/building.md)) |
+| Build | GitHub Actions builds it for the DM-32UV on every push (**Actions > Build firmware**). Download the artifact `tramper-nav-basic-firmware` and unzip it: `rfoundry_dm32.bin` is the firmware. Locally: `make BOARD=dm32` ([building](docs/dev/building.md)) |
 | Install | The RadioFoundry [web installer](https://radiofoundry.org/flash/index.html): in its Build step open **Build it yourself** and pick `rfoundry_dm32.bin` under **Firmware file**. The radio's own update mode (hold PTT and SK1 while switching on) stays as a way back |
 | Storage | The 1 MB of data flash at 0xE00000, which RadioFoundry gave to the DMR ID database: the database has 1 MB less room |
 | Status | Tested in the host simulator and unit tests, not yet on a radio |
@@ -36,7 +41,7 @@ does stays as it is. [Navigation guide](docs/user/24-navigation.md) · [Spec](do
 The full list of what RadioFoundry has checked on the DM-32UV is in
 [Radios](docs/user/23-radios.md#baofeng-dm-32uv) and the [feature matrix](docs/feature-matrix.md).
 
-RadioFoundry's README follows.
+RadioFoundry's README follows, unchanged. It describes RadioFoundry and all the radios it supports, not this fork.
 
 ---
 

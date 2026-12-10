@@ -1,19 +1,19 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The Tramper Nav Basic Authors
 #
-# Tramper Nav Basic's firmware, built on every push and on demand (Actions > Build firmware > Run workflow): every
-# radio on the C-SKY toolchain (tools/ci.sh --toolchain csky: the registry's boards, default and maximal builds, zero
-# warnings, the stack check, the size report), each again with CONFIG_NAVIGATE=n (and CONFIG_NAV_BASEMAP=n where the
-# basemap is on), and the navigation and UI host tests.
-# The images are the artifact tramper-nav-basic-firmware, one rfoundry_<radio>.bin a radio: install yours with the
-# RadioFoundry web installer's "Build it yourself" (Firmware file). Each is also in the log, base64 between
-# "FIRMWARE-BEGIN <file> <bytes> <sha256>" and "FIRMWARE-END <file>", for where the artifact can't be downloaded. RadioFoundry's own CI (ci.yml) stays off in this
-# fork: it waits for a repository variable.
+# Tramper Nav Basic's firmware for the Baofeng DM-32UV (board dm32), the only radio this fork builds, on every push
+# and on demand (Actions > Build firmware > Run workflow): tools/ci.sh --board dm32 (default and maximal builds, zero
+# warnings, the stack check, the size report), again with CONFIG_NAVIGATE=n and CONFIG_NAV_BASEMAP=n, and the host
+# tests of navigation, the UI and the ballistics solver. The other boards in the tree are RadioFoundry's: not built here.
+# The image is the artifact tramper-nav-basic-firmware, rfoundry_dm32.bin: install it with the RadioFoundry web
+# installer's "Build it yourself" (Firmware file). It is also in the log, base64 between
+# "FIRMWARE-BEGIN <file> <bytes> <sha256>" and "FIRMWARE-END <file>", for where the artifact can't be downloaded.
+# RadioFoundry's own CI (ci.yml) stays off in this fork: it waits for a repository variable.
 #
-# Where the flash goes: each radio's default image by source file (tools/map_sizes.py on its link map), between
-# "MAPSIZE-BEGIN <radio>" and "MAPSIZE-END". Run by hand with switches_off ("<radio> <switch> ..."), it also builds
-# that radio once with each switch off and logs "FEATURE-SIZE <switch> <bytes> <bytes freed>". Each default and
-# maximal build's stack check report (every task's deepest call chain) is between "STACK-BEGIN <build>" and "STACK-END".
+# Where the flash goes: the default image by source file (tools/map_sizes.py on its link map), between
+# "MAPSIZE-BEGIN dm32" and "MAPSIZE-END". Run by hand with switches_off ("<switch> ..."), it also builds the radio
+# once with each switch off and logs "FEATURE-SIZE <switch> <bytes> <bytes freed>". The default and maximal builds'
+# stack check reports (every task's deepest call chain) are between "STACK-BEGIN <build>" and "STACK-END".
 #
 # The compiler: RadioFoundry's csky-elf image when it can be pulled, else the toolchain built from source by
 # tools/build-csky-toolchain.sh (about 40 minutes, the first time only) and kept in the Actions cache.
@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       switches_off:
-        description: 'A board name and switches to size, each built off: "<board> P25 NXDN" (empty: none)'
+        description: 'Switches to size, each built off: "P25 NXDN" (empty: none)'
         required: false
         default: ''
 
@@ -37,7 +37,7 @@ concurrency:
 
 jobs:
   firmware:
-    name: Firmware (C-SKY radios)
+    name: Firmware (DM-32UV)
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -81,13 +81,13 @@ jobs:
           path: ~/toolchains/csky-elf
           key: csky-elf-${{ runner.os }}-${{ hashFiles('tools/build-csky-toolchain.sh', 'platform/hrc7000/platform.toml') }}
 
-      - name: Every C-SKY radio, default and maximal (zero warnings, stack check, sizes)
+      - name: The DM-32UV, default and maximal (zero warnings, stack check, sizes)
         env:
           RUN: ${{ steps.image.outputs.run }}
           RFOUNDRY_CI_PRUNE: 0  # the trees stay: their link maps are read below
         run: |
           rc=0
-          $RUN tools/ci.sh --quick --steps firmware --toolchain csky || rc=$?
+          $RUN tools/ci.sh --quick --steps firmware --board dm32 || rc=$?
           [ -f build/ci/size-report.md ] && cat build/ci/size-report.md >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
@@ -102,7 +102,7 @@ jobs:
           done
           if [ -f build/ci/size-report.md ]; then cat build/ci/size-report.md; fi
 
-      - name: Each again with navigation off, and with the basemap off where it is on
+      - name: Again with navigation off, and with the basemap off
         env:
           RUN: ${{ steps.image.outputs.run }}
         run: |
@@ -151,7 +151,7 @@ jobs:
           OFF: ${{ inputs.switches_off }}
         run: |
           set -- $OFF
-          b=$1; shift
+          b=dm32
           base=$(wc -c < "$(ls build/ci/$b-default/rfoundry_*.bin | head -1)")
           echo "FEATURE-SIZE default $base 0"
           for f in "$@"; do
@@ -166,18 +166,19 @@ jobs:
             rm -rf "$dir"
           done
 
-      - name: Host tests (navigation and the UI)
+      - name: Host tests (navigation, the UI, the ballistics solver)
         run: |
-          make -C tests/host -j"$(nproc)" navigateTest basemapTest keyassignTest gfxTest uiFlowTest uiSim
+          make -C tests/host -j"$(nproc)" navigateTest basemapTest keyassignTest gfxTest ballisticsTest uiFlowTest uiSim
           cd tests/host
           ./navigateTest
+          ./ballisticsTest | tail -1
           ./basemapTest
           ./keyassignTest
           ./gfxTest
           ./uiFlowTest | tail -3
           ./uiSim --layout | tail -1
 
-      - name: The images, one a radio
+      - name: The image
         run: |
           mkdir -p out
           for log in build/ci/*-default.log; do
