@@ -110,3 +110,21 @@ The low and critical battery levels also limit transmitting. See [Battery and po
 it fits. The radio keeps this setting across power off. It keeps **Settings > Display > Hint row** too.
 
 <img src="../ux/screens/160x120i5/home_large_text.png" width="200" alt="Home in large text">
+
+## Night2's Home
+
+In the **Night2 (green)** theme (**Settings > Display > Theme**), a radio with a 240 x 320 screen shows Home as an
+instrument panel. The other themes, and Large text, keep the Home above.
+
+| Part | What it shows |
+|---|---|
+| Top line | The channel's number and name. In the VFO: **VFO**, and its tuning step at the right |
+| Lamps | **RX** lights green while a signal comes in, **TX** red while you transmit, **MON** amber while the monitor holds the squelch open |
+| Bar | Beside the lamps. Receiving, or with the monitor open: the signal strength. Transmitting: the power level you transmit at, the radio's top level filling the bar. The radio doesn't measure its output, so this is the level, not a measurement |
+| Frequency | Large, as on an LCD. While you transmit it shows the frequency you send on. While you type a frequency, the digits so far, in amber |
+| Offset | At the right end of the frequency, under "MHz": a repeater channel's offset, such as **+600k** or **-5M**. A simplex channel has none |
+| Two lines | What PTT talks to and the channel's settings. While a call comes in: the caller and where the call goes. While you transmit: TALKING, the time, and where the call goes or the time left |
+| Channel list | The zone's channels, each with its frequency on the left and its name on the right, under the zone's name and the channel's place in it ("Hills 3/16"). The channel you're on has its name highlighted. **Up**, **Down** and the knob move through the zone as on any Home, and the list scrolls with them |
+
+In dual watch each channel has its own panel, A over B, with its own lamps, frequency and bar, and the selected
+channel's zone is listed under them.

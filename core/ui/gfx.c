@@ -381,6 +381,16 @@ void gfx_clear(color_t c)
 		span(0, width, y, c);
 }
 
+void gfx_reserve(color_t c)
+{
+#if GFX_INDEXED
+	if (bpp == 4)
+		(void)pal_index(c);
+#else
+	(void)c;
+#endif
+}
+
 // A panel pixel's frame buffer coordinates: false for one in the insets of a safe-area frame buffer
 static bool on_fb(int *x, int *y)
 {

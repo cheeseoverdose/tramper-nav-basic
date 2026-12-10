@@ -1523,6 +1523,38 @@ static const flow_t flows[] = {
 #endif
 };
 
+#if CONFIG_HOME_PANEL
+// Night2's Home on the 240 x 320 displays (docs/spec/ui.md 2.6): the LCD readout, the lamps and the zone's channels
+static const flow_t home_panel_flows[] = {
+	// The zone's channels under the readout, its name and the channel's place over them; the channel in use among them
+	{ "Night2 Home lists the zone's channels", "theme:night2", "",
+	  "screen=home shows=Local_repeaters shows=3/16 shows=147.060 shows=Valley_rpt shows=COUNTY_DMR shows=443.450", 0,
+	  false },
+	// Up moves through the zone as on any Home; the list keeps still while the highlight moves within it
+	{ "Night2 Home: Up moves the highlight, the list stays", "theme:night2", "up up",
+	  "pos=5 shows=5/16 shows=Valley_rpt shows=Metro_DMR", 2, false },
+	// ... and scrolls with a channel to spare below the highlight
+	{ "Night2 Home: the list scrolls a channel ahead", "theme:night2", "up up up up up",
+	  "pos=8 shows=Harbor shows=Airport_DMR hides=Valley_rpt", 5, false },
+	// A repeater channel: the offset at the end of the readout
+	{ "Night2 Home: the offset after the frequency", "theme:night2", "down down", "pos=1 shows=-600k shows=MHz", 2, false },
+	// The lamps: TX lit while transmitting, the time and where the call goes under the panel
+	{ "Night2 Home: transmitting", "theme:night2", "pttdown", "tx=1 shows=TALKING shows=TX", 1, false },
+	{ "Night2 Home: receiving FM, the signal", "theme:night2 down down down fmrx", "", "shows=Receiving shows=dBm", 0,
+	  false },
+	// The VFO: no channel highlighted, the zone still listed
+	{ "Night2 Home: the VFO", "theme:night2", "ok 4 up ok", "vfo=1 shows=VFO shows=Local_repeaters hides=3/16", 4, false },
+	// Dual watch: a panel for each channel, A over B, and the selected channel's zone
+	{ "Night2 Home: dual watch", "theme:night2", "quick 7 ctx 3 5 ok wait:3000",
+	  "dual=1 shows=COUNTY_DMR shows=Metro_DMR shows=Local_repeaters shows=3/16 shows=Valley_rpt", 6, false },
+	// Large text keeps its own Home
+	{ "Night2 Home: large text keeps its own", "theme:night2 ok 7 2 down down down down down ok long:back", "",
+	  "screen=home hides=Valley_rpt", 0, false },
+	// The other themes keep theirs: no channel list
+	{ "Dark Home: no channel list", "", "", "screen=home hides=Valley_rpt", 0, false },
+};
+#endif
+
 #if CONFIG_NAV_BASEMAP
 #if CONFIG_NAVIGATE
 // On the radio's own layout (240 x 320 with a bezel): what the small displays show only in part
@@ -2741,6 +2773,12 @@ int main(void)
 #if CONFIG_NAVIGATE
 	for (size_t i = 0; i < sizeof nav_tall_flows / sizeof nav_tall_flows[0]; i++)
 		run_flow(&nav_tall_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
+#endif
+#if CONFIG_HOME_PANEL
+	for (size_t i = 0; i < sizeof home_panel_flows / sizeof home_panel_flows[0]; i++) {
+		run_flow(&home_panel_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
+		run_flow(&home_panel_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
+	}
 #endif
 #if CONFIG_NAV_BASEMAP
 	for (size_t i = 0; i < sizeof basemap_flows / sizeof basemap_flows[0]; i++)

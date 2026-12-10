@@ -6158,16 +6158,6 @@ msgid ", category B only"
 msgstr ", catégorie B seule"
 
 #: core/ui/ui_screens.c
-msgctxt "CALL_BODY_PRIVATE_ID"
-msgid "Private "
-msgstr "Privé "
-
-#: core/ui/ui_screens.c
-msgctxt "STATE_TALKING"
-msgid "TALKING"
-msgstr "ÉMISSION"
-
-#: core/ui/ui_screens.c
 msgctxt "CALL_STATE_WAKING_RPT"
 msgid "WAKING RPT"
 msgstr "RÉVEIL RPT"
@@ -6186,6 +6176,26 @@ msgstr "ADMIS"
 msgctxt "CALL_STATE_ENDING"
 msgid "ENDING"
 msgstr "FIN"
+
+#: core/ui/ui_screens.c
+msgctxt "STATE_TALKING"
+msgid "TALKING"
+msgstr "ÉMISSION"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_ENCRYPTED"
+msgid "Encrypted: not played"
+msgstr "Chiffré : non lu"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_TG"
+msgid "Other TG: not played"
+msgstr "Autre TG : non lu"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_BODY_PRIVATE_ID"
+msgid "Private "
+msgstr "Privé "
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_BODY_TO_PRIVATE"
@@ -6216,16 +6226,6 @@ msgstr " tardif"
 msgctxt "CALL_CHIP_EMERGENCY"
 msgid " EMERGENCY"
 msgstr " URGENCE"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_ENCRYPTED"
-msgid "Encrypted: not played"
-msgstr "Chiffré : non lu"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_OTHER_TG"
-msgid "Other TG: not played"
-msgstr "Autre TG : non lu"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_HINT_MON_DMON"

@@ -211,9 +211,15 @@ color_t ui_draw_focus(int x, int y, int w, int h, bool edit)
 		gfx_fill(x, y, w, h, c);
 		return gfx_bpp() == 1 ? ui_col.bg : edit ? ui_col.pill_dark_fg : ui_col.focus_fg;
 	}
-	// A fifth of the color over the background, and an L of it in each corner: an eighth of the width across (at
-	// most 10 pixels), a third of the height down
+	// A fifth of the color over the background, and its corner marks
 	gfx_fill(x, y, w, h, gfx_mix(c, ui_col.bg, 52));
+	ui_corner_marks(x, y, w, h, c);
+	return c;
+}
+
+void ui_corner_marks(int x, int y, int w, int h, color_t c)
+{
+	// An L in each corner: an eighth of the width across (at most 10 pixels), a third of the height down
 	int a = w / 8 < 10 ? w / 8 : 10, b = h / 3;
 	for (int e = 0; e < 2; e++) {
 		int ey = e ? y + h - 1 : y, vy = e ? y + h - b : y;
@@ -222,7 +228,6 @@ color_t ui_draw_focus(int x, int y, int w, int h, bool edit)
 		gfx_vline(x, vy, b, c);
 		gfx_vline(x + w - 1, vy, b, c);
 	}
-	return c;
 }
 
 void ui_layout_init(void)
@@ -915,6 +920,23 @@ static void draw_talk_dmr(const radio_view_t *v, bool label_first);
 static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s);
 #endif
 
+// The VFO's step: "Step 12.5k"
+static void sb_step(sbuf_t *b, uint32_t st)
+{
+	sb_str(b, TR(HOME_LABEL_STEP, "Step "));
+	sb_u32(b, st / 1000u, 1);
+	if (st % 1000u) {
+		sb_chr(b, '.');
+		sb_u32(b, (st % 1000u) / 10u, 2);
+		// trim a trailing zero: 12.50 -> 12.5
+		if (b->p[-1] == '0') {
+			b->p[-1] = 0;
+			b->p--;
+		}
+	}
+	sb_chr(b, 'k');
+}
+
 static void draw_place(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -927,16 +949,7 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		char right[16];
 		sb_init(&b, right, sizeof right);
 		if (v->vfo) {
-			sb_str(&b, TR(HOME_LABEL_STEP, "Step "));
-			uint32_t st = v->vfo_step_hz;
-			sb_u32(&b, st / 1000u, 1);
-			if (st % 1000u) {
-				sb_chr(&b, '.');
-				sb_u32(&b, (st % 1000u) / 10u, 2);
-				// trim a trailing zero: 12.50 -> 12.5
-				if (b.p[-1] == '0') { b.p[-1] = 0; b.p--; }
-			}
-			sb_chr(&b, 'k');
+			sb_step(&b, v->vfo_step_hz);
 		} else if (v->zone_size) {
 			sb_u32(&b, v->zone_pos + 1u, 1);
 			sb_chr(&b, '/');
@@ -1890,6 +1903,31 @@ static int call_line(const font_t *f, int y, const char *text, color_t c)
 	return y + f->h;
 }
 
+// A DMR transmission in a word: waiting for the channel (or waking the repeater), admitted (the talk permit sounds
+// now), ending, talking
+static const char *dmr_tx_word(const radio_dmr_view_t *d)
+{
+	switch (d->state) {
+	case RDMR_TX_WAIT:
+		return d->rmo && !d->repeater_up ? TR(CALL_STATE_WAKING_RPT, "WAKING RPT") : TR(CALL_STATE_WAITING, "WAITING");
+	case RDMR_TX_PERMIT:
+		return TR(CALL_STATE_ADMITTED, "ADMITTED");
+	case RDMR_TX_ENDING:
+		return TR(CALL_STATE_ENDING, "ENDING");
+	default:
+		return TR(STATE_TALKING, "TALKING");
+	}
+}
+
+// Why a DMR call heard isn't played, NULL when it is
+static const char *dmr_why(const radio_dmr_view_t *d)
+{
+	if (d->state == RDMR_RX_OTHER)
+		return d->call.encrypted ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
+			TR(CALL_WHY_OTHER_TG, "Other TG: not played");
+	return !d->codec ? TR(WHY_NO_CODEC, "No codec: voice off") : NULL;
+}
+
 // Receiving and Transmitting: the call takes the screen below the status strip
 static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 {
@@ -1917,15 +1955,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	int y = ui_draw_top(v, s, NULL, title) + 1;
 
 	if (v->state == RS_TX) {
-		const char *word = TR(STATE_TALKING, "TALKING");
-		switch (d->state) {
-		case RDMR_TX_WAIT: word = d->rmo && !d->repeater_up ? TR(CALL_STATE_WAKING_RPT, "WAKING RPT") :
-			TR(CALL_STATE_WAITING, "WAITING"); break;
-		// the channel is ours: the talk permit sounds now
-		case RDMR_TX_PERMIT: word = TR(CALL_STATE_ADMITTED, "ADMITTED"); break;
-		case RDMR_TX_ENDING: word = TR(CALL_STATE_ENDING, "ENDING"); break;
-		default: break;
-		}
+		const char *word = dmr_tx_word(d);
 		const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
 		gfx_text_fit(big, word, w, buf, sizeof buf);	// a translation too wide even for the medium font
 		gfx_text(big, 0, y, buf, ui_col.tx);
@@ -2014,10 +2044,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		y = call_line(L->small, y, buf, ui_col.fg);
 	}
 	// Then why it isn't heard, or where the call goes ("TG 91 World")
-	const char *why = d->state == RDMR_RX_OTHER ? (d->call.encrypted ?
-		TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
-		TR(CALL_WHY_OTHER_TG, "Other TG: not played")) : !d->codec ? TR(WHY_NO_CODEC, "No codec: voice off") :
-			NULL;
+	const char *why = dmr_why(d);
 	if (why != NULL) {
 		y = call_line(L->small, y, why, ui_col.warn);
 	} else {
@@ -2358,6 +2385,545 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text(f, 0, y, fit, v->state == RS_TX ? ui_col.tx : v->state == RS_RX ? ui_col.rx : ui_col.fg);
 }
 
+#if CONFIG_HOME_PANEL
+// --- Night2's Home (docs/spec/ui.md 2.6) ---
+// The frequency as an LCD readout in a panel with RX, TX and MON lamps and a bar: the signal while receiving or with
+// the monitor open, the power level while transmitting. Under it what PTT talks to and the channel's settings (or the
+// call heard, the transmission, why PTT was refused), then the zone's channels, each with its frequency, the one in
+// use highlighted. Dual watch has a panel for each channel, A over B, and the selected channel's zone under them. Only
+// in night2 on a display with room for three channels under the rest (panel_geo); elsewhere the Home above
+
+#define PANEL_SEGS	20	// the bar's segments
+
+typedef struct {
+	int16_t name_y;			// the channel's name row (one channel)
+	int16_t panel_y, panel_h;	// the (first) panel
+	int16_t digit_h;		// the readout's digits
+	int16_t a_y, b_y;		// the two lines under the panel (one channel)
+	int16_t title_y, list_y, row_h;
+	uint8_t rows;			// channels listed
+} panel_geo_t;
+
+// Where the parts go, for one channel or dual watch; false where Home isn't night2's: another theme, large text, or a
+// display without room for three channels under the rest
+static bool panel_geo(const ui_state_t *s, bool dual, panel_geo_t *g)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *sm = L->small, *md = L->medium;
+	if (ui_theme != UI_THEME_NIGHT2 || gfx_bpp() == 1 || s->large_text || gfx_width() < 200)
+		return false;
+	int y = L->strip_h + 1;
+	if (dual) {
+		// each panel: the name row, the readout as tall as the medium font, the bar, and their margins
+		g->digit_h = (int16_t)md->h;
+		g->panel_h = (int16_t)(sm->h + md->h + sm->h / 3 + 13);
+	} else {
+		g->name_y = (int16_t)y;
+		y += md->h + 2;
+		// the lamps' row, then the readout a third taller than the medium font
+		g->digit_h = (int16_t)(md->h * 4 / 3);
+		g->panel_h = (int16_t)(L->tiny->h + g->digit_h + 12);
+	}
+	g->panel_y = (int16_t)y;
+	y += dual ? 2 * g->panel_h + 3 : g->panel_h + 2;
+	if (!dual) {
+		g->a_y = (int16_t)y;
+		g->b_y = (int16_t)(y + md->h);
+		y += md->h + sm->h;
+	}
+	g->title_y = (int16_t)(y + 2);
+	g->list_y = (int16_t)(y + 3 + sm->h);
+	g->row_h = (int16_t)(sm->h + 2);
+	int rows = (L->hint_y - g->list_y) / g->row_h;
+	g->rows = (uint8_t)(rows > UI_ZONE_ROWS_MAX ? UI_ZONE_ROWS_MAX : rows < 0 ? 0 : rows);
+	return rows >= 3;
+}
+
+// The colors the frame draws solid, in the palette before any text: anti-aliased edges can't take their entries
+static void panel_reserve(const radio_view_t *v, bool rx)
+{
+	gfx_reserve(ui_col.fg);
+	gfx_reserve(ui_col.dim);
+	gfx_reserve(ui_col.line);
+	gfx_reserve(ui_col.hint_bg);
+	if (v->state == RS_TX) {
+		gfx_reserve(ui_col.tx);
+		gfx_reserve(ui_col.pill_fg);
+	}
+	if (rx || v->state == RS_RX)
+		gfx_reserve(ui_col.rx);
+	if (v->state == RS_TX || v->monitor || v->state == RS_TX_DENIED)
+		gfx_reserve(ui_col.warn);
+}
+
+// The segments of a readout's character, bit 0 the top one (a) clockwise to bit 5 (f), bit 6 the middle one (g): a
+// digit, '_' (a place still to type) the bottom one, anything else none (a blank place)
+static uint8_t lcd_segs(char c)
+{
+	static const uint8_t digits[10] = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
+	if (c >= '0' && c <= '9')
+		return digits[c - '0'];
+	return c == '_' ? 0x08u : 0u;
+}
+
+// One place of the readout at x, y, w x h with strokes t thick: the segments of on in c, the rest in the unlit
+// shade, as on an LCD. The strokes meet only at their corners
+static void lcd_digit(int x, int y, int w, int h, int t, uint8_t on, color_t c)
+{
+	int v = (h - 3 * t) / 2, hw = w - 2 * t;	// a vertical stroke's length, a horizontal one's
+	for (int i = 0; i < 7; i++) {
+		color_t k = (on >> i) & 1u ? c : ui_col.hint_bg;
+		switch (i) {
+		case 0: gfx_fill(x + t, y, hw, t, k); break;			// a
+		case 1: gfx_fill(x + w - t, y + t, t, v, k); break;		// b
+		case 2: gfx_fill(x + w - t, y + 2 * t + v, t, v, k); break;	// c
+		case 3: gfx_fill(x + t, y + 2 * t + 2 * v, hw, t, k); break;	// d
+		case 4: gfx_fill(x, y + 2 * t + v, t, v, k); break;		// e
+		case 5: gfx_fill(x, y + t, t, v, k); break;			// f
+		default: gfx_fill(x + t, y + t + v, hw, t, k); break;		// g
+		}
+	}
+}
+
+// The readout's text for hz: the whole MHz in places places, blank ones first, a point, four decimals, five where the
+// frequency has a 10 Hz digit (6.25 kHz steps)
+static void lcd_text(char *out, size_t cap, uint32_t hz, int places)
+{
+	sbuf_t b;
+	sb_init(&b, out, cap);
+	uint32_t mhz = hz / 1000000u, frac = hz % 1000000u;
+	int n = 1;
+	for (uint32_t t = mhz; t >= 10u; t /= 10u)
+		n++;
+	for (; n < places; n++)
+		sb_chr(&b, ' ');
+	sb_u32(&b, mhz, 1);
+	sb_chr(&b, '.');
+	sb_u32(&b, frac / 100u, 4);
+	if (frac / 10u % 10u)
+		sb_chr(&b, (char)('0' + frac / 10u % 10u));
+}
+
+// What the readout shows: the digits typed while a frequency is entered, the TX frequency while transmitting, else
+// the RX frequency; and the offset to the TX frequency ("+600k"), none for a simplex channel or one that can't send
+static void lcd_of(const ui_state_t *s, bool entry, bool tx, uint32_t rx_hz, uint32_t tx_hz, bool rx_only, char *text,
+		   char *offset, size_t cap)
+{
+	sbuf_t b;
+	if (entry)
+		home_entry_text(s, text, cap);
+	else
+		lcd_text(text, cap, tx ? tx_hz : rx_hz, rx_hz >= 1000000000u || tx_hz >= 1000000000u ? 4 : 3);
+	sb_init(&b, offset, cap);
+	if (!rx_only && tx_hz != 0 && tx_hz != rx_hz)
+		sb_split(&b, rx_hz, tx_hz);
+}
+
+// The readout in x .. x + w from y, its digits h high: text's characters in places of one width (a '.' is the point
+// before the next place), and at the right end, in the smallest font, "MHz" over the offset where both fit beside the
+// digits, else the offset alone
+static void panel_readout(int x, int y, int w, int h, const char *text, const char *offset, color_t c)
+{
+	const font_t *tn = ui_layout.tiny;
+	bool mhz = h >= 2 * tn->h;
+	int ow = gfx_text_width(tn, offset), rw = mhz ? gfx_text_width(tn, "MHz") : 0;
+	if (ow > rw)
+		rw = ow;
+	int n = 0;
+	for (const char *p = text; *p; p++)
+		n += *p != '.';
+	int pitch = n ? (w - rw - tn->w / 2) / n : 0;
+	if (pitch > h * 3 / 4)
+		pitch = h * 3 / 4;
+	int dw = pitch * 3 / 4, t = h / 10 < 2 ? 2 : h / 10;
+	int px = x;
+	for (const char *p = text; *p; p++) {
+		if (*p == '.') {	// in the gap before the next place, level with the bottom stroke
+			gfx_fill(px - (pitch - dw + t) / 2, y + t + 2 * ((h - 3 * t) / 2) + t, t, t, c);
+			continue;
+		}
+		lcd_digit(px, y, dw, h, t, lcd_segs(*p), c);
+		px += pitch;
+	}
+	if (mhz)
+		gfx_text(tn, x + w - gfx_text_width(tn, "MHz"), y, "MHz", ui_col.dim);
+	if (offset[0])
+		gfx_text(tn, x + w - ow, y + h - tn->h, offset, ui_col.fg);
+}
+
+// A lamp at x, y, w wide and a line of the smallest font high: its word in a box, filled with c while lit (the word
+// then in fg), else an outline in edge with the word in the line color. Returns where the next one goes
+static int panel_lamp(int x, int y, int w, const char *word, bool lit, color_t c, color_t fg, color_t edge)
+{
+	const font_t *tn = ui_layout.tiny;
+	if (lit)
+		gfx_fill(x, y, w, tn->h, c);
+	else
+		gfx_rect(x, y, w, tn->h, edge);
+	gfx_text(tn, x + (w - gfx_text_width(tn, word) + 1) / 2, y, word, lit ? fg : ui_col.line);
+	return x + w + tn->w / 2;
+}
+
+// The bar: PANEL_SEGS segments across x .. x + w, lit of them in c, the others in the unlit shade
+static void panel_bar(int x, int y, int w, int h, int lit, color_t c)
+{
+	int pitch = w / PANEL_SEGS, sw = pitch > 3 ? pitch - 2 : pitch - 1;
+	for (int i = 0; i < PANEL_SEGS; i++)
+		gfx_fill(x + i * pitch, y, sw, h, i < lit ? c : ui_col.hint_bg);
+}
+
+// Segments lit for a signal: -120 .. -60 dBm, 3 dB a segment (Home's meter's scale), one for any signal above -120
+static int bar_rssi(int16_t dbm)
+{
+	int lit = (dbm + 120) / 3;
+	if (dbm > -120 && lit < 1)
+		lit = 1;
+	return lit < 0 ? 0 : lit > PANEL_SEGS ? PANEL_SEGS : lit;
+}
+
+// A power level's name in milliwatts ("500mW", "2.5W", "45W"); 0 for a name that isn't a power
+static uint32_t power_mw(const char *n)
+{
+	uint32_t v = 0;		// the number to three decimals
+	int dec = -1;		// decimals read, -1 before the point
+	for (; (*n >= '0' && *n <= '9') || *n == '.'; n++) {
+		if (*n == '.') {
+			dec = 0;
+			continue;
+		}
+		if (dec >= 3)
+			continue;
+		v = v * 10u + (uint32_t)(*n - '0');
+		if (dec >= 0)
+			dec++;
+	}
+	for (int d = dec < 0 ? 0 : dec; d < 3; d++)
+		v *= 10u;
+	if (n[0] == 'm' && n[1] == 'W')
+		return v / 1000u;
+	return n[0] == 'W' ? v : 0;
+}
+
+// Segments lit for transmitting at a power level: the top level fills the bar, a dB less one segment less. The radio
+// doesn't measure what goes out: this is the level PTT keys. By the level's place where the names aren't powers
+static int bar_power(uint8_t level, uint32_t tx_hz)
+{
+	uint8_t n = board.power_count;
+	uint32_t p = power_mw(ui_power_name(level, tx_hz)), top = n ? power_mw(ui_power_name((uint8_t)(n - 1u), tx_hz)) : 0;
+	if (p == 0 || top < p)
+		return n ? PANEL_SEGS * (level + 1) / n : 0;
+	// 10 log10(top / p) in whole dB: the decades, then the tenths of one
+	static const uint16_t tenth[10] = { 1000, 1259, 1585, 1995, 2512, 3162, 3981, 5012, 6310, 7943 };
+	uint32_t r = top * 1000u / p;
+	int db = 0, k = 9;
+	for (; r >= 10000u; r /= 10u)
+		db += 10;
+	while (k > 0 && tenth[k] > r)
+		k--;
+	db += k;
+	return db >= PANEL_SEGS ? 1 : PANEL_SEGS - db;
+}
+
+// The signal to show: a DMR call's own where it has one
+static int16_t panel_dbm(const radio_view_t *v)
+{
+#if CONFIG_DMR
+	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active && v->dmr.rssi_dbm != 0)
+		return v->dmr.rssi_dbm;
+#endif
+	return v->rssi_dbm;
+}
+
+// A line under the panel: text in f and c from the left, more (if any) at the right in the small font on the same
+// baseline, dim. text is shortened to leave more its room
+static void panel_line(const font_t *f, int y, const char *text, color_t c, const char *more)
+{
+	const font_t *sm = ui_layout.small;
+	int w = gfx_width(), mw = 0;
+	char fit[48];
+	if (more != NULL && more[0]) {
+		mw = gfx_text_width(sm, more);
+		gfx_text(sm, w - mw, y + f->ascent - sm->ascent, more, ui_col.fg);
+		mw += sm->w;
+	}
+	gfx_text_fit(f, text, w - mw, fit, sizeof fit);
+	gfx_text(f, 0, y, fit, c);
+}
+
+static char panel_buf[64];	// the lines' text: static, the UI task's stack is tight
+
+// The two lines under the panel, a in the medium font and b in the small one (ui_layout's talk and chips rows are
+// there while they are drawn): what PTT talks to (DMR, P25, NXDN) and the channel's settings. While something
+// happens, what: a transmission and its time, the call or signal heard, why PTT was refused
+static void panel_lines(const radio_view_t *v, const ui_state_t *s, int a, int b)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *md = L->medium, *sm = L->small;
+	char more[12];
+	sbuf_t t, m;
+	sb_init(&t, panel_buf, sizeof panel_buf);
+	sb_init(&m, more, sizeof more);
+	if (v->state == RS_TX_DENIED) {
+		panel_line(md, a, TR(ACTIVITY_STATE_CANT_TRANSMIT, "Can't transmit"), ui_col.warn, NULL);
+		panel_line(sm, b, ui_deny_text(v, v->tx_deny, panel_buf, sizeof panel_buf), ui_col.fg, NULL);
+		return;
+	}
+	if (v->state == RS_TX) {
+		const char *word = sending_data(v) || v->aprs_tx ? TR(STATE_SENDING, "SENDING") : TR(STATE_TALKING, "TALKING");
+#if CONFIG_DMR
+		if (dmr_call_screen(v))
+			word = dmr_tx_word(&v->dmr);
+#endif
+		if (!v->aprs_tx)
+			sb_mmss(&m, v->tx_elapsed_ms / 1000u);
+		panel_line(md, a, word, ui_col.tx, more);
+		// Under it: the DTMF digits sent, where a DMR call goes, or the time left before the time-out
+		if (v->dtmf_digits[0] != 0) {
+			sb_str(&t, "DTMF ");
+			sb_str(&t, v->dtmf_digits);
+#if CONFIG_DMR
+		} else if (dmr_call_screen(v)) {
+			sb_str(&t, GLYPH_ARROW);
+			sb_target_alts(&t, v->dmr.target_id, v->dmr.target_private, v->dmr.target_name, "");
+#endif
+		} else if (v->tot_s && !v->aprs_tx) {
+			uint32_t el = v->tx_elapsed_ms / 1000u;
+			sb_mmss(&t, el < v->tot_s ? v->tot_s - el : 0);
+			sb_str(&t, TR(ACTIVITY_BODY_LEFT_OF, " left of "));	// the time-out
+			sb_mmss(&t, v->tot_s);
+		} else if (!v->aprs_tx) {
+			sb_str(&t, TR(ACTIVITY_BODY_NO_TIME_LIMIT, "No time limit"));
+		}
+		panel_line(sm, b, panel_buf, ui_col.dim, NULL);
+		return;
+	}
+#if CONFIG_DMR
+	if (dmr_call_screen(v)) {
+		// A DMR call: who calls, then why it isn't heard or where it goes
+		const radio_dmr_view_t *d = &v->dmr;
+		sb_caller(&t, &d->call);
+		panel_line(md, a, panel_buf, d->call.emergency ? ui_col.warn : d->state == RDMR_RX ? ui_col.fg : ui_col.dim,
+			   NULL);
+		const char *why = dmr_why(d);
+		if (why == NULL) {
+			sb_init(&t, panel_buf, sizeof panel_buf);
+			sb_call_dst(&t, &d->call);
+		}
+		panel_line(sm, b, why != NULL ? why : panel_buf, why != NULL ? ui_col.warn : ui_col.fg, NULL);
+		return;
+	}
+#endif
+	draw_chips(v, s);
+	if (v->state == RS_RX || (v->monitor && v->ch.mode != RADIO_MODE_DMR)) {
+#if CONFIG_AIR
+		air_call_t ac;
+		if (air_call(v, &ac)) {
+			air_call_line(&ac, md, a);
+			return;
+		}
+#endif
+		sb_i32(&m, panel_dbm(v));
+		sb_str(&m, " dBm");
+		panel_line(md, a, v->state != RS_RX ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
+			   TR(STATE_RECEIVING, "Receiving"), v->state != RS_RX ? ui_col.warn : ui_col.rx, more);
+		return;
+	}
+	if (board_hwopt_pending() != NULL) {
+		// Something only a person can tell the radio, and transmit waits for it
+		hwopt_needed(&t);
+		panel_line(sm, a, panel_buf, ui_col.warn, NULL);
+		return;
+	}
+	if (v->ch.mode != RADIO_MODE_FM) {
+		draw_talk(v, s->label_first);	// what PTT talks to: DMR's target, a P25 or NXDN group
+		return;
+	}
+	// FM: where PTT can't go, else when something was last heard (the readout has the frequency and the offset)
+	if (v->ch.rx_only || v->ch.tx_hz == 0) {
+		panel_line(md, a, v->ch.rx_only ? TR(WORD_RX_ONLY, "RX only") : TR(HOME_STATE_NO_TX_FREQ, "No TX frequency"),
+			   ui_col.warn, NULL);
+		return;
+	}
+#if CONFIG_APRS_RX
+	aprs_view_t aprs_v;
+	if (ui_svc_aprs_view(&aprs_v) && aprs_v.last_msg_ms != 0 &&
+	    (v->last_rx_ms == 0 || aprs_v.last_msg_ms + 2000u >= v->last_rx_ms)) {
+		sb_str(&t, TR(APRS_ACTIVITY_LAST_MSG, "APRS: "));
+		sb_str(&t, aprs_v.last_msg_from);
+		sb_str(&t, " ");
+		sb_age(&t, s->now_ms - aprs_v.last_msg_ms);
+	} else
+#endif
+	if (v->last_rx_ms) {
+		sb_str(&t, TR(ACTIVITY_BODY_LAST, "Last activity "));
+		sb_age(&t, s->now_ms - v->last_rx_ms);
+	}
+	panel_line(sm, a + (md->h - sm->h) / 2, panel_buf, ui_col.dim, NULL);
+}
+
+// The channel's row: its number and name (a smaller font for a long name), the dot of a change for now; the VFO
+// says so, with its step at the right
+static void panel_name(const radio_view_t *v, int y)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *md = L->medium, *sm = L->small;
+	int w = gfx_width(), base = y + md->ascent;
+	char buf[24];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	if (v->vfo) {
+		sb_step(&b, v->vfo_step_hz);
+		gfx_text(sm, w - gfx_text_width(sm, buf), base - sm->ascent, buf, ui_col.dim);
+		gfx_text(md, 0, y, "VFO", ui_col.warn);
+		return;
+	}
+	sb_u32(&b, v->channel_number, 1);
+	int x = gfx_text(md, 0, y, buf, ui_col.chnum) + md->w / 2;
+	int avail = w - x - (v->temporary ? md->w : 0);
+	const font_t *nf = gfx_text_width(md, v->ch.name) <= avail ? md : sm;
+	gfx_text_fit(nf, v->ch.name, avail, buf, sizeof buf);
+	x = gfx_text(nf, x, base - nf->ascent, buf, ui_col.fg);
+	if (v->temporary)
+		gfx_text(md, x, y, GLYPH_DOT, ui_col.warn);
+}
+
+// A frequency in a channel row: MHz to three decimals ("146.940")
+static void freq3(char *out, size_t cap, uint32_t hz)
+{
+	sbuf_t b;
+	sb_init(&b, out, cap);
+	sb_u32(&b, hz / 1000000u, 1);
+	sb_chr(&b, '.');
+	sb_u32(&b, hz % 1000000u / 1000u, 3);
+}
+
+static uint16_t prow_first, prow_zone = 0xFFFFu;	// the first position listed, kept as the highlight moves; its zone
+
+// A title between rules from the edges, as night2's screen titles: name, then more in the dim color
+static void panel_title(int y, const char *name, const char *more)
+{
+	const font_t *f = ui_layout.small;
+	int w = gfx_width();
+	char fit[24];
+	int mw = more[0] ? gfx_text_width(f, more) + f->w : 0;
+	gfx_text_fit(f, name, w - 2 * f->w - 4 - mw, fit, sizeof fit);
+	int tw = gfx_text_width(f, fit) + mw, x = (w - tw) / 2;
+	int nx = gfx_text(f, x, y, fit, ui_col.fg);
+	if (mw)
+		gfx_text(f, nx + f->w, y, more, ui_col.dim);
+	int ry = y + f->h / 2, r = x + tw + f->w;
+	gfx_hline(1, ry, x - f->w - 1, ui_col.line);
+	gfx_hline(r, ry, w - 1 - r, ui_col.line);
+	gfx_vline(0, ry, f->h / 2 + 1, ui_col.line);
+	gfx_vline(w - 1, ry, f->h / 2 + 1, ui_col.line);
+}
+
+// The zone's name between rules with the channel's place in it ("Hills 3/16"), then its channels: each one's
+// frequency, dim, and its name, the channel in use (mark: not the VFO) highlighted, its name only. The list stays
+// still while the highlight moves and scrolls with a channel to spare at either end, as a list does
+static void panel_list(const radio_view_t *v, const panel_geo_t *g, bool mark)
+{
+	const font_t *sm = ui_layout.small;
+	int w = gfx_width();
+	char t[16], fit[24];
+	sbuf_t b;
+	sb_init(&b, t, sizeof t);
+	uint16_t n = g->rows, cnt = v->zone_size, pos = v->zone_pos;
+	if (mark && cnt) {
+		sb_u32(&b, pos + 1u, 1);
+		sb_chr(&b, '/');
+		sb_u32(&b, cnt, 1);
+	}
+	panel_title(g->title_y, v->zone_name, t);
+	if (v->zone_index != prow_zone) {
+		prow_zone = v->zone_index;
+		prow_first = pos;
+	}
+	if (mark && pos < prow_first + 1u)
+		prow_first = pos ? (uint16_t)(pos - 1u) : 0;
+	if (mark && pos + 2u > prow_first + n)
+		prow_first = (uint16_t)(pos + 2u - n);
+	if (prow_first + n > cnt)
+		prow_first = cnt > n ? (uint16_t)(cnt - n) : 0;
+	const ui_zone_rows_t *r = ui_svc_zone_rows(v->zone_index, prow_first, (uint8_t)n);
+	// The names start after the widest frequency listed
+	int nx = 0;
+	for (int i = 0; i < r->count; i++) {
+		freq3(t, sizeof t, r->hz[i]);
+		int fw = gfx_text_width(sm, t);
+		nx = fw > nx ? fw : nx;
+	}
+	nx += sm->w + 1;
+	for (int i = 0; i < r->count; i++) {
+		int y = g->list_y + i * g->row_h;
+		color_t c = ui_col.fg;
+		if (mark && prow_first + i == pos)
+			c = ui_draw_focus(nx - sm->w / 2, y, w - nx + sm->w / 2, g->row_h, false);
+		freq3(t, sizeof t, r->hz[i]);
+		gfx_text(sm, 1, y + 1, r->hz[i] ? t : "", ui_col.dim);
+		gfx_text_fit(sm, r->name[i], w - nx - sm->w / 2, fit, sizeof fit);
+		gfx_text(sm, nx, y + 1, fit, c);
+	}
+}
+
+// The hint: a DMR call's, as on its own screen, else Home's
+static const char *panel_hint(const radio_view_t *v, const ui_state_t *s)
+{
+#if CONFIG_DMR
+	if (dmr_call_screen(v)) {
+		if (v->state == RS_TX)
+			return v->dmr.state == RDMR_TX_ENDING ? TR(CALL_HINT_FINISHING, "Finishing the call") :
+				TR(CALL_HINT_RELEASE_PTT, "Release PTT to stop");
+		return v->dmr.state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
+			TR(HINT_PTT_REPLIES, "PTT replies");
+	}
+#endif
+	return home_hint(v, s);
+}
+
+// Night2's Home for one channel, where panel_geo has room for it; false: the Home above instead
+static bool panel_home(const radio_view_t *v, const ui_state_t *s)
+{
+	panel_geo_t g;
+	if (!panel_geo(s, false, &g))
+		return false;
+	ui_layout_t *L = &ui_layout;
+	const font_t *tn = L->tiny;
+	int w = gfx_width();
+	bool tx = v->state == RS_TX;
+	gfx_clear(ui_col.bg);
+	panel_reserve(v, false);
+	ui_draw_top(v, s, NULL, NULL);
+	panel_name(v, g.name_y);
+
+	// The panel: the lamps and the bar on its first row, the readout under them
+	char text[16], offset[16];
+	lcd_of(s, s->entry, tx, v->ch.rx_hz, v->ch.tx_hz, v->ch.rx_only, text, offset, sizeof text);
+	gfx_rect(0, g.panel_y, w, g.panel_h, ui_col.line);
+	ui_corner_marks(0, g.panel_y, w, g.panel_h, ui_col.fg);
+	int x = 5, y = g.panel_y + 4, lw = gfx_text_width(tn, "MON") + tn->w;
+	x = panel_lamp(x, y, lw, "RX", v->state == RS_RX, ui_col.rx, ui_col.pill_dark_fg, ui_col.line);
+	x = panel_lamp(x, y, lw, "TX", tx, ui_col.tx, ui_col.pill_fg, ui_col.line);
+	x = panel_lamp(x, y, lw, "MON", v->monitor, ui_col.warn, ui_col.pill_dark_fg, ui_col.line);
+	int lit = tx ? bar_power(v->power, v->ch.tx_hz) : v->state == RS_RX || v->monitor ? bar_rssi(panel_dbm(v)) : 0;
+	panel_bar(x, y + tn->h / 4, w - 5 - x, tn->h / 2, lit, tx ? ui_col.warn : ui_col.rx);
+	panel_readout(5, y + tn->h + 4, w - 10, g.digit_h, text, offset, s->entry ? ui_col.warn : ui_col.fg);
+
+	// The talk and chips rows are the lines under the panel while they are drawn (draw_talk, draw_chips)
+	int talk_y = L->talk_y, chips_y = L->chips_y;
+	L->talk_y = g.a_y;
+	L->chips_y = g.b_y;
+	panel_lines(v, s, g.a_y, g.b_y);
+	L->talk_y = talk_y;
+	L->chips_y = chips_y;
+
+	panel_list(v, &g, !v->vfo);
+	ui_draw_banner(s);
+	ui_draw_bottom(s, panel_hint(v, s));
+	return true;
+}
+#endif
+
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 {
 #if CONFIG_DUAL_WATCH
@@ -2368,6 +2934,12 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 #endif
 #if CONFIG_DMR
 	ui_st_dmr_off = s->dmr_off;
+#endif
+#if CONFIG_HOME_PANEL
+	if (panel_home(v, s))
+		return;
+#endif
+#if CONFIG_DMR
 	if (dmr_call_screen(v)) {
 		draw_dmr_call(v, s);
 		ui_draw_banner(s);
@@ -2911,10 +3483,99 @@ static void __attribute__((noinline)) dual_choose(int avail, int gap, dual_fit_t
 	*out = *ft;
 }
 
+#if CONFIG_HOME_PANEL
+// A dual watch channel's panel at y (night2's Home): its letter in a box (filled on the selected channel, red while it
+// transmits, green while a call comes in on it), its number and name or the caller, its RX and TX lamps, the readout
+// and the bar. The selected panel has the corner marks
+static void panel_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, const panel_geo_t *g)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *tn = L->tiny, *sm = L->small, *md = L->medium;
+	const ui_dual_t *d = &s->dual;
+	const ui_dual_pane_t *p = &d->pane[i];
+	int w = gfx_width(), h = g->panel_h;
+	bool sel = d->sel == i, tx = sel && v->state == RS_TX, rx = !tx && p->rx;
+	gfx_rect(0, y, w, h, ui_col.line);
+	if (sel)
+		ui_corner_marks(0, y, w, h, ui_col.fg);
+
+	// The letter
+	int tw = md->w + 4, th = h - 6;
+	color_t tbg = tx ? ui_col.tx : rx ? ui_col.rx : sel ? ui_col.fg : ui_col.bg;
+	if (tbg != ui_col.bg)
+		gfx_fill(3, y + 3, tw, th, tbg);
+	else
+		gfx_rect(3, y + 3, tw, th, p->busy ? ui_col.rx : ui_col.line);
+	const char *letter = i ? "B" : "A";
+	gfx_text(md, 3 + (tw - gfx_text_width(md, letter) + 1) / 2, y + 3 + (th - md->h) / 2, letter,
+		 tx ? ui_col.pill_fg : tbg != ui_col.bg ? ui_col.pill_dark_fg : ui_col.dim);
+
+	// Row 1: the lamps at the right; the caller while a call comes in, else the channel's number and name (the VFO:
+	// its mode)
+	int x0 = tw + 8, right = w - 5;
+	int lw = gfx_text_width(tn, "TX") + tn->w, lx = right - 2 * lw - tn->w / 2, ly = y + 3 + (sm->h - tn->h) / 2;
+	panel_lamp(panel_lamp(lx, ly, lw, "RX", rx, ui_col.rx, ui_col.pill_dark_fg, p->busy ? ui_col.rx : ui_col.line),
+		   ly, lw, "TX", tx, ui_col.tx, ui_col.pill_fg, ui_col.line);
+	sbuf_t b;
+	sb_init(&b, panel_buf, sizeof panel_buf);
+	color_t c = sel ? ui_col.fg : ui_col.dim;
+	int x = x0;
+	if (rx && p->caller[0]) {
+		sb_str(&b, p->caller);
+		c = ui_col.rx;
+	} else if (p->vfo) {
+		x = gfx_text(sm, x, y + 3, "VFO", ui_col.warn) + sm->w;
+		sb_str(&b, dual_mode_word(p));
+	} else {
+		char num[8];
+		sbuf_t nb;
+		sb_init(&nb, num, sizeof num);
+		sb_u32(&nb, p->number, 1);
+		x = gfx_text(sm, x, y + 3, num, ui_col.chnum) + sm->w / 2;
+		sb_str(&b, p->name);
+	}
+	char fit[40];
+	gfx_text_fit(sm, panel_buf, lx - tn->w / 2 - x, fit, sizeof fit);
+	gfx_text(sm, x, y + 3, fit, c);
+
+	// Row 2: the readout (the selected channel's as the view has it, the TX frequency while it transmits); row 3: the
+	// bar, the signal while a call comes in, the power level while it transmits
+	char text[16], offset[16];
+	bool entry = s->entry && sel && p->vfo;
+	lcd_of(s, entry, tx, sel ? v->ch.rx_hz : p->rx_hz, sel ? v->ch.tx_hz : p->tx_hz, sel && v->ch.rx_only, text, offset,
+	       sizeof text);
+	int ry = y + 5 + sm->h;
+	panel_readout(x0, ry, right - x0, g->digit_h, text, offset, entry ? ui_col.warn : c == ui_col.rx ? ui_col.fg : c);
+	int lit = tx ? bar_power(v->power, v->ch.tx_hz) : rx ? bar_rssi(p->rssi_dbm) : 0;
+	panel_bar(x0, ry + g->digit_h + 3, right - x0, sm->h / 3, lit, tx ? ui_col.warn : ui_col.rx);
+}
+
+// Night2's Home in dual watch: a panel for each channel, A over B, the selected channel's zone under them
+static bool panel_home_dual(const radio_view_t *v, const ui_state_t *s)
+{
+	panel_geo_t g;
+	if (!panel_geo(s, true, &g))
+		return false;
+	gfx_clear(ui_col.bg);
+	panel_reserve(v, s->dual.pane[0].rx || s->dual.pane[1].rx);
+	ui_draw_top(v, s, NULL, NULL);
+	for (int i = 0; i < 2; i++)
+		panel_pane(v, s, i, g.panel_y + i * (g.panel_h + 3), &g);
+	panel_list(v, &g, !v->vfo);
+	ui_draw_banner(s);
+	ui_draw_bottom(s, dual_hint(v, s));
+	return true;
+}
+#endif
+
 void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width();
+#if CONFIG_HOME_PANEL
+	if (panel_home_dual(v, s))
+		return;
+#endif
 	gfx_clear(ui_col.bg);
 	ui_draw_top(v, s, NULL, NULL);
 	if (s->large_text) {

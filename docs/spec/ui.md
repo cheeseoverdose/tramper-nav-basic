@@ -401,6 +401,26 @@ characters (`tools/cjkfont.py`). It needs an advance width and row pitch of its 
 screen that draws words needs checking at the new pitch. The generated 16x16 face is cropped there and cannot be
 reused, so a board with such a panel keeps `CONFIG_LANG_ZH` unsupported until a face with a suitable license exists.
 
+### 2.6 Night2's Home
+
+In the night2 theme (5) a display with room for it (`CONFIG_HOME_PANEL`; three channels at least under the rest, as on
+the 240 x 320 class) shows Home as an instrument panel. The other themes, and Large text, keep the Home of section 1.
+
+| Part | What |
+|---|---|
+| Channel row | The channel's number and name in the medium font (the small one for a name too long for it), the dot of a change for now. The VFO: "VFO" in the warning color, its step at the right |
+| Panel | A frame in the line color with the night2 corner marks. Its first row: three lamps, RX (lit green while receiving), TX (red while transmitting) and MON (amber while the monitor holds the squelch open), and a bar of 20 segments beside them |
+| Bar | Receiving, or with the monitor open: the signal, -120 to -60 dBm at 3 dB a segment (Home's meter's scale), one segment for any signal above -120. Transmitting: the power level PTT keys, the top level the whole bar and one segment less for each dB under it, from the level's name ("2.5W"); by the level's place where the names aren't powers. The radio doesn't measure its output |
+| Readout | The frequency as seven-segment digits, the unlit segments in a dark shade as on an LCD: the RX frequency, the TX frequency while transmitting, the digits typed (amber) while entering one. Three places of MHz (four from 1 GHz), blank ones first, then four decimals, five for a 10 Hz digit. At its right, in the smallest font, "MHz" over the offset to the TX frequency ("+600k", `sb_split`) where the channel has one |
+| Two lines | Idle: what PTT talks to (Home's talk line: a DMR target, a P25 or NXDN group; an FM channel's "RX only" or "No TX frequency", else when it last heard something) over the chips row. Transmitting: TALKING (a DMR call's state word, or SENDING) with the time, then the DTMF digits sent, where the call goes or the time left before the time-out. A DMR call heard: the caller, then where the call goes or why it isn't played. A signal or the monitor: Receiving or Squelch open with the dBm, over the chips. PTT refused: Can't transmit and why |
+| Channel list | Under the zone's name between rules, with the channel's place in it ("Hills 3/16"; the VFO: the name alone): the zone's channels, each one's RX frequency (MHz to three decimals, dim) and name. The channel in use has the focus highlight on its name, not its frequency. The list stays still while the highlight moves and scrolls with a channel to spare at either end. Up, Down and the knob change the channel as on any Home |
+| Dual watch | A panel for each channel, A over B, the selected one with the corner marks: its letter in a box (filled on the selected channel, red while it transmits, green while a call comes in on it, an outline in green while a look found a signal on it), its number and name (the caller while a call comes in), RX and TX lamps, the readout and the bar. The selected channel's zone is listed under them |
+
+The panel's solid colors are given palette entries before any text is drawn (`gfx_reserve`, 5), so on a 16-color
+panel the anti-aliased edges never take the lamps' and the readout's colors. The list's rows are read from the
+codeplug only when the zone, the rows or the codeplug change (`ui_svc_zone_rows`); Home is drawn many times a second
+while a signal comes in.
+
 ## 3. Key meanings
 
 The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
@@ -607,6 +627,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | `CONFIG_GPS_SKY` | = GPS and APRS | Tools > Position is a page of text instead of the GPS screen (2.3) and the satellite sentences aren't read (about 5.2 KB, 176 B of RAM) |
 | `CONFIG_LANG_ES` | y | Spanish is listed dimmed in Settings > Display > Language (2.5); without any language the lookup and the fonts' Latin-1 glyphs are left out |
 | `CONFIG_UI_COLOR` | y (n on a board with a monochrome panel) | Settings > Display has no Theme, Highlight color or Filled status bar row and the screen keeps the dark theme's colors (about 600 B). For radios whose only screen is monochrome |
+| `CONFIG_HOME_PANEL` | n (a board's config.mk turns it on) | night2 keeps the Home of section 1 (2.6). Needs `CONFIG_UI_COLOR`; unsupported on a panel under 220 px wide |
 
 Screens for features that are off (`CONFIG_DMR`, `CONFIG_HOTSPOT`, `CONFIG_VFO_FM`, `CONFIG_VFO_DMR`, `CONFIG_SCAN`, data features) are
 left out or dimmed with the feature. Some radios' default images have only a few KB free (`docs/feature-matrix.md`); the UI was about 50 KB when last measured (`gfx` + fonts about 11 KB, screens and behavior the rest). The frame buffer (40 KB by default) bounds the display: 240x320 at
@@ -615,7 +636,8 @@ left out or dimmed with the feature. Some radios' default images have only a few
 16 bpp. A mono board sizes the buffer to its panel (128x64 at 1 bpp is 1 KB). Drawing still takes RGB565 colors, and
 `gfx.c` keeps a 16-entry palette of the ones on the screen. An entry gets a new color
 only once nothing drawn since the last clear uses it; anti-aliased edges never take the last 4 free entries and
-otherwise get the nearest color already there. The debug link's screen captures read it as RGB565; `/api/screen.bmp` sends the indexes with the palette.
+otherwise get the nearest color already there. A screen with more solid colors than that gives them their entries
+first (`gfx_reserve`). The debug link's screen captures read it as RGB565; `/api/screen.bmp` sends the indexes with the palette.
 
 With `CONFIG_NET_WEBCTL` the web control page keeps a copy of the screen (`docs/spec/tcp-services.md` 5.1).
 `gfx_flush` marks each row it sends the panel, and `webctl.c` sends the marked rows and unmarks them. The UI task

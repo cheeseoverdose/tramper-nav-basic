@@ -6158,16 +6158,6 @@ msgid ", category B only"
 msgstr ", solo categoria B"
 
 #: core/ui/ui_screens.c
-msgctxt "CALL_BODY_PRIVATE_ID"
-msgid "Private "
-msgstr "Privata "
-
-#: core/ui/ui_screens.c
-msgctxt "STATE_TALKING"
-msgid "TALKING"
-msgstr "TRASM."
-
-#: core/ui/ui_screens.c
 msgctxt "CALL_STATE_WAKING_RPT"
 msgid "WAKING RPT"
 msgstr "RPT SVEGL."
@@ -6186,6 +6176,26 @@ msgstr "AMMESSO"
 msgctxt "CALL_STATE_ENDING"
 msgid "ENDING"
 msgstr "FINE"
+
+#: core/ui/ui_screens.c
+msgctxt "STATE_TALKING"
+msgid "TALKING"
+msgstr "TRASM."
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_ENCRYPTED"
+msgid "Encrypted: not played"
+msgstr "Cifrata: non riprodotta"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_TG"
+msgid "Other TG: not played"
+msgstr "Altro TG: non riprodotto"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_BODY_PRIVATE_ID"
+msgid "Private "
+msgstr "Privata "
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_BODY_TO_PRIVATE"
@@ -6216,16 +6226,6 @@ msgstr " tardi"
 msgctxt "CALL_CHIP_EMERGENCY"
 msgid " EMERGENCY"
 msgstr " EMERGENZA"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_ENCRYPTED"
-msgid "Encrypted: not played"
-msgstr "Cifrata: non riprodotta"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_OTHER_TG"
-msgid "Other TG: not played"
-msgstr "Altro TG: non riprodotto"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_HINT_MON_DMON"

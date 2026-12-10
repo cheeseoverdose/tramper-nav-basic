@@ -94,6 +94,9 @@ void gfx_tint(color_t ink);
 color_t gfx_shown_pixel(int x, int y);
 void gfx_fill(int x, int y, int w, int h, color_t c);
 void gfx_clear(color_t c);
+// A color the frame will draw solid, given its palette entry now (a palette frame buffer; nothing at other depths):
+// anti-aliased text drawn before it can then not take the entries it needs. Until the next gfx_clear
+void gfx_reserve(color_t c);
 void gfx_hline(int x, int y, int w, color_t c);
 void gfx_vline(int x, int y, int h, color_t c);
 void gfx_rect(int x, int y, int w, int h, color_t c);	// outline

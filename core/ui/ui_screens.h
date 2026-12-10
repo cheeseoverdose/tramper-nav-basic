@@ -57,6 +57,7 @@ typedef struct {
 	uint8_t mode;		// radio_mode_t
 	bool am;		// an FM channel (or the VFO) received in AM: the air band (radio_am_channel)
 	uint32_t rx_hz;
+	uint32_t tx_hz;		// where PTT sends: night2's Home shows the offset
 	char name[CODEPLUG_NAME_LEN + 1];
 	char zone[CODEPLUG_NAME_LEN + 1];	// the zone's name, "VFO" for the VFO
 	char target[32];	// what PTT talks to here on DMR: "TG 3100 USA" ("" on FM: Home shows the frequency)
@@ -207,6 +208,8 @@ void ui_strip_set(bool filled);
 // the color for its text. A fill of the highlight color, or in night2 a dark shade of it inside corner marks of it,
 // the text the color itself
 color_t ui_draw_focus(int x, int y, int w, int h, bool edit);
+// Night2's corner marks on x, y, w x h: an L of c in each corner (the focus, a panel's frame)
+void ui_corner_marks(int x, int y, int w, int h, color_t c);
 
 // Pick fonts and place the regions; call after gfx_init
 void ui_layout_init(void);

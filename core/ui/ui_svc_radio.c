@@ -14,6 +14,7 @@
 #include "radio/radio_cwid.h"
 #include "radio/radio_bcast.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds: a trunked one is never watched
+#include "codeplug/codeplug.h"
 #include "input/input.h"
 #include "settings/settings.h"
 #include <string.h>
@@ -352,6 +353,35 @@ bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out)
 	out->dst = st.dst;
 	return true;
 }
+
+#if CONFIG_HOME_PANEL
+const ui_zone_rows_t *ui_svc_zone_rows(uint16_t zone, uint16_t first, uint8_t n)
+{
+	static ui_zone_rows_t r;
+	static uint32_t serial;		// codeplug_serial() + 1 when read, 0 none yet
+	static uint16_t r_zone, r_first;
+	static uint8_t r_n;
+	static zone_t z;		// static: not on the UI task's stack
+	static channel_t ch;
+	uint32_t now = codeplug_serial() + 1u;
+	if (serial == now && r_zone == zone && r_first == first && r_n == n)
+		return &r;
+	serial = now;
+	r_zone = zone;
+	r_first = first;
+	r_n = n;
+	r.count = 0;
+	if (!codeplug_zone(zone, &z))
+		return &r;
+	for (uint16_t i = 0; i < n && i < UI_ZONE_ROWS_MAX && first + i < z.count; i++, r.count++) {
+		bool ok = codeplug_channel(z.channels[first + i], &ch);
+		r.hz[i] = ok ? ch.rx_hz : 0;
+		strncpy(r.name[i], ok ? ch.name : "?", CODEPLUG_NAME_LEN);
+		r.name[i][CODEPLUG_NAME_LEN] = 0;
+	}
+	return &r;
+}
+#endif
 
 bool ui_svc_vfo_get(uint8_t index, channel_t *out)
 {

@@ -12,7 +12,8 @@
 #
 # Where the flash goes: each radio's default image by source file (tools/map_sizes.py on its link map), between
 # "MAPSIZE-BEGIN <radio>" and "MAPSIZE-END". Run by hand with switches_off ("<radio> <switch> ..."), it also builds
-# that radio once with each switch off and logs "FEATURE-SIZE <switch> <bytes> <bytes freed>".
+# that radio once with each switch off and logs "FEATURE-SIZE <switch> <bytes> <bytes freed>". Each default and
+# maximal build's stack check report (every task's deepest call chain) is between "STACK-BEGIN <build>" and "STACK-END".
 #
 # The compiler: RadioFoundry's csky-elf image when it can be pulled, else the toolchain built from source by
 # tools/build-csky-toolchain.sh (about 40 minutes, the first time only) and kept in the Actions cache.
@@ -129,6 +130,17 @@ jobs:
             echo "MAPSIZE-BEGIN $b"
             python3 tools/map_sizes.py --strip "$d/" --elf "$(ls "$d"/*.elf | head -1)" "$(ls "$d"/*.map | head -1)"
             echo "MAPSIZE-END $b"
+            echo "::endgroup::"
+          done
+
+      - name: Each task's deepest stack chain
+        run: |
+          for s in build/ci/*-default.stack.log build/ci/*-maximal.stack.log; do
+            [ -f "$s" ] || continue
+            echo "::group::$(basename "$s" .stack.log)"
+            echo "STACK-BEGIN $(basename "$s" .stack.log)"
+            head -200 "$s"
+            echo "STACK-END"
             echo "::endgroup::"
           done
 

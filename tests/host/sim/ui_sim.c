@@ -874,6 +874,23 @@ uint16_t codeplug_channel_count(void)
 	return top;
 }
 
+// The zone rows night2's Home lists (ui_svc_radio.c's, without its cache): from the codeplug above
+const ui_zone_rows_t *ui_svc_zone_rows(uint16_t zone, uint16_t first, uint8_t n)
+{
+	static ui_zone_rows_t r;
+	static zone_t z;
+	channel_t ch;
+	r.count = 0;
+	if (!codeplug_zone(zone, &z))
+		return &r;
+	for (uint16_t i = 0; i < n && i < UI_ZONE_ROWS_MAX && first + i < z.count; i++, r.count++) {
+		bool ok = codeplug_channel(z.channels[first + i], &ch);
+		r.hz[i] = ok ? ch.rx_hz : 0;
+		snprintf(r.name[i], sizeof r.name[i], "%s", ok ? ch.name : "?");
+	}
+	return &r;
+}
+
 bool codeplug_channel(uint16_t number, channel_t *out)
 {
 	const channel_t *e = sim_edit(number);

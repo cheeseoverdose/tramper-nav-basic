@@ -165,6 +165,17 @@ typedef struct {
 bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out);
 // VFO `index`'s settings (0 or 1) while something else is on view (a dual watch pane). False: not known
 bool ui_svc_vfo_get(uint8_t index, channel_t *out);
+// The channels of zone `zone` from position `first` on, n at most: each one's RX frequency and name, for a list of
+// them (night2's Home, CONFIG_HOME_PANEL). Read again only when the zone, the rows asked for or the codeplug changed,
+// so a screen drawn many times a second can ask every frame; count 0 when the zone can't be read. Valid until the
+// next call
+#define UI_ZONE_ROWS_MAX	10
+typedef struct {
+	uint8_t count;
+	uint32_t hz[UI_ZONE_ROWS_MAX];
+	char name[UI_ZONE_ROWS_MAX][CODEPLUG_NAME_LEN + 1];
+} ui_zone_rows_t;
+const ui_zone_rows_t *ui_svc_zone_rows(uint16_t zone, uint16_t first, uint8_t n);
 
 // --- DMR repeater roaming (the radio core, docs/spec/dmr-roaming.md). Its state is radio_view_t.roam ---
 bool ui_svc_roam(uint8_t cmd);			// radio_roam_cmd_t: zone on / off, roam now, lock / unlock

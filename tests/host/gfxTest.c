@@ -311,6 +311,21 @@ static void test_indexed(void)
 	CHECK(own);
 	gfx_pixel(140, 110, red);
 	CHECK(gfx_get_pixel(140, 110) == red);
+
+	// gfx_reserve: a color reserved before the text keeps its entry, so drawn after 15 other colors it is still exact
+	// (unreserved, the 16th solid color would be the nearest one)
+	gfx_clear(C(0));
+	gfx_reserve(red);
+	for (int i = 1; i < 15; i++)
+		gfx_pixel(150 + (i & 7), 100 + i / 8, C(i));
+	gfx_text(f, 0, 0, "Wg@", RGB565(255, 255, 255));
+	gfx_pixel(140, 110, red);
+	CHECK(gfx_get_pixel(140, 110) == red);
+	gfx_clear(C(0));
+	for (int i = 1; i < 16; i++)
+		gfx_pixel(150 + (i & 7), 100 + i / 8, C(i));
+	gfx_pixel(140, 110, red);
+	CHECK(gfx_get_pixel(140, 110) != red);
 	gfx_init(&disp);
 }
 

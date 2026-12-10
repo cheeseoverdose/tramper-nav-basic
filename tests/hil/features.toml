@@ -199,6 +199,11 @@ spec = "docs/spec/ui.md"
 switch = "VOLUME_BAR"
 spec = "docs/spec/radio-features.md"
 
+[feature.home_panel]
+switch = "HOME_PANEL"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_screens.c"]
+
 [feature.talkaround]
 spec = "docs/spec/radio-features.md"
 
@@ -330,6 +335,17 @@ switch = "GPS_SKY"
 hardware = "a GPS receiver"
 spec = "docs/spec/position.md"
 source = ["core/position/nmea_sky.c", "core/ui/ui_gps.c"]
+
+[feature.navigate]
+switch = "NAVIGATE"
+hardware = "a GPS receiver"
+spec = "docs/spec/navigate.md"
+source = ["core/navigate", "core/ui/ui_navigate.c"]
+
+[feature.nav_basemap]
+switch = "NAV_BASEMAP"
+spec = "docs/spec/navigate.md"
+source = ["core/navigate/basemap.c", "core/navigate/basemap_data.c", "tools/gen_basemap.py"]
 
 # ── Host link and USB ──
 
