@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       switches_off:
-        description: 'A radio and switches to size, each built off: "dm32 P25 NXDN" (empty: none)'
+        description: 'A board name and switches to size, each built off: "<board> P25 NXDN" (empty: none)'
         required: false
         default: ''
 

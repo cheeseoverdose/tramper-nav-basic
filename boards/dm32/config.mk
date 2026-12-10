@@ -2,12 +2,13 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 # DM-32UV feature defaults (config/features.mk lists them all). 880 KB of code space before the codec slot, so RAM is
 # the limit: 211,456 B below the codec's RAM window (boards/dm32/memory.ld, docs/spec/hardware-dm32.md 17.1), the
-# RTOS heap's 33 KB among them (freertos_board.h). Every feature the radio has hardware and glue for is on, and the
-# image (P25, P25 trunking and NXDN among them) keeps about 920 B of it free: a feature that needs more RAM cuts some first, or shrinks the heap if
-# tasks.heap_min_free shows room (tests/hil/test_task_stacks.py). The codec's encoder and decoder share one state block
+# RTOS heap's 33 KB among them (freertos_board.h). Every feature the radio has hardware and glue for is on but those
+# Tramper Nav Basic turns off below; with all of them (P25, P25 trunking and NXDN among them) the image kept about 920 B
+# of it free: a feature that needs more RAM cuts some first, or shrinks the heap if tasks.heap_min_free shows room
+# (tests/hil/test_task_stacks.py). The codec's encoder and decoder share one state block
 # (platform/hrc7000/vocoder.c), which P25 borrows while it runs
-# The host link runs on the programming cable's UART0; USB, PPP and TCP_CONNS follow the platform
-# (platform/hrc7000/config.mk)
+# The host link runs on the programming cable's UART0; USB and TCP_CONNS follow the platform
+# (platform/hrc7000/config.mk), PPP is off below
 # The 240x320 panel at full resolution in 16 colors (display_dm32.c, board.mk). The 16x32 font is the large class's
 # channel name; text is anti-aliased, and lists and labels are one size up (9x18)
 CONFIG_FONT_XL ?= y
@@ -38,6 +39,16 @@ CONFIG_VOX ?= n
 CONFIG_NAV_BASEMAP ?= $(CONFIG_NAVIGATE)
 # Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
 CONFIG_LANG_ES ?= n
+# Tramper Nav Basic: off for the night2 home screen and the ballistics calculator: P25 with its trunking and NXDN (the
+# air interface and the MBE core go with them), DMR Tier III trunking, the hotspot with split duplex, the satellite
+# predictor, and PPP on the programming cable with the IP gateway and every service on it (TCP, HTTP and web control,
+# rigctld, KISS, APRS-IS, mDNS, TFTP, SNMP, the control station). CPS, the debug link, the iGate and SFR stay
+CONFIG_P25 ?= n
+CONFIG_NXDN ?= n
+CONFIG_DMR_TRUNK ?= n
+CONFIG_HOTSPOT ?= n
+CONFIG_SATELLITE_TLE ?= n
+CONFIG_NET_PPP ?= n
 # The platform's three TCP connections; a fourth costs about 1.4 KB of main RAM. ci's maximal configuration has
 # every switch but USB and USB_NETWORK (platform/hrc7000/config.mk), and NAND_STORAGE (below), and keeps about
 # 520 B free
@@ -46,6 +57,10 @@ BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (d
 # space for the languages, so ci's maximal configuration leaves them all, off here (English only), to the other C-SKY
 # radios' maximal builds
 MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH LANG_IT LANG_DEFAULT_IT LANG_FR LANG_DEFAULT_FR LANG_ES LANG_DEFAULT_ES
+# and the switches turned off above, with what follows them
+MAXIMAL_SKIP += P25 P25_TRUNK NXDN NXDN_SCRAMBLER DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW HOTSPOT \
+	HOTSPOT_SPLIT SATELLITE_TLE NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL \
+	NET_APRSIS MDNS TFTP TFTP_IDDB DMR_CONTROL_STATION SNMP
 # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not
 # written, unconfirmed"): off by default, and off in ci's maximal configuration too
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet

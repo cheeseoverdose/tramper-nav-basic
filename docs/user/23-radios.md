@@ -479,16 +479,20 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
 
 ### What the DM-32UV lacks
 
+- Left out of the Tramper Nav Basic image, to make room for navigation, the night2 home screen and the ballistics
+  calculator: P25 (conventional and trunked), NXDN, DMR Tier III trunking, hotspot mode with split duplex, the
+  satellite predictor, and the network over the programming cable (PPP) with its services. The radio can run them: a
+  build with them on (`boards/dm32/config.mk`) leaves out something else.
 - On the newer RF section (the diagnostics line ends in `rf B`), no air band AM receive yet: an AM channel plays as FM.
 - Split duplex repeater: each half passes on air with one radio (the transmit half's outbound with its CACH, a
   host-fed voice call, 5 minutes keyed within 60 Hz; the receive half's slot labels). As the receive half of a pair
   with a DM-1801 Pro transmitting, it labeled a subscriber's calls with the right slot in 29 of 31 sessions; the other
   two aren't explained yet. Not tried as the transmit half of a pair.
-- Not checked on this radio yet: emergency, basic privacy, talker alias, text and data messages, roaming, scan,
-  MMDVM SFR, the network services over PPP and control station mode. They are built in and host tested.
-- No USB. The serial port is on the programming cable: hotspot mode, the debug link and the network (PPP,
-  [USB network](15-usb-network.md#network-over-the-programming-cable-ppp)) all run there. USB network mode isn't
-  available.
+- Not checked on this radio yet: emergency, basic privacy, talker alias, text and data messages, roaming and scan.
+  They are built in and host tested.
+- No USB. The serial port is on the programming cable: programming and the debug link run there, and in a build with
+  them, hotspot mode and the network (PPP,
+  [USB network](15-usb-network.md#network-over-the-programming-cable-ppp)). USB network mode isn't available.
 - The GPS module is checked at start-up (it must answer within 5 s) and is then powered only while **Settings >
   Location > GPS** is on, which takes effect at once. A fix outdoors hasn't been checked yet.
 - While APRS listens, FM on the APRS frequency plays through a different audio path, which may sound different.
