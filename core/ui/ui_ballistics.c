@@ -233,7 +233,7 @@ void ball_inputs(ball_rifle_t *r, ball_env_t *e)
 	r->mv_dms = (uint16_t)((int32_t)ball_p[BP_MV] * 3048 / 1000);
 	r->weight_dgr = (uint16_t)ball_p[BP_WEIGHT];
 	r->sight_mm10 = (uint16_t)(ball_p[BP_SIGHT] * 10);
-	r->zero_m = (uint16_t)ball_p[BP_ZERO];
+	r->zero_m = (uint16_t)(ball_scope()->flags & OPT_DOT ? 50 : ball_p[BP_ZERO]);	// a red dot: 50 m, no turrets
 	r->mv_per_10c = (int16_t)((int32_t)ball_p[BP_TSENS] * 3048 / 1000);
 	r->mv_temp_c10 = (int16_t)(ball_p[BP_MVTEMP] * 10);
 	if (ball_p[BP_SPIN] && ball_p[BP_BLEN] > 0) {

@@ -71,7 +71,13 @@ published spacings, drawn generically (`approx` when the maker publishes no full
 The zero stop allows `zero_stop` clicks under zero (5 on the RevTrak scopes, 0 at zero, -1: none, down to the
 travel's end). The elevation stops at the dial's limit or half the travel.
 
-### 5.2 Laser rangefinding scope (`OPT_LRF`)
+### 5.2 Red dot (`OPT_DOT`)
+
+A red dot sight at 1x with no turrets (the Aimpoint Micro H-2: a 2 MOA dot, lit day and night). Zeroed at 50 m for
+good, whatever the profile's zero: the calculator and the simulator use 50 m, and the shooter holds over or under.
+The arrows and `*` only say so.
+
+### 5.3 Laser rangefinding scope (`OPT_LRF`)
 
 A hold scope: its capped turrets stay at zero. The range button (`*`) fires the laser along the reticle's center.
 
@@ -90,7 +96,7 @@ A hold scope: its capped turrets stay at zero. The range button (`*`) fires the 
   energy and speed there; the level.
 - Long `5`: the aim moves so the lit point is on the target.
 
-### 5.3 Digital elevation dial scope (`OPT_PEK`)
+### 5.4 Digital elevation dial scope (`OPT_PEK`)
 
 The dial has no clicks: Up and Down move it 0.1 MOA, held 0.5 MOA, silently. Windage clicks a quarter minute.
 
@@ -163,7 +169,7 @@ The view through the scope at the profile's range, on a range with mountains, a 
 | 7 | target camera |
 | 9 | spray can (plates), or a fresh target |
 | 0 | turrets to zero |
-| `*` | dial the solution, or range (5.2) |
+| `*` | dial the solution, or range (5.3) |
 | # | menu: target, range theme, range, turrets at zero or dialed, hit flasher, chronograph and its distance, group, power, reticle, ShotCall X energy |
 
 - Aim: on the target by default, the turrets dialed from a 100 m zero (or left at zero).
@@ -179,7 +185,7 @@ The view through the scope at the profile's range, on a range with mountains, a 
   forest line far off, 44 firs placed at random from 70 m to 2 km, off a lane along the line of fire).
 - Depth on the snowfield: firs hazier with distance (dark green, grey-green past 300 m, blue-grey past 800 m); at
   over 8x a fir under half or over twice the target's range (out of the scope's focus) loses its detail. The laser
-  reads the firs too (5.2): the nearest one the beam passes through.
+  reads the firs too (5.3): the nearest one the beam passes through.
 - Mountains: two ranges of triangle-wave ridges, the near one shaded where its face turns from light from the left
   (looking up-left along the slope), the far one hazier.
 - Chronograph: an optical chronograph at a chosen distance up to 20 m; its display reads the speed in fps.

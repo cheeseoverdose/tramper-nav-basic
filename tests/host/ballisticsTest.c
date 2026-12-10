@@ -436,7 +436,7 @@ static void test_optics(void)
 	for (int i = 0; i < OPT_SCOPES; i++) {
 		const opt_scope_t *s = &opt_scopes[i];
 		CHECK(s->name && s->mag_lo10 >= 10 && s->mag_hi10 >= s->mag_lo10 && s->fov_lo_cm >= s->fov_hi_cm);
-		CHECK(s->click_m == 100 || s->click_m == 125 || s->click_m == 250);	// 0.1 mil, 1/8 or 1/4 MOA, 0.1 MOA
+		CHECK(s->click_m == 100 || s->click_m == 125 || s->click_m == 250 || s->click_m == 500);	// 0.1 mil, 1/8, 1/4 or 1/2 MOA
 		CHECK(s->rev_m >= 10u * s->click_m / 10u * 4u && s->elev_t > 0 && s->wind_t > 0);
 		CHECK(opt_reticle_count(s) >= 1);
 		CHECK(opt_fov_cm(s, s->mag_lo10) == s->fov_lo_cm && opt_fov_cm(s, s->mag_hi10) == s->fov_hi_cm);
@@ -456,6 +456,7 @@ static void test_optics(void)
 	CHECK(OPT_LED_PITCH == 200 && (OPT_LED_POINTS - 1) * OPT_LED_PITCH / 100 == 352);
 	for (int k = 0; k < RET_COUNT; k++)
 		CHECK(opt_reticles[k].name != NULL && opt_reticles[k].style <= RS_LED);
+	CHECK(opt_scopes[OPT_SCOPES - 1].flags & OPT_DOT);
 	// Helix 6-24 FFP: 6.7 m at 6x, 1.7 m at 24x, and at 12x (a third of the way) the field x power on a line:
 	// (402 + (408 - 402) / 3) / 12 = 3.37 m
 	const opt_scope_t *h = &opt_scopes[3];

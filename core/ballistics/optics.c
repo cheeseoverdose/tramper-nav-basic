@@ -49,6 +49,7 @@ const opt_reticle_t opt_reticles[RET_COUNT] = {
 	[RET_X177] = { "X177", OPT_MOA, RS_LED, 0, 0, 10000, 2000, 0, 25000, 1500, 5000, 35000, 5000, 0, 1 },
 	[RET_WIND_MOA] = { "Wind MOA", OPT_MOA, RS_PTC, 0, 0, 10000, 1000, 2000, 10000, 2000, 0, 0, 0, 0, 1 },
 	[RET_RC_MOA] = { "RC-MOA", OPT_MOA, RS_PTC, 0, 0, 8000, 1000, 2000, 13000, 2000, 0, 12000, 0, 0, 1 },
+	[RET_DOT2] = { "2 MOA dot", OPT_MOA, RS_DOT, 2000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 	[RET_3PW_MOA] = { "3PW-MOA", OPT_MOA, RS_PTC, 0, 0, 10000, 1000, 2000, 13000, 4300, 0, 10000, 0, 0, 1 },
 	[RET_MIL_HASH] = { "Mil hash", OPT_MIL, RS_HASH, 0, 0, 0, 500, 1000, 10000, 300, 0, 0, 0, 0, 0 },
 	[RET_MOA_HASH] = { "MOA hash", OPT_MOA, RS_HASH, 0, 0, 0, 2000, 10000, 30000, 1000, 0, 0, 0, 0, 0 },
@@ -151,6 +152,10 @@ const opt_scope_t opt_scopes[OPT_SCOPES] = {
 	  R(RET_RC_MOA), TU_PEK, 0 },
 	{ "Burris Veracity PH 4-20x50 2023", 40, 200, 867, 183, 0, 50, FFP | OPT_PEK, MOA10, 3600, 660, 240, 338,
 	  R(RET_WIND_MOA), TU_PEK, 0 },
+	// Aimpoint's Micro H-2: a 2 MOA dot at 1x; its 1/2 MOA adjustments left alone, zeroed at 50 m (the simulator's
+	// field through it is a 17 degree view)
+	{ "Aimpoint Micro H-2", 10, 10, 3000, 3000, 0, 20, FIX | IL | OPT_DOT, OPT_MOA, 500, 6000, 100, 100, 0,
+	  R(RET_DOT2), TU_CAPPED, -1 },
 };
 
 int32_t opt_m_to_urad(int32_t m, uint8_t unit)

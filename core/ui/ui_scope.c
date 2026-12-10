@@ -1099,6 +1099,11 @@ static void reticle(int cx, int cy, int R, int32_t mq, color_t k)
 	if (reach > R)
 		reach = R;
 	int bar = M(r->bar) / 2;
+	if (r->style == RS_DOT) {
+		int dr = M(r->dot) / 2;
+		gfx_disc(cx, cy, dr < 1 ? 1 : dr, col[C_RED]);		// lit, day and night
+		return;
+	}
 	if (r->style == RS_PTC || r->style == RS_LED) {
 		// fine lines out to the taper (PTC: a wedge to the post's width at the edge) or the posts (LED)
 		int b = bar < 1 ? 1 : bar;
@@ -1465,8 +1470,8 @@ static void turrets_to_solution(void)
 	ball_point_t p;
 	const opt_scope_t *s = ball_scope();
 	sim.el = sim.wd = 0;
-	if (s->flags & OPT_LRF)
-		return;		// a hold scope: its capped turrets stay at zero
+	if (s->flags & (OPT_LRF | OPT_DOT))
+		return;		// a hold scope or a red dot: no turrets dialed
 	if (ball_p[BP_AUTODIAL] && ball_main(&p)) {
 		uint16_t m = (uint16_t)ball_p[BP_RANGE];
 		sim.el = ball_clicks(ball_urad(p.drop_mm, m)) * s->click_m;
@@ -2401,8 +2406,14 @@ static void scope_draw(void)
 	int dw = (w - 2 * R / 3 - 16) / 2;
 	if (dw > 74)
 		dw = 74;
-	drum(4, panel_y, dw, panel_h - 2, sim.el_show, true);
-	drum(w - dw - 4, panel_y, dw, panel_h - 2, sim.wd_show, false);
+	if (s->flags & OPT_DOT) {
+		const char *z = tr(TRX(BALL_DOT_ZERO, "50 m zero"));
+		gfx_text(L->small, 4, panel_y + panel_h / 2 - L->small->h / 2, z,
+			 ui_col.fg);
+	} else {
+		drum(4, panel_y, dw, panel_h - 2, sim.el_show, true);
+		drum(w - dw - 4, panel_y, dw, panel_h - 2, sim.wd_show, false);
+	}
 	mag_ring(w / 2, panel_y + panel_h / 2 - 1, panel_h / 2 - 6, mag);
 	ui_draw_bottom(&ui_st, s->flags & OPT_LRF ? tr(TRX(BALL_HINT_SCOPE_LRF, "OK fire  * range  # menu  2468 aim")) :
 		       tr(TRX(BALL_HINT_SCOPE, "OK fire  * dial  # menu  2468 aim")));
@@ -2420,6 +2431,12 @@ static bool scope_key(const input_event_t *ev)
 	bool pek = s->turret == TU_PEK;
 	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
 		sim.fire = true;
+		return true;
+	}
+	if ((s->flags & OPT_DOT) && (press || ev->gesture == GESTURE_PRESS) && (ev->action == ACT_NAV_UP ||
+	    ev->action == ACT_NAV_DOWN || ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT ||
+	    ev->action == ACT_QUICK)) {
+		ui_toast(tr(TRX(BALL_TOAST_DOT, "Red dot: 50 m zero, hold over")));
 		return true;
 	}
 	if (press && (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN)) {

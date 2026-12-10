@@ -24,6 +24,7 @@ enum {
 	RS_CROSS,	// a plain crosshair
 	RS_PTC,		// progressively thick: fine lines that taper out to heavy posts, numbered hash marks along the
 			// horizontal (wind) and down the vertical (holdovers)
+	RS_DOT,		// a red dot sight's dot alone (its diameter in dot)
 	RS_LED,		// an etched crosshair with wind marks and a tree of small crosses, a column of lights under the
 			// center that the scope's rangefinder lights at the holdover
 };
@@ -47,7 +48,7 @@ enum {
 	RET_APR1C_MIL, RET_APR2D_MIL, RET_APR1C_MOA, RET_APR2D_MOA, RET_EHR1C_MOA, RET_EHR1D_MOA, RET_MPR1C_MIL,
 	RET_MPR1C_MOA, RET_MPR1D_MIL, RET_RAPTR1, RET_RAPTR1F, RET_RAPTR1S, RET_LPR1D_MIL, RET_LPR1D_BDC, RET_L4A,
 	RET_DUPLEX_IRIS, RET_DUPLEX_VX5, RET_P4FL_MIL, RET_P4FL_MOA, RET_HYPR_MIL, RET_X177, RET_WIND_MOA, RET_RC_MOA,
-	RET_3PW_MOA, RET_MIL_HASH, RET_MOA_HASH, RET_CROSS, RET_COUNT
+	RET_3PW_MOA, RET_DOT2, RET_MIL_HASH, RET_MOA_HASH, RET_CROSS, RET_COUNT
 };
 #define RET_NONE	0xFFu
 
@@ -58,6 +59,7 @@ enum {
 #define OPT_ILLUM	0x10u	// the reticle lights up (the simulator's night vision range takes only these)
 #define OPT_LRF		0x20u	// a laser rangefinder and ballistic computer light the holdover on the reticle (a hold
 				// scope: its capped turrets stay at zero)
+#define OPT_DOT		0x80u	// a red dot sight with no turrets: zeroed at 50 m for good, held over or under
 #define OPT_PEK		0x40u	// a clickless elevation dial read by a sensor: a display in the view shows the distance
 				// it is dialed for, the wind hold there, the rifle's cant and angle
 
@@ -93,7 +95,7 @@ enum { TU_PLAIN, TU_REVTRAK, TU_RISE, TU_ZL2, TU_DT, TU_CAPPED, TU_PEK };
 #define OPT_LED_MOA20	35
 #define OPT_LED_MOA_MAX	63
 
-#define OPT_SCOPES	40	// the table's scopes; the custom one after them is built from the profile
+#define OPT_SCOPES	41	// the table's scopes; the custom one after them is built from the profile
 extern const opt_scope_t opt_scopes[OPT_SCOPES];
 // The custom scope (the profile's): its unit and click, focal plane and power range, with the field of a common
 // riflescope (6 m at 100 m at 10x) and a plain hash reticle in its unit
