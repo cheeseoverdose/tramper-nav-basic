@@ -189,9 +189,12 @@ typedef struct {
 	color_t strip_warn;		// warnings on it
 } ui_colors_t;
 extern ui_colors_t ui_col;
-// Color theme on color displays (Settings > Display), the values of settings_t.theme. Night is shades of pure red
-// on black, for eyes adapted to the dark: it has no highlight color of its own choosing
-enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_COUNT };
+// Color theme on color displays (Settings > Display), the values of settings_theme. Night is shades of pure red
+// on black, for eyes adapted to the dark: it has no highlight color of its own choosing. Night2 is an old green
+// screen: shades of phosphor green on black, every other row a little darker (gfx_scanlines), the focus a dark shade
+// of the highlight color inside corner marks (ui_draw_focus) and the titles between rules; the highlight colors, the
+// filled strip and the colors that carry meaning (TX, RX, warnings, the map) stay
+enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_NIGHT2, UI_THEME_COUNT };
 // After ui_layout_init; a value out of range is the dark theme
 void ui_theme_set(uint8_t theme);
 uint8_t ui_theme_get(void);
@@ -199,6 +202,11 @@ uint8_t ui_theme_get(void);
 // channel number, and whether the status strip is filled with it. Both re-apply the theme's colors
 void ui_accent_set(uint8_t accent);
 void ui_strip_set(bool filled);
+
+// The focus highlight of a list row or a tile at x, y, w x h, in the warning color while its value is edited; returns
+// the color for its text. A fill of the highlight color, or in night2 a dark shade of it inside corner marks of it,
+// the text the color itself
+color_t ui_draw_focus(int x, int y, int w, int h, bool edit);
 
 // Pick fonts and place the regions; call after gfx_init
 void ui_layout_init(void);
@@ -209,7 +217,8 @@ extern uint32_t ui_strip_draws;
 // Hint rows drawn (keys or a toast): a frame that drew one left the row free of the screen's own content
 extern uint32_t ui_hint_draws;
 int ui_draw_top(const radio_view_t *v, const ui_state_t *s, const char *prefix, const char *name);
-void ui_draw_title(const font_t *f, int x, int y, int max_w, const char *prefix, const char *name, color_t c);
+// The title (a dim prefix and a name) centered within x .. x + max_w; returns where it starts
+int ui_draw_title(const font_t *f, int x, int y, int max_w, const char *prefix, const char *name, color_t c);
 void ui_draw_hint(const char *text, bool toast);
 // The bottom row: the toast if there is one, else the hint (unless hints are off)
 void ui_draw_bottom(const ui_state_t *s, const char *hint);

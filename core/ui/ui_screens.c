@@ -28,13 +28,26 @@ static uint8_t ui_theme;
 static uint8_t ui_accent;	// UI_ACCENT_*
 static bool ui_strip_fill;
 
+// Night2's greens, a phosphor's: text 15:1 on its background, the dim text 7.5:1, the hint row's 6:1 on its band.
+// Meaning keeps its hues (TX red, NO TX and warnings amber, privacy cyan), as the dark theme's. Every other row at
+// NIGHT2_SCAN/256 of its brightness on a palette panel
+#define NIGHT2_BG	RGB565(0, 12, 4)
+#define NIGHT2_FG	RGB565(112, 255, 136)
+#define NIGHT2_DIM	RGB565(56, 184, 88)
+#define NIGHT2_LINE	RGB565(24, 96, 40)
+#define NIGHT2_IDLE	RGB565(24, 88, 40)
+#define NIGHT2_HINT	RGB565(0, 40, 16)
+#define NIGHT2_STRIP	RGB565(168, 232, 184)
+#define NIGHT2_SCAN	200u
+
 // The highlight color over the theme's own (Settings > Display), one shade per color for both the filled status strip
 // (reverse video: the color as background, text and icons black) and the focus highlight (black text), so the two
 // match; also Home's channel number. All are light shades: black on each is at least 7.5:1 after RGB565 rounding.
 // The red is lighter and pinker than TX's (the TX pill also says TX); there is no green, which would hide the RX
-// pill. Default keeps the theme's blue focus; its filled strip is light gray (white in high contrast). Built without CONFIG_UI_COLOR (radios
+// pill. Default keeps the theme's blue focus; its filled strip is light gray (white in high contrast, pale green in
+// night2). Built without CONFIG_UI_COLOR (radios
 // with only a monochrome screen) the theme's own colors stay. Night keeps its brightest red for all of them whatever the
-// highlight color, so nothing but red reaches the eye
+// highlight color, so nothing but red reaches the eye. Night2's focus text is the highlight color, on a dark shade of it
 static void accent_apply(void)
 {
 	ui_col.focus_fg = ui_col.fg;
@@ -72,6 +85,8 @@ static void accent_apply(void)
 	color_t c = acc[a];
 	if (a == UI_ACCENT_DEFAULT && ui_theme == UI_THEME_HIGH_CONTRAST)
 		c = RGB565(255, 255, 255);	// high contrast has no gray: its default strip is white
+	if (a == UI_ACCENT_DEFAULT && ui_theme == UI_THEME_NIGHT2)
+		c = NIGHT2_STRIP;		// night2's: a pale green, apart from the RX pill's
 	ui_col.strip_bg = c;
 	ui_col.strip_warn = warn[a];
 	if (a != UI_ACCENT_DEFAULT) {
@@ -79,6 +94,8 @@ static void accent_apply(void)
 		ui_col.focus_fg = RGB565(0, 0, 0);
 		ui_col.chnum = ui_theme == UI_THEME_LIGHT ? ui_col.fg : c;	// light shades don't read as digits on white
 	}
+	if (ui_theme == UI_THEME_NIGHT2)
+		ui_col.focus_fg = ui_col.focus;	// on a dark shade of it (ui_draw_focus)
 }
 
 // Night's four reds, brightest first (red only: green and blue are 0, black is the background). Text is only ever the
@@ -94,6 +111,7 @@ void ui_theme_set(uint8_t theme)
 	if (!CONFIG_UI_COLOR || theme >= UI_THEME_COUNT)
 		theme = UI_THEME_DARK;	// without color settings: the dark theme only
 	ui_theme = theme;
+	gfx_scanlines(theme == UI_THEME_NIGHT2 ? NIGHT2_SCAN : 0);
 	if (gfx_bpp() == 1)
 		return;		// ink on paper whatever the theme
 	ui_col.pill_fg = RGB565(255, 255, 255);
@@ -125,6 +143,21 @@ void ui_theme_set(uint8_t theme)
 		ui_col.focus = RGB565(64, 128, 232);
 		ui_col.hint_bg = RGB565(224, 224, 224);
 		ui_col.priv = RGB565(0, 72, 200);
+	} else if (theme == UI_THEME_NIGHT2) {
+		// Night2: green on black, the idle pill dark green with a bright word
+		ui_col.bg = NIGHT2_BG;
+		ui_col.fg = ui_col.focus = NIGHT2_FG;
+		ui_col.dim = NIGHT2_DIM;
+		ui_col.line = NIGHT2_LINE;
+		ui_col.tx = RGB565(224, 32, 32);
+		ui_col.rx = RGB565(40, 184, 72);
+		ui_col.warn = RGB565(255, 192, 0);
+		ui_col.idle = NIGHT2_IDLE;
+		ui_col.hint_bg = NIGHT2_HINT;
+		ui_col.priv = RGB565(64, 208, 224);
+		ui_col.idle_fg = NIGHT2_FG;
+		accent_apply();
+		return;
 	} else if (theme == UI_THEME_HIGH_CONTRAST) {
 		// High contrast: pure black and white, saturated meaning colors, nothing gray
 		ui_col.bg = RGB565(0, 0, 0);
@@ -169,6 +202,27 @@ void ui_strip_set(bool filled)
 {
 	ui_strip_fill = filled;
 	ui_theme_set(ui_theme);
+}
+
+color_t ui_draw_focus(int x, int y, int w, int h, bool edit)
+{
+	color_t c = edit ? ui_col.warn : ui_col.focus;
+	if (ui_theme != UI_THEME_NIGHT2 || gfx_bpp() == 1) {
+		gfx_fill(x, y, w, h, c);
+		return gfx_bpp() == 1 ? ui_col.bg : edit ? ui_col.pill_dark_fg : ui_col.focus_fg;
+	}
+	// A fifth of the color over the background, and an L of it in each corner: an eighth of the width across (at
+	// most 10 pixels), a third of the height down
+	gfx_fill(x, y, w, h, gfx_mix(c, ui_col.bg, 52));
+	int a = w / 8 < 10 ? w / 8 : 10, b = h / 3;
+	for (int e = 0; e < 2; e++) {
+		int ey = e ? y + h - 1 : y, vy = e ? y + h - b : y;
+		gfx_hline(x, ey, a, c);
+		gfx_hline(x + w - a, ey, a, c);
+		gfx_vline(x, vy, b, c);
+		gfx_vline(x + w - 1, vy, b, c);
+	}
+	return c;
 }
 
 void ui_layout_init(void)
@@ -588,11 +642,19 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 #endif
 	if (!titled)
 		return L->strip_h;
-	// Tall display: the title on its own row, underlined
+	// Tall display: the title on its own row, underlined; in night2 between two rules from the edges, a character's
+	// width from it (the title is centered: its right end mirrors its left)
 	int y = L->strip_h;
 	gfx_fill(0, y, w, f->h + 2, ui_col.bg);
-	ui_draw_title(f, 0, y + 1, w, prefix, name, ui_col.fg);
+	int tl = ui_draw_title(f, 0, y + 1, w, prefix, name, ui_col.fg);
 	gfx_hline(0, y + f->h + 1, w, ui_col.line);
+	if (ui_theme == UI_THEME_NIGHT2 && tl > f->w + 2) {
+		int ry = y + 1 + f->h / 2;
+		gfx_hline(1, ry, tl - f->w - 1, ui_col.line);
+		gfx_hline(w - tl + f->w, ry, tl - f->w - 1, ui_col.line);
+		gfx_vline(0, ry, f->h / 2 + 1, ui_col.line);
+		gfx_vline(w - 1, ry, f->h / 2 + 1, ui_col.line);
+	}
 	return y + f->h + 2;
 }
 
@@ -604,7 +666,7 @@ int ui_draw_top(const radio_view_t *v, const ui_state_t *s, const char *prefix, 
 // The prefix (dim when a name follows) and the name, centered on the screen and moved as little as needed to stay
 // within x .. x + max_w (the pill, the lock and the unread count share the merged strip). Both are fitted first, so a
 // shortened title fills its space
-void ui_draw_title(const font_t *f, int x, int y, int max_w, const char *prefix, const char *name, color_t c)
+int ui_draw_title(const font_t *f, int x, int y, int max_w, const char *prefix, const char *name, color_t c)
 {
 	char pfit[48] = "", nfit[48] = "";
 	int pw = 0, gap = 0, nw = 0, room = max_w;
@@ -627,10 +689,12 @@ void ui_draw_title(const font_t *f, int x, int y, int max_w, const char *prefix,
 		tx = x + max_w - tw;
 	if (tx < x)
 		tx = x;
+	int left = tx;
 	if (prefix != NULL)
 		tx = gfx_text(f, tx, y, pfit, name != NULL ? ui_col.dim : c) + gap;
 	if (name != NULL)
 		gfx_text(f, tx, y, nfit, c);
+	return left;
 }
 
 static const char *wrap_line(const font_t *f, const char *t, int max_w, char *line, size_t cap);
@@ -791,7 +855,7 @@ void ui_draw_hint(const char *text, bool toast)
 		return;
 	}
 	gfx_fill(0, L->hint_y, w, gfx_height() - L->hint_y, bg);
-	if (gfx_bpp() == 1)
+	if (gfx_bpp() == 1 || ui_theme == UI_THEME_NIGHT2)
 		gfx_hline(0, L->hint_y, w, ui_col.line);
 	// The longest alternate whose groups fit side by side (or the shortest there is)
 	char form[64], left[64], right[24];
@@ -3288,9 +3352,7 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 		if (it.flags & UI_ITEM_TEMP)
 			vfg = ui_col.warn;
 		if (focus) {
-			color_t bg = (it.flags & UI_ITEM_EDIT) ? ui_col.warn : ui_col.focus;
-			gfx_fill(0, ry, w, L->row_h, bg);
-			fg = gfx_bpp() == 1 ? ui_col.bg : (it.flags & UI_ITEM_EDIT) ? ui_col.pill_dark_fg : ui_col.focus_fg;
+			fg = ui_draw_focus(0, ry, w, L->row_h, (it.flags & UI_ITEM_EDIT) != 0);
 			vfg = fg;
 		}
 		int x = 1;
@@ -3726,14 +3788,11 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		char value[12], fit[12];	// label: "5" and the name's alternates
 		bool ok = ui_quick_tile(i, v, s, label, sizeof label, value, sizeof value);
 		bool focus = i == s->quick_focus;
-		color_t fg = ok ? ui_col.fg : ui_col.line, bg = ui_col.bg;
+		color_t fg = ok ? ui_col.fg : ui_col.line;
 		if (gfx_bpp() == 1 && !ok)
 			fg = ui_col.fg;
-		if (focus) {
-			bg = s->quick_edit ? ui_col.warn : ui_col.focus;
-			fg = gfx_bpp() == 1 ? ui_col.bg : s->quick_edit ? ui_col.pill_dark_fg : ui_col.focus_fg;
-			gfx_fill(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1, bg);
-		}
+		if (focus)
+			fg = ui_draw_focus(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1, s->quick_edit);
 		gfx_rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1, ui_col.line);
 		gfx_clip(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1);
 		// The key's digit, half a character, then the name (it ends before the next tile's digit)

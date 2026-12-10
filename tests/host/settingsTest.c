@@ -764,6 +764,21 @@ static void test_crash_bits(void)
 	CHECK(!(s.updown_home & 0x80));		// bit 7 stays free
 	s.theme = 0xFF;				// bits 0-1 have no out-of-range value: 3 is the night theme
 	CHECK(settings_theme(&s) == 3);
+	// Night2 is night with theme_ext's bit: the crash contact in the theme byte stays, and an older reader of bits
+	// 0-1 sees night. Any other theme clears the bit
+	settings_set_crash_contact(&s, 1000);
+	settings_set_theme(&s, 4);
+	CHECK(settings_theme(&s) == 4 && (s.theme & SETTINGS_SMALL_MASK) == 3 && s.theme_ext == SETTINGS_THEME_NIGHT2);
+	CHECK(settings_crash_contact(&s) == 1000 && settings_updown_home(&s) == 1);
+	settings_set_theme(&s, 9);		// past the last: the last
+	CHECK(settings_theme(&s) == 4);
+	settings_set_theme(&s, 3);
+	CHECK(settings_theme(&s) == 3 && s.theme_ext == 0 && settings_crash_contact(&s) == 1000);
+	settings_set_theme(&s, 4);
+	settings_set_theme(&s, 1);
+	CHECK(settings_theme(&s) == 1 && s.theme_ext == 0);
+	s.theme_ext = SETTINGS_THEME_NIGHT2;	// the bit with another theme: that theme
+	CHECK(settings_theme(&s) == 1);
 }
 
 // The Settings > Sound tones share sound_flags with the knob lock: each keeps its bits, and firmware from before the
@@ -959,7 +974,8 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, aprs_cp_freq), 399 },
 		{ offsetof(settings_t, sig_dmr), 400 },
 		{ offsetof(settings_t, sig_fm), 403 },
-		{ offsetof(settings_t, reserved11), 406 },
+		{ offsetof(settings_t, theme_ext), 406 },
+		{ offsetof(settings_t, reserved11), 407 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
 	};
 	CHECK(sizeof(settings_t) == 412);
@@ -1274,7 +1290,7 @@ static void test_read_field(void)
 	CHECK(settings_read_field(sizeof(settings_t), 1) == 0 && settings_read_field(sizeof(settings_t) - 1, 2) == 0);
 	CHECK(settings_read_field((size_t)-1, 4) == 0 && settings_read_field(0, 3) == 0 && settings_read_field(0, 8) == 0);
 	// the value readers the fields feed give what the struct's do
-	CHECK(settings_theme_of(s.theme) == settings_theme(&s) && settings_updown_home_of(s.updown_home) == settings_updown_home(&s));
+	CHECK(settings_theme_of(s.theme, s.theme_ext) == settings_theme(&s) && settings_updown_home_of(s.updown_home) == settings_updown_home(&s));
 	CHECK(settings_crash_contact_of(s.theme, s.updown_home) == settings_crash_contact(&s) &&
 	      settings_crash_mode_of(s.accent) == settings_crash_mode(&s) &&
 	      settings_zs_accept_of(s.zs_offers) == settings_zs_accept(&s));

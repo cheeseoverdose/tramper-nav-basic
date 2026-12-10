@@ -496,11 +496,18 @@ void ui_draw_splash_start(const char *board_name, const char *version, const cha
 	splash_draw();
 }
 
+// Night2 shows the static and the splash in its green (gfx_tint, a palette panel); ui.c puts the colors back after
+static void splash_tint(void)
+{
+	gfx_tint(ui_theme_get() == UI_THEME_NIGHT2 ? ui_col.fg : 0);
+}
+
 static void splash_draw(void)
 {
 	const char *board_name = fr.board, *version = fr.version, *line1 = fr.line1, *line2 = fr.line2;
 	int w = gfx_width(), h = gfx_height();
 	const ui_layout_t *L = &ui_layout;
+	splash_tint();
 	memset(&sp, 0, sizeof sp);
 	mono = gfx_bpp() == 1;
 	gfx_clear(mono ? ui_col.bg : BG);
@@ -556,6 +563,7 @@ void ui_draw_static(uint32_t frame)
 {
 	color_t gray[4] = { RGB565(0x18, 0x18, 0x18), RGB565(0x58, 0x58, 0x58), RGB565(0x98, 0x98, 0x98),
 			    RGB565(0xE0, 0xE0, 0xE0) };
+	splash_tint();
 	if (gfx_bpp() == 1) {
 		gray[0] = gray[1] = ui_col.bg;
 		gray[2] = gray[3] = ui_col.fg;

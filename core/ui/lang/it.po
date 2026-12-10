@@ -3658,6 +3658,11 @@ msgid "Night (red)"
 msgstr "Notte (rosso)"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_THEME_NIGHT2"
+msgid "Night2 (green)"
+msgstr "Notte2 (verde)"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_DEFAULT"
 msgid "Default"
 msgstr "Predefinito"

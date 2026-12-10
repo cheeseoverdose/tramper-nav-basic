@@ -543,6 +543,85 @@ static void test_night_palette(void)
 	gfx_init(&disp);
 }
 
+// WCAG contrast of two RGB565 colors, times 100 (sRGB to linear by a cubic within about 1%: no libm)
+static int contrast100(color_t a, color_t b)
+{
+	double l[2];
+	for (int k = 0; k < 2; k++) {
+		color_t c = k ? b : a;
+		double ch[3] = { ((c >> 11) & 31) / 31.0, ((c >> 5) & 63) / 63.0, (c & 31) / 31.0 };
+		for (int i = 0; i < 3; i++)
+			ch[i] = ch[i] * (ch[i] * (ch[i] * 0.305306011 + 0.682171111) + 0.012522878);
+		l[k] = 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+	}
+	double hi = l[0] > l[1] ? l[0] : l[1], lo = l[0] > l[1] ? l[1] : l[0];
+	return (int)((hi + 0.05) / (lo + 0.05) * 100.0);
+}
+
+// Night2: green text that reads on its background, the highlight colors kept (the text in the color, on a dark shade
+// of it in corner marks), scan lines on a palette panel only and off in the other themes, and the splash's tint
+static void test_night2(void)
+{
+	hal_display_t d = disp;
+	d.width = 160; d.height = 120; d.bpp = 4;
+	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
+	d.flush_indexed = d_flush_indexed;
+	CHECK(gfx_init(&d));
+	ui_layout_init();
+	ui_accent_set(UI_ACCENT_DEFAULT);
+	ui_strip_set(true);
+	ui_theme_set(UI_THEME_NIGHT2);
+	CHECK(ui_theme_get() == UI_THEME_NIGHT2);
+	CHECK(contrast100(ui_col.fg, ui_col.bg) >= 1400 && contrast100(ui_col.dim, ui_col.bg) >= 700);
+	CHECK(contrast100(ui_col.dim, ui_col.hint_bg) >= 500 && contrast100(ui_col.idle_fg, ui_col.idle) >= 450);
+	CHECK(contrast100(ui_col.pill_dark_fg, ui_col.strip_bg) >= 700 && contrast100(ui_col.strip_warn, ui_col.strip_bg) >= 500);
+	CHECK(contrast100(ui_col.pill_dark_fg, ui_col.rx) >= 450 && contrast100(ui_col.pill_fg, ui_col.tx) >= 450);
+	CHECK(ui_col.strip_bg != ui_col.rx && ui_col.focus == ui_col.fg && ui_col.focus_fg == ui_col.focus);
+	// A highlight color: the focus and the strip in it, the focus text in it too
+	ui_accent_set(UI_ACCENT_RED);
+	CHECK(ui_col.focus == RGB565(240, 112, 112) && ui_col.strip_bg == ui_col.focus && ui_col.focus_fg == ui_col.focus);
+	// The focus: a dark shade of the color, the color in the corners, the text in the color
+	gfx_clear(ui_col.bg);
+	CHECK(ui_draw_focus(10, 20, 80, 16, false) == ui_col.focus);
+	CHECK(gfx_get_pixel(10, 20) == ui_col.focus && gfx_get_pixel(89, 35) == ui_col.focus);
+	CHECK(gfx_get_pixel(50, 28) != ui_col.focus && gfx_get_pixel(50, 28) != ui_col.bg);
+	CHECK(ui_draw_focus(10, 40, 80, 16, true) == ui_col.warn && gfx_get_pixel(10, 40) == ui_col.warn);
+	ui_accent_set(UI_ACCENT_DEFAULT);
+	// Scan lines: every odd panel row darker as it goes out, a row at a time; the frame buffer as drawn
+	gfx_clear(ui_col.bg);
+	gfx_fill(0, 0, 160, 120, ui_col.fg);
+	CHECK(gfx_get_pixel(5, 1) == ui_col.fg && gfx_shown_pixel(5, 0) == ui_col.fg);
+	color_t odd = gfx_shown_pixel(5, 1);
+	CHECK(odd != ui_col.fg && ((odd >> 5) & 0x3Fu) < ((ui_col.fg >> 5) & 0x3Fu) && ((odd >> 5) & 0x3Fu) > 32u);
+	flushes = flushed_rows = 0;
+	gfx_flush();
+	CHECK(flushes == 120 && flushed_rows == 120 && sent_pal[1] == odd);	// the last row, 119, is odd
+	// The splash's tint: white is the ink, black stays black; gfx_init and gfx_tint(0) take it off
+	gfx_clear(RGB565(255, 255, 255));
+	gfx_pixel(3, 2, 0);
+	gfx_tint(ui_col.fg);
+	CHECK(gfx_shown_pixel(5, 2) == ui_col.fg && gfx_shown_pixel(3, 2) == 0 && gfx_get_pixel(5, 2) == RGB565(255, 255, 255));
+	gfx_tint(0);
+	CHECK(gfx_shown_pixel(5, 2) == RGB565(255, 255, 255));
+	// The other themes: no scan lines
+	ui_theme_set(UI_THEME_DARK);
+	gfx_fill(0, 0, 160, 120, ui_col.fg);
+	CHECK(gfx_shown_pixel(5, 1) == ui_col.fg);
+	flushes = flushed_rows = 0;
+	gfx_flush();
+	CHECK(flushes == 1 && flushed_rows == 120);
+	// A panel without a palette shows the rows as drawn, in night2 too
+	d.bpp = 16;
+	d.flush = d_flush;
+	CHECK(gfx_init(&d) && gfx_bpp() == 16);
+	ui_layout_init();
+	ui_theme_set(UI_THEME_NIGHT2);
+	gfx_fill(0, 0, 160, 120, ui_col.fg);
+	CHECK(gfx_get_pixel(5, 1) == ui_col.fg && gfx_shown_pixel(5, 1) == ui_col.fg);
+	ui_theme_set(UI_THEME_DARK);
+	gfx_init(&disp);
+}
+
 static void test_big_text(void)
 {
 	hal_display_t d = disp;
@@ -1046,6 +1125,7 @@ int main(void)
 	test_big_text();
 	test_hc_strip_white();
 	test_night_palette();
+	test_night2();
 
 	printf(fails ? "# FAILED gfxTest: %d\n" : "# PASSED gfxTest\n", fails);
 	return fails != 0;

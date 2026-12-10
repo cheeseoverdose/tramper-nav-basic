@@ -5657,7 +5657,12 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_POS_SEND_S, -1) && ui_svc_setting_get(UI_SET_POS_SEND_S) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
-	CHECK(ui_svc_setting_set(UI_SET_THEME, 9) && ui_svc_setting_get(UI_SET_THEME) == 3);	// night, the last
+	CHECK(ui_svc_setting_set(UI_SET_THEME, 9) && ui_svc_setting_get(UI_SET_THEME) == 4);	// night2, the last
+	settings_read(&sv);
+	CHECK(sv.theme == 3 && sv.theme_ext == SETTINGS_THEME_NIGHT2);		// night to firmware from before night2
+	CHECK(ui_svc_setting_set(UI_SET_THEME, 3) && ui_svc_setting_get(UI_SET_THEME) == 3);
+	settings_read(&sv);
+	CHECK(sv.theme == 3 && sv.theme_ext == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, 0));
 	// Stored values the setters never write (an older or a damaged record) read back as each getter's fallback or
 	// clamp. Each getter reads its own field of the settings in force (SETTINGS_FIELD), so every width is covered:

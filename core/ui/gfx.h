@@ -81,6 +81,17 @@ int gfx_row_next(int from);		// the first row from `from` on that changed since 
 void gfx_rows_take(int from, int to);	// rows from..to (inclusive) sent: unmarked
 void gfx_rows_mark_all(void);		// a new reader: every row
 #endif
+// q8/256 of a over b, per channel
+color_t gfx_mix(color_t a, color_t b, unsigned q8);
+// Scan lines, a theme's look of an old screen (ui_theme_set): every other panel row at q8/256 of its brightness, put
+// on as the rows go to the panel (0: off). A palette frame buffer (bpp 4) only: another panel shows the rows as drawn.
+// The frame buffer, gfx_get_pixel and the screen captures keep the colors as drawn; gfx_shown_pixel is a pixel as
+// the panel shows it (the UI gallery's pictures)
+void gfx_scanlines(uint8_t q8);
+// Every color shown as its lightness in ink, 0 as drawn: the boot screen in a theme of one color (ui_splash.c). A
+// palette frame buffer only, as the scan lines
+void gfx_tint(color_t ink);
+color_t gfx_shown_pixel(int x, int y);
 void gfx_fill(int x, int y, int w, int h, color_t c);
 void gfx_clear(color_t c);
 void gfx_hline(int x, int y, int w, color_t c);

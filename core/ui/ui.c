@@ -153,6 +153,7 @@ static void ui_task(void *arg)
 		if (spent < STATIC_FRAME_MS)
 			vTaskDelay(pdMS_TO_TICKS(STATIC_FRAME_MS - spent));
 	}
+	gfx_tint(0);	// the splash's tint (night2) ends with it
 	while (input_next(&ev, 0))
 		;	// keys pressed during the splash are dropped
 	radio_get_view(&view);
