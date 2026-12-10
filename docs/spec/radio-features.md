@@ -469,10 +469,11 @@ scale so a beep mixed over voice doesn't clip. Four more sounds for fixed patter
 `BEEP_HZ_GLIDE` set slides to the next step's pitch evenly in pitch (the step times a ratio each sample, worked out
 from a cubic log2; the next step can be 0 ms long, there only for the end); a tone with `BEEP_HZ_DING` set rings out:
 its 1st, 2nd and 3rd overtones (gains 0.33, 0.30, 0.62), falling to 1/e in 65 ms (0.93 of it) and 300 ms (0.07), the
-2 ms fades still at its edges; a tone with `BEEP_HZ_PULSE` set is a train of narrow pulses, one a turn, 2.8 times
-the level high (the first twice that), less the train's mean, with no fades: a pulse falls between two samples split by
+2 ms fades still at its edges; a tone with `BEEP_HZ_PULSE` set is a train of narrow pulses, one a turn, 4 times
+the level high, about a tone's loudness (the first twice that), less the train's mean, with no fades: a pulse falls between two samples split by
 how near it is to each, so a pitch of 8000 / n Hz keeps each on one sample, the brightest (the key's 258 Hz, 31
-samples). A pulse can reach full scale at a high level: held there. A custom pattern's steps can't use them. Beeps follow the radio's volume up to `beep_level`. A radio with an analog
+samples). A pulse past full scale (the first at the default Tone volume, every one at a high one) gives the rest to
+the next sample: as loud, a little wider. A custom pattern's steps can't use them. Beeps follow the radio's volume up to `beep_level`. A radio with an analog
 knob (no `hal_radio_t.volume`) and one whose volume hook also scales the PCM path (`volume_pcm`: an HR_C6000
 board's RX gain, an HR_C7000 board's line out gain) play the beep at `beep_level`, and the volume acts on it in the
 speaker path. Beeps stop getting louder above volume step 7 (`RADIO_BEEP_VOLUME_STEP`) on a `volume_pcm` board that

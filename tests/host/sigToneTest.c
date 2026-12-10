@@ -299,17 +299,17 @@ static void test_voices(void)
 	CHECK(!beep_gen_block(&g, pcm, 800));
 	CHECK(level_at(pcm + 80, 640, 2000) < 0.01 && level_at(pcm + 80, 640, 1000) > 0.9);
 
-	// pulses: one a turn, 2.8 times the level, each a single sample at 8000 / n Hz (31 samples apart at 258 Hz), the
-	// first twice as high (held to full scale), no fade in, the train's mean nil; at a pitch between whole periods the
-	// pulses split between two samples and stay as far apart on average
+	// pulses: one a turn, 4 times the level, each a single sample at 8000 / n Hz (31 samples apart at 258 Hz), the
+	// first twice as high (past full scale: the rest in the next sample), no fade in, the train's mean nil; at a pitch
+	// between whole periods the pulses split between two samples and stay as far apart on average
 	beep_seg_t buzz[] = { { 258 | BEEP_HZ_PULSE, 98 } };
-	beep_gen_start(&g, buzz, 1, 8000);
+	beep_gen_start(&g, buzz, 1, 6000);
 	CHECK(!beep_gen_block(&g, pcm, 784));
 	int pulses = 0, last = -1, bad_gap = 0;
 	long sum = 0;
 	for (int i = 0; i < 784; i++) {
 		sum += pcm[i];
-		if (pcm[i] > 4000) {
+		if (pcm[i] > 4000 && (i == 0 || pcm[i - 1] < 4000)) {
 			if (last >= 0 && i - last != 31)
 				bad_gap++;
 			last = i;
@@ -317,15 +317,17 @@ static void test_voices(void)
 		}
 	}
 	printf("pulses: %d, first %d then %d, mean %ld\n", pulses, pcm[0], pcm[31], sum / 784);
-	CHECK(pulses == 26 && bad_gap == 0 && pcm[0] == 32767 && pcm[31] > 21000 && pcm[31] < 22700);
-	CHECK(labs(sum / 784) < 200 && pcm[1] < 0 && pcm[1] > -1000);
+	// level 6000: pulses of 24000, the first 48000, so 32767 and the rest after it
+	CHECK(pulses == 26 && bad_gap == 0 && pcm[0] == 32767 && pcm[1] > 13000 && pcm[1] < 14500 && pcm[31] > 23000 &&
+	      pcm[31] < 24100);
+	CHECK(labs(sum / 784) < 250 && pcm[2] < 0 && pcm[2] > -1000);
 	beep_seg_t split[] = { { 262 | BEEP_HZ_PULSE, 500 } };
-	beep_gen_start(&g, split, 1, 8000);
+	beep_gen_start(&g, split, 1, 6000);
 	CHECK(!beep_gen_block(&g, pcm, 4000));
 	double energy = 0;
-	for (int i = 1; i < 4000; i++)
+	for (int i = 2; i < 4000; i++)
 		energy += pcm[i] - pcm[15];	// above the baseline between pulses (the mean taken off)
-	CHECK(fabs(energy / (22627.0 * 130.0) - 1.0) < 0.02);	// the 130 pulses after the first, each worth one
+	CHECK(fabs(energy / (24000.0 * 130.0) - 1.0) < 0.02);	// the 130 pulses after the first, each worth one
 	CHECK(level_at(pcm + 100, 3800, 262) > 0.01 && level_at(pcm + 100, 3800, 2620) > 0.01);
 	// the key is that buzz
 	const beep_seg_t *key;

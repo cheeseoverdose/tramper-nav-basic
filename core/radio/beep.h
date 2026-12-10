@@ -55,8 +55,8 @@ typedef struct {
 // A tone with this bit set rings out like a struck bell: its 2nd and 3rd overtones on it (the 3rd the strongest), the
 // sound falling fast (to 1/e in 65 ms) into a quiet tail (300 ms)
 #define BEEP_HZ_DING		0x8000u
-// A tone with this bit set is a train of narrow pulses at its pitch, a buzz: each pulse 2.8 times the level high, the
-// first twice that (a sharper start; held to full scale), with no fade in or out. A pitch of 8000 / n Hz (n whole: 258 Hz is 31 samples)
+// A tone with this bit set is a train of narrow pulses at its pitch, a buzz: each pulse 4 times the level high, the
+// first twice that (a sharper start), with no fade in or out; what passes full scale goes in the next sample. A pitch of 8000 / n Hz (n whole: 258 Hz is 31 samples)
 // keeps each pulse on one sample, the brightest; between, a pulse is split between two, a little duller
 #define BEEP_HZ_PULSE		0x2000u
 #define BEEP_HZ_FLAGS		(BEEP_HZ_GLIDE | BEEP_HZ_DING | BEEP_HZ_PULSE)
@@ -94,7 +94,8 @@ typedef struct {
 	uint8_t voice;		// the step's sound: a sine, noise, a ding or pulses
 	int32_t glide;		// a slide's growth of the step each sample, Q24 (0: none)
 	uint32_t noise;		// the noise's xorshift
-	int32_t ring[2];	// a ding's fast and slow parts, Q24 of full scale; pulses: the next sample's share of a pulse
+	int32_t ring[2];	// a ding's fast and slow parts, Q24 of full scale; pulses: the next sample's share of a
+				// pulse, and what the last sample couldn't fit
 } beep_gen_t;
 void beep_gen_start(beep_gen_t *g, const beep_seg_t *s, uint8_t n, int32_t amp_q15);
 // Fill count samples; the unplayed rest is zero. True while the sequence still has samples after this call

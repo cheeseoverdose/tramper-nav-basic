@@ -294,7 +294,8 @@ void beep_service(bool shared, uint32_t now_ms)
 
 // The voices: a sine, white noise (BEEP_HZ_NOISE), a ding (BEEP_HZ_DING) and pulses (BEEP_HZ_PULSE)
 enum { VOICE_SINE, VOICE_NOISE, VOICE_DING, VOICE_PULSE };
-#define PULSE_Q15	92681		// a pulse's height: 2.8 times the level (a narrow pulse is quiet for its peak)
+#define PULSE_Q15	131072		// a pulse's height: 4 times the level, about a tone's loudness (a narrow pulse is
+					// quiet for its peak)
 #define NOISE_Q15	24576		// 0.75 of the level: a little under a tone's loudness, as noise sounds louder
 // The ding: its 1st, 2nd and 3rd overtones' gains (Q15, the sum's peak at about full scale), its two parts' starts
 // (Q24, 0.93 and 0.07) and their fall each sample (Q24: to 1/e in 65 ms and in 300 ms)
@@ -337,6 +338,7 @@ static void gen_load(beep_gen_t *g)
 		g->voice = VOICE_PULSE;
 		g->phase = 0;
 		g->ring[0] = 2 * PULSE_Q15;	// the first pulse at the step's first sample, twice as high
+		g->ring[1] = 0;
 	}
 	if ((s->hz & BEEP_HZ_GLIDE) != 0 && hz != 0 && g->len != 0 && g->i + 1u < g->n) {
 		// the step times r each sample, r^len the pitches' ratio: r - 1 = ln(ratio) / len, near enough for a slide
@@ -426,7 +428,13 @@ static bool beep_gen_next(beep_gen_t *g, int32_t *v)
 		} else {
 			w = sine_at(g->phase);
 		}
-		out = (int32_t)(((int64_t)w * amp) >> 15);	// a pulse can pass full scale at a high level: held to it
+		out = (int32_t)(((int64_t)w * amp) >> 15);
+		if (g->voice == VOICE_PULSE) {
+			// a pulse past full scale gives what doesn't fit to the next sample (one more at most): it keeps its
+			// weight, a little wider
+			out += g->ring[1];
+			g->ring[1] = out > 32767 ? (out - 32767 < 32767 ? out - 32767 : 32767) : 0;
+		}
 		out = out > 32767 ? 32767 : out < -32767 ? -32767 : out;
 		g->phase += g->step;
 		g->step = g->glide != 0 ? g->step + (uint32_t)(((int64_t)g->step * g->glide) >> 24) : g->step + g->dstep;
