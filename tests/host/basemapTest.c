@@ -398,6 +398,10 @@ static void test_water(void)
 		{ "Cook Strait east of the cut", -41.50, 174.75, true },
 		{ "the sea past Cape Reinga, in the region", -34.25, 172.70, true },
 		{ "Lake Taupo", -38.80, 175.90, true },
+		{ "Lake Rotoaira", -39.04941, 175.71032, true },
+		{ "Lake Rotopounamu, 85 ha", -39.02664, 175.73829, true },
+		{ "Upper Tama Lake, 32 ha", -39.18556, 175.62099, true },
+		{ "Blue Lake on the Tongariro Crossing, 18 ha", -39.12425, 175.66067, true },
 		{ "Hamilton", -37.787, 175.279, false },
 		{ "Ruapehu", -39.283, 175.568, false },
 		{ "Taihape", -39.68, 175.80, false },
@@ -412,8 +416,10 @@ static void test_water(void)
 			printf("water: %s is %s\n", at[i].name, w ? "water" : "not water");
 		CHECK(w == at[i].water);
 	}
-	// the overview class has the coast and the larger lakes: Taupo still water, Hamilton land
+	// the overview class has the coast and the larger lakes: Taupo still water, Hamilton land; a tarn is water from
+	// 2 km in (class 3), not at 10 km (class 2)
 	CHECK(water_at(-38.80, 175.90, 0) && !water_at(-37.787, 175.279, 0));
+	CHECK(water_at(-39.12425, 175.66067, 3) && !water_at(-39.12425, 175.66067, 2));	// Blue Lake, 18 ha
 }
 
 int main(void)

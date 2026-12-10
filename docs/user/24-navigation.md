@@ -52,12 +52,12 @@ to recenter" shows for a moment. Switching the radio off and on centers it.
 ### Basemap
 
 Firmware built with the basemap (`CONFIG_NAV_BASEMAP`) draws the North Island of New Zealand and its islands under your
-track, with the sea and the lakes filled in blue. More appears as you zoom in: the coast, large lakes and the main
-cities at every scale; highways, rivers and
-towns from 50 km; peaks over 1500 m (and the most prominent) from 20 km; roads, tramping tracks and routes, and smaller
-towns from 10 km; huts, peaks over 900 m and the most prominent spot heights from 5 km; short walks, villages, bivvies,
-the other named peaks (from 200 m) and spot heights at 2 km and in. Spot heights are summits with no name, most of them
-near the tracks and huts.
+track, with the sea and the lakes filled in blue. More appears as you zoom in: the coast, the largest lakes and the main
+cities at every scale; lakes over 5 km², highways, rivers and towns from 50 km; peaks over 1500 m (and the most
+prominent) from 20 km; lakes over 30 ha, roads, tramping tracks and routes, and smaller towns from 10 km; huts, peaks
+over 900 m and the most prominent spot heights from 5 km; short walks, tarns and lakes from 5 ha, villages, bivvies, the
+other named peaks (from 200 m) and spot heights at 2 km and in. Spot heights are summits with no name, most of them near
+the tracks and huts.
 
 | On the map | Is |
 |---|---|
