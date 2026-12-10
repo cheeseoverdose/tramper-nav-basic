@@ -286,8 +286,8 @@ oldest sector's points, so the alert says the oldest track is next to go; markin
 | Name | 10 characters |
 | Track | (track sectors - 1) x 255 points always held: a 1 MB area holds 55 080, about 275 km at 5 m apart, 825 km at 15 m and 2 750 km at 50 m |
 | APRS log | (log sectors - 1) x 170 positions always held: 5 100 in a 1 MB area |
-| RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the basemap's grid cursors (28 bytes) |
-| Basemap | program flash: the blob (`nav_basemap_size`, 81 KB as built: 59 KB of lines, 31 KB of them tracks, 12 KB of points, 10 KB of grid) and about 3 KB of code |
+| RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the basemap's grid cursors (24 bytes) |
+| Basemap | program flash: the blob (`nav_basemap_size`, 104 KB as built: 47 KB of lines, 25 KB of them tracks, 26 KB of points, 13 KB of spot heights, 18 KB of grid) and about 4 KB of code |
 
 ## 7. Basemap
 
@@ -301,16 +301,16 @@ its islands: a box from 172.55° E to 178.70° E and 34.35° S to 41.70° S, les
 |---|---|---|
 | Lakes, rivers, roads (highways and others), the larger towns | Natural Earth 10 m | public domain |
 | The coast | the land of the New Zealand Contour-Interpolated 8m DEM (Toitū Te Whenua LINZ), at about 80 m | CC BY 4.0 |
-| Height bands, peak heights | the same DEM, at 0.0025° for the bands and 8 m for a peak (the highest within 150 m of the named point) | CC BY 4.0 |
-| Peaks, hills, mountains and volcanoes from 400 m; towns, cities and villages | the New Zealand Gazetteer (Toitū Te Whenua LINZ) | CC BY 4.0 |
+| Height bands, peak heights, spot heights | the same DEM: the bands from its heights at 0.0025° over 1 km cells; a named peak's height at 8 m (the highest within 150 m of the named point); the spot heights from its summits that stand 30 m or more above their cols at 0.0025°, each placed and measured again at 8 m | CC BY 4.0 |
+| Peaks, hills, mountains and volcanoes from 200 m; towns, cities and villages | the New Zealand Gazetteer (Toitū Te Whenua LINZ) | CC BY 4.0 |
 | Huts and bivvies (the list has no open or closed: all of them, each name once) | DOC Huts (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
 | Tracks: walks (DOC's grades Easiest and Easy), tramping tracks and routes (Intermediate, Advanced, Expert), 5,100 km in the region | DOC Walking Experiences, its routes layer (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
 
 `tools/fetch_basemap_data.py` fetches them and `tools/gen_basemap.py` builds the blob; the Map data workflow
 (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which `gen_basemap.py --c-from` turns into
-`basemap_data.c`. Names lose their macrons (the fonts are Latin-1) and run to 20 characters; "Mount" and a hut's "Hut"
-go. A peak's height is the DEM's: interpolated from 20 m contours, it can be up to about 20 m under the summit. The
-About page credits the sources.
+`basemap_data.c`. Names lose their macrons (the fonts are Latin-1) and run to 24 characters; "Mount", "Mt" and
+"Maunga" before a peak's name and a hut's "Hut" go. Peak and spot heights are the DEM's: interpolated from 20 m
+contours, they can be up to about 20 m under the summit. The About page credits the sources.
 
 ### 7.2 Format
 
@@ -319,8 +319,8 @@ Little-endian, fields at any alignment. Positions are steps from the origin (the
 | Offset | Size | Header field |
 |---|---|---|
 | 0 | 4 | Magic `0x4D424E54` ("TNBM") |
-| 4 | 1 | Version, 1 |
-| 5 | 1 | Flags: bit 0 the height grid is there |
+| 4 | 1 | Version, 2 |
+| 5 | 1 | Flags: bit 0 the height grid is there, bit 1 the spot heights |
 | 6 | 2 | Header size, 64 |
 | 8 | 4 | Origin latitude, 1e-7 degree |
 | 12 | 4 | Origin longitude, 1e-7 degree |
@@ -334,53 +334,79 @@ Little-endian, fields at any alignment. Positions are steps from the origin (the
 | 36 | 8 | Points: offset, length |
 | 44 | 4 | Grid offset |
 | 48 | 12 | Band floors, meters, 6 x u16 (`0xFFFF` unused): band 2 starts at the first |
-| 60 | 4 | Reserved |
+| 60 | 4 | Spot heights offset (they run to the grid) |
 
 Lines are chunks of up to 255 vertices; a longer line goes on in the next chunk from the last vertex. A chunk: kind
-(low 4 bits: coast, lake, river, highway, road, track) and class (high 4 bits), vertex count, the deltas' length
-(u16), the box (south, west, north, east, u16 steps each), the first vertex (latitude, longitude), then the other
-vertices as latitude and longitude deltas, each a zig-zag varint (7 bits a byte, the top bit set when more follow).
-A pair of 0 and 0 lifts the pen: the pair after it moves to the start of another line, drawn from there. Rivers,
-roads and tracks are packed several lines to a chunk this way, a 0.25° tile at a time, each line's next the nearest
-start to where it ended (a line going on from that point needs no pen up): a chunk's 16-byte header would cost more
-than a short line's vertices. Chunks are sorted by class, then kind.
+(low 4 bits: coast, lake, river, highway, road, track) and class (high 4 bits), the deltas' code order k (0 to 7), the
+deltas' length in bytes (u16), the box (south, west, north, east, u16 steps each), the first vertex (latitude,
+longitude), then the other vertices as latitude and longitude deltas. Each delta is zig-zag (0, -1, 1, -2 as 0, 1, 2,
+3) and an Exp-Golomb code of order k: v + 2^k in binary, high bit first, after as many 0 bits as it has bits past
+k + 1. The codes run on across bytes, high bit first; the last byte is padded with 0 bits, where the reader stops (no
+code is all 0 bits). The generator gives each chunk the order that codes it shortest: about a fifth smaller than
+varints. A pair of 0 and 0 lifts the pen: the pair after it moves to the start of another line, drawn from there.
+Rivers, roads and tracks are packed several lines to a chunk this way, a 0.25° tile at a time, each line's next the
+nearest start to where it ended (a line going on from that point needs no pen up): a chunk's 16-byte header would cost
+more than a short line's vertices. Chunks are sorted by class, then kind.
 
 A point: kind (low 4 bits: town, peak, hut) and class, latitude and longitude (u16 steps), a peak's height (u16,
 meters), the name (ASCII, NUL-terminated). Points are sorted by class, then kind, a peak by height.
 
-The grid: one u16 per row, the row's offset from the end of that index, then the rows from the south, each as runs
-(a byte: band in the top 3 bits, the run's length less 1 in the low 5; 5, 6 and 7 in the top bits are bands 0, 1 and 2
-for 32 times the length, the long runs of sea and plain). Band 0 is sea or outside the region; 1 to 4 are land under
-300 m, 300 to 700, 700 to 1200, and above. A cell is sea when less than half of it is land, else it has the
-band of its land's mean height.
+Spot heights, heights with no name: the class 2 count and the class 3 count (u16 each), then each class's spots by
+latitude, each a varint (7 bits a byte, the top bit set when more follow) of the steps north of the one before (the
+first from the origin), then 3 bytes: the steps east in the low 15 bits, the height in tens of meters in the top 9.
+`basemap_points` gives them after the named points, kind `BM_SPOT`, an empty name.
+
+The grid: one u16 per row, the row's offset from the end of that index, then the rows from the south, each from a
+byte's high nibble as runs of one band, from band 0 at the west edge:
+
+| Nibble | Run |
+|---|---|
+| 0 to 5 | a band up, 1 to 6 cells |
+| 6 to 11 | a band down, 1 to 6 cells |
+| 12, 13 | a band up, a band down, for a length from 7 |
+| 14 | the band in the next nibble, for a length from 1 |
+
+A length is a nibble (0 to 14 more than its base), else 15 and a byte in two nibbles (15 to 269 more), else 15, 255 and
+12 bits in three nibbles (270 to 4365 more). Band 0 is sea or outside the region; 1 to 7 are land under 200 m, then
+in 200 m steps to 1200 m and above (the header's floors). A cell is sea when less than half of it is land, else its
+land's mean height, then the median of that and its land neighbors' (the eight round it), so one cell above or below
+its neighbors doesn't speckle the bands (a summit is a spot height).
 
 ### 7.3 Classes
 
-A class says from which scale a feature is drawn: lines and towns a scale further out than peaks and huts, which
-crowd sooner. The reader stops at the first chunk or point of a finer class than asked for.
+A class says from which scale a feature is drawn: lines and towns reach classes 1 and 2 a scale further out than the
+marks (peaks, spot heights and huts), which crowd sooner; class 3 of both from 2 km in. The reader stops at the first
+chunk or point of a finer class than asked for, and a class's spot heights at the first north of the box.
 
-| Class | Lines and towns | Peaks and huts | Lines | Points |
+| Class | Lines and towns | Marks | Lines | Points |
 |---|---|---|---|---|
 | 0 | all scales | all scales | coast of islands from 50 km²; lakes from 300 km² | the larger towns |
-| 1 | 50 km and in | 20 km and in | the other islands from 1 km²; other lakes; the main rivers and the highways | towns; peaks from 1500 m |
-| 2 | 10 km and in | 5 km and in | the other rivers and roads; tramping tracks and routes | smaller towns and cities; peaks from 900 m; huts |
-| 3 | 2 km and in | 1 km and in | walks (Easiest, Easy) | villages; peaks from 400 m; bivvies |
+| 1 | 50 km and in | 20 km and in | the other islands from 1 km²; other lakes; the main rivers and the highways | towns; peaks from 1500 m or 600 m of prominence |
+| 2 | 10 km and in | 5 km and in | the other rivers and roads; tramping tracks and routes | smaller towns and cities; peaks from 900 m or 250 m of prominence; huts; spot heights from 200 m of prominence |
+| 3 | 2 km and in | 2 km and in | walks (Easiest, Easy) | villages; the other peaks, from 200 m; bivvies; the other spot heights |
 
-Within a kind, the more important point first (a town by its size, a peak by its height), a point nearer than the
-class allows to one already placed moves to the next class, or out: towns 30, 12, 3 and 0.8 km apart for classes 0
-to 3, peaks 8, 2 and 0.4 km for 1 to 3, huts 0.8 and 0.15 km for 2 and 3. Natural Earth's two peaks stand for the
-Gazetteer's summits within 1.5 km of them.
+A peak's prominence is that of the DEM's summit within 400 m of it, how far it stands above its col. Within a kind,
+the more important point first (a town by its size, a peak by its height and twice its prominence), a point nearer
+than the class allows to one already placed moves to the next class, or out: towns 30, 12, 3 and 0.8 km apart for
+classes 0 to 3, peaks 8, 2 and 0.4 km for 1 to 3, huts 0.8 and 0.15 km for 2 and 3. Then the 1200 peaks ranked
+highest stay. Natural Earth's two peaks stand for the Gazetteer's summits within 1.5 km of them.
+
+The spot heights are the DEM's other summits, 3200 of them: first those within 4 km of a track or a hut, then the
+most prominent. One is left out within 0.5 km of a named peak, or within 3 km (class 2) or 0.9 km (class 3) of a named
+peak or spot height of its class or coarser.
 
 ### 7.4 Drawing
 
 Under the track, in this order: the height bands, then the lines, then the points' symbols (a town a ring, a peak a
-triangle, a hut a house), then the waypoints, then the points' names where they fit (the waypoints' names first). The
-bands are shaded in 2 x 2 pixel blocks, each the band at its center from the four nearest cells' bands weighed by
-distance, so their edges run smooth across cells; on the Dark and Light themes only (not High contrast, Night or a
-monochrome panel). Water is blue (the foreground on plain displays), roads are dim, highways solid and other roads
+triangle, a hut a house), then the waypoints, then the points' names where they fit (the waypoints' names first) and
+the spot heights, each a dot and its height in meters, dim, where the height fits beside the dot. The bands are shaded
+in 2 x 2 pixel blocks, each the band at its center from the four nearest cells' bands weighed by distance, so their
+edges run smooth across cells; on the Dark and Light themes only (not High contrast, Night or a monochrome panel).
+Seven land bands take four tints, low green to high gray: bands 1, 3, 5 and 7 one tint each, and 2, 4 and 6 the tints
+on either side in a checkerboard of the blocks, so the bands spend four of a 4 bpp panel's sixteen colors. Water is blue (the foreground on plain displays), roads are dim, highways solid and other roads
 dashed (4 pixels on, 4 off), tracks in the foreground in short dashes (2 and 2), as a topographic map draws them. On
 a plain display water and highways are dashed too, so the track log is the one solid line. A peak's name has its
 height.
 
 `basemap_band` keeps a cursor in each of two rows: a screen line reads two grid rows, mostly left to right, so a lookup
-starts where the last one in its row ended.
+starts where the last one in its row ended, and goes back to the row's start only when it moves west.

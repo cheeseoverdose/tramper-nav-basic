@@ -867,14 +867,15 @@ static void marker(int x, int y, const nav_view_t *v, int rot)
 }
 
 #if CONFIG_NAV_BASEMAP
-// --- The basemap (navigate/basemap.h): the region's height bands, water, roads, towns, peaks and huts under the
-// track, more of it the closer the scale ---
+// --- The basemap (navigate/basemap.h): the region's height bands, water, roads, towns, peaks, spot heights and huts
+// under the track, more of it the closer the scale ---
 
-// The finest class a scale shows (docs/spec/navigate.md 7.3): lines and towns a scale further out than peaks and huts
+// The finest class a scale shows (docs/spec/navigate.md 7.3): lines and towns reach classes 1 and 2 a scale further
+// out than the marks (peaks, spot heights and huts), which crowd sooner; class 3 of both from 2 km in
 static uint8_t bm_class(uint32_t bar_m, bool marks)
 {
 	if (marks)
-		return bar_m >= 50000u ? 0 : bar_m >= 10000u ? 1 : bar_m >= 2000u ? 2 : 3;
+		return bar_m >= 50000u ? 0 : bar_m >= 10000u ? 1 : bar_m > 2000u ? 2 : 3;
 	return bar_m >= 100000u ? 0 : bar_m >= 20000u ? 1 : bar_m >= 5000u ? 2 : 3;
 }
 
@@ -884,15 +885,20 @@ static bool bm_tints(void)
 	return !plain() && ui_theme_get() != UI_THEME_HIGH_CONTRAST;
 }
 
-static color_t bm_band_color(uint8_t band)
+// A land band's colors: four tints, low green to high gray, and between each two a band of both mixed (seven bands: 1,
+// 1+2, 2, 2+3, 3, 3+4, 4), so the palette of a 4 bpp panel spends four entries on them. Dark: dim enough that the
+// track and the names stay the brightest; light: pale. Returns the second color (the same when the band is one tint)
+static color_t bm_band_color(uint8_t band, uint8_t bands, color_t *mix)
 {
-	// dark: low green to high gray, dim enough that the track and the names stay the brightest; light: pale
 	static const color_t dark[] = { RGB565(0x14, 0x2C, 0x18), RGB565(0x28, 0x34, 0x14), RGB565(0x3C, 0x32, 0x1C),
 		RGB565(0x56, 0x50, 0x4A) };
 	static const color_t light[] = { RGB565(0xDC, 0xEE, 0xD4), RGB565(0xEC, 0xEA, 0xC8), RGB565(0xE6, 0xD2, 0xAE),
 		RGB565(0xDE, 0xDA, 0xD6) };
-	uint8_t i = band - 1u < 4u ? (uint8_t)(band - 1u) : 3u;
-	return light_bg() ? light[i] : dark[i];
+	const color_t *t = light_bg() ? light : dark;
+	unsigned land = bands > 1u ? bands - 1u : 1u, i = band - 1u < land ? band - 1u : land - 1u;
+	unsigned at = land > 4u ? i * 6u / (land - 1u) : i * 2u;	// in halves of a tint
+	*mix = t[(at + 1u) / 2u > 3u ? 3u : (at + 1u) / 2u];
+	return t[at / 2u > 3u ? 3u : at / 2u];
 }
 
 static color_t bm_water(void)
@@ -947,8 +953,14 @@ static void __attribute__((noinline)) bm_ground(const proj_t *pj, int w, int y0,
 			uint8_t b = x < w ? bm_band_at(col, row) : 0xFFu;
 			if (b == band)
 				continue;
-			if (band != 0)
-				gfx_fill(run, y, x - run, y + 1 <= y1 ? 2 : 1, bm_band_color(band));
+			if (band != 0) {
+				int h = y + 1 <= y1 ? 2 : 1;
+				color_t mix, c = bm_band_color(band, g.bands, &mix);
+				gfx_fill(run, y, x - run, h, c);
+				// a mixed band: every other block the second tint, a checkerboard down the lines
+				for (int bx = run + (((run + y) >> 1) & 1 ? 0 : 2); mix != c && bx < x; bx += 4)
+					gfx_fill(bx, y, 2, h, mix);
+			}
 			run = x;
 			band = b;
 		}
@@ -1006,8 +1018,9 @@ typedef struct {
 	uint8_t marks;	// the finest class of peak and hut
 } bm_points_t;
 
-// A town is a ring, a peak a triangle, a hut a house; then, in a second pass after the waypoints' names, their names.
-// A symbol's name is left out with it, and so is one that would cover the scale, north, the radio or the crosshair
+// A town is a ring, a peak a triangle, a hut a house; then, in a second pass after the waypoints' names, their names
+// and the spot heights (a dot and its height). A symbol's name is left out with it, and so is one that would cover the
+// scale, north, the radio or the crosshair
 static bool bm_point(const bm_point_t *p, void *ctx)
 {
 	const bm_points_t *d = ctx;
@@ -1020,6 +1033,28 @@ static bool bm_point(const bm_point_t *p, void *ctx)
 	int x = (int)x32, y = (int)y32;
 	if (!untaken_n(x - 4, y - 4, 9, 9, d->kept))
 		return true;	// under the scale, north, the radio or the crosshair: left out, its name too
+	if (p->kind == BM_SPOT) {
+		// a spot height: no symbol of its own in the first pass; in the second a dot and its height, where both fit
+		// (the dot on the plot: a height without it would say nothing)
+		if (!d->labels || x - 1 < clip_x0 || x > clip_x1 || y - 1 < clip_y0 || y > clip_y1)
+			return true;
+		char t[8];
+		sbuf_t b;
+		sb_init(&b, t, sizeof t);
+		sb_u32(&b, p->height, 1);
+		const font_t *f = ui_layout.tiny;
+		int tw = gfx_text_width(f, t);
+		for (int i = 0; i < 4; i++) {
+			int lx = i == 0 ? x + 3 : i == 1 ? x - 3 - tw : x - tw / 2;
+			int ly = i < 2 ? y - f->h / 2 : i == 2 ? y - 3 - f->h : y + 3;
+			if (take(lx - 1, ly - 1, tw + 2, f->h + 2)) {
+				gfx_fill(x - 1, y - 1, 2, 2, ui_col.dim);
+				gfx_text(f, lx, ly, t, ui_col.dim);
+				break;
+			}
+		}
+		return true;
+	}
 	if (!d->labels) {
 		if (p->kind == BM_TOWN) {
 			circle(x, y, 2, ui_col.fg);

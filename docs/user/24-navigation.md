@@ -53,8 +53,10 @@ to recenter" shows for a moment. Switching the radio off and on centers it.
 
 Firmware built with the basemap (`CONFIG_NAV_BASEMAP`) draws the North Island of New Zealand and its islands under your
 track. More appears as you zoom in: the coast, large lakes and the main cities at every scale; highways, rivers and
-towns from 50 km; peaks over 1500 m from 20 km; roads, tramping tracks and routes, and smaller towns from 10 km; huts
-and peaks over 900 m from 5 km; short walks and villages from 2 km; bivvies and peaks from 400 m at 1 km and in.
+towns from 50 km; peaks over 1500 m (and the most prominent) from 20 km; roads, tramping tracks and routes, and smaller
+towns from 10 km; huts, peaks over 900 m and the most prominent spot heights from 5 km; short walks, villages, bivvies,
+the other named peaks (from 200 m) and spot heights at 2 km and in. Spot heights are summits with no name, most of them
+near the tracks and huts.
 
 | On the map | Is |
 |---|---|
@@ -64,11 +66,12 @@ and peaks over 900 m from 5 km; short walks and villages from 2 km; bivvies and 
 | Short dashes, white (black on Light) | Track: a walk, tramping track or route |
 | Ring | Town |
 | Triangle | Peak, with its height in meters |
+| Dot and a number | Spot height: a summit's height in meters, to 10 m |
 | House | DOC hut or bivvy |
-| Shading, green to gray | The height of the land: under 300 m, 300 to 700 m, 700 to 1200 m, above 1200 m (Dark and Light themes) |
+| Shading, green to gray | The height of the land in 200 m bands: under 200 m, 200 to 400 m and so on to 1200 m and above (Dark and Light themes) |
 
 The basemap is an overview, not a topographic map: the coast and rivers can be a few hundred meters out, a track up
-to about 40 m, a peak's height up to about 20 m low. The tracks are DOC's; tracks that aren't DOC's (farm, forestry)
+to about 40 m, a peak's or spot height up to about 20 m low. The tracks are DOC's; tracks that aren't DOC's (farm, forestry)
 aren't on it. Huts and tracks are DOC's lists when the firmware was built, open or not: check with DOC before you
 count on one. Carry a map and compass in the hills. Its sources are on the
 About page: Natural Earth, Toitū Te Whenua LINZ (elevation and the New Zealand Gazetteer) and the Department of

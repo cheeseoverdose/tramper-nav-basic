@@ -358,8 +358,8 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 # map (hal_flash_map_t.navigate_*)
 CONFIG_NAVIGATE ?= $(CONFIG_GPS)
 # The navigation map's built-in basemap (core/navigate/basemap.c, docs/spec/navigate.md 7): an overview map of the North
-# Island of New Zealand (coast, lakes, rivers, roads, DOC tracks and huts, towns, peaks, height bands) in the program
-# flash, about 84 KB with its code. Off unless a board's config.mk turns it on; ci's maximal configuration leaves it as the board sets
+# Island of New Zealand (coast, lakes, rivers, roads, DOC tracks and huts, towns, peaks, spot heights, height bands) in
+# the program flash, about 108 KB with its code. Off unless a board's config.mk turns it on; ci's maximal configuration leaves it as the board sets
 # it (tools/ci.sh). Needs NAVIGATE
 CONFIG_NAV_BASEMAP ?= n
 

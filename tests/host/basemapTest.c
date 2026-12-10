@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The navigation map's built-in basemap (core/navigate/basemap.c, docs/spec/navigate.md 7) against its data
 // (basemap_data.c, tools/gen_basemap.py): the header, every line and point decoded inside the region, the coast where
-// the capes are, a tramping track past its hut, the culling by box and by class, the towns, peaks and huts, and the
-// height grid looked up in any order.
+// the capes are, a tramping track past its hut, the culling by box and by class, the towns, peaks, huts and spot
+// heights, and the height grid looked up in any order.
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -123,24 +123,40 @@ static void test_lines(void)
 
 // Every point, and the ones a test looks for
 typedef struct {
-	uint32_t n[3], outside, bad_name, out_of_order;
+	uint32_t n[4], outside, bad_name, out_of_order, bad_spot;
 	uint8_t last_cls;
-	bool wellington, ruapehu, taupo_hut_near;
-	uint16_t ruapehu_m;
+	int32_t last_lat;
+	bool spots, wellington, ruapehu, taupo_hut_near;
+	uint16_t ruapehu_m, spot_max_m;
 } pts_t;
 
 static bool pts(const bm_point_t *p, void *ctx)
 {
 	pts_t *t = ctx;
-	if (p->kind < 3)
+	if (p->kind < 4)
 		t->n[p->kind]++;
-	if (p->cls < t->last_cls)
+	if (p->kind == BM_SPOT && !t->spots) {
+		t->spots = true;	// the spot heights after the named points, their classes from 2 again
+		t->last_cls = 0;
+		t->last_lat = INT32_MIN;
+	}
+	if (p->cls < t->last_cls || (p->kind != BM_SPOT && t->spots))
 		t->out_of_order++;	// by class, so a query stops at the first finer one
+	if (p->kind == BM_SPOT) {
+		// by class, and in a class by latitude; classes 2 and 3 only, a height but no name
+		if (p->cls == t->last_cls && p->lat < t->last_lat)
+			t->out_of_order++;
+		if (p->cls < 2 || p->height == 0 || p->height > 2800 || p->name[0] != '\0')
+			t->bad_spot++;
+		t->last_lat = p->lat;
+		if (p->height > t->spot_max_m)
+			t->spot_max_m = p->height;
+	}
 	t->last_cls = p->cls;
 	if (p->lat < region.lat0 || p->lat > region.lat1 || p->lon < region.lon0 || p->lon > region.lon1)
 		t->outside++;
 	size_t len = strlen(p->name);
-	bool ok = len >= 1 && len <= 24;
+	bool ok = p->kind == BM_SPOT || (len >= 1 && len <= 24);
 	for (size_t i = 0; i < len; i++)
 		ok = ok && p->name[i] >= 0x20 && p->name[i] < 0x7F;
 	if (!ok)
@@ -165,19 +181,33 @@ static bool count_pts(const bm_point_t *p, void *ctx)
 	return true;
 }
 
+static bool count_spots(const bm_point_t *p, void *ctx)
+{
+	if (p->kind == BM_SPOT)
+		(*(uint32_t *)ctx)++;
+	return true;
+}
+
 static void test_points(void)
 {
 	pts_t t;
 	memset(&t, 0, sizeof t);
 	basemap_points(&region, BM_CLASS_MAX, pts, &t);
-	printf("points: %u towns, %u peaks, %u huts; Ruapehu %u m\n", t.n[BM_TOWN], t.n[BM_PEAK], t.n[BM_HUT],
-	       t.ruapehu_m);
+	printf("points: %u towns, %u peaks, %u huts, %u spot heights (the highest %u m); Ruapehu %u m\n", t.n[BM_TOWN],
+	       t.n[BM_PEAK], t.n[BM_HUT], t.n[BM_SPOT], t.spot_max_m, t.ruapehu_m);
 	CHECK(t.n[BM_TOWN] >= 30);
-	CHECK(t.n[BM_PEAK] >= 20);
+	CHECK(t.n[BM_PEAK] >= 800);
 	CHECK(t.n[BM_HUT] >= 50);
+	CHECK(t.n[BM_SPOT] >= 2000 && t.bad_spot == 0 && t.spot_max_m >= 1500u);
 	CHECK(t.outside == 0);
 	CHECK(t.bad_name == 0);
 	CHECK(t.out_of_order == 0);
+	// the spot heights by class: none at class 1, more at 3 than at 2
+	uint32_t c1 = 0, c2 = 0, c3 = 0;
+	basemap_points(&region, 1, count_spots, &c1);
+	basemap_points(&region, 2, count_spots, &c2);
+	basemap_points(&region, 3, count_spots, &c3);
+	CHECK(c1 == 0 && c2 > 0 && c3 > 2 * c2);
 	CHECK(t.wellington);
 	CHECK(t.ruapehu && t.ruapehu_m >= 2700u && t.ruapehu_m <= 2800u);
 	CHECK(t.taupo_hut_near);
@@ -187,9 +217,15 @@ static void test_points(void)
 	basemap_points(&b, 0, count_pts, &wgtn0);
 	basemap_points(&b, BM_CLASS_MAX, count_pts, &wgtn3);
 	CHECK(wgtn0 >= 1 && wgtn3 >= wgtn0);
-	b = around(-38.00, 178.40, 0.05);	// at sea off Tolaga Bay
+	b = around(-38.00, 178.62, 0.05);	// at sea off Tolaga Bay
 	basemap_points(&b, BM_CLASS_MAX, count_pts, &far);
 	CHECK(far == 0);
+	// the spot heights go where people walk first: the Tararua Range has a few in every 10 km
+	uint32_t tararua = 0;
+	b = around(-40.85, 175.45, 0.1);
+	basemap_points(&b, BM_CLASS_MAX, count_spots, &tararua);
+	printf("points: %u spot heights in the Tararua Range by Mitre (22 x 17 km)\n", tararua);
+	CHECK(tararua >= 10);
 }
 
 // A tramping track passes its hut: the nearest of the tracks' segments to a point, meters
@@ -261,10 +297,11 @@ static void test_grid(void)
 	printf("grid: %u x %u cells of %d x %d (1e-7 degree), %u bands\n", g.cols, g.rows, (int)g.cell_lat, (int)g.cell_lon,
 	       g.bands);
 	CHECK(g.cols > 100 && g.rows > 100);
-	CHECK(g.bands == 5);
-	CHECK(basemap_band_floor(1) == 0 && basemap_band_floor(2) == 300 && basemap_band_floor(3) == 700 &&
-	      basemap_band_floor(4) == 1200);
-	CHECK(band_at(&g, -39.2830, 175.5680) == 4);	// Ruapehu
+	CHECK(g.bands == 8);
+	CHECK(basemap_band_floor(1) == 0 && basemap_band_floor(2) == 200 && basemap_band_floor(4) == 600 &&
+	      basemap_band_floor(7) == 1200);
+	CHECK(band_at(&g, -39.2830, 175.5680) == 7);	// Ruapehu
+	CHECK(band_at(&g, -40.8370, 175.4410) >= 4);	// the Tararua Range by Mitre: 600 m and up
 	CHECK(band_at(&g, -37.7870, 175.2790) == 1);	// Hamilton
 	CHECK(band_at(&g, -39.5000, 173.2000) == 0);	// the Tasman Sea off Taranaki
 	CHECK(band_at(&g, -36.2000, 177.9000) == 0);	// the Pacific
