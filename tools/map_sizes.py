@@ -3,19 +3,21 @@
 # Copyright (c) 2026 The Tramper Nav Basic Authors
 """What each source file puts in the image, from a GNU ld map (the build's -Wl,-Map=<target>.map).
 
-Sums the input sections the link kept, per object file, in the output sections the image carries: those whose
-address or load address is in a memory region without write access (the map's Memory Configuration: the program
-flash), so code, read-only data and the initial values of initialized data, not RAM's buffers. Prints "bytes path" a
-line, largest first, then the same summed per directory. Paths are as the map gives them, less a leading build
-directory (--strip).
+Sums the input sections the link kept, per object file, in the output sections the image carries: with the ELF
+(--elf), its allocated sections that have contents (not NOBITS, so not a NOLOAD section whatever load address the
+map gives it); without it, those whose address or load address is in a memory region without write access (the
+map's Memory Configuration). So code, read-only data and the initial values of initialized data, not RAM's buffers.
+Prints "bytes path" a line, largest first, then the same summed per directory. Paths are as the map gives them, less
+a leading build directory (--strip).
 
-    tools/map_sizes.py build/dm32/rfoundry_dm32.map
+    tools/map_sizes.py --elf build/dm32/rfoundry_dm32.elf build/dm32/rfoundry_dm32.map
     tools/map_sizes.py --strip build/ci/dm32-default/ build/ci/dm32-default/rfoundry_dm32.map
 """
 import argparse
 import collections
 import os
 import re
+import struct
 import sys
 
 REGION = re.compile(r'^(\S+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s*(\S*)\s*$')
@@ -26,7 +28,32 @@ IN_NAME = re.compile(r'^ (\S+)$')
 IN_REST = re.compile(r'^\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s+(\S.*)$')
 
 
-def sizes(path, strip):
+def image_sections(elf):
+	"""The names of an ELF's allocated sections that have contents (SHF_ALLOC, not SHT_NOBITS)"""
+	with open(elf, 'rb') as f:
+		d = f.read()
+	if d[:4] != b'\x7fELF':
+		sys.exit('map_sizes: %s is not an ELF file' % elf)
+	is64, end = d[4] == 2, '<' if d[5] == 1 else '>'
+	if is64:
+		shoff, = struct.unpack_from(end + 'Q', d, 0x28)
+		shentsize, shnum, shstrndx = struct.unpack_from(end + 'HHH', d, 0x3A)
+		fmt = end + 'IIQQQQ'
+	else:
+		shoff, = struct.unpack_from(end + 'I', d, 0x20)
+		shentsize, shnum, shstrndx = struct.unpack_from(end + 'HHH', d, 0x2E)
+		fmt = end + 'IIIIII'
+	hdrs = [struct.unpack_from(fmt, d, shoff + i * shentsize) for i in range(shnum)]
+	stroff = hdrs[shstrndx][4]
+	names = set()
+	for name, typ, flags, _addr, _off, _size in hdrs:
+		if flags & 2 and typ != 8:	# SHF_ALLOC, not SHT_NOBITS
+			n = d[stroff + name:d.index(b'\0', stroff + name)].decode()
+			names.add(n)
+	return names
+
+
+def sizes(path, strip, carried=None):
 	per = collections.Counter()
 	rom = []		# the read-only regions: (start, end)
 	keep = False		# the output section is in the image
@@ -64,14 +91,14 @@ def sizes(path, strip):
 				else:
 					vma = int(m.group(2), 16)
 					lma = int(m.group(4), 16) if m.group(4) else None
-					keep = in_rom(vma) or in_rom(lma)
+					keep = m.group(1) in carried if carried is not None else in_rom(vma) or in_rom(lma)
 				continue
 			if out_name is not None:
 				m = OUT_REST.match(line)
 				if m:
 					vma = int(m.group(1), 16)
 					lma = int(m.group(3), 16) if m.group(3) else None
-					keep = in_rom(vma) or in_rom(lma)
+					keep = out_name in carried if carried is not None else in_rom(vma) or in_rom(lma)
 					out_name = None
 					continue
 				out_name = None
@@ -103,8 +130,9 @@ def main():
 	ap.add_argument('map')
 	ap.add_argument('--strip', default='', help='a build directory to take off the front of the paths')
 	ap.add_argument('--top', type=int, default=0, help='only the largest N files (0: all)')
+	ap.add_argument('--elf', help='the linked image: which output sections it carries')
 	a = ap.parse_args()
-	per = sizes(a.map, a.strip)
+	per = sizes(a.map, a.strip, image_sections(a.elf) if a.elf else None)
 	if not per:
 		sys.exit('map_sizes: no input sections in a read-only region in %s' % a.map)
 	total = sum(per.values())

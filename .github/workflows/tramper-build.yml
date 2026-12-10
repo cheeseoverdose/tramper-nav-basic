@@ -127,7 +127,7 @@ jobs:
             b=$(basename "$d" -default)
             echo "::group::$b"
             echo "MAPSIZE-BEGIN $b"
-            python3 tools/map_sizes.py --strip "$d/" "$(ls "$d"/*.map | head -1)"
+            python3 tools/map_sizes.py --strip "$d/" --elf "$(ls "$d"/*.elf | head -1)" "$(ls "$d"/*.map | head -1)"
             echo "MAPSIZE-END $b"
             echo "::endgroup::"
           done
