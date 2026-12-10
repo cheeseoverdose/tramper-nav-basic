@@ -24,7 +24,7 @@ the code is laid out, who owns the data behind each screen, and how the UI is te
 | `ui_find.c` | type-to-find (T9 word starts, numbers, channel positions) |
 | `ui_svc.h`, `ui_svc_stub.c` | the thin interface to data other packages own, with weak "not in this build" stubs (section 4) |
 | `ui_svc_radio.c`, `ui_svc_data.c`, `ui_svc_storage.c` | the strong implementations on the radio core, the DMR data service and the settings store / codeplug editing |
-| `ui.c` | the UI task: at power-up 800 ms of TV static (`ui_draw_static`, 2 x 2 grains of four grays, a frame at most every 40 ms) while the radio plays its noise (`BEEP_BOOT`), then the splash (a wolf over a red disc, NATE DOG stenciled on a plate taking bullet holes, a zip and a ding under it, board and version and the two CPS boot text lines small along the top; `ui_draw_splash` in ui_splash.c), 50 ms frame pacing, backlight, status copy for the debug link |
+| `ui.c` | the UI task: at power-up 800 ms of TV static (`ui_draw_static`, 2 x 2 grains of four grays, a frame at most every 40 ms) while the radio plays its noise (`BEEP_BOOT`), then the splash for 1.5 s (`UI_SPLASH_MS`: a wolf over a red disc, NATE DOG stenciled on a plate taking bullet holes, a zip and a ding under it, board and version and the two CPS boot text lines small along the top, on a CRT: a dark raster line every third row in step with the wolf's pixels, the corners rounded off; `ui_splash_frame` draws it at each 40 ms frame: two frames of tearing across the wolf's face halfway, and for the last 200 ms more torn bands and bands of grains each frame, the picture breaking up into the Home screen; `ui_draw_splash` in ui_splash.c), 50 ms frame pacing, backlight, status copy for the debug link |
 
 `ui_app.c` and `ui_menus.c` never call the RTOS. The firmware drives them from `ui.c`; the host simulator
 (section 7) drives the same files.
@@ -727,7 +727,8 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   with black text on them; RX, privacy and secondary text the next; separators and dimmed rows the third; the darkest
   is only a background (the IDLE pill, whose word is the brightest red, and the hint row). Night ignores Highlight
   color, whose row is dimmed ("Night theme: red only"), and draws the GPS systems in the text color, as a monochrome
-  panel does. The boot splash is drawn before the settings are read and keeps its colors in every theme. Highlight
+  panel does. The boot splash keeps its colors in every theme (its static comes before the settings are read, the
+  splash after). Highlight
   color (Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink) and Filled status bar
   (Settings > Display, `settings_t.accent`) are for color displays
   too. On a 1 bpp display the three rows are dimmed ("Colors are for color screens"); a build without

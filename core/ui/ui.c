@@ -35,9 +35,8 @@
 // Every word here is RAM on all radios: raise it only by what the check shows
 #define UI_TASK_STACK_WORDS	516
 
-#define SPLASH_MS		1000
 // The static before the splash, as long as the boot sound's noise (BEEP_BOOT: 750 ms) and the few blocks it takes to
-// reach the speaker; a frame at most every STATIC_FRAME_MS
+// reach the speaker; a frame of it or of the splash at most every STATIC_FRAME_MS
 #define BOOT_STATIC_MS		800
 #define STATIC_FRAME_MS		40
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
@@ -140,17 +139,19 @@ static void ui_task(void *arg)
 		ui_draw_splash_start(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
 		gfx_flush();
 	}
-	// The splash's second: the bullet holes go into the plate one at a time (ui_splash.c)
+	// The splash's second and a half: the bullet holes go into the plate one at a time, a glitch halfway, the picture
+	// breaking up at the end (ui_splash.c)
 	uint32_t splash_t0 = hal_millis();
-	for (int i = 1; i <= UI_SPLASH_STEPS; i++) {
+	for (uint32_t t = 0; t < UI_SPLASH_MS; t = hal_millis() - splash_t0) {
+		uint32_t frame_t0 = hal_millis();
 		if (have_fb) {
 			gfx_frame_begin();
-			ui_splash_walk(i);
+			ui_splash_frame(t);
 			gfx_flush();
 		}
-		uint32_t due = splash_t0 + (uint32_t)i * SPLASH_MS / UI_SPLASH_STEPS, now = hal_millis();
-		if ((int32_t)(due - now) > 0)
-			vTaskDelay(pdMS_TO_TICKS(due - now));
+		uint32_t spent = hal_millis() - frame_t0;
+		if (spent < STATIC_FRAME_MS)
+			vTaskDelay(pdMS_TO_TICKS(STATIC_FRAME_MS - spent));
 	}
 	while (input_next(&ev, 0))
 		;	// keys pressed during the splash are dropped

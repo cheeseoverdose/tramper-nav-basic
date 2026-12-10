@@ -6,11 +6,13 @@
 
 Switch the radio on with its power switch. On the handhelds this is the volume knob, turned clockwise past its
 click. The [Radio reference](23-radios.md) says where the switch is on each radio. After a moment of static the boot
-screen shows for about a second, then the radio opens the Home screen. Keys pressed during the boot screen are ignored.
+screen shows for a second and a half, then the radio opens the Home screen. Keys pressed during the boot screen are
+ignored.
 
 The radio comes on with a moment of TV static on the screen and radio static from the speaker. Then the boot screen
-shows a snarling wolf over a red disc, with NATE DOG stenciled on a steel plate along the bottom. Bullet holes go into
-the plate one after another, and the radio plays a quick zip up into a ding (Tone volume 0 keeps it quiet). Along the
+shows, like an old CRT monitor, a snarling wolf over a red disc, with NATE DOG stenciled on a steel plate along the
+bottom. Bullet holes go into the plate one after another, and the radio plays a quick zip up into a ding (Tone volume 0
+keeps it quiet). Halfway the picture glitches for a moment, and at the end it breaks up into the Home screen. Along the
 top, small, it shows the radio model and the firmware version: the release name, such as v26.11 (the year and month it
 came out), or for a build between releases the commit it was built from. Under them come the two boot text lines from
 the codeplug, if you set them: 16 characters each, for example your callsign and name.

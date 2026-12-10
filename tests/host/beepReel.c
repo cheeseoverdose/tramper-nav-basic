@@ -110,7 +110,7 @@ static const step_t steps[] = {
 	{ "Emergency heard", "emergency:3105678", "EMERGENCY", false, false, 0 },
 	{ NULL, "back", NULL, false, false, 500 },
 	{ "Power-up: static, then the splash, a zip and a ding", "static", "BOOT", false, false, 800 },
-	{ NULL, "splash", NULL, false, true, 2200 },	// last: nothing redraws over the splash
+	{ NULL, "splash", NULL, false, true, 2700 },	// last: nothing redraws over the splash
 };
 #define STEPS	((int)(sizeof steps / sizeof steps[0]))
 

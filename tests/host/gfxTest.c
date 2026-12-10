@@ -632,6 +632,72 @@ static void test_boot_static(void)
 	ui_layout_init();
 }
 
+// The splash on a CRT (ui_splash.c): raster lines across, the corners rounded off; at start-up a glitch halfway that
+// leaves the picture as it was, and the picture breaking up at the end
+static color_t shot_a[160 * 120], shot_b[160 * 120];
+
+static void shot(color_t *out)
+{
+	for (int y = 0; y < 120; y++)
+		for (int x = 0; x < 160; x++)
+			out[y * 160 + x] = gfx_get_pixel(x, y);
+}
+
+static int shots_differ(void)
+{
+	int n = 0;
+	for (int i = 0; i < 160 * 120; i++)
+		n += shot_a[i] != shot_b[i];
+	return n;
+}
+
+static void test_splash_crt(void)
+{
+	hal_display_t d = disp;
+	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
+	d.width = 160; d.height = 120; d.bpp = 4;
+	CHECK(gfx_init(&d));
+	ui_layout_init();
+	ui_draw_splash("Radio 12345", "v26.12", "Q0TEST", "");
+	color_t bg = gfx_get_pixel(0, 0);
+	int dark_rows = 0;
+	for (int y = 0; y < 120; y++) {
+		bool all = true;
+		for (int x = 0; x < 160 && all; x++)
+			all = gfx_get_pixel(x, y) == bg;
+		dark_rows += all;
+	}
+	CHECK(dark_rows >= 120 / 3 - 2);	// a raster line every third row at least
+	CHECK(gfx_get_pixel(0, 119) == bg && gfx_get_pixel(159, 119) == bg && gfx_get_pixel(159, 0) == bg);
+	// halfway: torn for a moment (against the frame before, the same holes in), then as a picture drawn at that time
+	// with no glitch
+	uint32_t before = UI_SPLASH_MS / 2u - 70u, mid = UI_SPLASH_MS / 2u - 30u, after = UI_SPLASH_MS / 2u + 100u;
+	ui_draw_splash_start("Radio 12345", "v26.12", "Q0TEST", "");
+	for (uint32_t t = 0; t <= before; t += 10u)
+		ui_splash_frame(t);
+	shot(shot_a);
+	ui_splash_frame(mid);
+	shot(shot_b);
+	int torn = shots_differ();
+	for (uint32_t t = mid; t <= after; t += 10u)
+		ui_splash_frame(t);
+	shot(shot_a);
+	ui_draw_splash_start("Radio 12345", "v26.12", "Q0TEST", "");
+	ui_splash_frame(after);
+	shot(shot_b);
+	CHECK(torn > 100 && shots_differ() == 0);	// the picture after the glitch is the clean one
+	// the end: much of it broken up
+	ui_draw_splash_start("Radio 12345", "v26.12", "Q0TEST", "");
+	for (uint32_t t = 0; t < UI_SPLASH_MS; t += 40u)
+		ui_splash_frame(t);
+	shot(shot_b);
+	printf("splash: %d raster rows; the glitch halfway changes %d pixels, the end's %d of %d\n", dark_rows, torn,
+	       shots_differ(), 160 * 120);
+	CHECK(shots_differ() > 160 * 120 / 5);
+	gfx_init(&disp);
+	ui_layout_init();
+}
+
 static void test_aa_text(void)
 {
 	// RGB565: edges are blends between the text and what is under it
@@ -974,6 +1040,7 @@ int main(void)
 	test_aa_text();
 	test_splash_footer();
 	test_boot_static();
+	test_splash_crt();
 	test_pass_wait();
 	test_idle_pill_contrast();
 	test_big_text();

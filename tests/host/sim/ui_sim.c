@@ -71,7 +71,8 @@
 //                       every waypoint used / the radio in the North Island (the basemap; put it first). Without it:
 //                       a walk's track, eight waypoints, two courses
 //   static              the boot static before the splash, frame 1 (static:N frame N; last in a script)
-//   splash              draw the boot screen (put it last: nothing redraws over it); splash:N with its trail N
+//   splash              draw the boot screen (put it last: nothing redraws over it); splash:N with its trail N;
+//                       splash:tMS as it is MS ms in at start-up (its glitches: t730 halfway, t1490 at the end)
 //                       stretches walked (of UI_SPLASH_STEPS: the start-up animation's frames), splash:loader the stub's
 //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
 //   shot:<name>         save the screen (sim_set_shot_dir)
@@ -4345,6 +4346,15 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		char l1[17], l2[17];
 		ui_svc_boot_text(l1, l2);
+		if (arg != NULL && arg[0] == 't') {	// splash:tMS: as it is MS in, its frames 40 ms apart as at start-up
+			uint32_t at = (uint32_t)strtoul(arg + 1, NULL, 10);
+			ui_draw_splash_start(board.name, "a1b2c3d4", l1, l2);
+			for (uint32_t ms = 0; ms <= at; ms += 40u)
+				ui_splash_frame(ms);
+			if (at % 40u != 0)
+				ui_splash_frame(at);
+			return true;
+		}
 		if (arg != NULL && arg[0] >= '0' && arg[0] <= '9') {	// splash:N: the walk N stretches in (of UI_SPLASH_STEPS)
 			ui_draw_splash_start(board.name, "a1b2c3d4", l1, l2);
 			for (int i = 1; i <= atoi(arg); i++)

@@ -2,10 +2,12 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The boot splash: an 8-bit gray wolf facing the viewer, snarling, over a dark red disc, and NATE DOG stenciled in yellow
-// on a steel plate along the bottom. At start-up TV static comes first (ui_draw_static) while the radio plays its
-// noise, then the splash, and the plate takes its bullet holes one at a time over the splash's second (ui.c:
-// ui_splash_walk), each chipping the paint down to bare metal, while the radio plays a zip and a ding (BEEP_BOOT).
-// Above the wolf, small: board and version, and the owner's two boot text lines when the codeplug has them.
+// on a steel plate along the bottom, on an old CRT: a dark raster line every third row, the corners rounded off. At
+// start-up TV static comes first (ui_draw_static) while the radio plays its noise, then the splash for a second and a
+// half (ui.c: ui_splash_frame): the plate takes its bullet holes one at a time, each chipping the paint down to bare
+// metal, while the radio plays a zip and a ding (BEEP_BOOT); halfway the picture glitches for a moment, and at the end
+// it breaks up. Above the wolf, small: board and version, and the owner's two boot text lines when the codeplug has
+// them.
 //
 // The wolf is an original 64 x 64 picture with its outline, kept as runs of its left half and mirrored; its fur gets
 // a grizzle (an ordered mix with the next darker tone) as it is drawn, so the halves don't look alike. It is drawn at
@@ -222,9 +224,16 @@ static const uint8_t *const name[] = { g_n, g_a, g_t, g_e, NULL, g_d, g_o, g_g }
 static struct {
 	int16_t x0, y0, k;	// the name's left and top
 	int16_t box[NAME_N][2];	// each letter's left and width (pixels; width 0: the space)
+	int16_t plate_y;	// the plate's top
+	int16_t raster_y, raster_n;	// a raster line every raster_n rows, the first at raster_y (with the wolf's pixels)
 	uint8_t holes;		// bullet holes drawn so far
 	bool shown;		// the plate is on the screen
 } sp;
+// The splash's strings, to draw it again after a glitch, and the glitch on the screen (ui_splash_frame)
+static struct {
+	const char *board, *version, *line1, *line2;
+	int8_t glitch;		// the glitch frame drawn last (GLITCH_NONE: the picture is clean)
+} fr;
 
 static int lx(int a) { return a * sp.k / 256; }
 
@@ -283,6 +292,7 @@ static void draw_plate(int w, int y)
 			}
 		}
 	}
+	sp.plate_y = (int16_t)y;
 	sp.x0 = (int16_t)((w - lx(units)) / 2);
 	sp.y0 = (int16_t)(y + pad);
 	int x = sp.x0;
@@ -334,8 +344,161 @@ static void draw_hole(unsigned n)
 	}
 }
 
+// The CRT: a dark raster line every raster_n rows from y0 to y1, and with the whole screen the corners rounded off
+// (on a color panel)
+static void crt(int y0, int y1)
+{
+	if (mono)
+		return;
+	int w = gfx_width(), h = gfx_height();
+	for (int y = y0 + ((sp.raster_y - y0) % sp.raster_n + sp.raster_n) % sp.raster_n; y < y1; y += sp.raster_n)
+		gfx_fill(0, y, w, 1, BG);
+	if (y0 != 0 || y1 != h)
+		return;
+	int r = w / 12 > 4 ? w / 12 : 4;
+	for (int dy = 0; dy < r; dy++) {
+		int cut = r - 1 - dy, run = 0;
+		while (run < r && (r - run) * (r - run) + cut * cut > r * r)
+			run++;	// the pixels outside the corner's quarter circle
+		gfx_fill(0, dy, run, 1, BG);
+		gfx_fill(w - run, dy, run, 1, BG);
+		gfx_fill(0, h - 1 - dy, run, 1, BG);
+		gfx_fill(w - run, h - 1 - dy, run, 1, BG);
+	}
+}
+
+static uint32_t xorshift(uint32_t *x)
+{
+	*x ^= *x << 13;
+	*x ^= *x >> 17;
+	*x ^= *x << 5;
+	return *x;
+}
+
+// Rows y0 to y1 moved sideways by d pixels (right; left when negative), the gap they leave dark
+static void tear(int y0, int y1, int d)
+{
+	int w = gfx_width();
+	if (d == 0 || d >= w || d <= -w)
+		return;
+	color_t gap = mono ? ui_col.bg : BG;
+	for (int y = y0; y < y1; y++) {
+		if (d > 0) {
+			for (int x = w - 1; x >= d; x--)
+				gfx_pixel(x, y, gfx_get_pixel(x - d, y));
+			gfx_fill(0, y, d, 1, gap);
+		} else {
+			for (int x = 0; x < w + d; x++)
+				gfx_pixel(x, y, gfx_get_pixel(x - d, y));
+			gfx_fill(w + d, y, -d, 1, gap);
+		}
+	}
+}
+
+// A band of grains in the wolf's grays (ink and paper on a 1 bpp panel), rows y0 to y1
+static void grains(int y0, int y1, uint32_t *x)
+{
+	static const uint8_t gray[4] = { W_K, W_D, W_M, W_L };
+	int w = gfx_width();
+	for (int y = y0; y < y1; y += 2) {
+		uint32_t bits = xorshift(x);
+		for (int gx = 0; gx < w; gx += 2, bits = (gx & 31) == 0 ? xorshift(x) : bits >> 2) {
+			color_t c = mono ? ((bits & 2u) ? ui_col.fg : ui_col.bg) : WOLF_COLOR[gray[bits & 3u]];
+			gfx_fill(gx, y, 2, 2, c);
+		}
+	}
+}
+
+// The glitch halfway, frame g: a few bands torn across the wolf's face (its eyes, its mouth) and the plate, then one
+// the other way and a band of grains; in fractions of the screen (64ths: the band's top, its height, the shift in
+// 64ths of the width, signed)
+static void glitch_mid(int g)
+{
+	static const int8_t bands[2][3][3] = { { { 24, 3, 5 }, { 35, 2, -3 }, { 54, 2, 2 } },
+					       { { 29, 4, -6 }, { 0, 0, 0 }, { 0, 0, 0 } } };
+	int w = gfx_width(), h = gfx_height();
+	uint32_t x = 0x7F4A7C15u;
+	for (int i = 0; i < 3; i++) {
+		const int8_t *b = bands[g][i];
+		if (b[1] != 0)
+			tear(h * b[0] / 64, h * (b[0] + b[1]) / 64, w * b[2] / 64);
+	}
+	if (g == 1)
+		grains(h * 40 / 64, h * 41 / 64 + 2, &x);
+}
+
+// The picture breaking up: n bands of rows torn up to shift pixels sideways, and g bands of grains
+static void glitch(uint32_t seed, int n, int shift, int g)
+{
+	int h = gfx_height();
+	uint32_t x = seed * 0x9E3779B9u + 0x7F4A7C15u;
+	for (int i = 0; i < n + g; i++) {
+		int band = 2 + (int)(xorshift(&x) % (uint32_t)(h / 12 > 3 ? h / 12 : 3));
+		int y0 = (int)(xorshift(&x) % (uint32_t)(h - band));
+		if (i < n) {
+			int d = 2 + (int)(xorshift(&x) % (uint32_t)shift);
+			tear(y0, y0 + band, (xorshift(&x) & 1u) ? d : -d);
+		} else {
+			grains(y0, y0 + band, &x);
+		}
+	}
+}
+
+// The glitches' frames, a frame each 40 ms: a small one halfway (GLITCH_MID_MS, a few bands torn, the picture clean
+// again between them) and the picture breaking up for the last GLITCH_END_MS (more bands each frame, on the last)
+#define GLITCH_NONE	(-1)
+#define GLITCH_FRAME_MS	40u
+#define GLITCH_MID_MS	(UI_SPLASH_MS / 2u - GLITCH_FRAME_MS)
+#define GLITCH_MID_N	2
+#define GLITCH_END_MS	200u
+#define GLITCH_END	10	// the end's first frame's number
+
+static int glitch_at(uint32_t t)
+{
+	if (t >= GLITCH_MID_MS && t < GLITCH_MID_MS + GLITCH_MID_N * GLITCH_FRAME_MS)
+		return (int)((t - GLITCH_MID_MS) / GLITCH_FRAME_MS);
+	if (t >= UI_SPLASH_MS - GLITCH_END_MS && t < UI_SPLASH_MS)
+		return GLITCH_END + (int)((t - (UI_SPLASH_MS - GLITCH_END_MS)) / GLITCH_FRAME_MS);
+	return GLITCH_NONE;
+}
+
+static void splash_draw(void);
+
+void ui_splash_frame(uint32_t t)
+{
+	if (!sp.shown)
+		return;
+	int step = (int)(t * UI_SPLASH_STEPS / UI_SPLASH_MS) + 1, g = glitch_at(t);
+	if (g != GLITCH_NONE && g == fr.glitch)
+		return;	// this glitch frame is on the screen already
+	// a clean picture under a glitch frame, but the end's tear on into each other
+	if (fr.glitch != GLITCH_NONE && (g == GLITCH_NONE || g < GLITCH_END || fr.glitch < GLITCH_END))
+		splash_draw();
+	ui_splash_walk(step > UI_SPLASH_STEPS ? UI_SPLASH_STEPS : step);
+	fr.glitch = (int8_t)g;
+	if (g == GLITCH_NONE)
+		return;
+	if (g < GLITCH_END) {
+		glitch_mid(g);
+	} else {
+		int k = g - GLITCH_END + 1;
+		glitch((uint32_t)g + 1u, 2 * k, gfx_width() / 10 * k / 2 + 2, k / 2);
+	}
+}
+
 void ui_draw_splash_start(const char *board_name, const char *version, const char *line1, const char *line2)
 {
+	fr.board = board_name;
+	fr.version = version;
+	fr.line1 = line1;
+	fr.line2 = line2;
+	fr.glitch = GLITCH_NONE;
+	splash_draw();
+}
+
+static void splash_draw(void)
+{
+	const char *board_name = fr.board, *version = fr.version, *line1 = fr.line1, *line2 = fr.line2;
 	int w = gfx_width(), h = gfx_height();
 	const ui_layout_t *L = &ui_layout;
 	memset(&sp, 0, sizeof sp);
@@ -366,13 +529,16 @@ void ui_draw_splash_start(const char *board_name, const char *version, const cha
 	int room = plate_y - y - (h >= 200 ? 4 : 1);
 	int s = room / WOLF_N < (w - 4) / WOLF_N ? room / WOLF_N : (w - 4) / WOLF_N;
 	int size = s > 0 ? s * WOLF_N : (room >= WOLF_N / 2 && w >= WOLF_N / 2 ? WOLF_N / 2 : 0);
+	sp.raster_n = (int16_t)(s >= 3 ? s : 3);
+	sp.raster_y = (int16_t)(y % sp.raster_n);
 	if (size > 0) {
 		int wx = (w - size) / 2, wy = y + (room - size) / 2;
+		sp.raster_y = (int16_t)((wy + s - 1) % sp.raster_n);	// the last row of each of the wolf's pixels
 		if (!mono)
 			disc(w / 2, wy + 27 * size / 64, 31 * size / 64, WOLF_COLOR[W_MOUTH]);	// the red disc behind the head
 		draw_wolf(wx, wy, s);
 	}
-	gfx_text(ff, (w - gfx_text_width(ff, top)) / 2, 0, top, ui_col.dim);
+	gfx_text(ff, (w - gfx_text_width(ff, top)) / 2, 0, top, mono ? ui_col.dim : WOLF_COLOR[W_M]);	// in any theme
 	for (int i = 0, ly = ff->h + 1; i < 2 && n_lines > 0; i++) {
 		if (lines[i][0] == '\0')
 			continue;
@@ -380,6 +546,7 @@ void ui_draw_splash_start(const char *board_name, const char *version, const cha
 		ly += ff->h;
 	}
 	draw_plate(w, plate_y);
+	crt(0, h);
 }
 
 // TV static: the screen in 2 x 2 grains of four grays (ink and paper on a 1 bpp panel), a new pattern each frame (a
@@ -424,13 +591,16 @@ void ui_draw_static(uint32_t frame)
 	}
 }
 
-// At start-up the holes go in one at a time, every other step from the first
+// At start-up the holes go in one at a time, every other step from the first, the raster over them again
 void ui_splash_walk(int step)
 {
 	if (!sp.shown)
 		return;
+	uint8_t had = sp.holes;
 	while (sp.holes < 7 && step >= 1 + 2 * sp.holes)
 		draw_hole(sp.holes++);
+	if (sp.holes != had)
+		crt(sp.plate_y, gfx_height());
 }
 
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2)
