@@ -1533,7 +1533,13 @@ static const flow_t nav_tall_flows[] = {
 	{ "Nav APRS stations on the map", "ok 6 9 ctx 0 7 back down", "",
 	  "screen=nav shows=ZL1HIKE-7 shows=ZL2TRMP-9 hides=ZL3OLD-1", 0, false },
 	{ "Nav Old APRS tracks: the older ones too", "ok 6 9 ctx 0 7", "0 back down",
-	  "screen=nav navaprsold=1 shows=ZL1HIKE-7 shows=ZL3OLD-1", 3, false },
+	  "screen=nav navaprsold=1 shows=ZL1HIKE-7 shows=ZL2TRMP-9 shows=ZL3OLD-1", 3, false },
+	// Zoomed out the waypoints crowd round the radio: the callsigns are placed before their names, so all three keep
+	// theirs at 5 and 10 km (before, the two near the radio lost them to the waypoints' names)
+	{ "Nav APRS callsigns at 5 km", "ok 6 9 ctx 0 7 back", "down down down",
+	  "screen=nav shows=ZL1HIKE-7 shows=ZL2TRMP-9 shows=ZL1VIA-9", 3, false },
+	{ "Nav APRS callsigns at 10 km", "ok 6 9 ctx 0 7 back", "down down down down",
+	  "screen=nav shows=ZL1HIKE-7 shows=ZL2TRMP-9 shows=ZL1VIA-9", 4, false },
 	// Their page: All (the default) within 10 km has ZL1VIA-9, heard through a digipeater 3 km away; not ZL2FAR-5,
 	// 25 km away, nor ZL4AWAY-2, whose newest position is 12 km away (its older one, in range, doesn't stand for it)
 	{ "Nav APRS page: All within 10 km", "ok 6 9 ctx 0 7 back", "enc-",

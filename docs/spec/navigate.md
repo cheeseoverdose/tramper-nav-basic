@@ -233,32 +233,35 @@ Queued for the housekeeping task as the other requests are, each false without t
 | `nav-full` | The alert when nearly full: the track log or the APRS log at 99% of what it holds, or 495 of the 500 waypoints. Do not delete (first), a dim line under it with what that leaves (the track writes over its oldest points; marking stops at 500), Delete old track (`navigate_track_trim`), Delete old waypoints (`navigate_wpt_trim`), Delete old APRS (`navigate_aprs_trim`), Delete all (asks first; the APRS log too) | digits or OK; Back: do not delete |
 | `nav-confirm` | Yes / No for Clear track, Reset trip, Delete, and Memory's and the alert's deletes; No is first | |
 
-The map is centered on the radio (else the end of the track, else the target), north up or, with Track up, turned so
-the way the radio goes (or last went) is up; a needle shows north. It has 12 scales from 20 m to 100 km for the
-64-pixel scale bar; Auto zoom picks the closest one that has the point gone to on the plot (the default with no
-target), and Up / Down leave it for a scale of their own. It draws the newest 2048 track points from the flash on
-every frame, waypoints as squares with their names (a name is left out where it would cover another text, the radio or
-the crosshair), a course's points joined, a dashed line to the point gone to, and the radio as an arrow along its
-course (a dot and ring standing still). With a basemap, its layers are under all of that
-([section 7.4](#74-drawing)). 2 4 6 8 move the map north, west, east and south a step of the panning speed, north up,
-with a crosshair at its center. 7 and 9 set the speed, one of ten: 1, 2, 3, 4, 6, 8, 12, 16, 24 or 32 eighths of the
-scale bar (4, half the bar, at first: 250 m at the 500 m scale), shown a moment with the step at the scale drawn ("Pan
-speed 5/10, 375 m") and kept with the settings (2.4). The header gives the crosshair's distance and bearing from the
-radio (`--` without a fix) and its coordinates. OK goes to it, a long OK marks a waypoint there. Only 5 puts the map
-back on the radio: another page, the menu, Back and any other screen leave it where it was moved (in RAM: a restart
-centers it), and coming back to it shows "5 to recenter" for a moment. Other digits do nothing on the pages.
+The map is centered on the radio (else the end of the track, else the target), north up or, with Track up, turned so the
+way the radio goes (or last went) is up; a needle shows north. It has 12 scales from 20 m to 100 km for the 64-pixel
+scale bar; Auto zoom picks the closest one that has the point gone to on the plot (the default with no target), and Up /
+Down leave it for a scale of their own. It draws the newest 2048 track points from the flash on every frame, waypoints
+as squares with their names (right, left, above or below the square; a name is left out where it would cover another
+text, the radio or the crosshair), a course's points joined, a dashed line to the point gone to, and the radio as an
+arrow along its course (a dot and ring standing still). With a basemap, its layers are under all of that ([section
+7.4](#74-drawing)). 2 4 6 8 move the map north, west, east and south a step of the panning speed, north up, with a
+crosshair at its center. 7 and 9 set the speed, one of ten: 1, 2, 3, 4, 6, 8, 12, 16, 24 or 32 eighths of the scale bar
+(4, half the bar, at first: 250 m at the 500 m scale), shown a moment with the step at the scale drawn ("Pan speed 5/10,
+375 m") and kept with the settings (2.4). The header gives the crosshair's distance and bearing from the radio (`--`
+without a fix) and its coordinates. OK goes to it, a long OK marks a waypoint there. Only 5 puts the map back on the
+radio: another page, the menu, Back and any other screen leave it where it was moved (in RAM: a restart centers it), and
+coming back to it shows "5 to recenter" for a moment. Other digits do nothing on the pages.
 
 With APRS stations on (2.5), the map draws the last day of the log (all of it with Old APRS tracks): each station's
-positions joined newest to oldest in their own color, an arrow at its newest the way it goes (the course it sent, else
-from its position before that one; a dot with neither) and its callsign beside it (right, left, above or below, where
-no other name is; the waypoints' names first). With APRS heard on Simplex, positions that came through a digipeater
-are left out as if never logged. A station is shown by its newest position left: when that is within APRS range of
-where the radio was at its last fix, the station is shown with all its positions; else it is left out, its older
-positions in range with it (they would show it where it no longer is). Up to 16 stations are shown, the newest heard
-first; the stations met in the log, newest first, are told apart by a 16-bit hash of the callsign, and once 48 have
-been left out no other is taken. The APRS page lists those shown, newest heard first: an arrow to each (with the way
-the radio goes up while it moves, as the pointer's, else north up; the line above says which), the callsign and the
-distance, dim when heard more than 15 minutes ago; "No stations in range yet" when there are none.
+positions joined newest to oldest in their own color under the waypoints, and over them an arrow at its newest the way
+it goes (the course it sent, else from its position before that one; a dot with neither) and its callsign beside it:
+right, left, above, below or at a corner, where no other name is. Up to the 1 km scale the waypoints' names are placed
+first (there is room for both); from 2 km out, where the waypoints crowd round the radio, the callsigns go first and the
+waypoints' names give way, so each station keeps its callsign zoomed out. The basemap's names always come after. With
+APRS heard on Simplex, positions that came through a digipeater are left out as if never logged. A station is shown by
+its newest position left: when that is within APRS range of where the radio was at its last fix, the station is shown
+with all its positions; else it is left out, its older positions in range with it (they would show it where it no longer
+is). Up to 16 stations are shown, the newest heard first; the stations met in the log, newest first, are told apart by a
+16-bit hash of the callsign, and once 48 have been left out no other is taken. The APRS page lists those shown, newest
+heard first: an arrow to each (with the way the radio goes up while it moves, as the pointer's, else north up; the line
+above says which), the callsign and the distance, dim when heard more than 15 minutes ago; "No stations in range yet"
+when there are none.
 
 The radio has no compass: the pointer's arrow is the bearing to the target less the course over ground, so it needs
 movement. Standing still the page shows the bearing in degrees. "Arrived" within 20 m. Time to go uses the speed made
@@ -398,18 +401,18 @@ peak or spot height of its class or coarser.
 
 ### 7.4 Drawing
 
-Under the track, in this order: the water, then the lines, then the points' symbols (a town a ring, a peak a
-triangle, a hut a house), then the waypoints, then the points' names where they fit (the waypoints' names first) and
-the spot heights, each a dot and its height in meters, dim, where the height fits beside the dot.
+Under the track, in this order: the water, then the lines, then the points' symbols (a town a ring, a peak a triangle, a
+hut a house), then the waypoints, then the points' names where they fit (the waypoints' names and the APRS callsigns
+first) and the spot heights, each a dot and its height in meters, dim, where the height fits beside the dot.
 
-The water is the sea and the lakes: a dark blue on the dark themes (Dark, High contrast), under the names and the
-track, which stay brighter; a pale blue on Light; on a plain display (monochrome, Night) the dim color in a sparse
+The water is the sea and the lakes: a dark blue on the dark themes (Dark, High contrast, Night2), under the names and
+the track, which stay brighter; a pale blue on Light; on a plain display (monochrome, Night) the dim color in a sparse
 grid of dots, every 4 pixels on every 3rd row. A pixel is water when its center is inside an odd number of the rings of
-the classes the scale draws (the edge, the coast, the lakes), as a ray from it to the left crosses them. The coast,
-lake and edge chunks are read in a box round the plot and its rows run 2500 km to the left (north up: the plot's
-latitudes west of its east edge); each edge's crossings with the rows' centers mark the first pixel right of each in
-the frame buffer (pixel 0 for one left of the plot), and a walk along each row fills from a mark to the next. Outside
-the region (the top of the South Island, beyond the box) nothing is filled: the map has no data there.
+the classes the scale draws (the edge, the coast, the lakes), as a ray from it to the left crosses them. The coast, lake
+and edge chunks are read in a box round the plot and its rows run 2500 km to the left (north up: the plot's latitudes
+west of its east edge); each edge's crossings with the rows' centers mark the first pixel right of each in the frame
+buffer (pixel 0 for one left of the plot), and a walk along each row fills from a mark to the next. Outside the region
+(the top of the South Island, beyond the box) nothing is filled: the map has no data there.
 
 Water's lines are blue over it (the foreground on plain displays), roads are dim, highways solid and other roads
 dashed (4 pixels on, 4 off), tracks in the foreground in short dashes (2 and 2), as a topographic map draws them. On

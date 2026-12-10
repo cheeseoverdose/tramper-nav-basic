@@ -709,14 +709,17 @@ static bool wpt_draw(const nav_wpt_t *w, void *ctx)
 			gfx_rect((int)x - s - 2, (int)y - s - 2, 2 * s + 5, 2 * s + 5, d->c);
 		return true;
 	}
-	// The name to the right, else to the left, where no other text is
+	// The name to the right, the left, above or below, where no other text is
 	const font_t *f = ui_layout.tiny;
-	int tw = gfx_text_width(f, w->name), ty = (int)y - f->h / 2;
-	int right = (int)x + s + 3, left = (int)x - s - 3 - tw;
-	if (take(right, ty, tw, f->h))
-		gfx_text(f, right, ty, w->name, ui_col.fg);
-	else if (take(left, ty, tw, f->h))
-		gfx_text(f, left, ty, w->name, ui_col.fg);
+	int tw = gfx_text_width(f, w->name), cx = (int)x, cy = (int)y;
+	for (int k = 0; k < 4; k++) {
+		int lx = k == 0 ? cx + s + 3 : k == 1 ? cx - s - 3 - tw : cx - tw / 2;
+		int ly = k < 2 ? cy - f->h / 2 : k == 2 ? cy - s - 2 - f->h : cy + s + 2;
+		if (take(lx, ly, tw, f->h)) {
+			gfx_text(f, lx, ly, w->name, ui_col.fg);
+			break;
+		}
+	}
 	return true;
 }
 
@@ -798,7 +801,7 @@ static struct {
 	const proj_t *pj;
 	color_t c;
 	int rot;		// the plot's turn (Track up), degrees
-	bool labels;		// the second pass: the callsigns at the newest positions, over the waypoints' names
+	bool labels;		// the second pass: where each is now and its callsign, over the waypoints, before their names
 	uint16_t pending;	// bits: a station's newest position waits for an older one to give its direction
 	int32_t x[APRS_SHOWN], y[APRS_SHOWN];
 	int16_t nx[APRS_SHOWN], ny[APRS_SHOWN];
@@ -814,8 +817,8 @@ static void station_arrow(int x, int y, int deg, color_t c)
 	tri(tx, ty, lx, ly, rx, ry, c);
 }
 
-// A station's positions newest first: a line back through them, an arrow at the newest (the course it sent, else from
-// the position before; a dot with neither), its callsign beside it
+// A station's positions newest first. The first pass: a line back through them. The second: an arrow at the newest
+// (the course it sent, else from the position before; a dot with neither) and its callsign beside it
 static bool aprs_draw(const nav_aprs_pt_t *p, void *ctx)
 {
 	(void)ctx;
@@ -826,8 +829,9 @@ static bool aprs_draw(const nav_aprs_pt_t *p, void *ctx)
 	int32_t x, y;
 	project(ad.pj, p->lat, p->lon, &x, &y);
 	uint16_t bit = (uint16_t)(1u << i);
-	if (!newest && !ad.labels) {
+	if (!newest && !ad.labels)
 		seg(ad.x[i], ad.y[i], x, y, ad.c, 0);
+	if (!newest && ad.labels) {
 		int ex = ad.nx[i] - (int)x, ny = (int)y - ad.ny[i];	// on the screen: east, north
 		if ((ad.pending & bit) && (ex > 2 || ex < -2 || ny > 2 || ny < -2)) {
 			station_arrow(ad.nx[i], ad.ny[i], nav_bearing_d10(ex, ny) / 10, ad.c);
@@ -836,26 +840,24 @@ static bool aprs_draw(const nav_aprs_pt_t *p, void *ctx)
 	}
 	ad.x[i] = x;
 	ad.y[i] = y;
-	if (!newest || x < clip_x0 - 4 || x > clip_x1 + 4 || y < clip_y0 - 4 || y > clip_y1 + 4)
+	if (!newest || !ad.labels || x < clip_x0 - 4 || x > clip_x1 + 4 || y < clip_y0 - 4 || y > clip_y1 + 4)
 		return true;
-	if (!ad.labels) {
-		if (p->course != NAV_COURSE_NONE) {
-			station_arrow((int)x, (int)y, (int)p->course - ad.rot, ad.c);
-		} else {
-			ad.nx[i] = (int16_t)x;	// on the plot: fits
-			ad.ny[i] = (int16_t)y;
-			ad.pending |= bit;
-		}
-		return true;
+	if (p->course != NAV_COURSE_NONE) {
+		station_arrow((int)x, (int)y, (int)p->course - ad.rot, ad.c);
+	} else {
+		ad.nx[i] = (int16_t)x;	// on the plot: fits
+		ad.ny[i] = (int16_t)y;
+		ad.pending |= bit;
 	}
-	// the callsign to the right, the left, above or below, where no other name is
+	// The callsign where no other name is: right, left, above, below, then the four corners (draw_map says whose
+	// names come first)
 	const font_t *f = ui_layout.tiny;
-	int tw = gfx_text_width(f, p->call), ty = (int)y - f->h / 2;
-	const int at[4][2] = { { (int)x + 8, ty }, { (int)x - 8 - tw, ty }, { (int)x - tw / 2, (int)y - 9 - f->h },
-			       { (int)x - tw / 2, (int)y + 9 } };
-	for (int k = 0; k < 4; k++) {
-		if (take(at[k][0], at[k][1], tw, f->h)) {
-			gfx_text(f, at[k][0], at[k][1], p->call, ad.c);
+	int tw = gfx_text_width(f, p->call), cx = (int)x, cy = (int)y;
+	for (int k = 0; k < 8; k++) {
+		int lx = k < 2 ? (k ? cx - 8 - tw : cx + 8) : k < 4 ? cx - tw / 2 : (k & 1) ? cx - 6 - tw : cx + 6;
+		int ly = k < 2 ? cy - f->h / 2 : k == 2 ? cy - 9 - f->h : k == 3 ? cy + 9 : k < 6 ? cy - 6 - f->h : cy + 6;
+		if (take(lx, ly, tw, f->h)) {
+			gfx_text(f, lx, ly, p->call, ad.c);
 			break;
 		}
 	}
@@ -1421,10 +1423,16 @@ static void draw_map(const nav_view_t *v, int y)
 		aprs_overlay(v, &pj, rot, false);	// other stations' tracks under the waypoints
 	wpt_draw_t wd = { &pj, &v->target, wpt_color(), false };
 	(void)ui_svc_nav_wpt_each(wpt_draw, &wd);
+	// Where the stations are now, over the waypoints, and their callsigns. Up close there is room for every name: the
+	// waypoints' go first. From 2 km out the waypoints crowd round the radio, and the callsigns go first, so each
+	// station keeps its own and the waypoints' names give way
+	bool aprs_first = bar_m > 1000u;
+	if (v->set.aprs && aprs_first)
+		aprs_overlay(v, &pj, rot, true);
 	wd.labels = true;
 	(void)ui_svc_nav_wpt_each(wpt_draw, &wd);
-	if (v->set.aprs)
-		aprs_overlay(v, &pj, rot, true);	// their callsigns after the waypoints' names
+	if (v->set.aprs && !aprs_first)
+		aprs_overlay(v, &pj, rot, true);
 #if CONFIG_NAV_BASEMAP
 	bm_points(&pj, &bmb, bar_m, true, kept);
 #endif
