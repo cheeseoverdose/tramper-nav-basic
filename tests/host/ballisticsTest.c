@@ -456,8 +456,12 @@ static void test_optics(void)
 	// the Eliminator's lights: 177 points a fifth of a minute apart at 20x reach 35.2 MOA
 	CHECK(OPT_LED_PITCH == 200 && (OPT_LED_POINTS - 1) * OPT_LED_PITCH / 100 == 352);
 	for (int k = 0; k < RET_COUNT; k++)
-		CHECK(opt_reticles[k].name != NULL && opt_reticles[k].style <= RS_LED);
-	CHECK(opt_scopes[OPT_SCOPES - 1].flags & OPT_DOT);
+		CHECK(opt_reticles[k].name != NULL && opt_reticles[k].style <= RS_IRON);
+	CHECK(opt_scopes[OPT_SCOPES - 2].flags & OPT_DOT);
+	// a pistol's iron sights: no glass, no power but 1x, the view about 6 degrees across (the radio at arm's length)
+	const opt_scope_t *g = &opt_scopes[OPT_SCOPES - 1];
+	CHECK((g->flags & OPT_IRON) && (g->flags & OPT_FIXED) && g->mag_lo10 == 10 && g->objective_mm == 0);
+	CHECK(g->fov_lo_cm == 1050 && opt_reticles[g->reticles[0]].style == RS_IRON);
 	// Helix 6-24 FFP: 6.7 m at 6x, 1.7 m at 24x, and at 12x (a third of the way) the field x power on a line:
 	// (402 + (408 - 402) / 3) / 12 = 3.37 m
 	const opt_scope_t *h = &opt_scopes[3];

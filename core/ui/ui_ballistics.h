@@ -45,6 +45,9 @@ void ball_load(void);
 // The scope in use (the custom one built from the profile) and its reticle
 const opt_scope_t *ball_scope(void);
 const opt_reticle_t *ball_reticle(void);
+// A profile value as the solver takes it: the sight's own where the sight sets it (a red dot's zero, a pistol's
+// sights' zero and height), else the profile's
+int16_t ball_value(uint8_t id);
 // The solver's inputs from the profile: the GPS's latitude for Coriolis when there is a fix
 void ball_inputs(ball_rifle_t *r, ball_env_t *e);
 // Room for 40 solved points and their ranges, shared by the screens that solve in the tick (one at a time)

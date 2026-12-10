@@ -54,6 +54,7 @@ const opt_reticle_t opt_reticles[RET_COUNT] = {
 	[RET_MIL_HASH] = { "Mil hash", OPT_MIL, RS_HASH, 0, 0, 0, 500, 1000, 10000, 300, 0, 0, 0, 0, 0 },
 	[RET_MOA_HASH] = { "MOA hash", OPT_MOA, RS_HASH, 0, 0, 0, 2000, 10000, 30000, 1000, 0, 0, 0, 0, 0 },
 	[RET_CROSS] = { "Crosshair", OPT_MIL, RS_CROSS, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+	[RET_GLOCK] = { "White U, white dot", OPT_MOA, RS_IRON, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 };
 
 #define MIL	OPT_MIL, 100	// 0.1 mil clicks
@@ -156,6 +157,11 @@ const opt_scope_t opt_scopes[OPT_SCOPES] = {
 	// field through it is a 17 degree view)
 	{ "Aimpoint Micro H-2", 10, 10, 3000, 3000, 0, 20, FIX | IL | OPT_DOT, OPT_MOA, 500, 6000, 100, 100, 0,
 	  R(RET_DOT2), TU_CAPPED, -1 },
+	// Glock's polymer sights: a white U round the rear notch, a white dot on the front post; fixed, 25 m with the
+	// post's top on the mark (a center hold). No glass: the range at its own size (the radio held at about 35 cm
+	// shows about 6 degrees across, so its view is that wide)
+	{ "Glock factory sights", 10, 10, 1050, 1050, 0, 0, FIX | OPT_IRON, OPT_MOA, 250, 6000, 100, 100, 0,
+	  R(RET_GLOCK), TU_CAPPED, -1 },
 };
 
 int32_t opt_m_to_urad(int32_t m, uint8_t unit)
@@ -201,7 +207,7 @@ void opt_custom(opt_scope_t *s, uint8_t unit, uint16_t click_m, bool ffp, uint16
 		.name = "Custom", .mag_lo10 = mag_lo10, .mag_hi10 = mag_hi10,
 		.fov_lo_cm = (uint16_t)(60000u / mag_lo10), .fov_hi_cm = (uint16_t)(60000u / mag_hi10),
 		.cal10 = mag_hi10, .objective_mm = 50,
-		.flags = (uint8_t)((ffp ? OPT_FFP : 0) | (mag_lo10 == mag_hi10 ? OPT_FIXED : 0) | OPT_GUESS),
+		.flags = (uint16_t)((ffp ? OPT_FFP : 0) | (mag_lo10 == mag_hi10 ? OPT_FIXED : 0) | OPT_GUESS),
 		.unit = unit, .click_m = click_m ? click_m : (unit == OPT_MOA ? 250 : 100),
 		.rev_m = unit == OPT_MOA ? 2500 : 1000, .elev_t = unit == OPT_MOA ? 1000 : 300,
 		.wind_t = unit == OPT_MOA ? 600 : 160,

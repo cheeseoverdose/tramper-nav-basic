@@ -168,7 +168,7 @@ void ball_load(void)
 		ball_p[i] = defs[i].def;
 	static uint8_t rec[UI_BALL_REC_MAX];
 	uint16_t n = ui_svc_ballistics_load(rec, sizeof rec);
-	if (n >= 2 && rec[0] == 1) {
+	if (n >= 2 && (rec[0] == 1 || rec[0] == 2)) {
 		uint8_t count = rec[1] < BP_COUNT ? rec[1] : BP_COUNT;
 		for (uint8_t i = 0; i < count && 2u + 2u * i + 1u < n; i++) {
 			int16_t v = (int16_t)(rec[2 + 2 * i] | rec[3 + 2 * i] << 8);
@@ -176,6 +176,9 @@ void ball_load(void)
 			if (d->kind == K_PICK || (v >= d->lo && v <= d->hi))
 				ball_p[i] = v;
 		}
+		// version 1 had 41 scopes: its custom one (41) is after the Glock's sights now
+		if (rec[0] == 1 && ball_p[BP_SCOPE] == 41)
+			ball_p[BP_SCOPE] = OPT_SCOPES;
 	}
 	if (ball_p[BP_CAL] < 0 || ball_p[BP_CAL] >= AMMO_CALS)
 		ball_p[BP_CAL] = 0;
@@ -191,7 +194,7 @@ void ball_load(void)
 static bool save_now(void)
 {
 	static uint8_t rec[2 + 2 * BP_COUNT];
-	rec[0] = 1;
+	rec[0] = 2;
 	rec[1] = BP_COUNT;
 	for (uint8_t i = 0; i < BP_COUNT; i++) {
 		rec[2 + 2 * i] = (uint8_t)ball_p[i];
@@ -201,6 +204,18 @@ static bool save_now(void)
 }
 
 // --- The scope, the solver's inputs and the solutions ---
+
+// A value the sight sets for itself, else the profile's: a red dot is zeroed at 50 m for good (no turrets); a
+// pistol's sights are regulated for 25 m with the post's top on the mark, about 15 mm over the bore (a Glock's)
+int16_t ball_value(uint8_t id)
+{
+	uint16_t f = ball_scope()->flags;
+	if (id == BP_ZERO && (f & (OPT_DOT | OPT_IRON)))
+		return f & OPT_IRON ? 25 : 50;
+	if (id == BP_SIGHT && (f & OPT_IRON))
+		return 15;
+	return ball_p[id];
+}
 
 static opt_scope_t custom;
 
@@ -246,8 +261,8 @@ void ball_inputs(ball_rifle_t *r, ball_env_t *e)
 	r->bc = (uint16_t)(ball_p[BP_BC] * 10);
 	r->mv_dms = (uint16_t)((int32_t)ball_p[BP_MV] * 3048 / 1000);
 	r->weight_dgr = (uint16_t)ball_p[BP_WEIGHT];
-	r->sight_mm10 = (uint16_t)(ball_p[BP_SIGHT] * 10);
-	r->zero_m = (uint16_t)(ball_scope()->flags & OPT_DOT ? 50 : ball_p[BP_ZERO]);	// a red dot: 50 m, no turrets
+	r->sight_mm10 = (uint16_t)(ball_value(BP_SIGHT) * 10);
+	r->zero_m = (uint16_t)ball_value(BP_ZERO);
 	r->mv_per_10c = (int16_t)((int32_t)ball_p[BP_TSENS] * 3048 / 1000);
 	r->mv_temp_c10 = (int16_t)(ball_p[BP_MVTEMP] * 10);
 	if (ball_p[BP_GUN]) {
@@ -520,6 +535,19 @@ static void pick_select(uint16_t i, bool hold)
 		ball_p[BP_RET] = 0;
 		const opt_scope_t *s = ball_scope();
 		ball_p[BP_MAG] = clamp16(ball_p[BP_MAG], (int16_t)s->mag_lo10, (int16_t)s->mag_hi10);
+		if (s->flags & OPT_IRON) {
+			// a pistol's sights: a pistol and its cartridge (9 mm unless it has one), at a pistol's distance
+			int16_t c = ball_p[BP_CAL];
+			ball_p[BP_GUN] = 0;
+			if (c != AMMO_CAL_9MM && c != AMMO_CAL_45ACP && c != AMMO_CAL_22LR && c != AMMO_CAL_22WMR) {
+				ball_p[BP_CAL] = AMMO_CAL_9MM;
+				ball_p[BP_BDIA] = (int16_t)cal_dia[AMMO_CAL_9MM];
+				load_apply((int16_t)ammo_first(AMMO_CAL_9MM, &n));
+			}
+			if (ball_p[BP_RANGE] > 50)
+				ball_p[BP_RANGE] = 25;
+			ui_toast(tr(TRX(BALL_TOAST_IRONS, "Pistol sights: 25 m zero, top of the post")));
+		}
 		break;
 	}
 	case PK_RET:
@@ -805,6 +833,13 @@ static bool row_dim(uint8_t id)
 		return !custom_scope;
 	case BP_MAG:
 		return (ball_scope()->flags & OPT_FIXED) != 0;
+	case BP_RET:
+		return opt_reticle_count(ball_scope()) < 2;
+	case BP_ZERO:
+	case BP_SIGHT:
+		return ball_value(id) != ball_p[id];	// the sight's own
+	case BP_AUTODIAL:
+		return (ball_scope()->flags & (OPT_LRF | OPT_DOT | OPT_IRON)) != 0;	// no turrets to dial
 	case BP_CHRONO_M:
 		return !ball_p[BP_CHRONO];
 	case BP_FLASHER:
@@ -828,7 +863,7 @@ static void rows_item(uint16_t i, ui_item_t *it)
 		item_num_set(it, (uint16_t)(i + 1u));
 	if (id < BP_COUNT) {
 		sb_str(&b, tr(defs[id].name));
-		value_text(&vb, id, id == ed_id ? ed_v : ball_p[id]);
+		value_text(&vb, id, id == ed_id ? ed_v : ball_value(id));
 		if (id == ed_id) {
 			if (ed_typed)
 				sb_chr(&vb, '_');

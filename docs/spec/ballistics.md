@@ -67,8 +67,9 @@ Switching to the shotgun brings a rifle's zero and range in to 35 m and 30 m.
 ## 4. Profile
 
 All inputs are `int16_t` values `ball_p[BP_*]`, stored as one codeplug settings record, key `0x000A`
-([codeplug-settings.md](codeplug-settings.md)): version byte 1, count, then the values little-endian. Saved 3 s after
-the last change. A value out of its range on load takes its default. New values go at the end.
+([codeplug-settings.md](codeplug-settings.md)): version byte 2, count, then the values little-endian. Saved 3 s after
+the last change. A value out of its range on load takes its default. New values go at the end. Version 1 had 41
+scopes: its custom scope (41) loads as 42, after the iron sights.
 
 ## 5. Optics
 
@@ -96,6 +97,24 @@ travel's end). The elevation stops at the dial's limit or half the travel.
 A red dot sight at 1x with no turrets (the Aimpoint Micro H-2: a 2 MOA dot, lit day and night). Zeroed at 50 m for
 good, whatever the profile's zero: the calculator and the simulator use 50 m, and the shooter holds over or under.
 The arrows and `*` only say so.
+
+### 5.2.1 Iron sights (`OPT_IRON`)
+
+A pistol's factory sights (a Glock's: a white U round the rear notch, a white dot on the front post), no glass and no
+power: the simulator's view is the range at its own size, 105 mrad across the screen (a radio held at arm's length
+shows about 6 degrees). Regulated as Glock does it: a center hold at 25 m, the hit at the top edge of the front post
+with the post level with the rear sight's top and centered in the notch. The calculator and the simulator use a
+25 m zero and a 15 mm sight height (the line of sight over the bore), whatever the profile's; those rows show the
+sights' own values, dimmed. Picking them makes the gun a pistol: 9 mm (unless the caliber is a pistol's or a
+rimfire's) and the range 25 m if it was over 50. The arrows and `*` say to hold over; `1`, `3` and the knob say
+there is no zoom.
+
+The view: the eye 600 mm behind the rear sight, the front sight 165 mm past it; the pistol drawn to those sizes
+(the slide's back, its cover plate and tab, the rear sight, the front post and dot, the frame's beavertail). The hands
+are a right-handed shooter's in the thumbs-forward grip: the web of the shooting hand high under the beavertail, its
+thumb along the frame's left side pointing at the target (drawn in perspective, its tip toward the front sight), the
+support thumb under it out of sight, the back of the shooting hand on the right. The eye stands 1.6 m over the ground.
+A shot lifts the pistol (the muzzle flips: the front sight higher still), more with energy.
 
 ### 5.3 Laser rangefinding scope (`OPT_LRF`)
 
@@ -225,12 +244,12 @@ The view through the scope at the profile's range, on a range with mountains, a 
 | Up, Down, Left, Right | elevation and windage, a click a press, to the stops |
 | 2 4 6 8 | aim (about 3 pixels a press: finer at higher power); long: 5 times |
 | 5 | aim back on the target |
-| 1, 3 | power down, up; long: the ends |
+| 1, 3, the knob | power down, up (the knob a step a detent); long 1, 3: the ends. The keys stand either side of the power ring |
 | 7 | target camera |
 | 9 | spray can (plates), or a fresh target |
 | 0 | turrets to zero |
 | `*` | dial the solution, or range (5.3) |
-| # | menu: target, range theme, range, turrets at zero or dialed, hit flasher, chronograph and its distance, group, power, reticle, ShotCall X energy |
+| # | menu: target, live target's facing, range theme, wind flags, range, turrets at zero or dialed, hit flasher, chronograph and its distance, group, power, reticle, ShotCall X energy |
 
 - Aim: on the target by default, the turrets dialed from a 100 m zero (or left at zero).
 - The view: the field of view at the power; the exit pupil under 2.5 mm darkens it; the reticle true at every power

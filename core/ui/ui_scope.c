@@ -21,6 +21,7 @@
 
 #define HITS_MAX	24
 #define EYE_MM		600		// the eye over the ground at the bench
+#define EYE_STAND_MM	1600		// ... standing, a pistol held out at arm's length (its iron sights)
 #define URAD_DEG	17453		// microradians a degree
 #define PEK_ROWS	40		// the Veracity PH display's table
 
@@ -110,7 +111,9 @@ enum { LRF_NONE, LRF_OK, LRF_ERROR, LRF_TOOFAR };
 
 // --- Colors: the range's and the instrument's ---
 enum { C_SKY, C_SKY2, C_MTN, C_MTN2, C_FAR, C_NEAR, C_TUFT, C_PLANT, C_WHITE, C_BLACK, C_WOOD, C_STEEL, C_RED, C_DUST,
-	C_HIDE, C_HIDE2, C_COUNT };	// C_HIDE, C_HIDE2: the live target's own two colors (hides())
+	C_HIDE, C_HIDE2,	// the live target's own two colors (hides())
+	C_SKIN, C_SKIN2, C_FRAME, C_GRIP,	// a pistol's sights: the hand and its creases, the frame and its lit top
+	C_COUNT };
 static color_t col[C_COUNT];
 
 // The live targets with colors of their own in C_HIDE and C_HIDE2 (each frame keeps them a place in its 16)
@@ -156,6 +159,10 @@ static void colors(uint8_t theme, uint8_t dim, uint8_t tg)
 					 hide[tg % TG_COUNT][k] & 0xFF);
 	col[C_DUST] = theme == TH_SNOW ? RGB565(0xdd, 0xe5, 0xec) : theme != TH_ALPINE ? RGB565(0xd9, 0xc2, 0x96) :
 		RGB565(0xa8, 0x93, 0x74);
+	col[C_SKIN] = RGB565(0xd6, 0xa4, 0x84);
+	col[C_SKIN2] = RGB565(0xb0, 0x7e, 0x62);
+	col[C_FRAME] = RGB565(0x1c, 0x1c, 0x1e);	// black polymer, as a black frame looks in daylight
+	col[C_GRIP] = RGB565(0x3c, 0x3e, 0x42);
 	if (theme == TH_NIGHT) {
 		// night vision: each color's lightness in the tube's green, the night's sky darker than the land; the
 		// reticle's own light (red) stays
@@ -206,6 +213,12 @@ static uint32_t hash(uint32_t x)
 static int32_t isqrt(int64_t v)
 {
 	return v <= 0 ? 0 : (int32_t)nav_isqrt64((uint64_t)v);
+}
+
+// The eye's height over the ground: at the bench behind a scope, standing behind a pistol's sights
+static int32_t eye_mm(void)
+{
+	return ball_scope()->flags & OPT_IRON ? EYE_STAND_MM : EYE_MM;
 }
 
 // --- The view: angles to the screen ---
@@ -272,7 +285,7 @@ static int32_t g_az(int32_t x_mm, int32_t s_m)
 
 static int32_t g_el(const view_t *v, int32_t h_mm, int32_t s_m)
 {
-	return (int32_t)((int64_t)(h_mm - EYE_MM) * 1000 / s_m) - v->los;
+	return (int32_t)((int64_t)(h_mm - eye_mm()) * 1000 / s_m) - v->los;
 }
 
 // --- The range: sky, mountains or a crest, the far ground, the near ground and what stands on it ---
@@ -1913,6 +1926,124 @@ static void mag_ring(int cx, int cy, int r, int32_t mag10)
 	gfx_text(f, cx - gfx_text_width(f, t) / 2, cy - f->h / 2, t, col[C_WHITE]);
 }
 
+// --- A pistol's iron sights: a Glock's, seen from behind held out at arm's length ---
+
+#define IRON_EYE_MM	600		// the eye behind the rear sight, arms out
+#define IRON_RADIUS_MM	165		// the sight radius: the front sight past the rear (a Glock 17's)
+
+// A length (0.01 mm) at a distance as pixels, given q: pixels a 0.01 mm there, Q16
+static int at_q(int32_t mm100, int32_t q)
+{
+	return (int)(((int64_t)mm100 * q + 32768) >> 16);
+}
+
+// A rectangle with its corners rounded r pixels
+static void rrect(int x, int y, int w, int h, int r, color_t c)
+{
+	if (2 * r > w)
+		r = w / 2;
+	if (2 * r > h)
+		r = h / 2;
+	gfx_fill(x + r, y, w - 2 * r, h, c);
+	if (r < 1)
+		return;
+	gfx_fill(x, y + r, r, h - 2 * r, c);
+	gfx_fill(x + w - r, y + r, r, h - 2 * r, c);
+	gfx_disc(x + r, y + r, r, c);
+	gfx_disc(x + w - r - 1, y + r, r, c);
+	gfx_disc(x + r, y + h - r - 1, r, c);
+	gfx_disc(x + w - r - 1, y + h - r - 1, r, c);
+}
+
+// The pistol over the bottom of the view, its sights on the mark: the front post's top center at (ax, ay), level with
+// the rear sight's top and centered in its notch (a center hold: the pistol's own zero, docs/spec/ballistics.md).
+// Sizes are a Glock's in 0.01 mm, measured off the user's own: the slide's back face (silver), its black cover plate,
+// the rear sight's white U round the notch, the front post's white dot, the frame's beavertail under the slide on the
+// web of the hand. kq: the view's scale; rise: the pistol up in the recoil and flip the front sight further up (the
+// muzzle's flip), pixels; w, bot: the view's width and bottom
+static void pistol(int ax, int ay, int32_t kq, int rise, int flip, int w, int bot)
+{
+	int32_t qr = (int32_t)((int64_t)kq * 10000 / IRON_EYE_MM);	// at the rear sight: 1e4 / 600 urad a 0.01 mm
+	int32_t qf = (int32_t)((int64_t)kq * 10000 / (IRON_EYE_MM + IRON_RADIUS_MM));
+	int st = ay - rise;				// the sights' top
+	int nh = at_q(215, qr), nd = at_q(310, qr);	// the rear notch: half its width, its depth
+	int rh = at_q(480, qr);				// the rear sight's height
+	// the front post, black, a white dot under its top; only the notch shows it
+	int ph = at_q(180, qf), pt = st - flip;
+	gfx_fill(ax - ph, pt, 2 * ph + 1, st + nd - pt + 1, col[C_BLACK]);
+	gfx_disc(ax, pt + at_q(180, qf), at_q(80, qf), col[C_WHITE]);
+
+	int sy = st + rh, sh = at_q(2650, qr), sb = sy + sh;	// the slide: its top (the rear sight's base), bottom
+	int sw = at_q(1275, qr);				// ... half its width
+	// the beavertail: the frame's tang reaching back under the slide, a half ellipse seen from behind and above
+	int bw = at_q(1230, qr), bd = at_q(860, qr), bw2 = bw - at_q(120, qr);
+	// the hands, a right-handed shooter's in the thumbs-forward grip: the web of the shooting hand pressed up under
+	// the beavertail; its thumb high along the frame's left side, on the support hand's thumb and pointing at the
+	// target (it hides the support thumb from here), the support hand's heel filling the grip's left side under them;
+	// the back of the shooting hand round the right. At arm's length the view shows only their tops, the frame's dark
+	// sides between them and the slide
+	int fw = at_q(1500, qr);
+	gfx_fill(ax - fw, sb, 2 * fw + 1, at_q(1300, qr), col[C_FRAME]);
+	for (int x = 0; x < w; x++) {
+		int dx = x - ax, y;
+		if (dx <= -bw)
+			y = sb + at_q(1000, qr);				// the thumb's root, the support hand's heel
+		else if (dx < bw)
+			y = sb + (int)((int64_t)bd * isqrt((int64_t)bw * bw - (int64_t)dx * dx) / bw) * 85 / 100;	// the web
+		else
+			y = sb + at_q(650, qr) + (dx - bw) * 35 / 100;	// the back of the hand, falling away
+		if (y < bot)
+			gfx_vline(x, y, bot - y, col[C_SKIN]);
+	}
+	// the thumb: its back toward the eye, about round (20 by 17 mm), its top running forward to its tip, which
+	// perspective draws up and in toward the front sight (the thumb lies along the bore, so it points at the mark)
+	int tx = ax - at_q(2400, qr), ty = sb + at_q(870, qr), trx = at_q(950, qr), try_ = at_q(850, qr);
+	int fx = tx + (ax - tx) * 9 / 100, fy = ty + (ay - ty) * 9 / 100;	// its tip, 60 mm on: 9 % nearer the mark
+	int frx = trx * 91 / 100, fry = try_ * 91 / 100;
+	gfx_ellipse(fx, fy, frx, fry, col[C_SKIN]);
+	gfx_quad(tx - trx, ty, fx - frx, fy, fx + frx, fy, tx + trx, ty, col[C_SKIN]);
+	gfx_ellipse(tx, ty, trx, try_, col[C_WOOD]);		// the knuckle's edge: its back from its top
+	gfx_ellipse(tx, ty + 2, trx, try_ - 1, col[C_SKIN]);
+	gfx_vline(tx + trx, ty, bot - ty, col[C_WOOD]);	// its side against the web
+	// the web's crease under the tang
+	for (int dx = -bw + 2; dx < bw - 1; dx++) {
+		int rim = (int)((int64_t)bd * isqrt((int64_t)bw * bw - (int64_t)dx * dx) / bw);
+		gfx_vline(ax + dx, sb + rim, 2, col[C_WOOD]);
+	}
+	for (int dx = -bw + 1; dx < bw; dx++) {
+		int rim = (int)((int64_t)bd * isqrt((int64_t)bw * bw - (int64_t)dx * dx) / bw);
+		gfx_vline(ax + dx, sb, rim, col[C_FRAME]);
+		if (dx > -bw2 && dx < bw2) {
+			// its rounded top lit: a band under the slide, its edge catching the light
+			int lit = (int)((int64_t)bd * isqrt((int64_t)bw2 * bw2 - (int64_t)dx * dx) / bw2) * 62 / 100;
+			gfx_vline(ax + dx, sb, lit, col[C_GRIP]);
+			gfx_pixel(ax + dx, sb + lit, col[C_STEEL]);
+		}
+	}
+	// the slide's back face, rounded over the top; the black cover plate with its round tab on the right
+	rrect(ax - sw, sy, 2 * sw + 1, sh, at_q(300, qr), col[C_STEEL]);
+	gfx_fill(ax - sw, sb - at_q(300, qr), 2 * sw + 1, at_q(300, qr), col[C_STEEL]);
+	int cw = at_q(850, qr), cy = sy + at_q(570, qr);
+	rrect(ax - cw, cy, 2 * cw + 1, at_q(1460, qr), at_q(240, qr), col[C_BLACK]);
+	gfx_disc(ax + cw, sy + at_q(1130, qr), at_q(170, qr), col[C_BLACK]);
+	// its open bottom: the frame's rails and the locking block in the dark behind, and the rails' ends either side
+	int ow = at_q(835, qr), oh = at_q(420, qr);
+	gfx_fill(ax - ow, sb - oh, 2 * ow + 1, oh, col[C_BLACK]);
+	gfx_fill(ax - ow + at_q(120, qr), sb - at_q(320, qr), ow - at_q(220, qr), at_q(180, qr), col[C_GRIP]);
+	gfx_fill(ax + at_q(160, qr), sb - at_q(300, qr), ow - at_q(280, qr), at_q(160, qr), col[C_GRIP]);
+	gfx_fill(ax - sw, sb - at_q(160, qr), at_q(240, qr), at_q(160, qr), col[C_GRIP]);
+	gfx_fill(ax + sw - at_q(240, qr) + 1, sb - at_q(160, qr), at_q(240, qr), at_q(160, qr), col[C_GRIP]);
+	// the rear sight: a black trapezoid on the slide, open over its notch; a white U round the notch
+	int tw = at_q(780, qr), bwr = at_q(910, qr);
+	gfx_quad(ax - tw, st, ax - nh - 1, st, ax - nh - 1, sy - 1, ax - bwr, sy - 1, col[C_BLACK]);
+	gfx_quad(ax + nh + 1, st, ax + tw, st, ax + bwr, sy - 1, ax + nh + 1, sy - 1, col[C_BLACK]);
+	gfx_fill(ax - nh, st + nd, 2 * nh + 1, rh - nd, col[C_BLACK]);
+	int uo = at_q(445, qr), arm = at_q(130, qr), ut = st + at_q(100, qr), ub = st + at_q(460, qr);
+	gfx_fill(ax - uo, ut, arm, ub - ut, col[C_WHITE]);
+	gfx_fill(ax + uo - arm + 1, ut, arm, ub - ut, col[C_WHITE]);
+	gfx_fill(ax - uo, st + at_q(350, qr), 2 * uo + 1, ub - st - at_q(350, qr), col[C_WHITE]);
+}
+
 // --- The chronograph: a long low box on a tripod, rods in two Vs up to the arched shades, the speed on its LCD ---
 
 static void chrono(int x, int y, int w, int h)
@@ -1961,8 +2092,8 @@ static void turrets_to_solution(void)
 	ball_point_t p;
 	const opt_scope_t *s = ball_scope();
 	sim.el = sim.wd = 0;
-	if (s->flags & (OPT_LRF | OPT_DOT))
-		return;		// a hold scope or a red dot: no turrets dialed
+	if (s->flags & (OPT_LRF | OPT_DOT | OPT_IRON))
+		return;		// a hold scope, a red dot or iron sights: no turrets dialed
 	if (ball_p[BP_AUTODIAL] && ball_main(&p)) {
 		uint16_t m = (uint16_t)ball_p[BP_RANGE];
 		sim.el = ball_clicks(ball_urad(p.drop_mm, m)) * s->click_m;
@@ -3273,7 +3404,8 @@ static void strike(uint32_t now)
 	int32_t h = target_height(tg);
 	bool low = y < -h + 150, beside = y < 600;
 	if (low || beside) {
-		int32_t s = low && y < -h ? (int32_t)((int64_t)EYE_MM * ball_p[BP_RANGE] / (EYE_MM + (-h - y) * 2 + 1)) :
+		int32_t eye = eye_mm();
+		int32_t s = low && y < -h ? (int32_t)((int64_t)eye * ball_p[BP_RANGE] / (eye + (-h - y) * 2 + 1)) :
 			ball_p[BP_RANGE] + ball_p[BP_RANGE] / 8 + 10;
 		if (s < 5)
 			s = 5;
@@ -3354,26 +3486,39 @@ static void scope_draw(void)
 	const ui_layout_t *L = &ui_layout;
 	uint32_t now = ui_st.now_ms;
 	const opt_scope_t *s = ball_scope();
+	bool iron = (s->flags & OPT_IRON) != 0;	// a pistol's sights: no glass, the range at its own size
 	int w = gfx_width();
 	gfx_clear(RGB565(0, 0, 0));
 	// the exit pupil: the objective over the power; under 2.5 mm the picture darkens
 	int32_t mag = sim.mag_show;
 	int32_t ep10 = (int32_t)s->objective_mm * 100 / (mag > 0 ? mag : 10);
-	uint8_t dim = ep10 >= 25 ? 0 : (uint8_t)((25 - ep10) * 5);
+	uint8_t dim = iron || ep10 >= 25 ? 0 : (uint8_t)((25 - ep10) * 5);
 	uint8_t tg = (uint8_t)ball_p[BP_TARGET];
 	colors((uint8_t)ball_p[BP_THEME], dim, tg);
 	// the scene's colors before anything else's: past 16 a color takes the nearest one there, so the reticle's, the
 	// sky's, the land's and the target's are kept first, then the status bar's and the hints' grounds; the dust and
-	// the tufts may take a near one
+	// the tufts may take a near one. A pistol's sights keep the hand's and the frame's in place of the plants' (the
+	// hints' dark ground takes the frame's)
 	static const uint8_t keep[] = { C_BLACK, C_WHITE, C_RED, C_SKY, C_NEAR, C_FAR, C_WOOD, C_MTN, C_MTN2, C_PLANT,
 		C_SKY2, C_STEEL };
-	for (unsigned k = 0; k < sizeof keep; k++)
-		gfx_reserve(col[keep[k]]);
+	static const uint8_t keep_iron[] = { C_BLACK, C_WHITE, C_RED, C_SKY, C_NEAR, C_FAR, C_WOOD, C_MTN, C_MTN2,
+		C_STEEL, C_SKIN, C_FRAME };
+	const uint8_t *kp = iron ? keep_iron : keep;
+	unsigned kn = iron ? sizeof keep_iron : sizeof keep;
+	for (unsigned k = 0; k < kn; k++)
+		if (kp[k] != C_PLANT || ball_p[BP_THEME] != TH_ALPINE)	// no plants on the alpine range
+			gfx_reserve(col[kp[k]]);
 	if (hides(tg)) {
 		gfx_reserve(col[C_HIDE]);
 		gfx_reserve(col[C_HIDE2]);
 	}
 	gfx_reserve(ui_col.strip_bg);
+	if (iron) {
+		gfx_reserve(col[C_TUFT]);
+		gfx_reserve(col[C_SKY2]);
+		gfx_reserve(col[C_GRIP]);
+		gfx_reserve(col[C_SKIN2]);
+	}
 	gfx_reserve(ui_col.hint_bg);
 	gfx_reserve(col[C_DUST]);
 	gfx_reserve(col[C_TUFT]);
@@ -3383,19 +3528,22 @@ static void scope_draw(void)
 	sb_u32(&b, (uint32_t)ball_p[BP_RANGE], 1);
 	sb_str(&b, " m ");
 	sb_str(&b, tr(ball_target_names[ball_p[BP_TARGET] % TG_COUNT]));
-	int top = ui_draw_top(ui_view(), &ui_st, tr(TRX(BALL_TITLE_SCOPE_SIM, "Scope")), title);
+	int top = ui_draw_top(ui_view(), &ui_st, iron ? tr(TRX(BALL_TITLE_IRONS, "Irons")) :
+			      tr(TRX(BALL_TITLE_SCOPE_SIM, "Scope")), title);
 	int panel_h = L->small->h + 36, panel_y = L->hint_y - panel_h;
 	int R = (panel_y - top) / 2 - 2;
 	if (R > w / 2 - 4)
 		R = w / 2 - 4;
 	int cx = w / 2, cy = top + 2 + R;
+	if (iron)
+		cy = top + (L->hint_y - top) * 35 / 100;	// the sights a third of the way down, the pistol under them
 
-
-	// the recoil: the rifle comes up and back, the scope's shadow closes in, then it settles
+	// the recoil: the rifle comes up and back, the scope's shadow closes in, then it settles; a pistol's muzzle
+	// flips up, harder for its size
 	int32_t rec = 0, shrink = 0;
 	if (sim.shot_ms && now - sim.shot_ms < 600u) {
-		int32_t t = (int32_t)(now - sim.shot_ms), amp = (int32_t)(sim.muzzle_j / 150u);
-		amp = amp < 2 ? 2 : amp > 26 ? 26 : amp;
+		int32_t t = (int32_t)(now - sim.shot_ms), amp = (int32_t)(sim.muzzle_j / (iron ? 30u : 150u));
+		amp = amp < (iron ? 6 : 2) ? (iron ? 6 : 2) : amp > (iron ? 30 : 26) ? (iron ? 30 : 26) : amp;
 		// A (t / tau) e^(1 - t / tau), tau 60 ms: e^x from its first terms is enough for a picture
 		int32_t u = t * 256 / 60;	// t / tau, Q8
 		int32_t ex = 256 - (u - 256) + (u - 256) * (u - 256) / 512;	// e^(1 - t/tau), rough, Q8
@@ -3405,16 +3553,17 @@ static void scope_draw(void)
 		shrink = rec / 2;
 	}
 
-	view_t v = { .cx = cx, .cy = cy + (int)rec, .ax = sim.aim_x, .ay = sim.aim_y, .d = ball_p[BP_RANGE] };
+	view_t v = { .cx = cx, .cy = cy + (iron ? 0 : (int)rec), .ax = sim.aim_x, .ay = sim.aim_y, .d = ball_p[BP_RANGE] };
 	uint32_t fov = opt_fov_cm(s, (uint16_t)mag);
-	v.kq = (int32_t)(((int64_t)2 * R * 65536 * 10) / ((int64_t)fov * 1000 / 1));
-	v.kq = (int32_t)((int64_t)2 * R * 65536 / ((int64_t)fov * 100));
+	// the field across the circle; a pistol's sights: across the screen
+	v.kq = (int32_t)((int64_t)(iron ? w : 2 * R) * 65536 / ((int64_t)fov * 100));
+	int vx0 = iron ? 0 : cx - R, vy0 = iron ? top : cy - R, vx1 = iron ? w : cx + R + 1, vy1 = iron ? L->hint_y : cy + R + 1;
 	int32_t th = target_height((uint8_t)ball_p[BP_TARGET]);
-	v.los = (int32_t)((int64_t)(th - EYE_MM) * 1000 / v.d);
+	v.los = (int32_t)((int64_t)(th - eye_mm()) * 1000 / v.d);
 	v.base = (int32_t)((int64_t)(-th) * 1000 / v.d);
 
-	gfx_clip(cx - R, cy - R, 2 * R + 1, 2 * R + 1);
-	draw_land(&v, cx - R, cy - R, cx + R + 1, cy + R + 1, (uint8_t)ball_p[BP_THEME], ball_p[BP_INCL]);
+	gfx_clip(vx0, vy0, vx1 - vx0, vy1 - vy0);
+	draw_land(&v, vx0, vy0, vx1, vy1, (uint8_t)ball_p[BP_THEME], ball_p[BP_INCL]);
 	bool night = ball_p[BP_THEME] == TH_NIGHT;
 	if (ball_p[BP_THEME] == TH_DESERT || ball_p[BP_THEME] == TH_NIGHT)
 		draw_desert(&v, now);
@@ -3462,7 +3611,7 @@ static void scope_draw(void)
 		}
 	}
 	if (snow)
-		snowfall(cx, cy, R, now);
+		snowfall((vx0 + vx1) / 2, (vy0 + vy1) / 2, (vx1 - vx0 > vy1 - vy0 ? vx1 - vx0 : vy1 - vy0) / 2 + 1, now);
 	if (night) {
 		// the tube's grain: a scatter of light and dark specks, new each frame
 		for (int k = 0; k < 600; k++) {
@@ -3471,29 +3620,35 @@ static void scope_draw(void)
 			gfx_pixel(gx, gy, (q >> 20 & 3u) == 0 ? col[C_WHITE] : col[C_SKY2]);
 		}
 	}
-	// the reticle: true to its marks in the first focal plane at every power, in the second only at its own; lit
-	// red at night (its illumination), black by day
-	int32_t mq = (int32_t)((int64_t)v.kq * (int32_t)opt_unit_prad(ball_reticle()->unit) / 1000000);
-	if (!(s->flags & OPT_FFP))
-		mq = (int32_t)((int64_t)mq * s->cal10 / (mag > 0 ? mag : 10));
-	reticle(cx, cy, R, mq, night ? col[C_RED] : col[C_BLACK]);
-	if (s->flags & OPT_LRF)
-		lrf_hud(cx, cy, R, v.kq, mag);
-	if (s->flags & OPT_PEK)
-		pek_hud(cx, cy, R);
-	gfx_clip_off();
-	// outside the tube: black, closing in as the eye comes off the scope in the recoil
-	int Rv = R - (int)shrink;
-	for (int y = cy - R; y <= cy + R; y++) {
-		int dy = y - cy, half = Rv * Rv - dy * dy > 0 ? isqrt((int64_t)Rv * Rv - (int64_t)dy * dy) : -1;
-		if (half < 0) {
-			gfx_hline(cx - R - 1, y, 2 * R + 3, RGB565(0, 0, 0));
-		} else {
-			gfx_hline(cx - R - 1, y, R + 1 - half, RGB565(0, 0, 0));
-			gfx_hline(cx + half + 1, y, R + 1 - half, RGB565(0, 0, 0));
+	if (iron) {
+		// the pistol in the hand, its sights on the mark
+		pistol(cx, cy, v.kq, (int)rec, (int)rec / 3, w, L->hint_y);
+		gfx_clip_off();
+	} else {
+		// the reticle: true to its marks in the first focal plane at every power, in the second only at its own;
+		// lit red at night (its illumination), black by day
+		int32_t mq = (int32_t)((int64_t)v.kq * (int32_t)opt_unit_prad(ball_reticle()->unit) / 1000000);
+		if (!(s->flags & OPT_FFP))
+			mq = (int32_t)((int64_t)mq * s->cal10 / (mag > 0 ? mag : 10));
+		reticle(cx, cy, R, mq, night ? col[C_RED] : col[C_BLACK]);
+		if (s->flags & OPT_LRF)
+			lrf_hud(cx, cy, R, v.kq, mag);
+		if (s->flags & OPT_PEK)
+			pek_hud(cx, cy, R);
+		gfx_clip_off();
+		// outside the tube: black, closing in as the eye comes off the scope in the recoil
+		int Rv = R - (int)shrink;
+		for (int y = cy - R; y <= cy + R; y++) {
+			int dy = y - cy, half = Rv * Rv - dy * dy > 0 ? isqrt((int64_t)Rv * Rv - (int64_t)dy * dy) : -1;
+			if (half < 0) {
+				gfx_hline(cx - R - 1, y, 2 * R + 3, RGB565(0, 0, 0));
+			} else {
+				gfx_hline(cx - R - 1, y, R + 1 - half, RGB565(0, 0, 0));
+				gfx_hline(cx + half + 1, y, R + 1 - half, RGB565(0, 0, 0));
+			}
 		}
+		gfx_circle(cx, cy, Rv, gfx_mix(ui_col.bg, ui_col.fg, 50));
 	}
-	gfx_circle(cx, cy, Rv, gfx_mix(ui_col.bg, ui_col.fg, 50));
 
 	// the target camera, the chronograph
 	int iw = R * 7 / 10 > 76 ? 76 : R * 7 / 10, ih = iw * 85 / 100;
@@ -3525,7 +3680,7 @@ static void scope_draw(void)
 		wound_panel(w - pw - 2, top + 2, pw, pw * 9 / 10, now);
 	}
 
-	// the turrets and the power ring
+	// the turrets and the power ring (none on a pistol)
 	int dw = (w - 2 * R / 3 - 16) / 2;
 	if (dw > 74)
 		dw = 74;
@@ -3533,13 +3688,46 @@ static void scope_draw(void)
 		const char *z = tr(TRX(BALL_DOT_ZERO, "50 m zero"));
 		gfx_text(L->small, 4, panel_y + panel_h / 2 - L->small->h / 2, z,
 			 ui_col.fg);
-	} else {
+	} else if (!iron) {
 		drum(4, panel_y, dw, panel_h - 2, sim.el_show, true);
 		drum(w - dw - 4, panel_y, dw, panel_h - 2, sim.wd_show, false);
 	}
-	mag_ring(w / 2, panel_y + panel_h / 2 - 1, panel_h / 2 - 6, mag);
+	if (!iron) {
+		int rr = panel_h / 2 - 6, ry = panel_y + panel_h / 2 - 1;
+		mag_ring(w / 2, ry, rr, mag);
+		if (!(s->flags & OPT_FIXED)) {
+			// its keys either side: 1 down, 3 up (the knob turns it too)
+			const font_t *f = L->small;
+			gfx_text(f, w / 2 - rr - 4 - gfx_text_width(f, "1"), ry - f->h / 2, "1", ui_col.dim);
+			gfx_text(f, w / 2 + rr + 5, ry - f->h / 2, "3", ui_col.dim);
+		}
+	}
 	ui_draw_bottom(&ui_st, s->flags & OPT_LRF ? tr(TRX(BALL_HINT_SCOPE_LRF, "OK fire  * range  # menu  2468 aim")) :
+		       s->flags & (OPT_DOT | OPT_IRON) ? tr(TRX(BALL_HINT_SCOPE_HOLD, "OK fire  # menu  2468 aim")) :
 		       tr(TRX(BALL_HINT_SCOPE, "OK fire  * dial  # menu  2468 aim")));
+}
+
+// The power ring turned n steps (+ up): half a power a step under 4x, a whole one from there; to_end: all the way
+static void zoom(const opt_scope_t *s, int n, bool to_end)
+{
+	if (s->flags & OPT_IRON) {
+		ui_toast(tr(TRX(BALL_TOAST_IRONS_ZOOM, "Iron sights: no zoom")));
+		return;
+	}
+	if (s->flags & OPT_FIXED) {
+		ui_toast(tr(TRX(BALL_TOAST_FIXED_POWER, "Fixed power: no zoom")));
+		return;
+	}
+	int32_t m = ball_p[BP_MAG];
+	if (to_end) {
+		m = n > 0 ? s->mag_hi10 : s->mag_lo10;
+	} else {
+		for (; n > 0; n--)
+			m += m < 40 ? 5 : 10;
+		for (; n < 0; n++)
+			m -= m <= 40 ? 5 : 10;
+	}
+	ball_p[BP_MAG] = (int16_t)(m < s->mag_lo10 ? s->mag_lo10 : m > s->mag_hi10 ? s->mag_hi10 : m);
 }
 
 static bool scope_key(const input_event_t *ev)
@@ -3556,10 +3744,16 @@ static bool scope_key(const input_event_t *ev)
 		sim.fire = true;
 		return true;
 	}
-	if ((s->flags & OPT_DOT) && (press || ev->gesture == GESTURE_PRESS) && (ev->action == ACT_NAV_UP ||
+	if (ev->action == ACT_ENC_STEP && ev->value != 0) {
+		zoom(s, ev->value, false);	// the knob turns the power ring, as 1 and 3 do
+		ui_dirty();
+		return true;
+	}
+	if ((s->flags & (OPT_DOT | OPT_IRON)) && (press || ev->gesture == GESTURE_PRESS) && (ev->action == ACT_NAV_UP ||
 	    ev->action == ACT_NAV_DOWN || ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT ||
 	    ev->action == ACT_QUICK)) {
-		ui_toast(tr(TRX(BALL_TOAST_DOT, "Red dot: 50 m zero, hold over")));
+		ui_toast(s->flags & OPT_IRON ? tr(TRX(BALL_TOAST_IRONS_HOLD, "Iron sights: 25 m zero, hold over")) :
+			 tr(TRX(BALL_TOAST_DOT, "Red dot: 50 m zero, hold over")));
 		return true;
 	}
 	if (press && (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN)) {
@@ -3607,13 +3801,9 @@ static bool scope_key(const input_event_t *ev)
 			}
 			break;
 		case 1:
-		case 3: {
-			int32_t m = ball_p[BP_MAG];
-			int32_t st = m < 40 ? 5 : 10;
-			m = longp ? (dgt == 3 ? s->mag_hi10 : s->mag_lo10) : m + (dgt == 3 ? st : -st);
-			ball_p[BP_MAG] = (int16_t)(m < s->mag_lo10 ? s->mag_lo10 : m > s->mag_hi10 ? s->mag_hi10 : m);
+		case 3:
+			zoom(s, dgt == 3 ? 1 : -1, longp);
 			break;
-		}
 		case 7:
 			sim.cam = !sim.cam;
 			break;
@@ -3631,7 +3821,8 @@ static bool scope_key(const input_event_t *ev)
 		}
 		case 0:
 			sim.el = sim.wd = 0;
-			ui_toast(tr(TRX(BALL_TOAST_TURRETS_ZERO, "Turrets at zero")));
+			if (!(s->flags & (OPT_DOT | OPT_IRON)))
+				ui_toast(tr(TRX(BALL_TOAST_TURRETS_ZERO, "Turrets at zero")));
 			break;
 		}
 		ui_dirty();

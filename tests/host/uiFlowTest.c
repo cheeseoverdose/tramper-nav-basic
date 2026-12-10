@@ -98,6 +98,7 @@ typedef struct {
 #define DOWN13		"down down down down down down down down down down down down down "
 #define DOWN17		"down down down down down down down down down down down down down down down down down "
 #define DOWN31		DOWN17 "down down down down down down down down down down down down down down "
+#define DOWN37		DOWN31 "down down down down down down "
 
 static const flow_t flows[] = {
 #if CONFIG_BALLISTICS
@@ -124,6 +125,9 @@ static const flow_t flows[] = {
 	  "quick wait:200", "screen=scope lrf=779", 2, true },
 	{ "Ballistics the Theos stops 5 clicks under zero", BALL_SCOPE(DOWN17) "0", "down down down down down down",
 	  "screen=scope toast=Turret_at_its_stop shows=D0.5", 6, true },
+	// A pistol's iron sights (the last in the list, 37 down from the default): no power to turn
+	{ "Ballistics the Glock's iron sights: no zoom", BALL_SCOPE(DOWN37), "3", "screen=scope shows=Irons "
+	  "toast=Iron_sights:_no_zoom", 1, true },
 	// The gel block: the shot's depth and what the bullet kept; 9 a fresh block
 	{ "Ballistics the gel block tells the depth", BALL "8 ctx 1 " DOWN13 "ok back", "ok wait:400",
 	  "screen=scope toast=Gel:_36_cm,_kept_50_%", 1, false },
@@ -1638,6 +1642,13 @@ static const flow_t nav_tall_flows[] = {
 
 #if CONFIG_NAVIGATE
 // The pages turned with Left / Right (key map M), and with the knob (K and V have no Left / Right)
+#if CONFIG_BALLISTICS
+// The power ring on the range: the knob turns it as 1 and 3 do (a radio with a knob)
+static const flow_t ball_knob_flows[] = {
+	{ "Ballistics the knob turns the scope's power ring", BALL "8", "enc+ enc+ wait:400", "screen=scope shows=14x", 2,
+	  false },
+};
+#endif
 static const flow_t nav_page_flows_lr[] = { NAV_PAGE_FLOWS("right", "left") };
 static const flow_t nav_page_flows_knob[] = { NAV_PAGE_FLOWS("enc+", "enc-") };
 #endif
@@ -2824,6 +2835,10 @@ int main(void)
 #if CONFIG_NAVIGATE
 	for (size_t i = 0; i < sizeof nav_tall_flows / sizeof nav_tall_flows[0]; i++)
 		run_flow(&nav_tall_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
+#endif
+#if CONFIG_BALLISTICS
+	for (size_t i = 0; i < sizeof ball_knob_flows / sizeof ball_knob_flows[0]; i++)
+		run_flow(&ball_knob_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
 #endif
 #if CONFIG_HOME_PANEL
 	for (size_t i = 0; i < sizeof home_panel_flows / sizeof home_panel_flows[0]; i++) {
