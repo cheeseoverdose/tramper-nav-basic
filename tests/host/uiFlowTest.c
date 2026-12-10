@@ -121,7 +121,7 @@ static const flow_t flows[] = {
 	{ "Ballistics the Eliminator lower still: the ground in front", BALL_SCOPE(DOWN31) "long:8 long:8 long:8 long:8 "
 	  "long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8 long:8",
 	  "quick wait:200", "screen=scope lrf=165", 2, true },
-	{ "Ballistics the Eliminator on the snowfield reads a fir", BALL_SCOPE(DOWN31) "ctx 2 2 2 back long:1 long:4 "
+	{ "Ballistics the Eliminator on the snowfield reads a fir", BALL_SCOPE(DOWN31) "ctx 3 3 3 back long:1 long:4 "
 	  "long:4 long:4 long:4 long:4 long:4 long:4 long:4", "quick wait:200", "screen=scope lrf=779", 2, true },
 	{ "Ballistics the Theos stops 5 clicks under zero", BALL_SCOPE(DOWN17) "0", "down down down down down down",
 	  "screen=scope toast=Turret_at_its_stop shows=D0.5", 6, true },

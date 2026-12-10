@@ -22,11 +22,14 @@ enum {
 	BP_DFROM, BP_DSTEP, BP_DTO,
 	BP_TARGET, BP_THEME, BP_CHRONO, BP_CHRONO_M, BP_GROUP, BP_AUTODIAL, BP_FLASHER,
 	BP_SHOTCALL,	// the Eliminator's ShotCall X: under this energy at the reading (0: never)
+	BP_FACING,	// how a live target stands to the shooter: FC_*
 	BP_COUNT
 };
 
 // The simulator's targets and ranges (BP_TARGET, BP_THEME)
 enum { TG_RINGS, TG_GRID_CM, TG_GRID_IN, TG_DEER, TG_GONG, TG_IPSC, TG_MAGPIE, TG_RABBIT, TG_BIGFOOT, TG_ALIEN, TG_REPTILE, TG_COUNT };
+// A live target turned: broadside, quartering away or toward, facing the shooter, facing away
+enum { FC_BROADSIDE, FC_QUARTER_AWAY, FC_QUARTER_TO, FC_FACING, FC_AWAY, FC_COUNT };
 enum { TH_ALPINE, TH_DESERT, TH_NIGHT, TH_SNOW, TH_COUNT };	// TH_NIGHT: the desert at night through night vision
 
 extern int16_t ball_p[BP_COUNT];

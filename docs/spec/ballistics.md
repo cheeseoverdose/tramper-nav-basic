@@ -126,6 +126,31 @@ waypoint where the radio is; Range from map takes the range and bearing from the
 
 ## 8. Simulator
 
+### 8.1 Live targets: terminal ballistics
+
+A hit on a live target (deer, magpie, rabbit, Bigfoot, the green alien, the reptilian) shows a cutaway for 4 s in
+the camera's place, and a brief puff: red blood, green for the alien, sparks where a bullet rang off.
+
+| Step | Model |
+|---|---|
+| Bullet build | from the load's name: soft point, bonded, polymer tip, monolithic copper, FMJ, match, air pellet, air slug (one's own load: soft point) |
+| Expansion | fully open at or over the build's opening speed (1600 to 2400 fps), less under it, not at all 600 fps under; FMJ and pellets barely |
+| Penetration | momentum over the opened frontal area, by the build (calibrated so a .308 150 gr soft point at 2600 fps goes about 50 cm in soft tissue) |
+| Temporary cavity | the opened diameter times 2 at 1000 fps, growing with speed; half for FMJ and pellets |
+| Hydrostatic shock | an opened bullet over 2200 fps with 1000 ft-lb there (100 ft-lb on the rabbit and magpie) |
+| Path | the body's depth there, longer quartering (1.4x) or along the body facing or away (3x on the animals drawn from the side) |
+| Organs | each creature's heart, lungs, liver, gut, spine, shoulder, brain as ellipses with the depths they span; those the channel passes through, deep enough |
+| Exit | the path longer than the body: the exit about 1.3 times the opened diameter |
+
+The cryptids are modeled from their witnesses: the reptilian's scaled hide takes 60 mm and 15 % of the
+penetration; Bigfoot's bulk 15 %. The little green men, from the 1955 Kelly-Hopkinsville account in which shots rang
+off them like a bucket, turn anything under 3000 ft-lb (a ping, the target knocked over); their lore gives them a
+large brain and a small core.
+
+The simulator's menu turns a live target: broadside, quartering away or toward, facing, facing away. It is drawn
+narrower across as it turns, and its hits are read back in its own frame.
+
+
 The view through the scope at the profile's range, on a range with mountains, a wind flag halfway, and the target.
 
 | Key | Action |

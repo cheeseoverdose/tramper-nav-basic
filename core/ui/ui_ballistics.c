@@ -85,6 +85,7 @@ static const bp_def_t defs[BP_COUNT] = {
 	[BP_GROUP] = { TRX(BALL_ROW_GROUP, "Rifle's group"), 0, 50, 5, 1, 1, K_NUM, " MOA" },
 	[BP_AUTODIAL] = { TRX(BALL_ROW_AUTODIAL, "Turrets"), 0, 1, 1, 1, 0, K_ENUM, "" },
 	[BP_FLASHER] = { TRX(BALL_ROW_FLASHER, "Hit flasher"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_FACING] = { TRX(BALL_ROW_FACING, "Live target"), 0, FC_COUNT - 1, FC_BROADSIDE, 1, 0, K_ENUM, "" },
 	[BP_SHOTCALL] = { TRX(BALL_ROW_SHOTCALL, "Eliminator X under"), 0, 5000, 1000, 50, 0, K_NUM, " ft-lb" },
 };
 
@@ -96,6 +97,9 @@ static const tr_id_t unit_names[2] = { TRX(BALL_VALUE_MRAD, "MRAD"), TRX(BALL_VA
 static const tr_id_t click_names[3] = { TRX(BALL_VALUE_CLICK_TENTH, "0.1 / 1/4 MOA"),
 	TRX(BALL_VALUE_CLICK_HALF, "0.05 / 1/8 MOA"), TRX(BALL_VALUE_CLICK_BIG, "0.2 / 1/2 MOA") };
 static const tr_id_t plane_names[2] = { TRX(BALL_VALUE_SFP, "SFP"), TRX(BALL_VALUE_FFP, "FFP") };
+static const tr_id_t facing_names[FC_COUNT] = { TRX(BALL_VALUE_BROADSIDE, "Broadside"),
+	TRX(BALL_VALUE_QUARTER_AWAY, "Quartering away"), TRX(BALL_VALUE_QUARTER_TO, "Quartering to"),
+	TRX(BALL_VALUE_FACING, "Facing"), TRX(BALL_VALUE_AWAY, "Facing away") };
 static const tr_id_t theme_names[TH_COUNT] = { TRX(BALL_VALUE_ALPINE, "Alpine"), TRX(BALL_VALUE_DESERT, "Desert"),
 	TRX(BALL_VALUE_NIGHT, "Desert, night vision"), TRX(BALL_VALUE_SNOW, "Snowfield") };
 static const tr_id_t dial_names[2] = { TRX(BALL_VALUE_DIAL_ZERO, "At zero"),
@@ -541,7 +545,7 @@ static const uint8_t rows_weather[] = { BP_TEMP, BP_PSRC, BP_ALT, BP_PRESS, BP_R
 static const uint8_t rows_wind[] = { BP_ZONES, BP_W1S, BP_W1D, BP_W1U, BP_W2S, BP_W2D, BP_W2U, BP_W3S, BP_W3D };
 static const uint8_t rows_scope[] = { BP_SCOPE, BP_RET, BP_MAG, BP_CUNIT, BP_CCLICK, BP_CFFP, BP_CLO, BP_CHI };
 static const uint8_t rows_dopeset[] = { RW_SHOW, BP_DFROM, BP_DSTEP, BP_DTO };
-static const uint8_t rows_simmenu[] = { BP_TARGET, BP_THEME, BP_RANGE, BP_AUTODIAL, BP_FLASHER, BP_CHRONO,
+static const uint8_t rows_simmenu[] = { BP_TARGET, BP_FACING, BP_THEME, BP_RANGE, BP_AUTODIAL, BP_FLASHER, BP_CHRONO,
 	BP_CHRONO_M, BP_GROUP, BP_MAG, BP_RET, BP_SHOTCALL };
 
 static const uint8_t *rows_of(uint8_t *n)
@@ -664,6 +668,9 @@ static void value_text(sbuf_t *b, uint8_t id, int32_t v)
 		return;
 	case BP_THEME:
 		sb_str(b, tr(theme_names[v % TH_COUNT]));
+		return;
+	case BP_FACING:
+		sb_str(b, tr(facing_names[v % FC_COUNT]));
 		return;
 	case BP_AUTODIAL:
 		sb_str(b, tr(dial_names[v & 1]));

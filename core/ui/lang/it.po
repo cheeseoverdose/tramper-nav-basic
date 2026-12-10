@@ -5647,6 +5647,46 @@ msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "Tracciamento fermato"
 
+#: core/ui/ui_scope.c
+msgctxt "BALL_ORGAN_HEART"
+msgid "Heart"
+msgstr ""
+
+#: core/ui/ui_scope.c
+msgctxt "BALL_ORGAN_LUNGS"
+msgid "Lungs"
+msgstr ""
+
+#: core/ui/ui_scope.c
+msgctxt "BALL_ORGAN_LIVER"
+msgid "Liver"
+msgstr ""
+
+#: core/ui/ui_scope.c
+msgctxt "BALL_ORGAN_GUT"
+msgid "Gut"
+msgstr ""
+
+#: core/ui/ui_scope.c
+msgctxt "BALL_ORGAN_SPINE"
+msgid "Spine"
+msgstr ""
+
+#: core/ui/ui_scope.c
+msgctxt "BALL_ORGAN_SHOULDER"
+msgid "Shoulder"
+msgstr ""
+
+#: core/ui/ui_scope.c
+msgctxt "BALL_ORGAN_BRAIN"
+msgid "Brain"
+msgstr ""
+
+#: core/ui/ui_scope.c
+msgctxt "BALL_ORGAN_CORE"
+msgid "Core"
+msgstr ""
+
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_REPEAT"
 msgid "RPT"

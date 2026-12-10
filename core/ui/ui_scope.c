@@ -13,6 +13,7 @@
 #include <string.h>
 #include "ui_nav.h"
 #include "ui_ballistics.h"
+#include "ballistics/ammo.h"
 #include "ballistics/steel.h"
 #include "navigate/nav_geo.h"
 #include "gfx.h"
@@ -58,6 +59,17 @@ static struct {
 	uint32_t spray_ms;		// the spray can's run started
 	bool cam;			// the target camera
 	uint16_t chrono_fps;
+	uint16_t v_fps;			// the bullet's speed at the target
+	uint8_t dust_kind;		// the puff: 0 dust, 1 blood, 2 alien blood (green), 3 sparks off alien skin
+	struct {
+		uint32_t ms;		// the hit (0: none on show)
+		int16_t x, y;		// where, mm on the creature (its on_target frame)
+		uint16_t pen, body;	// the bullet's path in it and the body's depth there, mm
+		uint8_t bore10, exp10;	// the bullet's diameter (0.1 mm) and its expansion (x10)
+		uint8_t tc;		// the temporary cavity's diameter, cm
+		uint8_t flags;		// W_EXIT, W_SHOCK, W_PING
+		uint16_t organs;	// the organs the channel passed through (bits, the creature's table order)
+	} wound;
 	uint32_t dust_ms;		// a miss's dust
 	int32_t dust_az, dust_el;	// where (urad)
 	int32_t dust_r_mm, dust_s;	// the cloud's size (mm) and distance (m)
@@ -187,28 +199,36 @@ static int32_t ur(const view_t *v, int32_t mm)
 	return (int32_t)((int64_t)mm * 1000 / v->d);
 }
 
+// A live target turned: its shapes drawn narrower across (Q16), its hits read back to its own frame
+static int32_t xs_q16 = 65536;
+
+static int32_t ux(const view_t *v, int32_t mm)
+{
+	return ur(v, (int32_t)((int64_t)mm * xs_q16 >> 16));
+}
+
 // Shapes on the target's plane, mm from its center (y up)
 static void t_fill(const view_t *v, int32_t x0, int32_t y0, int32_t x1, int32_t y1, color_t c)
 {
-	int a = px_x(v, ur(v, x0)), b = px_x(v, ur(v, x1)), t = px_y(v, ur(v, y1)), u = px_y(v, ur(v, y0));
+	int a = px_x(v, ux(v, x0)), b = px_x(v, ux(v, x1)), t = px_y(v, ur(v, y1)), u = px_y(v, ur(v, y0));
 	gfx_fill(a, t, b - a > 0 ? b - a : 1, u - t > 0 ? u - t : 1, c);
 }
 
 static void t_ell(const view_t *v, int32_t x, int32_t y, int32_t rx, int32_t ry, color_t c)
 {
-	gfx_ellipse(px_x(v, ur(v, x)), px_y(v, ur(v, y)), px_len(v, ur(v, rx)), px_len(v, ur(v, ry)), c);
+	gfx_ellipse(px_x(v, ux(v, x)), px_y(v, ur(v, y)), px_len(v, ux(v, rx)), px_len(v, ur(v, ry)), c);
 }
 
 static void t_line(const view_t *v, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t w_mm, color_t c)
 {
 	int t = px_len(v, ur(v, w_mm));
-	gfx_line(px_x(v, ur(v, x0)), px_y(v, ur(v, y0)), px_x(v, ur(v, x1)), px_y(v, ur(v, y1)), t < 1 ? 1 : t, c);
+	gfx_line(px_x(v, ux(v, x0)), px_y(v, ur(v, y0)), px_x(v, ux(v, x1)), px_y(v, ur(v, y1)), t < 1 ? 1 : t, c);
 }
 
 static void t_quad(const view_t *v, const int16_t *p, color_t c)
 {
-	gfx_quad(px_x(v, ur(v, p[0])), px_y(v, ur(v, p[1])), px_x(v, ur(v, p[2])), px_y(v, ur(v, p[3])),
-		 px_x(v, ur(v, p[4])), px_y(v, ur(v, p[5])), px_x(v, ur(v, p[6])), px_y(v, ur(v, p[7])), c);
+	gfx_quad(px_x(v, ux(v, p[0])), px_y(v, ur(v, p[1])), px_x(v, ux(v, p[2])), px_y(v, ur(v, p[3])),
+		 px_x(v, ux(v, p[4])), px_y(v, ur(v, p[5])), px_x(v, ux(v, p[6])), px_y(v, ur(v, p[7])), c);
 }
 
 // A thing on the ground of the range at s meters out and x meters across, h meters up: its angles from the line of
@@ -773,7 +793,7 @@ static void deer(const view_t *v, int32_t q)
 {
 	int32_t g = -target_height(TG_DEER);
 #define Y(y) (g + (int32_t)(((int64_t)((y) - g) * q) >> 16))
-	color_t c = gfx_mix(col[C_WOOD], col[C_RED], 50), dark = gfx_mix(col[C_WOOD], col[C_BLACK], 90);
+	color_t c = col[C_WOOD], dark = gfx_mix(col[C_WOOD], col[C_BLACK], 90);
 	static const int32_t legs[4] = { -560, -410, 330, 480 };
 	for (int i = 0; i < 4; i++)
 		t_fill(v, legs[i] - 35, Y(g), legs[i] + 35, Y(-150), dark);
@@ -931,6 +951,8 @@ static void reptile(const view_t *v, int32_t q)
 #undef Y
 }
 
+static int32_t turned_q16(uint8_t tg);
+
 static void target(const view_t *v, uint32_t now)
 {
 	uint8_t tg = (uint8_t)ball_p[BP_TARGET];
@@ -946,6 +968,7 @@ static void target(const view_t *v, uint32_t now)
 		break;
 	default: {
 		int32_t q = fall_q(now);
+		xs_q16 = turned_q16(tg);
 		if (tg == TG_DEER)
 			deer(v, q);
 		else if (tg == TG_MAGPIE)
@@ -959,9 +982,45 @@ static void target(const view_t *v, uint32_t now)
 		else
 			rabbit(v, q);
 		marks(v, 0, 0, 65536, q, false);
+		xs_q16 = 65536;
 		break;
 	}
 	}
+}
+
+// A live target turned: animals drawn from the side are narrowest facing or away; the upright ones (Bigfoot, the
+// alien, the reptilian) from the front are narrowest broadside. Its width across (Q16) and a shot's path through it
+// against broadside's (or the front's), x 256
+static bool upright(uint8_t tg)
+{
+	return tg == TG_BIGFOOT || tg == TG_ALIEN || tg == TG_REPTILE;
+}
+
+static bool live(uint8_t tg)
+{
+	return tg == TG_DEER || tg == TG_MAGPIE || tg == TG_RABBIT || upright(tg);
+}
+
+static int32_t turned_q16(uint8_t tg)
+{
+	static const int32_t side[FC_COUNT] = { 65536, 46341, 46341, 22000, 22000 };
+	static const int32_t front[FC_COUNT] = { 26000, 46341, 46341, 65536, 65536 };
+	uint8_t f = (uint8_t)ball_p[BP_FACING] % FC_COUNT;
+	return !live(tg) ? 65536 : upright(tg) ? front[f] : side[f];
+}
+
+static int32_t path_q8(uint8_t tg)
+{
+	static const int16_t side[FC_COUNT] = { 256, 362, 362, 800, 800 };
+	static const int16_t front[FC_COUNT] = { 330, 300, 300, 256, 256 };
+	uint8_t f = (uint8_t)ball_p[BP_FACING] % FC_COUNT;
+	return !live(tg) ? 256 : upright(tg) ? front[f] : side[f];
+}
+
+// A strike's place across, back in the target's own (unturned) frame
+static int32_t unturn(uint8_t tg, int32_t x)
+{
+	return (int32_t)((int64_t)x * 65536 / turned_q16(tg));
 }
 
 // Where a strike counts on each target: true on it, and the zone (animals: 2 vitals, 1 elsewhere on it)
@@ -1420,7 +1479,7 @@ static uint32_t lrf_cast(bool *hard)
 	bool on = false;
 	uint8_t zone;
 	for (int k = 0; k < 5 && !on; k++)
-		on = on_target(tg, x + probe[k][0] * spot, y + probe[k][1] * spot, &zone);
+		on = on_target(tg, unturn(tg, x + probe[k][0] * spot), y + probe[k][1] * spot, &zone);
 	if (!on && (tg == TG_GONG || tg == TG_IPSC)) {
 		// the stand: its legs and the bar across
 		const steel_def_t *sd = &steel_defs[tg == TG_IPSC ? STEEL_IPSC : STEEL_GONG];
@@ -1700,6 +1759,244 @@ static void pek_hud(int cx, int cy, int R)
 	hud_level(cx, cy + R - 14, c);
 }
 
+// --- Terminal ballistics on the creatures: a schematic of the bullet's path through the body ---
+
+#define W_EXIT	0x01u
+#define W_SHOCK	0x02u
+#define W_PING	0x04u
+
+// The bullet's build from its load's name: how fast it must be going to open, how far it opens, how deep it goes
+enum { BT_SOFT, BT_BONDED, BT_TIPPED, BT_MONO, BT_FMJ, BT_MATCH, BT_PELLET, BT_SLUG };
+static const struct {
+	uint16_t v_open;	// fps: under it the bullet opens less, not at all 600 fps under
+	uint8_t exp10;		// fully open: its diameter over the bore's, x10
+	uint8_t pen10;		// penetration against a soft point's, x10
+} bt[] = { [BT_SOFT] = { 1800, 20, 10 }, [BT_BONDED] = { 1800, 18, 12 }, [BT_TIPPED] = { 1600, 22, 8 },
+	[BT_MONO] = { 1900, 20, 13 }, [BT_FMJ] = { 9999, 10, 16 }, [BT_MATCH] = { 2400, 14, 13 },
+	[BT_PELLET] = { 9999, 11, 5 }, [BT_SLUG] = { 800, 13, 8 } };
+
+static uint8_t bullet_type(void)
+{
+	if (ball_p[BP_LOAD] < 0)
+		return BT_SOFT;		// one's own load: taken as a soft point
+	const char *n = ammo_loads[ball_p[BP_LOAD]].name;
+	static const struct { const char *k; uint8_t t; } keys[] = { { "Slug", BT_SLUG }, { "H&N", BT_PELLET },
+		{ "FMJ", BT_FMJ }, { "Match", BT_MATCH }, { "Scenar", BT_MATCH }, { "A-MAX", BT_MATCH },
+		{ "CX", BT_MONO }, { "TTSX", BT_MONO }, { "Barnes", BT_MONO }, { "Powerhead", BT_MONO },
+		{ "Partition", BT_BONDED }, { "AccuBond", BT_BONDED }, { "Accubond", BT_BONDED }, { "Bonded", BT_BONDED },
+		{ "Ascent", BT_BONDED }, { "Fusion", BT_BONDED }, { "Interbond", BT_BONDED }, { "ELD", BT_TIPPED },
+		{ "V-Max", BT_TIPPED }, { "Tip", BT_TIPPED }, { "SST", BT_TIPPED } };
+	for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)
+		if (strstr(n, keys[i].k) != NULL)
+			return keys[i].t;
+	return BT_SOFT;
+}
+
+// The bullet's diameter, 0.1 mm: its caliber's, or one's own load's
+static uint8_t bore10(void)
+{
+	static const uint8_t d[AMMO_CALS] = { [AMMO_CAL_65CM] = 67, [AMMO_CAL_65PRC] = 67, [AMMO_CAL_7PRC] = 72,
+		[AMMO_CAL_243] = 62, [AMMO_CAL_270] = 70, [AMMO_CAL_308] = 78, [AMMO_CAL_223] = 57, [AMMO_CAL_338LM] = 86,
+		[AMMO_CAL_300BLK] = 78, [AMMO_CAL_22AIR] = 55, [AMMO_CAL_50BMG] = 130 };
+	if (ball_p[BP_LOAD] < 0)
+		return (uint8_t)(ball_p[BP_BDIA] * 254 / 1000);
+	return d[ammo_loads[ball_p[BP_LOAD]].cal];
+}
+
+// Each creature's organs, as ellipses on its on_target frame (mm) with the depth along a shot's path they span,
+// and the body's depth through. What is known of game animals; for the cryptids what their witnesses describe; for
+// the little green men, their witnesses' shots that rang off them "like a bucket" (the 1955 Kelly-Hopkinsville
+// account) and the lore of a large brain over a small body
+typedef struct {
+	tr_id_t name;
+	int16_t x, y, rx, ry, d0, d1;
+	uint8_t c;	// C_*
+} organ_t;
+static const organ_t o_deer[] = { { TRN(BALL_ORGAN_HEART, "Heart"), 330, -90, 70, 70, 120, 230, C_RED },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 290, 40, 190, 150, 30, 320, C_DUST },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 110, -40, 110, 120, 60, 300, C_WOOD },
+	{ TRN(BALL_ORGAN_GUT, "Gut"), -230, -70, 320, 210, 20, 330, C_TUFT },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), -100, 250, 650, 35, 100, 250, C_WHITE },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), 430, 140, 90, 170, 0, 60, C_WHITE } };
+static const organ_t o_rabbit[] = { { TRN(BALL_ORGAN_HEART, "Heart"), -40, -20, 18, 18, 40, 70, C_RED },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -25, 5, 45, 35, 10, 100, C_DUST },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 25, -15, 35, 35, 20, 90, C_WOOD },
+	{ TRN(BALL_ORGAN_GUT, "Gut"), 100, -20, 70, 55, 10, 100, C_TUFT },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 40, 80, 140, 10, 45, 65, C_WHITE } };
+static const organ_t o_magpie[] = { { TRN(BALL_ORGAN_HEART, "Heart"), -40, -10, 14, 14, 20, 40, C_RED },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -20, 10, 30, 20, 10, 50, C_DUST },
+	{ TRN(BALL_ORGAN_GUT, "Gut"), 40, -10, 40, 30, 10, 50, C_TUFT } };
+static const organ_t o_ape[] = { { TRN(BALL_ORGAN_HEART, "Heart"), -50, 90, 75, 75, 150, 280, C_RED },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -150, 150, 120, 180, 60, 380, C_DUST },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 150, 150, 120, 180, 60, 380, C_DUST },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 110, -60, 150, 90, 80, 350, C_WOOD },
+	{ TRN(BALL_ORGAN_GUT, "Gut"), 0, -320, 280, 200, 40, 420, C_TUFT },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 520, 110, 100, 40, 200, C_WHITE } };
+static const organ_t o_alien[] = { { TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 240, 170, 150, 30, 300, C_WHITE },
+	{ TRN(BALL_ORGAN_CORE, "Core"), 0, -60, 60, 60, 60, 140, C_SKIN } };
+static const organ_t o_reptile[] = { { TRN(BALL_ORGAN_HEART, "Heart"), 0, 60, 70, 70, 160, 270, C_RED },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -120, 150, 110, 170, 70, 380, C_DUST },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 120, 150, 110, 170, 70, 380, C_DUST },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 60, -100, 140, 90, 90, 340, C_WOOD },
+	{ TRN(BALL_ORGAN_GUT, "Gut"), 0, -320, 240, 190, 50, 400, C_TUFT },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 480, 55, 45, 60, 130, C_WHITE } };
+static const struct {
+	const organ_t *o;
+	uint8_t n;
+	uint16_t body;		// mm through
+	int16_t cx, cy, span;	// the panel's view: its center and width, mm
+} creature[TG_COUNT] = {
+	[TG_DEER] = { o_deer, 6, 350, 100, 150, 2000 }, [TG_RABBIT] = { o_rabbit, 5, 110, 20, 10, 460 },
+	[TG_MAGPIE] = { o_magpie, 3, 60, 0, 0, 400 }, [TG_BIGFOOT] = { o_ape, 6, 480, 0, 50, 1300 },
+	[TG_ALIEN] = { o_alien, 2, 220, 0, 60, 640 }, [TG_REPTILE] = { o_reptile, 6, 450, 0, 50, 1200 },
+};
+
+// The hit: how far the bullet opened at its speed there, how deep it went (its momentum over its frontal area, by
+// its build; the reptilian's scaled hide takes some, the little green men's skin turns all but the heaviest), the
+// stretch around its channel (the temporary cavity) and whether it came out; hydrostatic shock past 2200 fps with an
+// opened bullet and the energy for the animal's size
+static void wound(uint32_t now, uint8_t tg, int32_t wx)
+{
+	if (creature[tg].o == NULL)
+		return;
+	uint8_t t = bullet_type(), b10 = bore10();
+	int32_t v = sim.v_fps, e = (int32_t)sim.e_ftlb;
+	int32_t full = bt[t].exp10, ex = full;
+	if (v < bt[t].v_open)
+		ex = v + 600 <= bt[t].v_open ? 10 : 10 + (full - 10) * (v + 600 - bt[t].v_open) / 600;
+	int32_t de = b10 * ex / 10;		// 0.1 mm
+	int64_t pen = (int64_t)sim.p_gms * 157700 / ((int64_t)de * de) * bt[t].pen10 / 10;	// mm
+	uint8_t f = 0;
+	if (tg == TG_ALIEN && e < 3000) {
+		pen = 0;		// it rang off
+		f |= W_PING;
+	}
+	if (tg == TG_REPTILE)
+		pen = pen * 85 / 100 - 60;
+	if (tg == TG_BIGFOOT)
+		pen = pen * 85 / 100;
+	if (pen < 0)
+		pen = 0;
+	uint16_t body = (uint16_t)(creature[tg].body * path_q8(tg) / 256);
+	if (pen > body)
+		f |= W_EXIT;
+	int32_t small = tg == TG_RABBIT || tg == TG_MAGPIE;
+	if (ex >= 15 && v >= 2200 && e >= (small ? 100 : 1000) && !(f & W_PING))
+		f |= W_SHOCK;
+	int32_t tc = de * (20 + (v > 1000 ? (v - 1000) * 6 / 200 : 0)) / 100 / 10;	// mm
+	if (t == BT_FMJ || t == BT_PELLET)
+		tc /= 2;
+	sim.wound.ms = now ? now : 1;
+	sim.wound.x = (int16_t)wx;
+	sim.wound.y = (int16_t)sim.iy;
+	sim.wound.pen = (uint16_t)(pen > 60000 ? 60000 : pen);
+	sim.wound.body = body;
+	sim.wound.bore10 = b10;
+	sim.wound.exp10 = (uint8_t)ex;
+	sim.wound.tc = (uint8_t)(tc / 10 > 255 ? 255 : tc / 10);
+	sim.wound.flags = f;
+	sim.wound.organs = 0;
+	const organ_t *o = creature[tg].o;
+	int32_t r = de / 20 + 1;		// the channel's radius, mm
+	for (uint8_t i = 0; i < creature[tg].n; i++) {
+		int64_t dx = wx - o[i].x, dy = sim.iy - o[i].y, ax = o[i].rx + r, ay = o[i].ry + r;
+		if (dx * dx * ay * ay + dy * dy * ax * ax <= ax * ax * ay * ay && pen >= o[i].d0)
+			sim.wound.organs |= (uint16_t)(1u << i);
+	}
+	// the puff where it went in (and out): blood, the green kind, or sparks off the hide
+	sim.dust_ms = now;
+	sim.dust_az = (int32_t)((int64_t)sim.ix * 1000 / ball_p[BP_RANGE]);
+	sim.dust_el = (int32_t)((int64_t)sim.iy * 1000 / ball_p[BP_RANGE]);
+	sim.dust_s = ball_p[BP_RANGE];
+	sim.dust_r_mm = small ? 40 : 90;
+	sim.dust_kind = (f & W_PING) ? 3 : tg == TG_ALIEN ? 2 : 1;
+	if (f & W_PING)
+		ui_svc_beep_gain(UI_BEEP_GONG, 30, 0);
+}
+
+// The cutaway for four seconds after a hit: the organs and where the bullet went in, its channel and the stretch
+// around it (and the pressure wave's ring for hydrostatic shock); under it the path through the body's depth,
+// widening as the bullet opened, out the far side or stopping; what it passed through
+static void wound_panel(int x, int y, int w, int h, uint32_t now)
+{
+	uint8_t tg = (uint8_t)ball_p[BP_TARGET];
+	const organ_t *o = creature[tg].o;
+	const font_t *f = &font_5x8;
+	int ph = h - 3 * f->h - 12;
+	gfx_fill(x, y, w, h, col[C_BLACK]);
+	gfx_rect(x, y, w, h, col[C_STEEL]);
+	int32_t span = creature[tg].span, cx = creature[tg].cx, cy = creature[tg].cy;
+#define PXX(mm) (x + w / 2 + (int)(((int32_t)(mm) - cx) * (w - 4) / span))
+#define PXY(mm) (y + 2 + ph / 2 - (int)(((int32_t)(mm) - cy) * (w - 4) / span))
+#define PXL(mm) ((int)((int32_t)(mm) * (w - 4) / span))
+	gfx_clip(x + 1, y + 1, w - 2, ph);
+	for (uint8_t i = 0; i < creature[tg].n; i++)
+		gfx_ellipse(PXX(o[i].x), PXY(o[i].y), PXL(o[i].rx) + 1, PXL(o[i].ry) + 1, col[o[i].c]);
+	int ex = PXX(sim.wound.x), ey = PXY(sim.wound.y);
+	int tcr = PXL(sim.wound.tc * 5) + 1, chr = PXL(sim.wound.bore10 * sim.wound.exp10 / 200) + 1;
+	if (!(sim.wound.flags & W_PING)) {
+		gfx_circle(ex, ey, tcr, col[C_WHITE]);
+		gfx_disc(ex, ey, chr, col[C_BLACK]);
+		if (sim.wound.flags & W_SHOCK)
+			gfx_circle(ex, ey, tcr + 2 + (int)((now - sim.wound.ms) / 150u % 4u), col[C_RED]);
+	} else {
+		gfx_circle(ex, ey, 2, col[C_WHITE]);
+	}
+	gfx_clip_off();
+	// the path through the body: in on the left, the channel opening out, out on the right or stopping
+	int sy = y + 4 + ph, sx0 = x + 6, sx1 = x + w - 6;
+	gfx_rect(sx0, sy, sx1 - sx0, 9, col[C_STEEL]);
+	int32_t pen = sim.wound.pen < sim.wound.body ? sim.wound.pen : sim.wound.body;
+	int pe = sx0 + (int)(pen * (sx1 - sx0) / (sim.wound.body ? sim.wound.body : 1));
+	for (int px = sx0; px < pe; px++) {
+		int open = px - sx0 < 4 ? 1 : (int)(sim.wound.exp10 / 5);
+		gfx_vline(px, sy + 4 - open / 2, open + 1, col[C_RED]);
+	}
+	if (!(sim.wound.flags & W_EXIT) && pe > sx0)
+		gfx_disc(pe, sy + 4, 1, col[C_WHITE]);	// where it stopped
+	// what it did
+	static char t[40];
+	sbuf_t b;
+	sb_init(&b, t, sizeof t);
+	if (sim.wound.flags & W_PING) {
+		sb_str(&b, tr(TRX(BALL_WOUND_PING, "Rang off the skin")));
+	} else {
+		for (uint8_t i = 0; i < creature[tg].n; i++)
+			if ((sim.wound.organs >> i & 1u) && (i == 0 || o[i].name != o[i - 1].name ||
+							      !(sim.wound.organs >> (i - 1) & 1u))) {
+				if (b.p != t)
+					sb_chr(&b, ' ');
+				sb_str(&b, tr(o[i].name));
+			}
+		if (b.p == t)
+			sb_str(&b, tr(TRX(BALL_WOUND_NO_ORGANS, "No vitals")));
+	}
+	int ty = sy + 12;
+	gfx_text(f, x + 3, ty, t, col[C_WHITE]);
+	sb_init(&b, t, sizeof t);
+	if (sim.wound.flags & W_EXIT) {
+		sb_str(&b, tr(TRX(BALL_WOUND_EXIT, "Exit")));
+		sb_chr(&b, ' ');
+		sb_u32(&b, (uint32_t)sim.wound.bore10 * sim.wound.exp10 * 13u / 1000u, 1);
+		sb_str(&b, " mm");
+	} else {
+		sb_str(&b, tr(TRX(BALL_WOUND_STOPPED, "Stopped at")));
+		sb_chr(&b, ' ');
+		sb_u32(&b, sim.wound.pen / 10u, 1);
+		sb_str(&b, " cm");
+	}
+	sb_str(&b, "  x");
+	sb_u32(&b, sim.wound.exp10 / 10u, 1);
+	sb_chr(&b, '.');
+	sb_u32(&b, sim.wound.exp10 % 10u, 1);
+	gfx_text(f, x + 3, ty + f->h + 1, t, col[C_WHITE]);
+	if (sim.wound.flags & W_SHOCK)
+		gfx_text(f, x + 3, ty + 2 * f->h + 2, tr(TRX(BALL_WOUND_SHOCK, "Hydrostatic shock")), col[C_RED]);
+#undef PXX
+#undef PXY
+#undef PXL
+}
+
 // --- The tick: the shot, its strike when the bullet gets there, the plate's swing, the drums and the lever ---
 
 static void say(const char *s1, int32_t a, const char *s2, int32_t b2, const char *s3)
@@ -1753,6 +2050,7 @@ static void fire(uint32_t now)
 	sim.impact_due = true;
 	sim.p_gms = (uint32_t)((uint64_t)r.weight_dgr * 6479891u / 100000000u * at.vel_mms / 1000000u);
 	sim.e_ftlb = ball_ftlb(at.energy_j);
+	sim.v_fps = (uint16_t)ball_fps(at.vel_mms);
 	// the plate's sound comes back after the flight and its own way: quieter the farther (1/r from 100 m), louder
 	// the harder it was hit
 	uint8_t tg = (uint8_t)ball_p[BP_TARGET], zone;
@@ -1771,7 +2069,9 @@ static void fire(uint32_t now)
 static void strike(uint32_t now)
 {
 	uint8_t tg = (uint8_t)ball_p[BP_TARGET], zone;
-	int32_t x = sim.ix, y = sim.iy;
+	int32_t x = unturn(tg, sim.ix), y = sim.iy;
+	if (on_target(tg, x, y, &zone))
+		wound(now, tg, x);
 	bool steel = tg == TG_GONG || tg == TG_IPSC;
 	if (steel) {
 		// on the plate as it hangs now: its swing and twist moved it
@@ -1925,10 +2225,10 @@ static void scope_draw(void)
 	// the scene's colors before the instrument's: past 16 a color takes the nearest one there, so the reticle's, the
 	// target's and the sky's are kept first
 	static const uint8_t keep[] = { C_BLACK, C_WHITE, C_RED, C_SKY, C_NEAR, C_FAR, C_MTN, C_MTN2, C_SKY2, C_STEEL,
-		C_WOOD, C_TUFT, C_PLANT };
+		C_WOOD, C_TUFT, C_PLANT, C_DUST };
 	for (unsigned k = 0; k < sizeof keep; k++)
 		gfx_reserve(col[keep[k]]);
-	if (ball_p[BP_TARGET] == TG_REPTILE) {
+	if (ball_p[BP_TARGET] == TG_REPTILE || ball_p[BP_TARGET] == TG_ALIEN) {
 		gfx_reserve(col[C_SKIN]);
 		gfx_reserve(col[C_BELLY]);
 	}
@@ -1979,7 +2279,7 @@ static void scope_draw(void)
 	if (snow)
 		draw_firs(&v, true, (uint16_t)mag);
 	// a miss's dust: a cloud that grows, rises and thins out over a second or so
-	if (sim.dust_ms && now - sim.dust_ms < 1500u) {
+	if (sim.dust_ms && now - sim.dust_ms < (sim.dust_kind ? 700u : 1500u)) {
 		uint32_t t = now - sim.dust_ms;
 		int32_t r = sim.dust_r_mm * (300 + (int32_t)t) / 900;
 		int32_t up = sim.dust_r_mm * (int32_t)t / 1500;
@@ -1988,7 +2288,9 @@ static void scope_draw(void)
 		int pr = px_len(&v, (int32_t)((int64_t)r * 1000 / sim.dust_s));
 		if (pr < 1)
 			pr = 1;
-		color_t dc = gfx_mix(col[C_DUST], col[C_SKY], (unsigned)(t * 200u / 1500u));
+		color_t base = sim.dust_kind == 1 ? col[C_RED] : sim.dust_kind == 2 ? col[C_SKIN] : sim.dust_kind == 3 ?
+			col[C_WHITE] : col[C_DUST];
+		color_t dc = sim.dust_kind ? base : gfx_mix(base, col[C_SKY], (unsigned)(t * 200u / 1500u));
 		uint32_t hs = hash(sim.dust_ms);
 		for (int k = 0; k < 5; k++) {
 			int ox = (int)((int32_t)(hs >> (k * 5) & 31u) - 16) * pr / 16;
@@ -2051,6 +2353,10 @@ static void scope_draw(void)
 	}
 	if (ball_p[BP_CHRONO])
 		chrono(2, top + 2, iw, ih);
+	if (sim.wound.ms && now - sim.wound.ms < 4000u) {
+		int pw = R + 20 > 120 ? 120 : R + 20;
+		wound_panel(w - pw - 2, top + 2, pw, pw * 9 / 10, now);
+	}
 
 	// the turrets and the power ring
 	int dw = (w - 2 * R / 3 - 16) / 2;
