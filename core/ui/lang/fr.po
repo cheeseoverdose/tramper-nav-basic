@@ -5648,13 +5648,8 @@ msgid "Tracking stopped"
 msgstr "Suivi arrêté"
 
 #: core/ui/ui_scope.c
-msgctxt "BALL_ORGAN_HEART"
-msgid "Heart"
-msgstr ""
-
-#: core/ui/ui_scope.c
-msgctxt "BALL_ORGAN_LUNGS"
-msgid "Lungs"
+msgctxt "BALL_ORGAN_GUT"
+msgid "Gut"
 msgstr ""
 
 #: core/ui/ui_scope.c
@@ -5663,8 +5658,13 @@ msgid "Liver"
 msgstr ""
 
 #: core/ui/ui_scope.c
-msgctxt "BALL_ORGAN_GUT"
-msgid "Gut"
+msgctxt "BALL_ORGAN_LUNGS"
+msgid "Lungs"
+msgstr ""
+
+#: core/ui/ui_scope.c
+msgctxt "BALL_ORGAN_HEART"
+msgid "Heart"
 msgstr ""
 
 #: core/ui/ui_scope.c
@@ -5673,13 +5673,13 @@ msgid "Spine"
 msgstr ""
 
 #: core/ui/ui_scope.c
-msgctxt "BALL_ORGAN_SHOULDER"
-msgid "Shoulder"
+msgctxt "BALL_ORGAN_BRAIN"
+msgid "Brain"
 msgstr ""
 
 #: core/ui/ui_scope.c
-msgctxt "BALL_ORGAN_BRAIN"
-msgid "Brain"
+msgctxt "BALL_ORGAN_SHOULDER"
+msgid "Shoulder"
 msgstr ""
 
 #: core/ui/ui_scope.c

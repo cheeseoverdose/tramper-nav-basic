@@ -45,3 +45,18 @@ The turrets show their turn as the real ones do: a flag window, a second row of 
 colored band. A laser rangefinding scope reads whatever the beam meets first, so ranging the ground short of the
 target gives the wrong hold; hold the lit point on the target (long 5 does it for you). A scope with a digital
 elevation dial shows the distance it is dialed for.
+
+Live targets turn in the menu: broadside, quartering, head on, going away. A hit shows a cutaway for 4 seconds: the
+animal from that side with its organs, where the bullet went in, how far it went, and what the hit does:
+
+| Hit | Does |
+|---|---|
+| brain, spine | down at once |
+| heart, big arteries | down in 50 m |
+| lungs | down in 100 m |
+| liver | dies in hours: wait before following |
+| gut | may go far |
+| muscle, bone | wounded |
+
+A bird's broken wing brings it down alive. The mallard and the Canada goose hang still in the air for patterning a
+shotgun.

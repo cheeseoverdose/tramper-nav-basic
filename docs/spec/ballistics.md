@@ -141,26 +141,49 @@ drift), weather (temperature, pressure or altitude, humidity), wind (zones), inc
 pickers, or a custom scope), dope chart (from, step, to), simulator, Coriolis and bearing. Numbers are typed in
 place: digits from the right, Up and Down step, `*` the sign, OK sets, Back cancels.
 
-Map targets (with `CONFIG_NAVIGATE`): Mark target saves a target waypoint where the map's cursor is, then a shot
-waypoint where the radio is; Range from map takes the range and bearing from the radio to the last target.
+Map targets (with `CONFIG_NAVIGATE`): Mark target saves a target waypoint where the range and bearing put it, then a
+shot waypoint where the radio is; Range from map takes the range and bearing from the radio to the last target.
 
 ## 8. Simulator
 
 ### 8.1 Live targets: terminal ballistics
 
-A hit on a live target (deer, magpie, rabbit, Bigfoot, the green alien, the reptilian) shows a cutaway for 4 s in
-the camera's place, and a brief puff: red blood, green for the alien, sparks where a bullet rang off.
+A live target (red stag, magpie, rabbit, Bigfoot, the green alien, the reptilian, mallard, Canada goose) is drawn
+from three sides: broadside, head on and going away. The menu's Live target row turns it: broadside, quartering away
+or toward (the broadside figure narrowed; for the upright cryptids the front one), facing, facing away. Each side has
+its own figure and its own organs, and a hit is read on the figure as drawn.
+
+A hit shows a cutaway for 4 s in the camera's place: the creature from that side with its organs (broadside, the stag
+also shows the diaphragm, the windpipe, the carotid, the aorta, the neck's spine and the shoulder bones), where the
+bullet went in, its channel and the stretch around it; under it the path through the body; then the organs it passed
+through, the worst first, how it came out or where it stopped, and what that does. A brief puff: red blood, green for
+the alien, sparks where a bullet rang off.
 
 | Step | Model |
 |---|---|
 | Bullet build | from the load's name: soft point, bonded, polymer tip, monolithic copper, FMJ, match, air pellet, air slug (one's own load: soft point) |
 | Expansion | fully open at or over the build's opening speed (1600 to 2400 fps), less under it, not at all 600 fps under; FMJ and pellets barely |
 | Penetration | momentum over the opened frontal area, by the build (calibrated so a .308 150 gr soft point at 2600 fps goes about 50 cm in soft tissue) |
-| Temporary cavity | the opened diameter times 2 at 1000 fps, growing with speed; half for FMJ and pellets |
-| Hydrostatic shock | an opened bullet over 2200 fps with 1000 ft-lb there (100 ft-lb on the rabbit and magpie) |
-| Path | the body's depth there, longer quartering (1.4x) or along the body facing or away (3x on the animals drawn from the side) |
-| Organs | each creature's heart, lungs, liver, gut, spine, shoulder, brain as ellipses with the depths they span; those the channel passes through, deep enough |
+| Temporary cavity | the opened diameter times 2 at 1000 fps, growing with speed (about 6.5 times at 2500 fps); half for FMJ and pellets |
+| Path | the body's depth from that side; 1.4 times quartering on the animals, 1.2 times on the upright |
+| Organs | each side's organs as ellipses with the depths they span along a shot; those the channel passes through, deep enough |
 | Exit | the path longer than the body: the exit about 1.3 times the opened diameter |
+
+What a hit does, by the worst organ it reached:
+
+| Organ | Outcome | Goes over |
+|---|---|---|
+| brain, spine, a bird's neck | down at once | at once |
+| heart, aorta, carotids and jugulars (the alien's core) | down in 50 m | after 2.5 s (small game at once) |
+| lungs | down in 100 m | after 5 s (small game at once) |
+| a bird's wing | down, a runner | at once |
+| liver | dies in hours | stays up |
+| gut | may go far | stays up |
+| shoulder, hip, breast muscle | wounded | stays up |
+
+Small game is the rabbit, the magpie, the mallard and the goose. A shotgun pattern puts a target over with three
+pellets in the vitals or one in the brain or the spine. A bird drops when it goes over: the magpie off its post, the
+flying birds out of the sky.
 
 The cryptids are modeled from their witnesses: the reptilian's scaled hide takes 60 mm and 15 % of the
 penetration; Bigfoot's bulk 15 %. The little green men, from the 1955 Kelly-Hopkinsville account in which shots rang
@@ -169,8 +192,6 @@ large brain and a small core. Their witnesses (shooting a .22 rifle and 20 and 1
 like shimmering silver metal that glowed, a hit that rang like shot in a bucket and flipped one over backward, and the
 creature back up and floating off at once: a hit on the alien knocks it over with a ping, up again in 1.5 s.
 
-The simulator's menu turns a live target: broadside, quartering away or toward, facing, facing away. It is drawn
-narrower across as it turns, and its hits are read back in its own frame.
 
 
 The view through the scope at the profile's range, on a range with mountains, a wind flag halfway, and the target.
@@ -192,8 +213,10 @@ The view through the scope at the profile's range, on a range with mountains, a 
 - The view: the field of view at the power; the exit pupil under 2.5 mm darkens it; the reticle true at every power
   in the first focal plane, at its calibrated power in the second.
 - Targets: paper rings or grids, a 12 inch gong, an IPSC plate (both on a rebar stand, an optional hit flasher on the
-  left leg flashing HIT in Morse), deer, magpie, rabbit, Bigfoot (2.3 m), green alien (1.07 m), reptilian (2.13 m:
-  green with snakelike scales, glowing red eyes, three clawed fingers, as the 1988 Scape Ore Swamp witness told it).
+  left leg flashing HIT in Morse), a red stag (1.26 m at the withers, a royal's twelve points, the mane of the roar,
+  the cream rump patch), a magpie on a fence post, a rabbit, Bigfoot (2.3 m), green alien (1.07 m, hands up),
+  reptilian (2.13 m: green with snakelike scales, glowing red eyes, three clawed fingers, as the 1988 Scape Ore Swamp
+  witness told it), a mallard drake and a Canada goose in flight, held still at 2.5 m and 3 m up for patterning.
 - Strikes: holes about the bullet's diameter; on steel the paint comes off in a splash growing with the energy; a
   miss low or beside raises dust, more with energy and less with distance.
 - Themes: alpine (snow above a snowline), desert (saguaro, tumbleweed, rattlesnake), desert at night through night

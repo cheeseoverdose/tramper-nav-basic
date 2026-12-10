@@ -119,10 +119,10 @@ static const tr_id_t dial_names[2] = { TRX(BALL_VALUE_DIAL_ZERO, "At zero"),
 	TRX(BALL_VALUE_DIAL_SOLUTION, "Dialed for target") };
 const tr_id_t ball_target_names[TG_COUNT] = {
 	TRX(BALL_VALUE_RINGS, "Rings"), TRX(BALL_VALUE_GRID_CM, "1 cm grid"), TRX(BALL_VALUE_GRID_IN, "1 in grid"),
-	TRX(BALL_VALUE_DEER, "Deer"), TRX(BALL_VALUE_GONG, "12\" gong"), TRX(BALL_VALUE_IPSC, "IPSC steel"),
+	TRX(BALL_VALUE_DEER, "Red stag"), TRX(BALL_VALUE_GONG, "12\" gong"), TRX(BALL_VALUE_IPSC, "IPSC steel"),
 	TRX(BALL_VALUE_MAGPIE, "Magpie"), TRX(BALL_VALUE_RABBIT, "Rabbit"), TRX(BALL_VALUE_BIGFOOT, "Bigfoot"),
-	TRX(BALL_VALUE_ALIEN, "Green alien"),
-	TRX(BALL_VALUE_REPTILIAN, "Reptilian"),
+	TRX(BALL_VALUE_ALIEN, "Green alien"), TRX(BALL_VALUE_REPTILIAN, "Reptilian"),
+	TRX(BALL_VALUE_MALLARD, "Mallard"), TRX(BALL_VALUE_GOOSE, "Canada goose"),
 };
 
 // Each calibre's bullet diameter, 0.001 in (spin drift)

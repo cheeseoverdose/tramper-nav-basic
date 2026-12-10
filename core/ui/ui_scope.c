@@ -76,7 +76,7 @@ static struct {
 		uint16_t pen, body;	// the bullet's path in it and the body's depth there, mm
 		uint8_t bore10, exp10;	// the bullet's diameter (0.1 mm) and its expansion (x10)
 		uint8_t tc;		// the temporary cavity's diameter, cm
-		uint8_t flags;		// W_EXIT, W_SHOCK, W_PING
+		uint8_t flags;		// W_EXIT, W_PING
 		uint16_t organs;	// the organs the channel passed through (bits, the creature's table order)
 	} wound;
 	uint32_t dust_ms;		// a miss's dust
@@ -107,10 +107,17 @@ enum { LRF_NONE, LRF_OK, LRF_ERROR, LRF_TOOFAR };
 
 // --- Colors: the range's and the instrument's ---
 enum { C_SKY, C_SKY2, C_MTN, C_MTN2, C_FAR, C_NEAR, C_TUFT, C_PLANT, C_WHITE, C_BLACK, C_WOOD, C_STEEL, C_RED, C_DUST,
-	C_SKIN, C_BELLY, C_COUNT };
+	C_HIDE, C_HIDE2, C_COUNT };	// C_HIDE, C_HIDE2: the live target's own two colors (hides())
 static color_t col[C_COUNT];
 
-static void colors(uint8_t theme, uint8_t dim)
+// The live targets with colors of their own in C_HIDE and C_HIDE2 (each frame keeps them a place in its 16)
+static bool hides(uint8_t tg)
+{
+	return tg == TG_DEER || tg == TG_RABBIT || tg == TG_BIGFOOT || tg == TG_ALIEN || tg == TG_REPTILE ||
+	       tg == TG_MALLARD || tg == TG_GOOSE;
+}
+
+static void colors(uint8_t theme, uint8_t dim, uint8_t tg)
 {
 	// sky, the far range (hazy), the near range lit and shaded, the far and near ground, tufts or stones, plants
 	static const uint32_t alpine[] = { 0x8cc3ea, 0x9db4cc, 0x7e8b99, 0x5f6b78, 0x8fbd5e, 0x6fa344, 0x4f7f2e,
@@ -132,8 +139,16 @@ static void colors(uint8_t theme, uint8_t dim)
 	col[C_WOOD] = RGB565(0x7a, 0x4e, 0x2e);
 	col[C_STEEL] = RGB565(0x8d, 0x93, 0x9a);
 	col[C_RED] = RGB565(0xff, 0x3b, 0x30);
-	col[C_SKIN] = RGB565(0x4f, 0x8a, 0x3c);		// the reptilian: wet green, a paler belly
-	col[C_BELLY] = RGB565(0x9b, 0xb3, 0x5a);
+	// each live target's own: the red stag's dark mane and legs and his cream rump; the rabbit's fur and its
+	// shade; Bigfoot's hair and its shade; the green blood and the skin of the little green men; the reptilian's
+	// wet green and paler belly; the mallard's green head and yellow bill; the goose's brown back and pale breast
+	static const uint32_t hide[TG_COUNT][2] = { [TG_DEER] = { 0x3d2a1e, 0xd9c7a0 },
+		[TG_RABBIT] = { 0x826c5c, 0x5e4e43 }, [TG_BIGFOOT] = { 0x412918, 0x25170d },
+		[TG_ALIEN] = { 0x4f8a3c, 0x6f9a72 }, [TG_REPTILE] = { 0x4f8a3c, 0x9bb35a },
+		[TG_MALLARD] = { 0x1d5c34, 0xf0b030 }, [TG_GOOSE] = { 0x6b5d4c, 0xcdbfa6 } };
+	for (int k = 0; k < 2; k++)
+		col[C_HIDE + k] = RGB565(hide[tg % TG_COUNT][k] >> 16, hide[tg % TG_COUNT][k] >> 8 & 0xFF,
+					 hide[tg % TG_COUNT][k] & 0xFF);
 	col[C_DUST] = theme == TH_SNOW ? RGB565(0xdd, 0xe5, 0xec) : theme != TH_ALPINE ? RGB565(0xd9, 0xc2, 0x96) :
 		RGB565(0xa8, 0x93, 0x74);
 	if (theme == TH_NIGHT) {
@@ -292,6 +307,8 @@ static int32_t target_height(uint8_t tg)
 	case TG_BIGFOOT: return 1600;	// the chest of a 2.3 m (7 ft 6 in) one
 	case TG_ALIEN: return 600;	// ... of a 1.07 m (3 ft 6 in) one
 	case TG_REPTILE: return 1500;	// ... of a 2.13 m (7 ft) one
+	case TG_MALLARD: return 2500;	// flying over, held still
+	case TG_GOOSE: return 3000;
 	default: return 1000;
 	}
 }
@@ -899,10 +916,158 @@ static void plate(const view_t *v, uint8_t tg, uint32_t now)
 	}
 }
 
-// The animals: an original deer, a magpie on a fence post, a sitting rabbit; one hit in the vitals and it goes over
+// --- Shapes: a figure as a list of ellipses, quads, triangles and thick lines on the target's plane (mm from its
+// center, y up), drawn in order and hit where its solid parts are ---
+enum { SH_ELL, SH_QUAD, SH_TRI, SH_LINE };
+#define SH_MIRROR	0x10u	// in k: and again mirrored across the middle (a figure seen from the front)
+#define SH_FIXED	0x20u	// in k: stays where it is when the figure falls (a bird's perch)
+#define SH_SOFT		0x80u	// in c: drawn, not hit (antlers: a bullet goes by them)
+typedef struct {
+	uint8_t k, c;	// SH_*, | SH_MIRROR; C_*, | SH_SOFT
+	int16_t p[8];	// ELL x y rx ry; QUAD 4 corners in order; TRI 3; LINE x0 y0 x1 y1 width
+} shape_t;
+#define E_(c, x, y, rx, ry)		{ SH_ELL, c, { x, y, rx, ry } }
+#define Q_(c, ...)			{ SH_QUAD, c, { __VA_ARGS__ } }
+#define T_(c, ...)			{ SH_TRI, c, { __VA_ARGS__ } }
+#define L_(c, x0, y0, x1, y1, w)	{ SH_LINE, c, { x0, y0, x1, y1, w } }
+#define E_M(c, x, y, rx, ry)		{ SH_ELL | SH_MIRROR, c, { x, y, rx, ry } }
+#define Q_M(c, ...)			{ SH_QUAD | SH_MIRROR, c, { __VA_ARGS__ } }
+#define T_M(c, ...)			{ SH_TRI | SH_MIRROR, c, { __VA_ARGS__ } }
+#define L_M(c, x0, y0, x1, y1, w)	{ SH_LINE | SH_MIRROR, c, { x0, y0, x1, y1, w } }
+#define Q_F(c, ...)			{ SH_QUAD | SH_FIXED, c, { __VA_ARGS__ } }
+
+// What a hit in an organ does: muscle and bone wound; a paunch or liver hit kills slowly; a bird's broken wing brings
+// it down alive; the lungs kill within a minute or so, the heart and the big arteries in seconds; the brain or the
+// spine at once
+enum { OK_MEAT, OK_GUT, OK_LIVER, OK_WING, OK_LUNGS, OK_HEART, OK_CNS };
+typedef struct {
+	tr_id_t name;
+	int16_t x, y, rx, ry, d0, d1;	// an ellipse on the figure (mm) and the depth along a shot's path it spans
+	uint8_t c;			// C_*, | OC_LINE
+	uint8_t kind;			// OK_*: the lungs and past are the vitals
+} organ_t;
+#define OC_LINE	0x80u	// in c: the cutaway draws it with the figure's insides (a vessel, the neck's spine), not as its ellipse
+
+// A live target from one side: its figure, what the cutaway shows inside it, its organs, its depth along a shot
+// (mm) and the cutaway's window (its center and width, mm)
+enum { V_SIDE, V_FRONT, V_REAR, V_COUNT };
+typedef struct {
+	const shape_t *fig, *in;
+	const organ_t *o;
+	uint8_t fig_n, in_n, n;
+	uint16_t body;
+	int16_t cx, cy, span;
+} cview_t;
+static const cview_t *cv(uint8_t tg);
+
+static void t_tri(const view_t *v, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t x2, int32_t y2, color_t c)
+{
+	gfx_tri(px_x(v, ux(v, x0)), px_y(v, ur(v, y0)), px_x(v, ux(v, x1)), px_y(v, ur(v, y1)), px_x(v, ux(v, x2)),
+		px_y(v, ur(v, y2)), c);
+}
+
+// Drawn with its height above the ground g squeezed to q (Q16) as it goes over; a bird (drop) falls instead, whole
+static void shapes_as(const view_t *v, const shape_t *sh, unsigned n, int32_t g, int32_t q, bool drop)
+{
+#define FY(y) (k_fixed ? (y) : drop ? (y) + (int32_t)(((int64_t)g * (65536 - q)) >> 16) : \
+	       g + (int32_t)(((int64_t)((y) - g) * q) >> 16))
+	for (unsigned i = 0; i < n; i++) {
+		const int16_t *p = sh[i].p;
+		color_t c = col[sh[i].c & 0x7Fu];
+		bool k_fixed = (sh[i].k & SH_FIXED) != 0;
+		for (int m = 1; m >= -1; m -= 2) {
+			switch (sh[i].k & 0x0Fu) {
+			case SH_ELL:
+				t_ell(v, m * p[0], FY(p[1]), p[2], k_fixed || drop ? p[3] : (p[3] * q) >> 16, c);
+				break;
+			case SH_QUAD: {
+				int16_t a[8];
+				for (int k = 0; k < 8; k += 2) {
+					a[k] = (int16_t)(m * p[k]);
+					a[k + 1] = (int16_t)FY(p[k + 1]);
+				}
+				t_quad(v, a, c);
+				break;
+			}
+			case SH_TRI:
+				t_tri(v, m * p[0], FY(p[1]), m * p[2], FY(p[3]), m * p[4], FY(p[5]), c);
+				break;
+			default:
+				t_line(v, m * p[0], FY(p[1]), m * p[2], FY(p[3]), p[4], c);
+				break;
+			}
+			if (!(sh[i].k & SH_MIRROR))
+				break;
+		}
+	}
+#undef FY
+}
+
+static void shapes(const view_t *v, const shape_t *sh, unsigned n, int32_t g, int32_t q)
+{
+	shapes_as(v, sh, n, g, q, false);
+}
+
+// On a shape's solid part
+static bool shape_hit(const shape_t *sh, int32_t x, int32_t y)
+{
+	const int16_t *p = sh->p;
+	uint8_t k = sh->k & 0x0Fu;
+	if (k == SH_ELL) {
+		int64_t dx = x - p[0], dy = y - p[1], rx = p[2], ry = p[3];
+		return dx * dx * ry * ry + dy * dy * rx * rx <= rx * rx * ry * ry;
+	}
+	if (k == SH_LINE) {
+		int64_t ax = p[2] - p[0], ay = p[3] - p[1], bx = x - p[0], by = y - p[1], l2 = ax * ax + ay * ay;
+		int64_t t = l2 ? (ax * bx + ay * by) * 1024 / l2 : 0;
+		t = t < 0 ? 0 : t > 1024 ? 1024 : t;
+		int64_t dx = bx - ax * t / 1024, dy = by - ay * t / 1024;
+		return dx * dx + dy * dy <= (int64_t)p[4] * p[4] / 4;
+	}
+	int m = k == SH_QUAD ? 4 : 3, pos = 0, neg = 0;	// convex: on the same side of every edge
+	for (int i = 0; i < m; i++) {
+		int j = (i + 1) % m;
+		int64_t cr = (int64_t)(p[2 * j] - p[2 * i]) * (y - p[2 * i + 1]) -
+			(int64_t)(p[2 * j + 1] - p[2 * i + 1]) * (x - p[2 * i]);
+		pos += cr > 0;
+		neg += cr < 0;
+	}
+	return pos == 0 || neg == 0;
+}
+
+static bool shapes_hit(const shape_t *sh, unsigned n, int32_t x, int32_t y)
+{
+	for (unsigned i = 0; i < n; i++) {
+		if (sh[i].c & SH_SOFT)
+			continue;
+		if (shape_hit(&sh[i], x, y) || ((sh[i].k & SH_MIRROR) && shape_hit(&sh[i], -x, y)))
+			return true;
+	}
+	return false;
+}
+
+// The animals: a red stag, a magpie on a fence post, a sitting rabbit; one hit in the vitals and it goes over
+// Down now (a hit through the heart or the lungs takes it a few seconds to go over)
+static bool down(uint32_t now)
+{
+	return sim.fallen && (int32_t)(now - sim.fall_ms) >= 0;
+}
+
+// It goes over ms after now (sooner than it would already)
+static void fall_after(uint32_t now, int32_t ms)
+{
+	uint32_t when = now + (uint32_t)(ms > 0 ? ms : 0);
+	if (ms < 0)
+		return;
+	if (!sim.fallen || (int32_t)(when - sim.fall_ms) < 0) {
+		sim.fallen = 1;
+		sim.fall_ms = when;
+	}
+}
+
 static int32_t fall_q(uint32_t now)
 {
-	if (!sim.fallen)
+	if (!down(now))
 		return 65536;
 	uint32_t t = now - sim.fall_ms;
 	if (t >= 400u)
@@ -910,167 +1075,341 @@ static int32_t fall_q(uint32_t now)
 	return 65536 - (int32_t)((int64_t)(65536 - 6000) * t * t / 160000);
 }
 
-static void deer(const view_t *v, int32_t q)
-{
-	int32_t g = -target_height(TG_DEER);
-#define Y(y) (g + (int32_t)(((int64_t)((y) - g) * q) >> 16))
-	color_t c = col[C_WOOD], dark = gfx_mix(col[C_WOOD], col[C_BLACK], 90);
-	static const int32_t legs[4] = { -560, -410, 330, 480 };
-	for (int i = 0; i < 4; i++)
-		t_fill(v, legs[i] - 35, Y(g), legs[i] + 35, Y(-150), dark);
-	t_ell(v, 0, Y(0), 760, (300 * q) >> 16, c);
-	int16_t neck[8] = { 420, (int16_t)Y(120), 640, (int16_t)Y(-20), 860, (int16_t)Y(620), 700, (int16_t)Y(700) };
-	t_quad(v, neck, c);
-	t_ell(v, 870, Y(700), 190, (110 * q) >> 16, c);
-	t_ell(v, 760, Y(800), 40, (70 * q) >> 16, dark);
-	// antlers: a beam up and back with tines
-	t_line(v, 820, Y(780), 700, Y(1250), 30, dark);
-	t_line(v, 760, Y(980), 900, Y(1080), 20, dark);
-	t_line(v, 730, Y(1150), 860, Y(1300), 20, dark);
-	t_line(v, 700, Y(1250), 600, Y(1380), 20, dark);
-	t_ell(v, -760, Y(120), 50, (80 * q) >> 16, dark);	// the tail
-#undef Y
-}
+// A red stag in his prime, broadside, head up: 1.26 m at the withers, 2.1 m from his nose to his tail, a royal's
+// twelve points (brow, bez and trez tines, a crown of three a side), the dark mane of the roar on his neck, the
+// cream patch on his rump. The far legs and antler in shade
+#define D_ C_HIDE
+#define P_ C_HIDE2
+#define S_ SH_SOFT
+static const shape_t stag_side[] = {
+	// the far antler, a little behind the near one, and the far ear
+	L_(D_ | S_, 845, 745, 790, 930, 44), L_(D_ | S_, 790, 930, 730, 1140, 38), L_(D_ | S_, 730, 1140, 680, 1350, 32),
+	L_(D_ | S_, 680, 1350, 675, 1470, 28), L_(D_ | S_, 840, 790, 950, 860, 26), L_(D_ | S_, 950, 860, 1055, 910, 20),
+	L_(D_ | S_, 825, 860, 930, 935, 22), L_(D_ | S_, 930, 935, 1010, 980, 17), L_(D_ | S_, 750, 1070, 850, 1150, 20),
+	L_(D_ | S_, 850, 1150, 900, 1200, 15), L_(D_ | S_, 675, 1470, 740, 1600, 20), L_(D_ | S_, 675, 1470, 680, 1630, 18),
+	L_(D_ | S_, 675, 1470, 610, 1600, 18),
+	T_(D_, 875, 700, 925, 712, 770, 830),
+	// the far legs: the foreleg a step ahead, the hind leg under him
+	Q_(D_, 460, -250, 590, -250, 560, -650, 505, -650), E_(D_, 533, -670, 35, 35),
+	Q_(D_, 508, -680, 558, -680, 552, -900, 518, -900), E_(D_, 537, -905, 30, 28),
+	Q_(D_, 515, -905, 560, -905, 585, -965, 545, -970), Q_(C_BLACK, 535, -960, 590, -960, 610, -1000, 530, -1000),
+	Q_(D_, -320, -260, -690, 0, -595, -500, -500, -480), E_(D_, -555, -505, 50, 40),
+	Q_(D_, -580, -520, -520, -520, -490, -900, -530, -900), E_(D_, -508, -905, 30, 28),
+	Q_(D_, -530, -905, -487, -905, -465, -965, -505, -970), Q_(C_BLACK, -515, -960, -460, -960, -445, -1000, -525, -1000),
+	// the body: the barrel, the deep chest and shoulders, the haunch; the neck
+	E_(C_WOOD, -60, -40, 560, 270), E_(C_WOOD, 420, -30, 240, 320), E_(C_WOOD, -560, 40, 250, 215),
+	Q_(C_WOOD, 300, 250, 900, 700, 985, 470, 640, -60),
+	// the near legs: forearm, knee, cannon, fetlock, pastern, hoof; thigh, hock, cannon...
+	Q_(C_WOOD, 370, -250, 500, -250, 470, -650, 415, -650), E_(C_WOOD, 443, -670, 35, 35),
+	Q_(C_WOOD, 418, -680, 468, -680, 462, -900, 428, -900), E_(C_WOOD, 447, -905, 30, 28),
+	Q_(C_WOOD, 425, -905, 470, -905, 495, -965, 455, -970), Q_(C_BLACK, 445, -960, 500, -960, 520, -1000, 440, -1000),
+	Q_(C_WOOD, -430, -260, -800, 0, -705, -500, -610, -480), E_(C_WOOD, -665, -505, 50, 40), E_(C_WOOD, -712, -495, 24, 30),
+	Q_(C_WOOD, -690, -520, -630, -520, -600, -900, -640, -900), E_(C_WOOD, -618, -905, 30, 28),
+	Q_(C_WOOD, -640, -905, -597, -905, -575, -965, -615, -970),
+	Q_(C_BLACK, -625, -960, -570, -960, -555, -1000, -635, -1000),
+	// the rump patch and the short tail
+	E_(P_, -748, 60, 45, 140), T_(P_, -760, 200, -808, 180, -818, 90),
+	// the mane: dark and shaggy down the throat
+	Q_(D_, 600, 20, 935, 515, 1005, 455, 655, -105), T_(D_, 686, -55, 729, 13, 707, -131),
+	T_(D_, 756, 57, 799, 125, 777, -19), T_(D_, 826, 169, 869, 237, 847, 93), T_(D_, 896, 281, 939, 349, 917, 205),
+	// the head: the skull, the long face, the muzzle, the nose, the mouth, the eye and the gland before it, the ear
+	E_(C_WOOD, 985, 615, 115, 95), Q_(C_WOOD, 1010, 705, 1295, 540, 1300, 455, 990, 510), E_(C_WOOD, 1285, 497, 42, 45),
+	E_(C_BLACK, 1318, 505, 16, 20), L_(D_, 1295, 462, 1235, 470, 10), E_(C_BLACK, 1065, 628, 17, 13),
+	L_(D_, 1088, 612, 1135, 588, 14), T_(C_WOOD, 905, 690, 975, 705, 815, 835), T_(P_, 922, 702, 955, 708, 850, 812),
+	// the near antler: the beam up and back; the brow, bez and trez tines forward, the crown; ivory tips
+	E_(D_ | S_, 955, 722, 36, 22), L_(D_ | S_, 955, 715, 900, 900, 48), L_(D_ | S_, 900, 900, 840, 1110, 42),
+	L_(D_ | S_, 840, 1110, 790, 1320, 36), L_(D_ | S_, 790, 1320, 785, 1440, 32),
+	L_(D_ | S_, 950, 760, 1060, 830, 30), L_(D_ | S_, 1060, 830, 1160, 880, 24), L_(P_ | S_, 1160, 880, 1205, 893, 18),
+	L_(D_ | S_, 935, 830, 1040, 905, 26), L_(D_ | S_, 1040, 905, 1120, 950, 20), L_(P_ | S_, 1120, 950, 1155, 966, 15),
+	L_(D_ | S_, 860, 1040, 960, 1120, 24), L_(D_ | S_, 960, 1120, 1010, 1170, 18), L_(P_ | S_, 1010, 1170, 1035, 1197, 14),
+	L_(D_ | S_, 785, 1440, 850, 1570, 24), L_(P_ | S_, 850, 1570, 868, 1612, 18),
+	L_(D_ | S_, 785, 1440, 790, 1600, 22), L_(P_ | S_, 790, 1600, 792, 1648, 16),
+	L_(D_ | S_, 785, 1440, 722, 1570, 22), L_(P_ | S_, 722, 1570, 706, 1610, 16),
+};
+// Inside him for the cutaway: the diaphragm behind the lungs, the windpipe and the carotid up the neck, the aorta up
+// from the heart and back under the spine, the neck's spine up to the skull, the heart's point, the shoulder blade and
+// the upper arm over the chest
+static const shape_t stag_side_in[] = {
+	L_(C_STEEL, -20, 150, 170, -60, 14), L_(C_STEEL, 170, -60, 230, -330, 14),
+	L_(C_STEEL, 560, 80, 950, 500, 26), L_(C_RED, 600, 0, 970, 450, 22),
+	L_(C_RED, 400, -160, 360, 40, 34), L_(C_RED, 360, 40, 280, 115, 30), L_(C_RED, 280, 115, -460, 120, 26),
+	L_(C_WHITE, 450, 175, 540, 165, 44), L_(C_WHITE, 540, 165, 650, 265, 44), L_(C_WHITE, 650, 265, 760, 400, 40),
+	L_(C_WHITE, 760, 400, 860, 530, 38), L_(C_WHITE, 860, 530, 940, 620, 34),
+	T_(C_RED, 330, -230, 450, -230, 370, -310),
+	L_(C_WHITE, 330, 250, 430, 262, 14), L_(C_WHITE, 430, 262, 572, -62, 14), L_(C_WHITE, 330, 250, 545, -82, 14),
+	L_(C_WHITE, 560, -70, 432, -252, 30),
+};
 
-static void magpie(const view_t *v, int32_t q)
-{
-	int32_t g = -target_height(TG_MAGPIE);
-	t_fill(v, -45, g, 45, -120, col[C_WOOD]);	// the fence post
-#define Y(y) (-120 + (int32_t)(((int64_t)((y) + 120) * q) >> 16))
-	int16_t tail[8] = { 110, (int16_t)Y(-10), 120, (int16_t)Y(30), 300, (int16_t)Y(-60), 290, (int16_t)Y(-100) };
-	t_quad(v, tail, col[C_BLACK]);
-	t_ell(v, 0, Y(0), 140, (80 * q) >> 16, col[C_BLACK]);
-	t_ell(v, -60, Y(55), 70, (28 * q) >> 16, col[C_WHITE]);	// the white nape
-	t_ell(v, 30, Y(10), 70, (25 * q) >> 16, col[C_WHITE]);		// the shoulder patch
-	t_ell(v, 120, Y(-25), 30, (20 * q) >> 16, col[C_WHITE]);	// the tail's base
-	t_ell(v, -140, Y(60), 55, (55 * q) >> 16, col[C_BLACK]);	// the head
-	int16_t beak[8] = { -190, (int16_t)Y(70), -190, (int16_t)Y(50), -260, (int16_t)Y(55), -260, (int16_t)Y(58) };
-	t_quad(v, beak, col[C_STEEL]);
-	t_line(v, -20, Y(-70), -20, -120, 8, col[C_BLACK]);
-	t_line(v, 20, Y(-70), 20, -120, 8, col[C_BLACK]);
-#undef Y
-}
+// Head on: the chest and both forelegs, the hind legs behind them, the neck thick with the mane down the throat, the
+// face toward us with the ears out, the antlers spread wide (90 cm across the crowns)
+static const shape_t stag_front[] = {
+	Q_M(D_, 120, -280, 225, -280, 195, -690, 150, -690), Q_M(D_, 152, -690, 192, -690, 188, -950, 156, -950),
+	Q_M(C_BLACK, 145, -950, 200, -950, 205, -1000, 140, -1000), E_(C_WOOD, 0, -40, 300, 255),
+	E_M(C_WOOD, 165, 40, 125, 245), E_(C_WOOD, 0, -95, 215, 260), Q_M(C_WOOD, 50, -240, 178, -240, 136, -665, 86, -665),
+	E_M(C_WOOD, 111, -678, 31, 30), Q_M(C_WOOD, 89, -688, 133, -688, 129, -900, 93, -900),
+	E_M(C_WOOD, 111, -905, 27, 26), Q_M(C_WOOD, 92, -905, 130, -905, 140, -955, 82, -955),
+	Q_M(C_BLACK, 76, -950, 146, -950, 152, -1000, 70, -1000), L_M(D_, 111, -955, 111, -1000, 8),
+	Q_(C_WOOD, -225, 130, 225, 130, 150, 600, -150, 600), Q_(D_, -95, 470, 95, 470, 150, 60, -150, 60),
+	E_(D_, 0, 470, 95, 40), T_M(D_, 20, 70, 100, 70, 62, -50), T_M(D_, 85, 70, 160, 75, 128, -20),
+	T_(D_, -40, 70, 40, 70, 0, -70), T_M(D_, 60, 200, 150, 160, 120, 90),
+	Q_M(C_WOOD, 100, 712, 128, 652, 290, 720, 250, 792), Q_M(P_, 118, 700, 132, 668, 272, 722, 242, 772),
+	E_(C_WOOD, 0, 650, 125, 105), Q_(C_WOOD, -108, 640, 108, 640, 66, 450, -66, 450), E_(C_WOOD, 0, 450, 72, 52),
+	E_(C_BLACK, 0, 458, 44, 24), L_(D_, -40, 405, 40, 405, 10), E_M(C_BLACK, 104, 645, 17, 15),
+	L_M(D_, 86, 615, 72, 572, 12), E_M(D_ | S_, 62, 738, 32, 21), L_M(D_ | S_, 62, 740, 170, 945, 46),
+	L_M(D_ | S_, 170, 945, 292, 1172, 40), L_M(D_ | S_, 292, 1172, 362, 1382, 34),
+	L_M(D_ | S_, 362, 1382, 352, 1492, 30), L_M(D_ | S_, 80, 780, 152, 832, 28), L_M(P_ | S_, 152, 832, 175, 850, 20),
+	L_M(D_ | S_, 108, 852, 178, 898, 24), L_M(P_ | S_, 178, 898, 198, 912, 17), L_M(D_ | S_, 252, 1092, 312, 1142, 22),
+	L_M(P_ | S_, 312, 1142, 330, 1162, 16), L_M(D_ | S_, 355, 1440, 440, 1580, 22),
+	L_M(P_ | S_, 440, 1580, 458, 1615, 16), L_M(D_ | S_, 355, 1440, 370, 1622, 20),
+	L_M(P_ | S_, 370, 1622, 372, 1662, 15), L_M(D_ | S_, 355, 1440, 280, 1580, 20),
+	L_M(P_ | S_, 280, 1580, 262, 1612, 15),
+};
 
-static void rabbit(const view_t *v, int32_t q)
-{
-	int32_t g = -target_height(TG_RABBIT);
-#define Y(y) (g + (int32_t)(((int64_t)((y) - g) * q) >> 16))
-	color_t fur = gfx_mix(col[C_WOOD], col[C_STEEL], 110), dark = gfx_mix(fur, col[C_BLACK], 70);
-	t_ell(v, 40, Y(0), 150, (95 * q) >> 16, fur);
-	t_ell(v, 100, Y(-20), 95, (85 * q) >> 16, fur);
-	t_ell(v, -60, Y(-95), 45, (18 * q) >> 16, dark);	// the forelegs
-	t_ell(v, -110, Y(60), 70, (55 * q) >> 16, fur);
-	int16_t e1[8] = { -120, (int16_t)Y(100), -95, (int16_t)Y(105), -60, (int16_t)Y(250), -90, (int16_t)Y(255) };
-	int16_t e2[8] = { -100, (int16_t)Y(100), -75, (int16_t)Y(100), -10, (int16_t)Y(230), -40, (int16_t)Y(240) };
-	t_quad(v, e1, dark);
-	t_quad(v, e2, fur);
-	t_ell(v, -135, Y(75), 12, (12 * q) >> 16, col[C_BLACK]);	// the eye
-	t_ell(v, 190, Y(15), 30, (28 * q) >> 16, col[C_WHITE]);	// the tail
-#undef Y
-}
+// Going away: the haunches and the cream rump patch, the hocks toward us, the forelegs between, the back of the neck
+// and the head under the antlers
+static const shape_t stag_rear[] = {
+	L_M(D_ | S_, 62, 740, 170, 945, 46), L_M(D_ | S_, 170, 945, 292, 1172, 40), L_M(D_ | S_, 292, 1172, 362, 1382, 34),
+	L_M(D_ | S_, 362, 1382, 352, 1492, 30), L_M(D_ | S_, 80, 780, 152, 832, 28), L_M(P_ | S_, 152, 832, 175, 850, 20),
+	L_M(D_ | S_, 108, 852, 178, 898, 24), L_M(P_ | S_, 178, 898, 198, 912, 17), L_M(D_ | S_, 252, 1092, 312, 1142, 22),
+	L_M(P_ | S_, 312, 1142, 330, 1162, 16), L_M(D_ | S_, 355, 1440, 440, 1580, 22),
+	L_M(P_ | S_, 440, 1580, 458, 1615, 16), L_M(D_ | S_, 355, 1440, 370, 1622, 20),
+	L_M(P_ | S_, 370, 1622, 372, 1662, 15), L_M(D_ | S_, 355, 1440, 280, 1580, 20),
+	L_M(P_ | S_, 280, 1580, 262, 1612, 15), Q_M(C_WOOD, 100, 712, 128, 652, 290, 720, 250, 792),
+	Q_(C_WOOD, -210, 150, 210, 150, 140, 640, -140, 640), E_(C_WOOD, 0, 650, 122, 100),
+	Q_M(D_, 60, -260, 160, -260, 130, -690, 90, -690), Q_M(D_, 92, -690, 128, -690, 125, -950, 95, -950),
+	Q_M(C_BLACK, 85, -950, 135, -950, 140, -1000, 80, -1000), E_(C_WOOD, 0, -40, 300, 255),
+	E_M(C_WOOD, 140, 10, 175, 250), E_(P_, 0, 70, 120, 175), L_(D_, 0, 225, 0, 175, 16),
+	Q_M(C_WOOD, 40, -150, 290, -150, 210, -500, 120, -500), E_M(C_WOOD, 165, -515, 52, 40),
+	E_M(C_WOOD, 165, -495, 30, 30), Q_M(C_WOOD, 140, -530, 192, -530, 186, -905, 146, -905),
+	E_M(C_WOOD, 166, -910, 26, 25), Q_M(C_BLACK, 136, -950, 196, -950, 202, -1000, 130, -1000),
+	Q_M(C_WOOD, 146, -910, 186, -910, 194, -955, 140, -955), L_M(D_, 166, -955, 166, -1000, 8),
+};
+#define N_(a) (uint8_t)(sizeof a / sizeof a[0])
 
-// Bigfoot as witnesses tell it: about 2.3 m (7 ft 6 in, the middle of the 7 to 8 ft most give), broad as a door at
-// the chest, dark brown hair, a crested head on no neck to speak of, arms to its knees
-static void bigfoot(const view_t *v, int32_t q)
-{
-	int32_t g = -target_height(TG_BIGFOOT);
-#define Y(y) (g + (int32_t)(((int64_t)((y) - g) * q) >> 16))
-	color_t hair = gfx_mix(col[C_WOOD], col[C_BLACK], 120), dark = gfx_mix(hair, col[C_BLACK], 110);
-	int16_t l1[8] = { -230, (int16_t)Y(-560), -40, (int16_t)Y(-560), -70, (int16_t)Y(g), -260, (int16_t)Y(g) };
-	int16_t l2[8] = { 40, (int16_t)Y(-560), 230, (int16_t)Y(-560), 260, (int16_t)Y(g), 70, (int16_t)Y(g) };
-	t_quad(v, l1, hair);
-	t_quad(v, l2, hair);
-	t_ell(v, -165, Y(g + 30), 120, (40 * q) >> 16, dark);	// the feet
-	t_ell(v, 165, Y(g + 30), 120, (40 * q) >> 16, dark);
-	t_ell(v, 0, Y(-200), 400, (480 * q) >> 16, hair);
-	t_ell(v, 0, Y(160), 470, (300 * q) >> 16, hair);
-	t_line(v, -430, Y(260), -540, Y(-880), 170, hair);	// the arms hang to the knees
-	t_line(v, 430, Y(260), 540, Y(-880), 170, hair);
-	t_ell(v, -545, Y(-920), 80, (100 * q) >> 16, dark);
-	t_ell(v, 545, Y(-920), 80, (100 * q) >> 16, dark);
-	t_ell(v, 0, Y(500), 170, (190 * q) >> 16, hair);
-	int16_t crest[8] = { -90, (int16_t)Y(640), 90, (int16_t)Y(640), 30, (int16_t)Y(730), -30, (int16_t)Y(730) };
-	t_quad(v, crest, hair);
-	t_ell(v, 0, Y(470), 100, (110 * q) >> 16, dark);		// the face
-	t_ell(v, -40, Y(500), 14, (12 * q) >> 16, col[C_BLACK]);
-	t_ell(v, 40, Y(500), 14, (12 * q) >> 16, col[C_BLACK]);
-#undef Y
-}
+// A European rabbit hunched, head right: 38 cm long, 9 cm ears laid back with black rims; grey-brown agouti, a white
+// chin and belly and the white scut
+static const shape_t rabbit_side[] = {
+	Q_(C_HIDE2, 70, 100, 98, 110, 40, 200, 22, 192), E_(C_BLACK, 31, 197, 9, 6), E_(C_HIDE, -55, -5, 112, 105),
+	E_(C_HIDE, 20, 10, 118, 82), E_(C_HIDE, 82, -20, 70, 72), E_(C_HIDE, -20, -95, 80, 16),
+	L_(C_HIDE, 100, -60, 108, -102, 18), E_(C_HIDE, 116, -104, 15, 7), L_(C_HIDE, 75, -65, 80, -102, 16),
+	E_(C_HIDE, 88, -104, 14, 6), E_(C_WHITE, 92, -60, 30, 14), E_(C_WHITE, -168, 10, 26, 30),
+	E_(C_HIDE2, -160, 30, 16, 12), E_(C_HIDE, 138, 58, 58, 50), E_(C_HIDE, 188, 40, 30, 28),
+	E_(C_WHITE, 180, 16, 14, 7), Q_(C_HIDE, 100, 98, 130, 108, 62, 205, 42, 198), E_(C_HIDE, 52, 201, 14, 10),
+	L_(C_HIDE2, 105, 115, 62, 188, 7), E_(C_BLACK, 46, 205, 7, 5), E_(C_BLACK, 150, 72, 12, 12),
+	E_(C_WHITE, 154, 76, 3, 3), E_(C_HIDE2, 214, 46, 7, 6), L_(C_HIDE2, 210, 28, 196, 24, 4),
+};
+static const shape_t rabbit_front[] = {
+	Q_M(C_HIDE, 22, 98, 52, 102, 72, 200, 46, 204), E_M(C_BLACK, 60, 205, 10, 5), L_M(C_HIDE2, 40, 115, 56, 192, 8),
+	E_(C_HIDE, 0, -15, 108, 95), E_M(C_HIDE, 58, -98, 32, 13), L_M(C_HIDE, 28, -60, 26, -100, 18),
+	E_M(C_HIDE, 26, -104, 14, 7), E_(C_WHITE, 0, -40, 34, 30), E_(C_HIDE, 0, 55, 54, 50), E_(C_HIDE, 0, 26, 32, 26),
+	E_(C_WHITE, 0, 12, 18, 10), E_M(C_BLACK, 44, 66, 10, 12), E_(C_HIDE2, 0, 40, 7, 5), L_(C_HIDE2, 0, 34, 0, 24, 4),
+};
+static const shape_t rabbit_rear[] = {
+	Q_M(C_HIDE, 22, 98, 52, 102, 72, 200, 46, 204), E_M(C_BLACK, 60, 205, 10, 5), E_(C_HIDE, 0, 55, 50, 46),
+	E_(C_HIDE, 0, -15, 112, 95), E_M(C_HIDE, 62, -98, 42, 14), E_(C_WHITE, 0, -25, 32, 36), E_(C_HIDE2, 0, 4, 24, 8),
+};
 
-// A little green man as the 1955 Kelly-Hopkinsville witnesses had it (the green came later, in the papers): about
-// 1.07 m (3 ft 6 in), an oversized round head, big glowing eyes, pointed ears, thin arms reaching almost to the
-// ground with talons for fingers
-static void alien(const view_t *v, int32_t q)
-{
-	int32_t g = -target_height(TG_ALIEN);
-#define Y(y) (g + (int32_t)(((int64_t)((y) - g) * q) >> 16))
-	color_t skin = gfx_mix(col[C_PLANT], col[C_WHITE], 70), eye = RGB565(0xf0, 0xe0, 0x60);
-	t_line(v, -40, Y(-250), -60, Y(g + 20), 45, skin);		// the legs
-	t_line(v, 40, Y(-250), 60, Y(g + 20), 45, skin);
-	t_ell(v, 0, Y(-110), 115, (175 * q) >> 16, skin);
-	t_line(v, -95, Y(20), -230, Y(-480), 35, skin);		// the long arms
-	t_line(v, 95, Y(20), 230, Y(-480), 35, skin);
-	for (int s = -1; s <= 1; s += 2)
-		for (int f = -1; f <= 1; f++)
-			t_line(v, s * 230, Y(-480), s * 230 + f * 40, Y(-540), 12, skin);	// talons
-	int16_t e1[8] = { -170, (int16_t)Y(260), -190, (int16_t)Y(330), -330, (int16_t)Y(400), -250, (int16_t)Y(300) };
-	int16_t e2[8] = { 170, (int16_t)Y(260), 190, (int16_t)Y(330), 330, (int16_t)Y(400), 250, (int16_t)Y(300) };
-	t_quad(v, e1, skin);
-	t_quad(v, e2, skin);
-	t_ell(v, 0, Y(230), 215, (225 * q) >> 16, skin);
-	t_ell(v, -85, Y(240), 60, (85 * q) >> 16, eye);
-	t_ell(v, 85, Y(240), 60, (85 * q) >> 16, eye);
-	t_ell(v, 0, Y(110), 40, (10 * q) >> 16, gfx_mix(skin, col[C_BLACK], 120));	// the mouth
-#undef Y
-}
+// An Australian magpie on a fence post, head right: 40 cm bill to tail; black, the white nape, the white shoulder
+// patch on the wing, the white base of the tail, a blue-white bill tipped black, red-brown eyes
+static const shape_t magpie_side[] = {
+	Q_F(C_WOOD | S_, -45, -1300, 45, -1300, 45, -120, -45, -120), L_(C_BLACK, -12, -55, -18, -118, 9),
+	L_(C_BLACK, 14, -55, 10, -118, 9), L_(C_BLACK, -30, -118, 8, -118, 7), L_(C_BLACK, -6, -118, 32, -118, 7),
+	Q_(C_BLACK, -120, -30, -130, -10, -238, -58, -232, -84), Q_(C_WHITE, -55, -2, -75, 22, -130, -10, -120, -30),
+	E_(C_BLACK, 0, -10, 96, 60), E_(C_BLACK, -25, 8, 88, 40), Q_(C_WHITE, 50, 28, 5, 42, -62, 12, -8, -2),
+	E_(C_WHITE, 38, 52, 34, 30), E_(C_BLACK, 78, 60, 40, 36), Q_(C_STEEL, 108, 68, 112, 48, 168, 54, 168, 58),
+	T_(C_BLACK, 152, 52, 170, 55, 152, 61), E_(C_WOOD, 92, 68, 7, 7),
+};
+static const shape_t magpie_front[] = {
+	Q_F(C_WOOD | S_, -45, -1300, 45, -1300, 45, -120, -45, -120), L_M(C_BLACK, 18, -55, 18, -118, 9),
+	L_M(C_BLACK, 6, -118, 32, -118, 7), E_(C_BLACK, 0, -15, 70, 78), E_M(C_WHITE, 52, 12, 22, 38),
+	E_M(C_BLACK, 50, -30, 22, 40), E_(C_BLACK, 0, 58, 40, 38), T_(C_STEEL, -14, 48, 14, 48, 0, 20),
+	T_(C_BLACK, -5, 28, 5, 28, 0, 18), E_M(C_WOOD, 24, 66, 6, 6), Q_(C_BLACK, -30, -80, 30, -80, 15, -150, -15, -150),
+};
+static const shape_t magpie_rear[] = {
+	Q_F(C_WOOD | S_, -45, -1300, 45, -1300, 45, -120, -45, -120), L_M(C_BLACK, 18, -55, 18, -118, 9),
+	E_(C_BLACK, 0, -10, 72, 76), E_M(C_WHITE, 48, 10, 24, 36), E_(C_WHITE, 0, 38, 46, 26), E_(C_BLACK, 0, 62, 40, 32),
+	Q_(C_WHITE, -38, -50, 38, -50, 34, -95, -34, -95), Q_(C_BLACK, -34, -95, 34, -95, 30, -170, -30, -170),
+};
 
-// A bipedal reptile as the 1988 Scape Ore Swamp witness had it: about 2.13 m (7 ft), green and wet-looking with
-// rough, snakelike scales, glowing red eyes, three fingers on each hand with long black nails, three toes on each foot
-static void reptile(const view_t *v, int32_t q)
-{
-	int32_t g = -target_height(TG_REPTILE);
-#define Y(y) (g + (int32_t)(((int64_t)((y) - g) * q) >> 16))
-	color_t skin = col[C_SKIN], belly = col[C_BELLY], scale = col[C_PLANT], claw = col[C_BLACK];
-	// the legs, thick at the thigh, and the feet with their three toes
-	int16_t l1[8] = { -280, (int16_t)Y(-520), -60, (int16_t)Y(-520), -90, (int16_t)Y(g + 60), -230, (int16_t)Y(g + 60) };
-	int16_t l2[8] = { 60, (int16_t)Y(-520), 280, (int16_t)Y(-520), 230, (int16_t)Y(g + 60), 90, (int16_t)Y(g + 60) };
-	t_quad(v, l1, skin);
-	t_quad(v, l2, skin);
-	for (int s = -1; s <= 1; s += 2) {
-		t_ell(v, s * 165, Y(g + 40), 110, (45 * q) >> 16, skin);
-		for (int k = -1; k <= 1; k++)
-			t_line(v, s * 165 + k * 60, Y(g + 30), s * 165 + k * 95, Y(g), 26, claw);
-	}
-	// the body, the paler belly, the arms down past the hips, three long black claws on each hand
-	t_ell(v, 0, Y(-150), 310, (440 * q) >> 16, skin);
-	t_ell(v, 0, Y(-170), 170, (330 * q) >> 16, belly);
-	for (int s = -1; s <= 1; s += 2) {
-		t_line(v, s * 300, Y(230), s * 420, Y(-180), 130, skin);
-		t_line(v, s * 420, Y(-180), s * 440, Y(-600), 110, skin);
-		t_ell(v, s * 440, Y(-640), 60, (70 * q) >> 16, skin);
-		for (int k = -1; k <= 1; k++)
-			t_line(v, s * 440 + k * 35, Y(-680), s * 440 + k * 55, Y(-800), 18, claw);
-	}
-	// scales: rows of dark flecks over the chest and the legs
-	for (int32_t yy = 200; yy > -1400; yy -= 110)
-		for (int32_t xx = -240; xx <= 240; xx += 80) {
-			int32_t ox = (yy / 110) & 1 ? 40 : 0;
-			bool on_body = yy > -560 ? (int64_t)(xx + ox) * (xx + ox) * 440 * 440 + (int64_t)(yy + 150) * (yy + 150) *
-				310 * 310 <= (int64_t)300 * 300 * 430 * 430 && ((xx + ox) < -170 || (xx + ox) > 170 || yy > 150) :
-				((xx + ox) <= -90 || (xx + ox) >= 90) && (xx + ox) >= -260 && (xx + ox) <= 260;
-			if (on_body)
-				t_ell(v, xx + ox, Y(yy), 22, (14 * q) >> 16, scale);
-		}
-	// the neck and the head: a heavy brow, a short snout, the eyes glowing red
-	t_ell(v, 0, Y(300), 130, (110 * q) >> 16, skin);
-	t_ell(v, 0, Y(470), 150, (160 * q) >> 16, skin);
-	t_ell(v, 0, Y(390), 110, (80 * q) >> 16, belly);
-	t_line(v, -120, Y(540), 120, Y(540), 40, scale);
-	t_ell(v, -62, Y(505), 30, (22 * q) >> 16, col[C_RED]);
-	t_ell(v, 62, Y(505), 30, (22 * q) >> 16, col[C_RED]);
-	t_line(v, -70, Y(390), 70, Y(390), 14, claw);
-#undef Y
-}
+// Bigfoot as witnesses tell it: 2.3 m (7 ft 6 in, the middle of the 7 to 8 ft most give), shoulders 1.2 m across,
+// dark brown hair, a crested head down on the shoulders, heavy brows over a flat face, arms to the knees, big hands,
+// 40 cm feet; broadside mid stride
+static const shape_t bigfoot_front[] = {
+	Q_M(C_HIDE, 30, -470, 255, -470, 232, -1060, 62, -1060), E_M(C_HIDE, 148, -1070, 92, 60),
+	Q_M(C_HIDE, 60, -1080, 228, -1080, 200, -1510, 82, -1510), E_M(C_HIDE2, 142, -1560, 118, 44),
+	E_(C_HIDE, 0, -390, 300, 200), E_(C_HIDE, 0, -230, 300, 260), E_(C_HIDE, 0, 140, 405, 330),
+	Q_(C_HIDE, -470, 300, 470, 300, 185, 575, -185, 575), E_M(C_HIDE, 432, 280, 132, 145),
+	L_M(C_HIDE, 455, 250, 525, -250, 195), L_M(C_HIDE, 525, -250, 545, -810, 165),
+	T_M(C_HIDE, 600, -230, 640, -330, 560, -330), E_M(C_HIDE2, 548, -890, 92, 125),
+	L_M(C_HIDE2, 520, -990, 515, -1060, 30), L_M(C_HIDE2, 560, -1000, 565, -1065, 30), E_(C_HIDE, 0, 515, 175, 185),
+	T_(C_HIDE, -110, 600, 110, 600, 0, 715), E_(C_HIDE2, 0, 470, 108, 112), L_(C_HIDE, -100, 538, 100, 538, 46),
+	E_M(C_BLACK, 42, 508, 15, 10), E_(C_HIDE2, 0, 462, 34, 26), E_(C_BLACK, 0, 458, 22, 12),
+	L_(C_BLACK, -42, 412, 42, 412, 12), T_M(C_HIDE2, 360, -60, 420, -60, 380, -260),
+	T_M(C_HIDE2, 250, -330, 300, -300, 280, -520),
+};
+static const shape_t bigfoot_side[] = {
+	L_(C_HIDE2, -40, 290, -210, -160, 175), L_(C_HIDE2, -210, -160, -275, -640, 150), E_(C_HIDE2, -285, -725, 80, 115),
+	Q_(C_HIDE2, -150, -430, 70, -430, -130, -1000, -290, -980), E_(C_HIDE2, -215, -1000, 85, 60),
+	Q_(C_HIDE2, -295, -1010, -135, -1020, -280, -1470, -380, -1440),
+	Q_(C_HIDE2, -440, -1570, -250, -1570, -270, -1470, -400, -1440), E_(C_HIDE, -60, 320, 240, 175),
+	E_(C_HIDE, 10, 80, 275, 370), E_(C_HIDE, 30, -250, 235, 260), E_(C_HIDE, -110, -420, 205, 175),
+	Q_(C_HIDE, -90, -420, 150, -420, 255, -990, 75, -1030), E_(C_HIDE, 170, -1010, 92, 62),
+	Q_(C_HIDE, 85, -1030, 250, -1020, 215, -1480, 110, -1480), E_(C_HIDE2, 230, -1563, 175, 42),
+	E_(C_HIDE, 120, 505, 150, 155), Q_(C_HIDE, 10, 560, 110, 655, 165, 640, 90, 545),
+	Q_(C_HIDE2, 225, 565, 292, 535, 292, 400, 215, 375), L_(C_HIDE, 205, 568, 302, 550, 50),
+	E_(C_BLACK, 268, 512, 13, 9), E_(C_HIDE2, 302, 468, 22, 28), L_(C_BLACK, 292, 422, 255, 416, 10),
+	E_(C_HIDE2, 245, 398, 52, 36), L_(C_HIDE, 60, 300, 155, -185, 190), L_(C_HIDE, 155, -185, 215, -720, 160),
+	E_(C_HIDE2, 228, -808, 82, 120), T_(C_HIDE2, 90, -140, 175, -180, 100, -330),
+};
+static const shape_t bigfoot_rear[] = {
+	Q_M(C_HIDE, 30, -470, 255, -470, 232, -1060, 62, -1060), E_M(C_HIDE, 148, -1070, 92, 60),
+	Q_M(C_HIDE, 60, -1080, 228, -1080, 200, -1510, 82, -1510), E_M(C_HIDE2, 142, -1560, 118, 44),
+	E_M(C_HIDE, 140, -420, 175, 190), E_(C_HIDE, 0, -200, 300, 270), E_(C_HIDE, 0, 140, 410, 340),
+	Q_(C_HIDE, -470, 300, 470, 300, 185, 575, -185, 575), E_M(C_HIDE, 432, 280, 132, 145),
+	L_M(C_HIDE, 455, 250, 525, -250, 195), L_M(C_HIDE, 525, -250, 545, -810, 165), E_M(C_HIDE2, 548, -890, 92, 125),
+	E_(C_HIDE, 0, 520, 175, 185), T_(C_HIDE, -110, 600, 110, 600, 0, 720), L_(C_HIDE2, 0, 450, 0, -260, 30),
+	T_M(C_HIDE2, 360, -60, 420, -60, 380, -260),
+};
+
+// A little green man as the 1955 Kelly-Hopkinsville witnesses had them (the green came later, in the papers): 1.07 m
+// (3 ft 6 in), a big round head on a spindly body, huge pointed ears, big glowing eyes, a slit of a mouth, thin legs,
+// long thin arms ending in talons; they came on with their hands up
+static const shape_t alien_front[] = {
+	L_M(C_HIDE2, 45, -260, 58, -560, 46), E_M(C_HIDE2, 72, -584, 46, 18),
+	Q_(C_HIDE2, -88, -300, 88, -300, 70, 40, -70, 40), E_(C_HIDE2, 0, -250, 96, 70), L_M(C_HIDE2, 72, 20, 250, 110, 36),
+	L_M(C_HIDE2, 250, 110, 318, 320, 32), E_M(C_HIDE2, 322, 345, 36, 32), L_M(C_BLACK, 300, 365, 285, 430, 11),
+	L_M(C_BLACK, 322, 372, 325, 440, 11), L_M(C_BLACK, 342, 365, 362, 428, 11),
+	Q_M(C_HIDE2, 150, 250, 185, 330, 380, 470, 255, 285), E_(C_HIDE2, 0, 230, 212, 222), E_M(C_WHITE, 88, 240, 62, 76),
+	L_(C_BLACK, -55, 105, 55, 105, 12),
+};
+static const shape_t alien_side[] = {
+	L_(C_HIDE, 10, -260, -20, -560, 44), E_(C_HIDE, 15, -584, 50, 18), L_(C_HIDE, 0, 20, -120, 120, 34),
+	L_(C_HIDE, -120, 120, -150, 320, 30), E_(C_HIDE, -152, 345, 34, 30), L_(C_HIDE2, -10, -260, 30, -560, 46),
+	E_(C_HIDE2, 50, -584, 50, 18), Q_(C_HIDE2, -70, -300, 80, -300, 60, 40, -50, 40), E_(C_HIDE2, 0, -250, 85, 70),
+	Q_(C_HIDE2, -60, 300, -10, 330, -215, 480, -175, 385), E_(C_HIDE2, 0, 230, 210, 222), E_(C_WHITE, 150, 245, 48, 74),
+	L_(C_BLACK, 140, 105, 196, 110, 12), L_(C_HIDE2, 10, 20, 175, 85, 36), L_(C_HIDE2, 175, 85, 262, 290, 32),
+	E_(C_HIDE2, 266, 315, 36, 32), L_(C_BLACK, 252, 335, 240, 400, 11), L_(C_BLACK, 267, 342, 272, 410, 11),
+	L_(C_BLACK, 284, 335, 302, 398, 11),
+};
+static const shape_t alien_rear[] = {
+	L_M(C_HIDE2, 45, -260, 58, -560, 46), E_M(C_HIDE2, 72, -584, 46, 18),
+	Q_(C_HIDE2, -88, -300, 88, -300, 70, 40, -70, 40), E_(C_HIDE2, 0, -250, 96, 70), L_M(C_HIDE2, 72, 20, 250, 110, 36),
+	L_M(C_HIDE2, 250, 110, 318, 320, 32), E_M(C_HIDE2, 322, 345, 36, 32), L_M(C_BLACK, 300, 365, 285, 430, 11),
+	L_M(C_BLACK, 322, 372, 325, 440, 11), L_M(C_BLACK, 342, 365, 362, 428, 11),
+	Q_M(C_HIDE2, 150, 250, 185, 330, 380, 470, 255, 285), E_(C_HIDE2, 0, 230, 212, 222),
+};
+
+// The lizard man as the 1988 Scape Ore Swamp witness had him: 2.13 m (7 ft), green and wet-looking with rough
+// snakelike scales, glowing red eyes, three fingers on each hand with long black claws, three toes on each foot
+static const shape_t reptile_front[] = {
+	Q_M(C_HIDE, 50, -500, 295, -500, 250, -1050, 85, -1050), E_M(C_HIDE, 168, -1058, 88, 58),
+	Q_M(C_HIDE, 88, -1068, 245, -1068, 222, -1430, 112, -1430), E_M(C_HIDE, 168, -1460, 112, 42),
+	L_M(C_HIDE, 118, -1468, 92, -1495, 30), L_M(C_HIDE, 168, -1470, 168, -1498, 30),
+	L_M(C_HIDE, 218, -1468, 244, -1495, 30), L_M(C_BLACK, 92, -1495, 78, -1505, 16),
+	L_M(C_BLACK, 168, -1498, 168, -1508, 16), L_M(C_BLACK, 244, -1495, 258, -1505, 16), E_(C_HIDE, 0, -440, 310, 170),
+	E_(C_HIDE, 0, -100, 300, 400), E_(C_HIDE, 0, 160, 362, 270), E_(C_HIDE2, 0, -130, 170, 340),
+	L_(C_HIDE, -150, -400, 150, -400, 12), L_(C_HIDE, -165, -300, 165, -300, 12), L_(C_HIDE, -170, -200, 170, -200, 12),
+	L_(C_HIDE, -170, -100, 170, -100, 12), L_(C_HIDE, -165, 0, 165, 0, 12), L_(C_HIDE, -150, 100, 150, 100, 12),
+	L_(C_HIDE, -120, 200, 120, 200, 12), E_M(C_HIDE, 352, 250, 112, 122), L_M(C_HIDE, 382, 230, 442, -200, 140),
+	L_M(C_HIDE, 442, -200, 462, -600, 118), E_M(C_HIDE, 466, -652, 66, 76), L_M(C_BLACK, 432, -700, 420, -830, 18),
+	L_M(C_BLACK, 466, -712, 470, -845, 18), L_M(C_BLACK, 500, -700, 522, -830, 18), E_M(C_PLANT, 250, 200, 24, 15),
+	E_M(C_PLANT, 300, 120, 24, 15), E_M(C_PLANT, 180, 290, 24, 15), E_M(C_PLANT, 290, 30, 24, 15),
+	E_M(C_PLANT, 230, -60, 24, 15), E_M(C_PLANT, 130, -460, 24, 15), E_M(C_PLANT, 200, -560, 24, 15),
+	E_M(C_PLANT, 150, -700, 24, 15), E_M(C_PLANT, 220, -820, 24, 15), E_M(C_PLANT, 160, -950, 24, 15),
+	E_M(C_PLANT, 190, -1150, 24, 15), E_M(C_PLANT, 150, -1300, 24, 15), E_M(C_PLANT, 400, 100, 24, 15),
+	E_M(C_PLANT, 420, -60, 24, 15), E_M(C_PLANT, 440, -260, 24, 15), E_M(C_PLANT, 450, -420, 24, 15),
+	Q_(C_HIDE, -135, 320, 135, 320, 112, 430, -112, 430), E_(C_HIDE, 0, 485, 152, 148), E_(C_HIDE, 0, 398, 98, 72),
+	E_(C_HIDE2, 0, 380, 80, 42), L_(C_PLANT, -125, 540, 125, 540, 40), E_M(C_RED, 62, 506, 32, 22),
+	L_M(C_BLACK, 62, 522, 62, 490, 7), E_M(C_BLACK, 25, 425, 9, 6), L_(C_BLACK, -72, 372, 72, 372, 12),
+};
+static const shape_t reptile_side[] = {
+	L_(C_PLANT, -20, 230, -90, -200, 130), L_(C_PLANT, -90, -200, -60, -600, 110), E_(C_PLANT, -55, -650, 62, 72),
+	Q_(C_PLANT, -160, -480, 70, -480, 40, -1050, -110, -1050),
+	Q_(C_PLANT, -110, -1060, 40, -1060, 30, -1430, -90, -1430), E_(C_PLANT, 0, -1462, 150, 40),
+	E_(C_HIDE, -20, 120, 250, 330), E_(C_HIDE, 0, -200, 230, 330), E_(C_HIDE, -60, -430, 200, 160),
+	E_(C_HIDE2, 95, -140, 120, 300), Q_(C_HIDE, -130, -470, 120, -470, 110, -1050, -60, -1060),
+	E_(C_HIDE, 30, -1060, 85, 58), Q_(C_HIDE, -50, -1070, 110, -1070, 90, -1430, -30, -1430),
+	E_(C_HIDE, 50, -1460, 150, 42), L_(C_HIDE, 160, -1468, 230, -1495, 30), L_(C_BLACK, 230, -1495, 262, -1505, 16),
+	Q_(C_HIDE, -60, 380, 120, 380, 170, 470, -20, 480), E_(C_HIDE, 70, 500, 145, 135),
+	Q_(C_HIDE, 120, 560, 300, 470, 300, 400, 120, 380), E_(C_HIDE2, 200, 395, 95, 30),
+	L_(C_PLANT, 90, 560, 230, 540, 40), E_(C_RED, 165, 512, 26, 20), L_(C_BLACK, 165, 525, 165, 500, 6),
+	E_(C_BLACK, 285, 455, 8, 6), L_(C_BLACK, 300, 410, 160, 402, 12), L_(C_HIDE, 30, 230, 60, -200, 135),
+	L_(C_HIDE, 60, -200, 110, -600, 115), E_(C_HIDE, 118, -650, 64, 74), L_(C_BLACK, 95, -700, 100, -830, 18),
+	L_(C_BLACK, 125, -710, 145, -840, 18), L_(C_BLACK, 150, -700, 185, -820, 18), E_(C_PLANT, -150, 200, 24, 15),
+	E_(C_PLANT, -180, 60, 24, 15), E_(C_PLANT, -150, -80, 24, 15), E_(C_PLANT, -20, -700, 24, 15),
+	E_(C_PLANT, 30, -880, 24, 15), E_(C_PLANT, 0, -1250, 24, 15), E_(C_PLANT, -120, 330, 24, 15),
+};
+static const shape_t reptile_rear[] = {
+	Q_M(C_HIDE, 50, -500, 295, -500, 250, -1050, 85, -1050), E_M(C_HIDE, 168, -1058, 88, 58),
+	Q_M(C_HIDE, 88, -1068, 245, -1068, 222, -1430, 112, -1430), E_M(C_HIDE, 168, -1460, 112, 42),
+	E_(C_HIDE, 0, -440, 310, 170), E_(C_HIDE, 0, -100, 300, 400), E_(C_HIDE, 0, 160, 362, 270),
+	E_M(C_HIDE, 352, 250, 112, 122), L_M(C_HIDE, 382, 230, 442, -200, 140), L_M(C_HIDE, 442, -200, 462, -600, 118),
+	E_M(C_HIDE, 466, -652, 66, 76), E_M(C_PLANT, 250, 200, 24, 15), E_M(C_PLANT, 300, 120, 24, 15),
+	E_M(C_PLANT, 180, 290, 24, 15), E_M(C_PLANT, 290, 30, 24, 15), E_M(C_PLANT, 230, -60, 24, 15),
+	E_M(C_PLANT, 130, -460, 24, 15), E_M(C_PLANT, 200, -560, 24, 15), E_M(C_PLANT, 150, -700, 24, 15),
+	E_M(C_PLANT, 220, -820, 24, 15), E_M(C_PLANT, 160, -950, 24, 15), E_M(C_PLANT, 190, -1150, 24, 15),
+	E_M(C_PLANT, 150, -1300, 24, 15), E_M(C_PLANT, 400, 100, 24, 15), E_M(C_PLANT, 420, -60, 24, 15),
+	E_M(C_PLANT, 440, -260, 24, 15), E_M(C_PLANT, 450, -420, 24, 15),
+	Q_(C_HIDE, -135, 320, 135, 320, 112, 430, -112, 430), E_(C_HIDE, 0, 485, 152, 148), E_(C_PLANT, 0, 520, 28, 20),
+	E_(C_PLANT, 0, 420, 28, 20), E_(C_PLANT, 0, 320, 28, 20), E_(C_PLANT, 0, 220, 28, 20), E_(C_PLANT, 0, 120, 28, 20),
+	E_(C_PLANT, 0, 20, 28, 20), E_(C_PLANT, 0, -80, 28, 20), E_(C_PLANT, 0, -180, 28, 20), E_(C_PLANT, 0, -280, 28, 20),
+	E_(C_PLANT, 0, -380, 28, 20),
+};
+
+// A mallard drake flying, held still for a pattern, crossing right: 58 cm bill to tail, 90 cm across the wings. The
+// bottle-green head, the yellow bill, the white collar, the chestnut breast, pale grey flanks, the grey-brown wing
+// with its dark speculum between white bars (the near wing shows its pale underside), the black rump with the curled
+// tail feathers, the white tail, orange feet tucked under
+static const shape_t mallard_side[] = {
+	Q_(C_STEEL, 85, 45, 35, 255, -95, 275, -60, 35), T_(C_STEEL, 35, 255, -140, 385, -95, 275),
+	L_(C_WHITE, -48, 50, -75, 255, 7), L_(C_BLACK, -62, 50, -88, 258, 22), L_(C_WHITE, -76, 50, -102, 262, 7),
+	T_(C_WHITE, -175, -15, -175, 25, -275, 5), E_(C_BLACK, -160, 8, 45, 36), L_(C_BLACK, -170, 38, -198, 62, 9),
+	E_(C_HIDE2, -120, -62, 30, 10), E_(C_WHITE, -10, -12, 170, 68), E_(C_STEEL, -30, 28, 150, 38),
+	E_(C_WOOD, 118, -8, 74, 60), Q_(C_HIDE, 140, 30, 172, 62, 232, 52, 200, 8), L_(C_WHITE, 152, 22, 178, 52, 14),
+	E_(C_HIDE, 245, 45, 48, 36), Q_(C_HIDE2, 282, 48, 288, 58, 340, 44, 335, 33), E_(C_BLACK, 337, 38, 4, 4),
+	E_(C_BLACK, 255, 54, 6, 6), Q_(C_WHITE, 60, 40, -10, 230, -140, 255, -110, 30),
+	T_(C_WHITE, -10, 230, -210, 345, -140, 255), L_(C_STEEL, -40, 262, -195, 338, 22),
+	L_(C_STEEL, -60, 285, -150, 325, 8), L_(C_STEEL, -30, 250, -175, 330, 8),
+};
+static const shape_t mallard_front[] = {
+	Q_M(C_STEEL, 55, 10, 70, 45, 455, 185, 450, 160), Q_M(C_WHITE, 60, 5, 450, 158, 445, 140, 70, -10),
+	E_(C_WHITE, 0, -20, 80, 72), E_(C_WOOD, 0, 0, 72, 62), Q_(C_HIDE, -38, 40, 38, 40, 34, 90, -34, 90),
+	L_(C_WHITE, -40, 40, 40, 40, 12), E_(C_HIDE, 0, 112, 42, 40), T_(C_HIDE2, -18, 102, 18, 102, 0, 70),
+	E_M(C_BLACK, 30, 120, 5, 5), E_M(C_HIDE2, 30, -85, 14, 10),
+};
+static const shape_t mallard_rear[] = {
+	Q_M(C_STEEL, 55, 10, 70, 45, 455, 185, 450, 160), L_M(C_BLACK, 150, 50, 260, 100, 18),
+	L_M(C_WHITE, 150, 38, 260, 88, 6), L_M(C_WHITE, 152, 62, 262, 112, 6), E_(C_HIDE, 0, 100, 40, 40),
+	E_(C_STEEL, 0, 0, 80, 70), E_(C_BLACK, 0, -30, 50, 40), E_(C_WHITE, 0, -55, 55, 22), L_(C_BLACK, 0, 5, 0, 40, 9),
+	E_M(C_HIDE2, 30, -85, 14, 10),
+};
+
+// A Canada goose flying, held still, crossing right: 1 m bill to tail, 1.6 m across the wings. The black head and long
+// neck, the white chinstrap, the brown back and wings, the pale breast, the white band over the black tail
+static const shape_t goose_side[] = {
+	Q_(C_HIDE, 140, 70, 60, 420, -150, 455, -100, 55), T_(C_HIDE, 60, 420, -230, 640, -150, 455),
+	L_(C_BLACK, -140, 470, -225, 620, 30), T_(C_BLACK, -300, 0, -300, 50, -420, 20),
+	L_(C_WHITE, -290, -10, -290, 55, 24), E_(C_BLACK, -200, -95, 50, 14), E_(C_HIDE2, -20, -20, 280, 105),
+	E_(C_HIDE, -40, 40, 250, 60), E_(C_WHITE, -230, -50, 60, 40), Q_(C_BLACK, 220, 20, 250, 70, 520, 140, 500, 90),
+	E_(C_BLACK, 545, 125, 60, 42), Q_(C_BLACK, 590, 130, 598, 140, 660, 122, 655, 108),
+	Q_(C_WHITE, 520, 110, 560, 150, 575, 120, 545, 92), E_(C_HIDE, 570, 140, 7, 6),
+	Q_(C_HIDE, 100, 60, -20, 400, -230, 440, -180, 45), T_(C_HIDE, -20, 400, -350, 580, -230, 440),
+	L_(C_BLACK, -60, 430, -340, 572, 34),
+};
+static const shape_t goose_front[] = {
+	Q_M(C_HIDE, 80, 30, 100, 80, 780, 300, 770, 260), Q_M(C_HIDE2, 85, 20, 768, 258, 760, 230, 100, -15),
+	E_(C_HIDE2, 0, -20, 140, 125), Q_(C_BLACK, -42, 60, 42, 60, 36, 200, -36, 200), E_(C_BLACK, 0, 230, 52, 50),
+	Q_M(C_WHITE, 18, 200, 48, 228, 42, 250, 10, 215), T_(C_BLACK, -14, 214, 14, 214, 0, 180),
+	E_M(C_BLACK, 30, -150, 30, 12),
+};
+static const shape_t goose_rear[] = {
+	Q_M(C_HIDE, 80, 30, 100, 80, 780, 300, 770, 260), L_M(C_BLACK, 400, 160, 760, 290, 26), E_(C_BLACK, 0, 220, 50, 48),
+	E_(C_HIDE, 0, 0, 140, 120), E_(C_WHITE, 0, -60, 90, 40), E_(C_BLACK, 0, -95, 70, 34),
+	E_M(C_BLACK, 30, -150, 30, 12),
+};
+#undef D_
+#undef P_
+#undef S_
 
 static int32_t turned_q16(uint8_t tg);
 
@@ -1090,18 +1429,10 @@ static void target(const view_t *v, uint32_t now)
 	default: {
 		int32_t q = fall_q(now);
 		xs_q16 = turned_q16(tg);
-		if (tg == TG_DEER)
-			deer(v, q);
-		else if (tg == TG_MAGPIE)
-			magpie(v, q);
-		else if (tg == TG_BIGFOOT)
-			bigfoot(v, q);
-		else if (tg == TG_ALIEN)
-			alien(v, q);
-		else if (tg == TG_REPTILE)
-			reptile(v, q);
-		else
-			rabbit(v, q);
+		const cview_t *c = cv(tg);
+		if (c->fig != NULL)	// the birds drop (the magpie off its post), the rest go over
+			shapes_as(v, c->fig, c->fig_n, -target_height(tg), q,
+				  tg == TG_MAGPIE || tg == TG_MALLARD || tg == TG_GOOSE);
 		marks(v, 0, 0, 65536, q, false);
 		xs_q16 = 65536;
 		break;
@@ -1109,9 +1440,9 @@ static void target(const view_t *v, uint32_t now)
 	}
 }
 
-// A live target turned: animals drawn from the side are narrowest facing or away; the upright ones (Bigfoot, the
-// alien, the reptilian) from the front are narrowest broadside. Its width across (Q16) and a shot's path through it
-// against broadside's (or the front's), x 256
+// A live target turned: each is drawn broadside, head on and going away; quartering, the broadside figure (the front
+// one for the upright: Bigfoot, the alien, the reptilian) narrowed. Its width across (Q16) and a shot's path through
+// it against that figure's, x 256
 static bool upright(uint8_t tg)
 {
 	return tg == TG_BIGFOOT || tg == TG_ALIEN || tg == TG_REPTILE;
@@ -1119,15 +1450,41 @@ static bool upright(uint8_t tg)
 
 static bool live(uint8_t tg)
 {
-	return tg == TG_DEER || tg == TG_MAGPIE || tg == TG_RABBIT || upright(tg);
+	return tg == TG_DEER || tg == TG_MAGPIE || tg == TG_RABBIT || upright(tg) || tg == TG_MALLARD || tg == TG_GOOSE;
 }
+
+static bool quartering(void)
+{
+	uint8_t f = (uint8_t)ball_p[BP_FACING] % FC_COUNT;
+	return f == FC_QUARTER_AWAY || f == FC_QUARTER_TO;
+}
+
+// The side it shows: V_*
+static uint8_t view_of(uint8_t tg)
+{
+	uint8_t f = (uint8_t)ball_p[BP_FACING] % FC_COUNT;
+	if (f == FC_AWAY)
+		return V_REAR;
+	if (upright(tg))
+		return f == FC_BROADSIDE ? V_SIDE : V_FRONT;
+	return f == FC_FACING ? V_FRONT : V_SIDE;
+}
+
+static bool drawn_from(uint8_t tg, uint8_t view);
 
 static int32_t turned_q16(uint8_t tg)
 {
+	// not drawn from that side yet: its main figure narrowed
 	static const int32_t side[FC_COUNT] = { 65536, 46341, 46341, 22000, 22000 };
 	static const int32_t front[FC_COUNT] = { 26000, 46341, 46341, 65536, 65536 };
 	uint8_t f = (uint8_t)ball_p[BP_FACING] % FC_COUNT;
-	return !live(tg) ? 65536 : upright(tg) ? front[f] : side[f];
+	if (!live(tg))
+		return 65536;
+	if (quartering())
+		return 46341;
+	if (drawn_from(tg, view_of(tg)))
+		return 65536;
+	return upright(tg) ? front[f] : side[f];
 }
 
 static int32_t path_q8(uint8_t tg)
@@ -1135,7 +1492,13 @@ static int32_t path_q8(uint8_t tg)
 	static const int16_t side[FC_COUNT] = { 256, 362, 362, 800, 800 };
 	static const int16_t front[FC_COUNT] = { 330, 300, 300, 256, 256 };
 	uint8_t f = (uint8_t)ball_p[BP_FACING] % FC_COUNT;
-	return !live(tg) ? 256 : upright(tg) ? front[f] : side[f];
+	if (!live(tg))
+		return 256;
+	if (quartering())
+		return upright(tg) ? 300 : 362;
+	if (drawn_from(tg, view_of(tg)))
+		return 256;
+	return upright(tg) ? front[f] : side[f];
 }
 
 // A strike's place across, back in the target's own (unturned) frame
@@ -1144,10 +1507,19 @@ static int32_t unturn(uint8_t tg, int32_t x)
 	return (int32_t)((int64_t)x * 65536 / turned_q16(tg));
 }
 
+static bool vital(uint8_t tg, int32_t x, int32_t y);
+
 // Where a strike counts on each target: true on it, and the zone (animals: 2 vitals, 1 elsewhere on it)
 static bool on_target(uint8_t tg, int32_t x, int32_t y, uint8_t *zone)
 {
 	*zone = 1;
+	const cview_t *c = cv(tg);
+	if (c->fig != NULL) {
+		if (!shapes_hit(c->fig, c->fig_n, x, y))
+			return false;
+		*zone = vital(tg, x, y) ? 2 : 1;
+		return true;
+	}
 	switch (tg) {
 	case TG_RINGS:
 		return x >= -300 && x <= 300 && y >= -300 && y <= 300;
@@ -1160,52 +1532,8 @@ static bool on_target(uint8_t tg, int32_t x, int32_t y, uint8_t *zone)
 		return (x >= -225 && x <= 225 && y >= -290 && y <= 140) || (y > 140 && y <= 290 && x * 150 >= -(225 * 150) +
 			(y - 140) * 145 && x * 150 <= 225 * 150 - (y - 140) * 145) || (x >= -75 && x <= 75 && y > 290 &&
 			y <= 440);
-	case TG_DEER: {
-		int64_t ex = (int64_t)x * x * 300 * 300 + (int64_t)y * y * 760 * 760;
-		bool body = ex <= (int64_t)760 * 760 * 300 * 300;
-		int64_t vx = x - 330, vy = y + 40;
-		int64_t hx = x - 870, hy = y - 700;
-		if (vx * vx + vy * vy <= 170 * 170 || hx * hx * 110 * 110 + hy * hy * 190 * 190 <= (int64_t)190 * 190 * 110 *
-		    110)
-			*zone = 2;
-		return body || *zone == 2 || (x > 420 && x < 860 && y > -20 && y < 700);
-	}
-	case TG_BIGFOOT: {
-		int64_t hx = x, hy = y - 500, cx = x, cy = y - 100;
-		if (hx * hx * 190 * 190 + hy * hy * 170 * 170 <= (int64_t)170 * 170 * 190 * 190 || cx * cx + cy * cy <= 230 * 230)
-			*zone = 2;
-		return *zone == 2 || ((int64_t)x * x * 480 * 480 + (int64_t)(y + 200) * (y + 200) * 400 * 400 <=
-				      (int64_t)400 * 400 * 480 * 480) || (y < -560 && y > -1600 && x > -260 && x < 260);
-	}
-	case TG_ALIEN: {
-		int64_t hx = x, hy = y - 230, cx = x, cy = y + 60;
-		if (hx * hx * 225 * 225 + hy * hy * 215 * 215 <= (int64_t)215 * 215 * 225 * 225 || cx * cx + cy * cy <= 90 * 90)
-			*zone = 2;
-		return *zone == 2 || ((int64_t)x * x * 175 * 175 + (int64_t)(y + 110) * (y + 110) * 115 * 115 <=
-				      (int64_t)115 * 115 * 175 * 175);
-	}
-	case TG_REPTILE: {
-		int64_t hx = x, hy = y - 470, cx = x, cy = y - 50;
-		if (hx * hx * 170 * 170 + hy * hy * 150 * 150 <= (int64_t)150 * 150 * 170 * 170 || cx * cx + cy * cy <= 200 * 200)
-			*zone = 2;
-		int32_t ax = x < 0 ? -x : x;
-		return *zone == 2 || ((int64_t)x * x * 440 * 440 + (int64_t)(y + 150) * (y + 150) * 310 * 310 <=
-				      (int64_t)310 * 310 * 440 * 440) || (y >= -1500 && y < -520 && ax >= 40 && ax <= 300) ||
-		       (y >= -700 && y <= 260 && ax >= 280 && ax <= 500);
-	}
-	case TG_MAGPIE: {
-		int64_t hx = x + 140, hy = y - 60, cx = x + 50, cy = y;
-		if (hx * hx + hy * hy <= 55 * 55 || cx * cx + cy * cy <= 50 * 50)
-			*zone = 2;
-		return *zone == 2 || (int64_t)x * x * 80 * 80 + (int64_t)y * y * 140 * 140 <= (int64_t)140 * 140 * 80 * 80;
-	}
-	default: {	// the rabbit
-		int64_t hx = x + 110, hy = y - 60, cx = x + 20, cy = y + 10;
-		if (hx * hx + hy * hy <= 55 * 55 || cx * cx + cy * cy <= 60 * 60)
-			*zone = 2;
-		return *zone == 2 || ((int64_t)(x - 40) * (x - 40) * 95 * 95 + (int64_t)y * y * 150 * 150 <=
-				      (int64_t)150 * 150 * 95 * 95);
-	}
+	default:
+		return false;
 	}
 }
 
@@ -1928,7 +2256,6 @@ static void pek_hud(int cx, int cy, int R)
 // --- Terminal ballistics on the creatures: a schematic of the bullet's path through the body ---
 
 #define W_EXIT	0x01u
-#define W_SHOCK	0x02u
 #define W_PING	0x04u
 
 // The bullet's build from its load's name: how fast it must be going to open, how far it opens, how deep it goes
@@ -1974,61 +2301,325 @@ static uint8_t bore10(void)
 	return d[ammo_loads[ball_p[BP_LOAD]].cal];
 }
 
-// Each creature's organs, as ellipses on its on_target frame (mm) with the depth along a shot's path they span,
-// and the body's depth through. What is known of game animals; for the cryptids what their witnesses describe; for
-// the little green men, their witnesses' shots that rang off them "like a bucket" (the 1955 Kelly-Hopkinsville
-// account) and the lore of a large brain over a small body
-typedef struct {
-	tr_id_t name;
-	int16_t x, y, rx, ry, d0, d1;
-	uint8_t c;	// C_*
-} organ_t;
-static const organ_t o_deer[] = { { TRN(BALL_ORGAN_HEART, "Heart"), 330, -90, 70, 70, 120, 230, C_RED },
-	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 290, 40, 190, 150, 30, 320, C_DUST },
-	{ TRN(BALL_ORGAN_LIVER, "Liver"), 110, -40, 110, 120, 60, 300, C_WOOD },
-	{ TRN(BALL_ORGAN_GUT, "Gut"), -230, -70, 320, 210, 20, 330, C_TUFT },
-	{ TRN(BALL_ORGAN_SPINE, "Spine"), -100, 250, 650, 35, 100, 250, C_WHITE },
-	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), 430, 140, 90, 170, 0, 60, C_WHITE } };
-static const organ_t o_rabbit[] = { { TRN(BALL_ORGAN_HEART, "Heart"), -40, -20, 18, 18, 40, 70, C_RED },
-	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -25, 5, 45, 35, 10, 100, C_DUST },
-	{ TRN(BALL_ORGAN_LIVER, "Liver"), 25, -15, 35, 35, 20, 90, C_WOOD },
-	{ TRN(BALL_ORGAN_GUT, "Gut"), 100, -20, 70, 55, 10, 100, C_TUFT },
-	{ TRN(BALL_ORGAN_SPINE, "Spine"), 40, 80, 140, 10, 45, 65, C_WHITE } };
-static const organ_t o_magpie[] = { { TRN(BALL_ORGAN_HEART, "Heart"), -40, -10, 14, 14, 20, 40, C_RED },
-	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -20, 10, 30, 20, 10, 50, C_DUST },
-	{ TRN(BALL_ORGAN_GUT, "Gut"), 40, -10, 40, 30, 10, 50, C_TUFT } };
-static const organ_t o_ape[] = { { TRN(BALL_ORGAN_HEART, "Heart"), -50, 90, 75, 75, 150, 280, C_RED },
-	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -150, 150, 120, 180, 60, 380, C_DUST },
-	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 150, 150, 120, 180, 60, 380, C_DUST },
-	{ TRN(BALL_ORGAN_LIVER, "Liver"), 110, -60, 150, 90, 80, 350, C_WOOD },
-	{ TRN(BALL_ORGAN_GUT, "Gut"), 0, -320, 280, 200, 40, 420, C_TUFT },
-	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 520, 110, 100, 40, 200, C_WHITE } };
-static const organ_t o_alien[] = { { TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 240, 170, 150, 30, 300, C_WHITE },
-	{ TRN(BALL_ORGAN_CORE, "Core"), 0, -60, 60, 60, 60, 140, C_SKIN } };
-static const organ_t o_reptile[] = { { TRN(BALL_ORGAN_HEART, "Heart"), 0, 60, 70, 70, 160, 270, C_RED },
-	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -120, 150, 110, 170, 70, 380, C_DUST },
-	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 120, 150, 110, 170, 70, 380, C_DUST },
-	{ TRN(BALL_ORGAN_LIVER, "Liver"), 60, -100, 140, 90, 90, 340, C_WOOD },
-	{ TRN(BALL_ORGAN_GUT, "Gut"), 0, -320, 240, 190, 50, 400, C_TUFT },
-	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 480, 55, 45, 60, 130, C_WHITE } };
-static const struct {
-	const organ_t *o;
-	uint8_t n;
-	uint16_t body;		// mm through
-	int16_t cx, cy, span;	// the panel's view: its center and width, mm
-} creature[TG_COUNT] = {
-	[TG_DEER] = { o_deer, 6, 350, 100, 150, 2000 }, [TG_RABBIT] = { o_rabbit, 5, 110, 20, 10, 460 },
-	[TG_MAGPIE] = { o_magpie, 3, 60, 0, 0, 400 }, [TG_BIGFOOT] = { o_ape, 6, 480, 0, 50, 1300 },
-	[TG_ALIEN] = { o_alien, 2, 220, 0, 60, 640 }, [TG_REPTILE] = { o_reptile, 6, 450, 0, 50, 1200 },
+// Each creature's organs from each side, as ellipses on its figure (mm) with the depth along a shot's path they span.
+// What is known of game animals; for the cryptids what their witnesses describe; for the little green men, their
+// witnesses' shots that rang off them "like a bucket" (the 1955 Kelly-Hopkinsville account) and the lore of a large
+// brain over a small body
+
+// The red stag broadside: the paunch filling the belly, the liver against the diaphragm, the lungs before it (the
+// big lobe reaching back under the spine), the heart low behind the elbow, the aorta up from it and back under the
+// spine, the carotids and jugulars down the throat; the spine along the back, dipping before the withers to the base
+// of the neck and up through it to the skull; the shoulder blade over the front of the lungs
+static const organ_t o_deer_side[] = { { TRN(BALL_ORGAN_GUT, "Gut"), -290, -90, 300, 190, 20, 330, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 90, -150, 120, 110, 60, 300, C_HIDE, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 190, 70, 150, 95, 60, 300, C_HIDE2, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 330, -40, 160, 150, 40, 320, C_HIDE2, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 390, -215, 70, 75, 130, 240, C_RED, OK_HEART },
+	{ TRX(BALL_ORGAN_AORTA, "Aorta"), 360, -30, 30, 110, 140, 220, C_RED | OC_LINE, OK_HEART },
+	{ TRX(BALL_ORGAN_AORTA, "Aorta"), -80, 120, 380, 20, 150, 210, C_RED | OC_LINE, OK_HEART },
+	{ TRX(BALL_ORGAN_ARTERIES, "Arteries"), 720, 155, 45, 50, 60, 200, C_RED | OC_LINE, OK_HEART },
+	{ TRX(BALL_ORGAN_ARTERIES, "Arteries"), 860, 335, 40, 50, 50, 180, C_RED | OC_LINE, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), -120, 175, 640, 35, 140, 220, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 530, 165, 55, 45, 120, 240, C_WHITE | OC_LINE, OK_CNS },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 650, 265, 50, 50, 110, 220, C_WHITE | OC_LINE, OK_CNS },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 760, 400, 45, 50, 100, 200, C_WHITE | OC_LINE, OK_CNS },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 860, 530, 40, 45, 90, 190, C_WHITE | OC_LINE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 985, 640, 55, 45, 40, 120, C_HIDE2, OK_CNS },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), 450, 50, 120, 210, 0, 60, C_WHITE, OK_MEAT } };
+// Head on, deep from his chest: the windpipe and the big arteries up the front of the neck with the spine behind
+// them, the heart low and a little left behind the brisket, the lungs either side, the liver and the paunch behind
+// them; the spine the length of the back; the shoulders either side
+static const organ_t o_deer_front[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -110, 250, 190, 600, 1300, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 60, -150, 150, 120, 480, 650, C_HIDE, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -130, -10, 115, 190, 80, 600, C_HIDE2, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 130, -10, 115, 190, 80, 600, C_HIDE2, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), -25, -205, 75, 85, 150, 330, C_RED, OK_HEART },
+	{ TRX(BALL_ORGAN_AORTA, "Aorta"), -10, -50, 28, 100, 220, 330, C_RED, OK_HEART },
+	{ TRX(BALL_ORGAN_AORTA, "Aorta"), 0, 115, 24, 24, 300, 1300, C_RED, OK_HEART },
+	{ TRX(BALL_ORGAN_ARTERIES, "Arteries"), -50, 330, 30, 150, 20, 200, C_RED, OK_HEART },
+	{ TRX(BALL_ORGAN_ARTERIES, "Arteries"), 50, 330, 30, 150, 20, 200, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 260, 45, 110, 100, 350, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 175, 45, 38, 300, 1450, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 655, 55, 50, 60, 200, C_HIDE2, OK_CNS },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), -205, 30, 85, 200, 0, 150, C_WHITE, OK_MEAT },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), 205, 30, 85, 200, 0, 150, C_WHITE, OK_MEAT } };
+// Going away, deep from his rump: the hips, the paunch filling the belly, the liver, the lungs and the heart beyond
+// them; the aorta and the spine the length of the back; the neck and the head over it
+static const organ_t o_deer_rear[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -110, 250, 190, 250, 950, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), -60, -150, 150, 120, 850, 1000, C_HIDE, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -130, -10, 115, 190, 900, 1400, C_HIDE2, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 130, -10, 115, 190, 900, 1400, C_HIDE2, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 25, -205, 75, 85, 1150, 1330, C_RED, OK_HEART },
+	{ TRX(BALL_ORGAN_AORTA, "Aorta"), 0, 115, 24, 24, 150, 1200, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 175, 45, 38, 60, 1450, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 420, 45, 130, 40, 160, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 650, 55, 50, 30, 120, C_HIDE2, OK_CNS },
+	{ TRX(BALL_ORGAN_HIP, "Hip"), -150, 40, 110, 120, 0, 220, C_WHITE, OK_MEAT },
+	{ TRX(BALL_ORGAN_HIP, "Hip"), 150, 40, 110, 120, 0, 220, C_WHITE, OK_MEAT } };
+// The rabbit: the heart low behind the forelegs, the lungs over it, the liver, the gut filling the belly, the spine
+// along the arched back, the brain
+static const organ_t o_rabbit_side[] = { { TRN(BALL_ORGAN_GUT, "Gut"), -40, -20, 75, 55, 10, 100, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 35, -10, 35, 30, 20, 90, C_HIDE2, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 70, 15, 35, 30, 10, 90, C_WHITE, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 80, -20, 16, 16, 35, 70, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), -10, 75, 130, 10, 40, 60, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 140, 65, 22, 18, 20, 60, C_WHITE, OK_CNS } };
+static const organ_t o_rabbit_front[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -30, 60, 50, 150, 280, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 0, -30, 40, 25, 120, 170, C_HIDE2, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -25, 0, 22, 28, 40, 130, C_WHITE, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 25, 0, 22, 28, 40, 130, C_WHITE, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 5, -25, 16, 16, 60, 100, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 70, 12, 12, 60, 300, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 60, 22, 18, 10, 50, C_WHITE, OK_CNS } };
+static const organ_t o_rabbit_rear[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -30, 60, 50, 20, 150, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 0, -30, 40, 25, 140, 190, C_HIDE2, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -25, 0, 22, 28, 170, 260, C_WHITE, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 25, 0, 22, 28, 170, 260, C_WHITE, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), -5, -25, 16, 16, 200, 240, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 70, 12, 12, 10, 300, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 60, 22, 18, 280, 320, C_WHITE, OK_CNS } };
+// The magpie: the heart under the breast, the lungs against the back, the gut behind, the brain
+static const organ_t o_magpie_side[] = { { TRN(BALL_ORGAN_GUT, "Gut"), -30, -15, 35, 25, 10, 50, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 20, 10, 25, 15, 10, 50, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 40, -15, 12, 14, 20, 40, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), -10, 30, 70, 6, 25, 35, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 80, 62, 14, 12, 10, 30, C_WHITE, OK_CNS } };
+static const organ_t o_magpie_front[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -30, 30, 25, 60, 120, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -18, 10, 15, 18, 20, 80, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 18, 10, 15, 18, 20, 80, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 0, -15, 12, 14, 30, 60, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 20, 6, 6, 40, 150, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 60, 14, 12, 10, 30, C_WHITE, OK_CNS } };
+static const organ_t o_magpie_rear[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -30, 30, 25, 10, 60, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -18, 10, 15, 18, 40, 90, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 18, 10, 15, 18, 40, 90, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 0, -15, 12, 14, 60, 90, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 20, 6, 6, 10, 150, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 62, 14, 12, 100, 130, C_WHITE, OK_CNS } };
+// Bigfoot, as an ape: the heart a little left in the chest, the lungs either side, the liver, the gut low; the spine
+// at the back; the brain under the crest; the shoulders
+static const organ_t o_ape_front[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -330, 280, 200, 40, 420, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), -110, -60, 160, 100, 80, 350, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -170, 200, 140, 210, 60, 420, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 170, 200, 140, 210, 60, 420, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 60, 140, 80, 85, 150, 300, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 100, 40, 600, 380, 470, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 540, 100, 90, 40, 200, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), -430, 280, 120, 130, 0, 150, C_WHITE, OK_MEAT },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), 430, 280, 120, 130, 0, 150, C_WHITE, OK_MEAT } };
+static const organ_t o_ape_side[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 40, -300, 200, 200, 60, 540, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 40, -60, 160, 100, 100, 450, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 20, 180, 200, 220, 80, 560, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 80, 140, 80, 85, 220, 380, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), -190, 100, 40, 550, 250, 350, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 120, 520, 100, 90, 40, 220, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), -20, 280, 140, 140, 0, 150, C_WHITE, OK_MEAT } };
+static const organ_t o_ape_rear[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -330, 280, 200, 60, 440, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 110, -60, 160, 100, 130, 400, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -170, 200, 140, 210, 60, 420, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 170, 200, 140, 210, 60, 420, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), -60, 140, 80, 85, 200, 350, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 100, 40, 600, 30, 120, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 540, 100, 90, 40, 200, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), -430, 280, 120, 130, 0, 150, C_WHITE, OK_MEAT },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), 430, 280, 120, 130, 0, 150, C_WHITE, OK_MEAT } };
+// The little green men: the lore's large brain filling the round head, a small core
+static const organ_t o_alien[] = { { TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 240, 170, 150, 30, 300, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_CORE, "Core"), 0, -60, 60, 60, 60, 140, C_HIDE, OK_HEART } };
+// The reptilian, as a big reptile: the heart in the middle of the chest, the lungs either side, the liver, the gut
+// low; the spine at the back; a small brain behind the eyes
+static const organ_t o_reptile_front[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -320, 240, 190, 50, 400, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), -60, -100, 140, 90, 90, 340, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -120, 150, 110, 170, 70, 380, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 120, 150, 110, 170, 70, 380, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 0, 60, 70, 70, 160, 270, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 50, 40, 550, 380, 450, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 480, 55, 45, 60, 130, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), -352, 250, 110, 120, 0, 120, C_WHITE, OK_MEAT },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), 352, 250, 110, 120, 0, 120, C_WHITE, OK_MEAT } };
+static const organ_t o_reptile_side[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 20, -280, 200, 190, 60, 520, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 40, -100, 140, 90, 120, 420, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 0, 150, 170, 190, 80, 520, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 60, 60, 70, 70, 200, 320, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), -200, 50, 40, 520, 230, 330, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 90, 510, 55, 45, 60, 130, C_WHITE, OK_CNS } };
+static const organ_t o_reptile_rear[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -320, 240, 190, 50, 400, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 60, -100, 140, 90, 110, 360, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -120, 150, 110, 170, 70, 380, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 120, 150, 110, 170, 70, 380, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 0, 60, 70, 70, 200, 300, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 50, 40, 550, 30, 120, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 485, 55, 45, 60, 130, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), -352, 250, 110, 120, 0, 120, C_WHITE, OK_MEAT },
+	{ TRN(BALL_ORGAN_SHOULDER, "Shoulder"), 352, 250, 110, 120, 0, 120, C_WHITE, OK_MEAT } };
+// The mallard: the heart under the breast muscle, the lungs against the back, the liver, the gut, the spine along
+// the back and up the neck, the brain; the wings (a broken one brings it down alive)
+static const organ_t o_mallard_side[] = { { TRN(BALL_ORGAN_GUT, "Gut"), -60, -20, 70, 40, 20, 130, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 60, -20, 40, 30, 30, 120, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 60, 20, 45, 22, 20, 130, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 105, -10, 25, 28, 50, 100, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), -20, 35, 150, 10, 60, 90, C_WHITE, OK_CNS },
+	{ TRX(BALL_ORGAN_NECK, "Neck"), 195, 35, 35, 18, 15, 35, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 248, 50, 18, 15, 15, 40, C_WHITE, OK_CNS },
+	{ TRX(BALL_ORGAN_WING, "Wing"), -60, 180, 90, 150, 0, 30, C_STEEL, OK_WING },
+	{ TRX(BALL_ORGAN_BREAST, "Breast"), 115, -10, 70, 55, 0, 30, C_WOOD, OK_MEAT } };
+static const organ_t o_mallard_front[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -20, 50, 40, 160, 300, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 0, -25, 35, 25, 100, 180, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -30, 10, 25, 25, 60, 160, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 30, 10, 25, 25, 60, 160, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 0, -10, 25, 28, 60, 110, C_RED, OK_HEART },
+	{ TRX(BALL_ORGAN_NECK, "Neck"), 0, 65, 18, 25, 20, 120, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 112, 18, 16, 10, 40, C_WHITE, OK_CNS },
+	{ TRX(BALL_ORGAN_WING, "Wing"), -250, 90, 200, 50, 0, 30, C_STEEL, OK_WING },
+	{ TRX(BALL_ORGAN_WING, "Wing"), 250, 90, 200, 50, 0, 30, C_STEEL, OK_WING },
+	{ TRX(BALL_ORGAN_BREAST, "Breast"), 0, -5, 70, 60, 0, 40, C_WOOD, OK_MEAT } };
+static const organ_t o_mallard_rear[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -20, 50, 40, 30, 200, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 0, -25, 35, 25, 170, 240, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -30, 10, 25, 25, 180, 290, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 30, 10, 25, 25, 180, 290, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 0, -10, 25, 28, 230, 280, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 20, 10, 10, 10, 350, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 100, 18, 16, 20, 50, C_WHITE, OK_CNS },
+	{ TRX(BALL_ORGAN_WING, "Wing"), -250, 90, 200, 50, 0, 30, C_STEEL, OK_WING },
+	{ TRX(BALL_ORGAN_WING, "Wing"), 250, 90, 200, 50, 0, 30, C_STEEL, OK_WING } };
+// The Canada goose: the mallard's build at 1.7 times, the long neck
+static const organ_t o_goose_side[] = { { TRN(BALL_ORGAN_GUT, "Gut"), -100, -30, 120, 70, 30, 220, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 100, -30, 70, 50, 50, 200, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 100, 30, 80, 40, 30, 210, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 170, -15, 40, 45, 80, 160, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), -40, 55, 260, 15, 100, 140, C_WHITE, OK_CNS },
+	{ TRX(BALL_ORGAN_NECK, "Neck"), 300, 65, 70, 22, 15, 45, C_WHITE, OK_CNS },
+	{ TRX(BALL_ORGAN_NECK, "Neck"), 450, 100, 70, 22, 15, 45, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 548, 128, 25, 20, 20, 55, C_WHITE, OK_CNS },
+	{ TRX(BALL_ORGAN_WING, "Wing"), -80, 300, 160, 230, 0, 40, C_HIDE, OK_WING },
+	{ TRX(BALL_ORGAN_BREAST, "Breast"), 170, -20, 110, 80, 0, 40, C_WOOD, OK_MEAT } };
+static const organ_t o_goose_front[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -40, 90, 70, 260, 500, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 0, -40, 60, 40, 160, 280, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -45, 20, 40, 45, 90, 260, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 45, 20, 40, 45, 90, 260, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 0, -15, 40, 45, 100, 180, C_RED, OK_HEART },
+	{ TRX(BALL_ORGAN_NECK, "Neck"), 0, 130, 30, 70, 20, 300, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 232, 25, 22, 15, 50, C_WHITE, OK_CNS },
+	{ TRX(BALL_ORGAN_WING, "Wing"), -430, 160, 350, 80, 0, 40, C_HIDE, OK_WING },
+	{ TRX(BALL_ORGAN_WING, "Wing"), 430, 160, 350, 80, 0, 40, C_HIDE, OK_WING },
+	{ TRX(BALL_ORGAN_BREAST, "Breast"), 0, -10, 120, 100, 0, 60, C_WOOD, OK_MEAT } };
+static const organ_t o_goose_rear[] = { { TRN(BALL_ORGAN_GUT, "Gut"), 0, -40, 90, 70, 40, 300, C_TUFT, OK_GUT },
+	{ TRN(BALL_ORGAN_LIVER, "Liver"), 0, -40, 60, 40, 280, 380, C_WOOD, OK_LIVER },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), -45, 20, 40, 45, 300, 450, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_LUNGS, "Lungs"), 45, 20, 40, 45, 300, 450, C_DUST, OK_LUNGS },
+	{ TRN(BALL_ORGAN_HEART, "Heart"), 0, -15, 40, 45, 380, 450, C_RED, OK_HEART },
+	{ TRN(BALL_ORGAN_SPINE, "Spine"), 0, 30, 15, 15, 10, 550, C_WHITE, OK_CNS },
+	{ TRN(BALL_ORGAN_BRAIN, "Brain"), 0, 220, 25, 22, 20, 60, C_WHITE, OK_CNS },
+	{ TRX(BALL_ORGAN_WING, "Wing"), -430, 160, 350, 80, 0, 40, C_HIDE, OK_WING },
+	{ TRX(BALL_ORGAN_WING, "Wing"), 430, 160, 350, 80, 0, 40, C_HIDE, OK_WING } };
+
+#define CV_(fig, in, o, body, cx, cy, span)	{ fig, in, o, N_(fig), N_(in), N_(o), body, cx, cy, span }
+#define CVF_(fig, o, body, cx, cy, span)	{ fig, NULL, o, N_(fig), 0, N_(o), body, cx, cy, span }
+static const cview_t creature[TG_COUNT][V_COUNT] = {
+	[TG_DEER] = { [V_SIDE] = CV_(stag_side, stag_side_in, o_deer_side, 350, 250, 60, 2200),
+		      [V_FRONT] = CVF_(stag_front, o_deer_front, 1450, 0, 0, 1400),
+		      [V_REAR] = CVF_(stag_rear, o_deer_rear, 1450, 0, 0, 1400) },
+	[TG_RABBIT] = { [V_SIDE] = CVF_(rabbit_side, o_rabbit_side, 100, 20, 20, 460),
+			[V_FRONT] = CVF_(rabbit_front, o_rabbit_front, 300, 0, 20, 300),
+			[V_REAR] = CVF_(rabbit_rear, o_rabbit_rear, 300, 0, 20, 300) },
+	[TG_MAGPIE] = { [V_SIDE] = CVF_(magpie_side, o_magpie_side, 60, 0, 10, 420),
+			[V_FRONT] = CVF_(magpie_front, o_magpie_front, 150, 0, 10, 260),
+			[V_REAR] = CVF_(magpie_rear, o_magpie_rear, 150, 0, 10, 260) },
+	[TG_BIGFOOT] = { [V_SIDE] = CVF_(bigfoot_side, o_ape_side, 600, 0, 50, 1500),
+			 [V_FRONT] = CVF_(bigfoot_front, o_ape_front, 480, 0, 50, 1500),
+			 [V_REAR] = CVF_(bigfoot_rear, o_ape_rear, 480, 0, 50, 1500) },
+	[TG_ALIEN] = { [V_SIDE] = CVF_(alien_side, o_alien, 300, 0, 60, 800),
+		       [V_FRONT] = CVF_(alien_front, o_alien, 220, 0, 60, 800),
+		       [V_REAR] = CVF_(alien_rear, o_alien, 220, 0, 60, 800) },
+	[TG_REPTILE] = { [V_SIDE] = CVF_(reptile_side, o_reptile_side, 560, 0, 50, 1300),
+			 [V_FRONT] = CVF_(reptile_front, o_reptile_front, 450, 0, 50, 1300),
+			 [V_REAR] = CVF_(reptile_rear, o_reptile_rear, 450, 0, 50, 1300) },
+	[TG_MALLARD] = { [V_SIDE] = CVF_(mallard_side, o_mallard_side, 150, 30, 60, 700),
+			 [V_FRONT] = CVF_(mallard_front, o_mallard_front, 350, 0, 40, 1000),
+			 [V_REAR] = CVF_(mallard_rear, o_mallard_rear, 350, 0, 40, 1000) },
+	[TG_GOOSE] = { [V_SIDE] = CVF_(goose_side, o_goose_side, 220, 100, 100, 1300),
+		       [V_FRONT] = CVF_(goose_front, o_goose_front, 600, 0, 60, 1700),
+		       [V_REAR] = CVF_(goose_rear, o_goose_rear, 600, 0, 60, 1700) },
 };
+
+// The side it shows, or (not drawn from there) its main one
+static const cview_t *cv(uint8_t tg)
+{
+	const cview_t *c = &creature[tg % TG_COUNT][view_of(tg)];
+	return c->o != NULL ? c : &creature[tg % TG_COUNT][upright(tg) ? V_FRONT : V_SIDE];
+}
+
+static bool drawn_from(uint8_t tg, uint8_t view)
+{
+	return creature[tg % TG_COUNT][view].fig != NULL;
+}
+
+// A place over its vitals (the lungs, the heart and the big arteries, the spine, the brain)
+static bool vital(uint8_t tg, int32_t x, int32_t y)
+{
+	const cview_t *c = cv(tg);
+	for (uint8_t i = 0; c->o != NULL && i < c->n; i++) {
+		const organ_t *o = &c->o[i];
+		int64_t dx = x - o->x, dy = y - o->y, rx = o->rx, ry = o->ry;
+		if (o->kind >= OK_LUNGS && dx * dx * ry * ry + dy * dy * rx * rx <= rx * rx * ry * ry)
+			return true;
+	}
+	return false;
+}
+
+// The worst of the organs a wound reached: its index in the creature's table, 0xFF none
+static uint8_t worst(const cview_t *c, uint16_t organs)
+{
+	uint8_t w = 0xFFu;
+	for (uint8_t i = 0; i < c->n; i++)
+		if ((organs >> i & 1u) && (w == 0xFFu || c->o[i].kind > c->o[w].kind))
+			w = i;
+	return w;
+}
+
+// What a wound does: its words (after the organ's name), and when it goes down (ms after the hit; -1 it doesn't)
+static bool small_game(uint8_t tg)
+{
+	return tg == TG_RABBIT || tg == TG_MAGPIE || tg == TG_MALLARD || tg == TG_GOOSE;
+}
+
+static tr_id_t outcome(uint8_t tg, uint8_t kind, int32_t *fall_ms)
+{
+	bool small = small_game(tg);
+	*fall_ms = -1;
+	if (tg == TG_ALIEN) {
+		*fall_ms = 0;
+		return TRX(BALL_OUT_KNOCKED, "knocked over");
+	}
+	switch (kind) {
+	case OK_CNS:
+		*fall_ms = 0;
+		return TRX(BALL_OUT_CNS, "down at once");
+	case OK_HEART:
+		*fall_ms = small ? 0 : 2500;
+		return small ? TRX(BALL_OUT_CNS, "down at once") : TRX(BALL_OUT_HEART, "down in 50 m");
+	case OK_LUNGS:
+		*fall_ms = small ? 0 : 5000;
+		return small ? TRX(BALL_OUT_CNS, "down at once") : TRX(BALL_OUT_LUNGS, "down in 100 m");
+	case OK_WING:
+		*fall_ms = 0;
+		return TRX(BALL_OUT_WING, "down, a runner");
+	case OK_LIVER:
+		return TRX(BALL_OUT_LIVER, "dies in hours");
+	case OK_GUT:
+		return TRX(BALL_OUT_GUT, "may go far");
+	default:
+		return TRX(BALL_OUT_MEAT, "wounded");
+	}
+}
 
 // The hit: how far the bullet opened at its speed there, how deep it went (its momentum over its frontal area, by
 // its build; the reptilian's scaled hide takes some, the little green men's skin turns all but the heaviest), the
-// stretch around its channel (the temporary cavity) and whether it came out; hydrostatic shock past 2200 fps with an
-// opened bullet and the energy for the animal's size
+// stretch around its channel (the temporary cavity), whether it came out, and the organs it reached
 static void wound(uint32_t now, uint8_t tg, int32_t wx)
 {
-	if (creature[tg].o == NULL)
+	const cview_t *c = cv(tg);
+	if (c->o == NULL)
 		return;
 	uint8_t t = bullet_type(), b10 = bore10();
 	int32_t v = sim.v_fps, e = (int32_t)sim.e_ftlb;
@@ -2048,13 +2639,11 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 		pen = pen * 85 / 100;
 	if (pen < 0)
 		pen = 0;
-	uint16_t body = (uint16_t)(creature[tg].body * path_q8(tg) / 256);
+	uint16_t body = (uint16_t)(c->body * path_q8(tg) / 256);
 	if (pen > body)
 		f |= W_EXIT;
-	int32_t small = tg == TG_RABBIT || tg == TG_MAGPIE;
-	if (ex >= 15 && v >= 2200 && e >= (small ? 100 : 1000) && !(f & W_PING))
-		f |= W_SHOCK;
-	int32_t tc = de * (20 + (v > 1000 ? (v - 1000) * 6 / 200 : 0)) / 100 / 10;	// mm
+	int32_t small = small_game(tg);
+	int32_t tc = de * (20 + (v > 1000 ? (v - 1000) * 6 / 200 : 0)) / 100;	// mm: 2 to 8 times the opened bullet
 	if (t == BT_FMJ || t == BT_PELLET)
 		tc /= 2;
 	sim.wound.ms = now ? now : 1;
@@ -2067,11 +2656,11 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 	sim.wound.tc = (uint8_t)(tc / 10 > 255 ? 255 : tc / 10);
 	sim.wound.flags = f;
 	sim.wound.organs = 0;
-	const organ_t *o = creature[tg].o;
 	int32_t r = de / 20 + 1;		// the channel's radius, mm
-	for (uint8_t i = 0; i < creature[tg].n; i++) {
-		int64_t dx = wx - o[i].x, dy = sim.iy - o[i].y, ax = o[i].rx + r, ay = o[i].ry + r;
-		if (dx * dx * ay * ay + dy * dy * ax * ax <= ax * ax * ay * ay && pen >= o[i].d0)
+	for (uint8_t i = 0; i < c->n && !(f & W_PING); i++) {
+		const organ_t *o = &c->o[i];
+		int64_t dx = wx - o->x, dy = sim.iy - o->y, ax = o->rx + r, ay = o->ry + r;
+		if (dx * dx * ay * ay + dy * dy * ax * ax <= ax * ax * ay * ay && pen >= o->d0 * path_q8(tg) / 256)
 			sim.wound.organs |= (uint16_t)(1u << i);
 	}
 	// the puff where it went in (and out): blood, the green kind, or sparks off the hide
@@ -2085,31 +2674,52 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 		ui_svc_beep_gain(UI_BEEP_GONG, 30, 0);
 }
 
-// The cutaway for four seconds after a hit: the organs and where the bullet went in, its channel and the stretch
-// around it (and the pressure wave's ring for hydrostatic shock); under it the path through the body's depth,
-// widening as the bullet opened, out the far side or stopping; what it passed through
+// What the wound did, in words: "Heart: down in 50 m"; empty for no organ
+static void wound_words(uint8_t tg, sbuf_t *b, int32_t *fall_ms)
+{
+	const cview_t *c = cv(tg);
+	uint8_t w = worst(c, sim.wound.organs);
+	*fall_ms = tg == TG_ALIEN ? 0 : -1;
+	if (w == 0xFFu)
+		return;
+	sb_str(b, tr(c->o[w].name));
+	sb_str(b, ": ");
+	sb_str(b, tr(outcome(tg, c->o[w].kind, fall_ms)));
+}
+
+// The cutaway for four seconds after a hit: the creature and inside it its organs, where the bullet went in, its
+// channel and the stretch around it; under it the path through the body's depth, widening as the bullet opened, out
+// the far side or stopping; what it passed through and what that does
 static void wound_panel(int x, int y, int w, int h, uint32_t now)
 {
 	uint8_t tg = (uint8_t)ball_p[BP_TARGET];
-	const organ_t *o = creature[tg].o;
+	const cview_t *c = cv(tg);
 	const font_t *f = &font_5x8;
-	int ph = h - 3 * f->h - 12;
+	(void)now;
+	int ph = h - 3 * (f->h + 1) - 18;
 	gfx_fill(x, y, w, h, col[C_BLACK]);
 	gfx_rect(x, y, w, h, col[C_STEEL]);
-	int32_t span = creature[tg].span, cx = creature[tg].cx, cy = creature[tg].cy;
+	int32_t span = c->span, cx = c->cx, cy = c->cy;
 #define PXX(mm) (x + w / 2 + (int)(((int32_t)(mm) - cx) * (w - 4) / span))
 #define PXY(mm) (y + 2 + ph / 2 - (int)(((int32_t)(mm) - cy) * (w - 4) / span))
 #define PXL(mm) ((int)((int32_t)(mm) * (w - 4) / span))
 	gfx_clip(x + 1, y + 1, w - 2, ph);
-	for (uint8_t i = 0; i < creature[tg].n; i++)
-		gfx_ellipse(PXX(o[i].x), PXY(o[i].y), PXL(o[i].rx) + 1, PXL(o[i].ry) + 1, col[o[i].c]);
+	// the creature as it stands, a millimeter a micro-radian at a kilometer: its own figure, then what is inside
+	view_t pv = { .cx = x + w / 2, .cy = y + 2 + ph / 2, .ax = cx, .ay = cy, .d = 1000,
+		      .kq = (int32_t)(((int64_t)(w - 4) << 16) / span) };
+	if (c->fig != NULL)
+		shapes(&pv, c->fig, c->fig_n, -target_height(tg), 65536);
+	for (uint8_t i = 0; i < c->n; i++)	// the bones and the vessels: the figure's insides draw them
+		if (!(c->o[i].c & OC_LINE) && (c->o[i].kind != OK_MEAT || c->in == NULL))
+			gfx_ellipse(PXX(c->o[i].x), PXY(c->o[i].y), PXL(c->o[i].rx) + 1, PXL(c->o[i].ry) + 1,
+				    col[c->o[i].c & 0x7Fu]);
+	if (c->in != NULL)
+		shapes(&pv, c->in, c->in_n, -target_height(tg), 65536);
 	int ex = PXX(sim.wound.x), ey = PXY(sim.wound.y);
 	int tcr = PXL(sim.wound.tc * 5) + 1, chr = PXL(sim.wound.bore10 * sim.wound.exp10 / 200) + 1;
 	if (!(sim.wound.flags & W_PING)) {
 		gfx_circle(ex, ey, tcr, col[C_WHITE]);
 		gfx_disc(ex, ey, chr, col[C_BLACK]);
-		if (sim.wound.flags & W_SHOCK)
-			gfx_circle(ex, ey, tcr + 2 + (int)((now - sim.wound.ms) / 150u % 4u), col[C_RED]);
 	} else {
 		gfx_circle(ex, ey, 2, col[C_WHITE]);
 	}
@@ -2125,25 +2735,33 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 	}
 	if (!(sim.wound.flags & W_EXIT) && pe > sx0)
 		gfx_disc(pe, sy + 4, 1, col[C_WHITE]);	// where it stopped
-	// what it did
-	static char t[40];
+	// what it passed through, worst first; how it came out or where it stopped; what that does
+	static char t[48], fit[48];
 	sbuf_t b;
 	sb_init(&b, t, sizeof t);
 	if (sim.wound.flags & W_PING) {
 		sb_str(&b, tr(TRX(BALL_WOUND_PING, "Rang off the skin")));
 	} else {
-		for (uint8_t i = 0; i < creature[tg].n; i++)
-			if ((sim.wound.organs >> i & 1u) && (i == 0 || o[i].name != o[i - 1].name ||
-							      !(sim.wound.organs >> (i - 1) & 1u))) {
+		for (int k = OK_CNS; k >= OK_MEAT; k--)
+			for (uint8_t i = 0; i < c->n; i++) {
+				if (!(sim.wound.organs >> i & 1u) || c->o[i].kind != k)
+					continue;
+				bool said = false;	// one name once
+				for (uint8_t j = 0; j < c->n; j++)
+					said |= (sim.wound.organs >> j & 1u) && c->o[j].name == c->o[i].name &&
+						(c->o[j].kind > k || (c->o[j].kind == k && j < i));
+				if (said)
+					continue;
 				if (b.p != t)
 					sb_chr(&b, ' ');
-				sb_str(&b, tr(o[i].name));
+				sb_str(&b, tr(c->o[i].name));
 			}
 		if (b.p == t)
 			sb_str(&b, tr(TRX(BALL_WOUND_NO_ORGANS, "No vitals")));
 	}
 	int ty = sy + 12;
-	gfx_text(f, x + 3, ty, t, col[C_WHITE]);
+	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+	gfx_text(f, x + 3, ty, fit, col[C_WHITE]);
 	sb_init(&b, t, sizeof t);
 	if (sim.wound.flags & W_EXIT) {
 		sb_str(&b, tr(TRX(BALL_WOUND_EXIT, "Exit")));
@@ -2161,8 +2779,13 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 	sb_chr(&b, '.');
 	sb_u32(&b, sim.wound.exp10 % 10u, 1);
 	gfx_text(f, x + 3, ty + f->h + 1, t, col[C_WHITE]);
-	if (sim.wound.flags & W_SHOCK)
-		gfx_text(f, x + 3, ty + 2 * f->h + 2, tr(TRX(BALL_WOUND_SHOCK, "Hydrostatic shock")), col[C_RED]);
+	int32_t fall;
+	sb_init(&b, t, sizeof t);
+	if (!(sim.wound.flags & W_PING))
+		wound_words(tg, &b, &fall);
+	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+	gfx_text(f, x + 3, ty + 2 * f->h + 2, fit, worst(c, sim.wound.organs) != 0xFFu &&
+		 c->o[worst(c, sim.wound.organs)].kind >= OK_LUNGS ? col[C_RED] : col[C_WHITE]);
 #undef PXX
 #undef PXY
 #undef PXL
@@ -2191,6 +2814,7 @@ static void pattern_strike(uint32_t now, uint8_t tg)
 	uint16_t hits = 0, vitals = 0;
 	uint16_t organs = 0;
 	bool wounded = false;
+	const cview_t *c = cv(tg);
 	for (uint32_t i = 0; i < sim.pat.n; i++) {
 		int32_t dx, dy;
 		uint8_t zone;
@@ -2199,13 +2823,14 @@ static void pattern_strike(uint32_t now, uint8_t tg)
 		if (!on_target(tg, x, y, &zone))
 			continue;
 		hits++;
-		if (zone == 2)
-			vitals++;
-		if (live(tg)) {
+		if (live(tg) && !down(now)) {
 			sim.ix = sim.pat.cx + dx;
 			sim.iy = y;
 			wound(now, tg, x);
 			organs |= sim.wound.organs;
+			uint8_t w = worst(c, sim.wound.organs);
+			if (w != 0xFFu && c->o[w].kind >= OK_LUNGS)
+				vitals++;	// this pellet reached them
 			wounded = true;
 		}
 	}
@@ -2216,9 +2841,14 @@ static void pattern_strike(uint32_t now, uint8_t tg)
 	sim.pat.hits = hits;
 	sim.pat.vitals = vitals;
 	sim.pat.ms = now ? now : 1;
-	if (live(tg) && (vitals >= 3 || (tg == TG_ALIEN && hits))) {
-		sim.fallen = 1;
-		sim.fall_ms = now;
+	// down with three pellets in the vitals, one in the brain or the spine (the little green men: any)
+	if (wounded) {
+		uint8_t w = worst(c, organs);
+		uint8_t kind = w == 0xFFu ? OK_MEAT : c->o[w].kind;
+		int32_t fall;
+		(void)outcome(tg, kind, &fall);
+		if (tg == TG_ALIEN || kind == OK_CNS || vitals >= 3)
+			fall_after(now, fall);
 	}
 	sbuf_t b;
 	sb_init(&b, sim.msg, sizeof sim.msg);
@@ -2339,7 +2969,8 @@ static void strike(uint32_t now)
 		return;
 	}
 	int32_t x = unturn(tg, sim.ix), y = sim.iy;
-	if (on_target(tg, x, y, &zone))
+	bool gone = live(tg) && down(now);	// already down: the shot goes over
+	if (!gone && on_target(tg, x, y, &zone))
 		wound(now, tg, x);
 	bool steel = tg == TG_GONG || tg == TG_IPSC;
 	if (steel) {
@@ -2349,9 +2980,8 @@ static void strike(uint32_t now)
 		y = ct > 4000 ? (int32_t)((int64_t)(y - rise) * 65536 / ct) : 9999;
 		x = cp > 4000 ? (int32_t)((int64_t)x * 65536 / cp) : 9999;
 	}
-	if (sim.fallen && tg >= TG_DEER && tg != TG_GONG && tg != TG_IPSC) {
-		x = 9999;	// already down: the shot goes over
-	}
+	if (gone)
+		x = 9999;
 	if (on_target(tg, x, y, &zone)) {
 		if (sim.n == HITS_MAX)
 			memmove(&sim.hit[0], &sim.hit[1], sizeof sim.hit[0] * (HITS_MAX - 1u));
@@ -2379,13 +3009,17 @@ static void strike(uint32_t now)
 		// a hole the bullet's size (paper closes a little behind it)
 		int32_t dia = (int32_t)ball_p[BP_BDIA] * 254 / 10000 * 9 / 10;
 		sim.hit[sim.n - 1u].d = (uint8_t)(dia < 2 ? 2 : dia > 255 ? 255 : dia);
-		if (tg >= TG_DEER) {
-			if (zone == 2) {
-				sim.fallen = 1;
-				sim.fall_ms = now;
-			}
-			ui_toast(zone == 2 ? tr(TRX(BALL_TOAST_VITALS, "Vitals: down!")) :
-				 tr(TRX(BALL_TOAST_HIT_BODY, "Hit, not the vitals")));
+		if (live(tg)) {
+			// what it did: "Heart: down in 50 m", and it goes over when that says
+			int32_t fall;
+			sbuf_t b;
+			sb_init(&b, sim.msg, sizeof sim.msg);
+			wound_words(tg, &b, &fall);
+			if (b.p == sim.msg)
+				sb_str(&b, tg == TG_ALIEN ? tr(TRX(BALL_TOAST_KNOCKED, "Knocked over")) :
+				       tr(TRX(BALL_TOAST_HIT_BODY, "Hit, not the vitals")));
+			fall_after(now, fall);
+			ui_toast(sim.msg);
 			return;
 		}
 		say(y >= 0 ? tr(TRX(BALL_TOAST_HIGH, "Hit ")) : tr(TRX(BALL_TOAST_LOW, "Hit ")), y / 1,
@@ -2443,7 +3077,7 @@ bool ui_scope_tick(uint32_t now)
 	uint32_t dt = now - sim.step_ms;
 	sim.step_ms = now;
 	steel_step(&sim.steel, dt > 200u ? 200u : dt);
-	if (sim.fallen && now - sim.fall_ms > (ball_p[BP_TARGET] == TG_ALIEN ? 1500u : 4000u))
+	if (sim.fallen && (int32_t)(now - sim.fall_ms) > (ball_p[BP_TARGET] == TG_ALIEN ? 1500 : 4000))
 		sim.fallen = 0;		// it stands back up (the little green men flip over and are up again at once)
 	if (sim.spray_ms && now - sim.spray_ms > 900u) {
 		sim.spray_ms = 0;
@@ -2473,6 +3107,27 @@ static void scope_draw(void)
 	const opt_scope_t *s = ball_scope();
 	int w = gfx_width();
 	gfx_clear(RGB565(0, 0, 0));
+	// the exit pupil: the objective over the power; under 2.5 mm the picture darkens
+	int32_t mag = sim.mag_show;
+	int32_t ep10 = (int32_t)s->objective_mm * 100 / (mag > 0 ? mag : 10);
+	uint8_t dim = ep10 >= 25 ? 0 : (uint8_t)((25 - ep10) * 5);
+	uint8_t tg = (uint8_t)ball_p[BP_TARGET];
+	colors((uint8_t)ball_p[BP_THEME], dim, tg);
+	// the scene's colors before anything else's: past 16 a color takes the nearest one there, so the reticle's, the
+	// sky's, the land's and the target's are kept first, then the status bar's and the hints' grounds; the dust and
+	// the tufts may take a near one
+	static const uint8_t keep[] = { C_BLACK, C_WHITE, C_RED, C_SKY, C_NEAR, C_FAR, C_WOOD, C_MTN, C_MTN2, C_PLANT,
+		C_SKY2, C_STEEL };
+	for (unsigned k = 0; k < sizeof keep; k++)
+		gfx_reserve(col[keep[k]]);
+	if (hides(tg)) {
+		gfx_reserve(col[C_HIDE]);
+		gfx_reserve(col[C_HIDE2]);
+	}
+	gfx_reserve(ui_col.strip_bg);
+	gfx_reserve(ui_col.hint_bg);
+	gfx_reserve(col[C_DUST]);
+	gfx_reserve(col[C_TUFT]);
 	static char title[24];
 	sbuf_t b;
 	sb_init(&b, title, sizeof title);
@@ -2486,21 +3141,6 @@ static void scope_draw(void)
 		R = w / 2 - 4;
 	int cx = w / 2, cy = top + 2 + R;
 
-	// the exit pupil: the objective over the power; under 2.5 mm the picture darkens
-	int32_t mag = sim.mag_show;
-	int32_t ep10 = (int32_t)s->objective_mm * 100 / (mag > 0 ? mag : 10);
-	uint8_t dim = ep10 >= 25 ? 0 : (uint8_t)((25 - ep10) * 5);
-	colors((uint8_t)ball_p[BP_THEME], dim);
-	// the scene's colors before the instrument's: past 16 a color takes the nearest one there, so the reticle's, the
-	// target's and the sky's are kept first
-	static const uint8_t keep[] = { C_BLACK, C_WHITE, C_RED, C_SKY, C_NEAR, C_FAR, C_WOOD, C_MTN, C_MTN2, C_TUFT,
-		C_PLANT, C_SKY2, C_STEEL, C_DUST };
-	for (unsigned k = 0; k < sizeof keep; k++)
-		gfx_reserve(col[keep[k]]);
-	if (ball_p[BP_TARGET] == TG_REPTILE || ball_p[BP_TARGET] == TG_ALIEN) {
-		gfx_reserve(col[C_SKIN]);
-		gfx_reserve(col[C_BELLY]);
-	}
 
 	// the recoil: the rifle comes up and back, the scope's shadow closes in, then it settles
 	int32_t rec = 0, shrink = 0;
@@ -2562,7 +3202,7 @@ static void scope_draw(void)
 		int pr = px_len(&v, (int32_t)((int64_t)r * 1000 / sim.dust_s));
 		if (pr < 1)
 			pr = 1;
-		color_t base = sim.dust_kind == 1 ? col[C_RED] : sim.dust_kind == 2 ? col[C_SKIN] : sim.dust_kind == 3 ?
+		color_t base = sim.dust_kind == 1 ? col[C_RED] : sim.dust_kind == 2 ? col[C_HIDE] : sim.dust_kind == 3 ?
 			col[C_WHITE] : col[C_DUST];
 		color_t dc = sim.dust_kind ? base : gfx_mix(base, col[C_SKY], (unsigned)(t * 200u / 1500u));
 		uint32_t hs = hash(sim.dust_ms);
@@ -2612,9 +3252,8 @@ static void scope_draw(void)
 		int ix = w - iw - 2, iy = top + 2;
 		gfx_fill(ix, iy, iw, ih, col[C_FAR]);
 		view_t c = { .cx = ix + iw / 2, .cy = iy + ih / 2, .d = ball_p[BP_RANGE] };
-		uint8_t tg = (uint8_t)ball_p[BP_TARGET];
 		int32_t span = tg == TG_DEER || tg == TG_BIGFOOT || tg == TG_REPTILE ? 2600 : tg == TG_IPSC || tg == TG_ALIEN ? 1300 :
-			tg == TG_MAGPIE ? 700 : tg == TG_RABBIT ? 550 : 650;
+			tg == TG_GOOSE ? 1800 : tg == TG_MALLARD ? 1000 : tg == TG_MAGPIE ? 700 : tg == TG_RABBIT ? 550 : 650;
 		c.kq = (int32_t)((int64_t)iw * 65536 * c.d / ((int64_t)span * 1000));
 		c.los = v.los;
 		c.base = v.base;
@@ -2699,7 +3338,7 @@ static bool scope_key(const input_event_t *ev)
 		int dgt = ev->action - ACT_DIGIT_0;
 		// the aim moves a few pixels a press whatever the power: a finer angle the higher it is
 		uint32_t fov = opt_fov_cm(s, (uint16_t)ball_p[BP_MAG]);
-		int32_t step = (int32_t)(fov * 10u * 3u / 190u) * (longp ? 5 : 1);	// about 3 pixels of the view
+		int32_t step = (int32_t)(fov * 100u * 3u / 190u) * (longp ? 5 : 1);	// about 3 pixels of the view (fov: cm at 100 m, 100 urad a cm)
 		switch (dgt) {
 		case 2: sim.aim_y += step; break;
 		case 8: sim.aim_y -= step; break;
