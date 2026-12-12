@@ -137,6 +137,7 @@ and written a few bytes at a time, never as one 128-byte buffer: the UI reads th
 | 99 | 1 | Old APRS tracks: 1 on (0, or `0xFF` from before it: off) |
 | 100 | 1 | Hunt marks: 1 hidden (0, or `0xFF` from before it: shown) |
 | 101 | 1 | Contour lines: 1 off (0, or `0xFF` from before it: on) |
+| 102 | 1 | Hunting areas: 1 off (0, or `0xFF` from before it: on) |
 | 124 | 4 | CRC-32 of bytes 0 to 123 |
 
 A sector header is `TTRK`, the sequence number and its complement. The newest sector has the highest sequence. When the
@@ -235,7 +236,7 @@ Queued for the housekeeping task as the other requests are, each false without t
 | `nav-course` | Follow, Follow in reverse, Add waypoint, Rename, Delete, then its waypoints in order with the way from the one before | digits or OK; OK on a waypoint: its actions |
 | `nav-course-pt` | Move up, Move down, Take out of the course, Go to | digits or OK |
 | `nav-pick` | The waypoints, nearest first, to add one to the course | OK: add it at the end |
-| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone (`Not set` at first; `NZ time` in a `CONFIG_NAV_NZ` build, section 8), Track spacing, APRS stations (on, off; dimmed in an area with no room for the log), APRS heard (All, Simplex), APRS range (10 to 100 km in steps of 10; 10 at first), Old APRS tracks (off: the last day's; on: every position logged). The last three are dimmed, and refused with "APRS stations off", while APRS stations is off. With the hunter's calculator, Hunt marks (shown, hidden). With `CONFIG_NAV_TOPO`, Contour lines (on, off; `Not loaded`, dimmed and refused with "No height map in this radio", while the flash holds no height file) | OK: change; on the variation, the time zone, the spacing and the range Up / Down change and OK ends |
+| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone (`Not set` at first; `NZ time` in a `CONFIG_NAV_NZ` build, section 8), Track spacing, APRS stations (on, off; dimmed in an area with no room for the log), APRS heard (All, Simplex), APRS range (10 to 100 km in steps of 10; 10 at first), Old APRS tracks (off: the last day's; on: every position logged). The last three are dimmed, and refused with "APRS stations off", while APRS stations is off. With the hunter's calculator, Hunt marks (shown, hidden). With `CONFIG_NAV_BASEMAP`, Hunting areas (on, off; `None`, dimmed and refused with "No hunting areas in this map", when the basemap has none). With `CONFIG_NAV_TOPO`, Contour lines (on, off; `Not loaded`, dimmed and refused with "No height map in this radio", while the flash holds no height file), the last row | OK: change; on the variation, the time zone, the spacing and the range Up / Down change and OK ends |
 | `nav-memory` | Settings > My radio > Memory: what is free (waypoints and courses left, the track's free share and about how far it logs at its spacing), and the APRS log's free share; then Delete waypoints (the courses go too), Delete courses, Delete track, Delete APRS tracks | digits or OK: each asks first |
 | `nav-full` | The alert when nearly full: the track log or the APRS log at 99% of what it holds, or 495 of the 500 waypoints. Do not delete (first), a dim line under it with what that leaves (the track writes over its oldest points; marking stops at 500), Delete old track (`navigate_track_trim`), Delete old waypoints (`navigate_wpt_trim`), Delete old APRS (`navigate_aprs_trim`), Delete all (asks first; the APRS log too) | digits or OK; Back: do not delete |
 | `nav-confirm` | Yes / No for Clear track, Reset trip, Delete, and Memory's and the alert's deletes; No is first | |
@@ -341,9 +342,12 @@ over the sea, so the map's water goes on past the capes.
 | Streams near the tracks: every river, stream, canal and drain within 250 m of a track, a named one within 1 km | NZ River Name Lines (Pilot), LDS layer 103632 (Toitū Te Whenua LINZ): Topo50's river, canal and drain centerlines with the map's names, through LINZ's ArcGIS feature service at 0.0001° | CC BY 4.0 |
 | Lakes and ponds under 5 ha within 250 m of a track | NZ Lake Polygons (Topo, 1:50k), as the lakes | CC BY 4.0 |
 | Wide rivers within 1 km of a track, as water | NZ River Name Polygons (Pilot), LDS layer 103631 (Toitū Te Whenua LINZ): Topo50's rivers and canals wide enough to draw as areas, through LINZ's ArcGIS feature service at 0.0001° | CC BY 4.0 |
+| Hunting areas: the blocks where recreational hunting is permitted, but the game bird blocks | DOC Recreational Hunting Areas (Crown Copyright: Department of Conservation Te Papa Atawhai 2026), through DOC's ArcGIS feature service at 0.0001° | CC BY 4.0 |
+| Bridges and walkwires within 40 m of a track (when the build had a LINZ Data Service key, the Map data workflow's secret `LINZ_KEY`) | NZ Bridge Centrelines (Topo, 1:50k), LDS layer 50244, and NZ Walkwire Centrelines (Topo, 1:50k) (Toitū Te Whenua LINZ), through the LINZ Data Service's WFS | CC BY 4.0 |
 
 `tools/fetch_basemap_data.py` fetches them (`tools/fetch_lakes.py` the lakes and the other water, `tools/fetch_streams.py`
-the streams) and `tools/gen_basemap.py` builds the blob; the Map data workflow (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which
+the streams, `tools/fetch_backcountry.py` the hunting areas, bridges and walkwires) and `tools/gen_basemap.py` builds
+the blob; the Map data workflow (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which
 `gen_basemap.py --c-from` turns into `basemap_data.c`. Names lose their macrons (the fonts are Latin-1) and run to 24
 characters; "Mount", "Mt" and "Maunga" before a peak's name and a hut's "Hut" go. Peak and spot heights are the DEM's:
 interpolated from 20 m contours, they can be up to about 20 m under the summit. The About page credits the sources.
@@ -356,7 +360,7 @@ Little-endian, fields at any alignment. Positions are steps from the origin (the
 |---|---|---|
 | 0 | 4 | Magic `0x4D424E54` ("TNBM") |
 | 4 | 1 | Version, 3 |
-| 5 | 1 | Flags: bit 1 the spot heights (bit 0, version 2's height grid, is never set) |
+| 5 | 1 | Flags: bit 1 the spot heights, bit 2 the hunting areas (bit 0, version 2's height grid, is never set) |
 | 6 | 2 | Header size, 64 |
 | 8 | 4 | Origin latitude, 1e-7 degree |
 | 12 | 4 | Origin longitude, 1e-7 degree |
@@ -369,19 +373,20 @@ Little-endian, fields at any alignment. Positions are steps from the origin (the
 | 60 | 4 | Spot heights offset |
 
 Lines are chunks of up to 255 vertices; a longer line goes on in the next chunk from the last vertex. A chunk: kind
-(low 4 bits: coast, lake, river, highway, road, track, edge) and class (high 4 bits), the deltas' code order k (0 to 7), the
+(low 4 bits: coast, lake, river, highway, road, track, edge, hunting area) and class (high 4 bits), the deltas' code order k (0 to 7), the
 deltas' length in bytes (u16), the box (south, west, north, east, u16 steps each), the first vertex (latitude,
 longitude), then the other vertices as latitude and longitude deltas. Each delta is zig-zag (0, -1, 1, -2 as 0, 1, 2,
 3) and an Exp-Golomb code of order k: v + 2^k in binary, high bit first, after as many 0 bits as it has bits past
 k + 1. The codes run on across bytes, high bit first; the last byte is padded with 0 bits, where the reader stops (no
 code is all 0 bits). The generator gives each chunk the order that codes it shortest: about a fifth smaller than
 varints. A pair of 0 and 0 lifts the pen: the pair after it moves to the start of another line, drawn from there.
-Lakes, rivers, roads, tracks and edges are packed several lines to a chunk this way, a 0.25° tile at a time, each line's
-next the nearest start to where it ended (a line going on from that point needs no pen up): a chunk's 16-byte header would cost
+Lakes, rivers, roads, tracks, edges and hunting areas are packed several lines to a chunk this way, a 0.25° tile at a
+time, each line's next the nearest start to where it ended (a line going on from that point needs no pen up): a chunk's 16-byte header would cost
 more than a short line's vertices. Chunks are sorted by class, then kind.
 
-A point: kind (low 4 bits: town, peak, hut) and class, latitude and longitude (u16 steps), a peak's height (u16,
-meters), the name (ASCII, NUL-terminated). Points are sorted by class, then kind, a peak by height.
+A point: kind (low 4 bits: town, peak, hut, 4 bridge, 5 walkwire) and class, latitude and longitude (u16 steps), a
+peak's height (u16, meters), the name (ASCII, NUL-terminated; a bridge's and a walkwire's empty). Points are sorted by
+class, then kind, a peak by height.
 
 Spot heights, heights with no name: the class 2 count and the class 3 count (u16 each), then each class's spots by
 latitude, each a varint (7 bits a byte, the top bit set when more follow) of the steps north of the one before (the
@@ -392,7 +397,8 @@ The coast's islands, the lakes' shores and the edge are closed rings: a ring's c
 vertex, and its last vertex is its first. The edge is the region's outline (class 0): the water fill's outer ring
 (7.4). A wide river's area near the tracks (7.3) is a ring too, its shore of the lake kind and, where the tracks' reach
 cuts it, the rest of the edge kind, all of one class. No edge is drawn. A lake or river area is cut to the coast's
-land, so the water is the region less the land plus the lakes and rivers: inside an odd number of the rings.
+land, so the water is the region less the land plus the lakes and rivers: inside an odd number of the rings. The hunting areas are rings of their own kind, apart from the water's, all of one class: a
+place is in one when it is inside an odd number of them.
 
 ### 7.3 Classes
 
@@ -403,9 +409,9 @@ chunk or point of a finer class than asked for, and a class's spot heights at th
 | Class | Lines and towns | Marks | Lines | Points |
 |---|---|---|---|---|
 | 0 | all scales | all scales | coast of islands from 50 km²; lakes from 300 km² | the larger towns |
-| 1 | 50 km and in | 20 km and in | the other islands from 1 km²; lakes from 5 km²; the main rivers and the highways | towns; peaks from 1500 m or 600 m of prominence |
+| 1 | 50 km and in | 20 km and in | the other islands from 1 km²; lakes from 5 km²; the main rivers and the highways; the hunting areas | towns; peaks from 1500 m or 600 m of prominence |
 | 2 | 10 km and in | 5 km and in | lakes from 0.3 km²; the other rivers and roads; tramping tracks and routes | smaller towns and cities; peaks from 900 m or 250 m of prominence; huts; spot heights from 200 m of prominence |
-| 3 | 2 km and in | 2 km and in | the other lakes, from 5 ha; walks (Easiest, Easy); the streams, smaller lakes, ponds and wide rivers near the tracks | villages; the other peaks, from 200 m; bivvies; the other spot heights |
+| 3 | 2 km and in | 2 km and in | the other lakes, from 5 ha; walks (Easiest, Easy); the streams, smaller lakes, ponds and wide rivers near the tracks | villages; the other peaks, from 200 m; bivvies; the other spot heights; bridges and walkwires |
 
 A lake's shore may move a sixth of the lake's size (the side of a square of its area), from 30 m to 180 m; its islands
 from 5 ha stay. That is 438 lakes in 12 KB (the fetch has about 1 000, from 2 ha: twice the bytes).
@@ -451,6 +457,12 @@ peak or spot height of its class or coarser.
 Under the track, in this order: the water, then the lines, then the points' symbols (a town a ring, a peak a triangle, a
 hut a house), then the waypoints, then the points' names where they fit (the waypoints' names and the APRS callsigns
 first) and the spot heights, each a dot and its height in meters, dim, where the height fits beside the dot.
+
+Under the water, the hunting areas (unless the settings' Hunting areas is off, 2.4 byte 102): a green dot every 6
+pixels on every 4th row, each such row 3 pixels on from the one before, filled as the water is, from their own
+rings, before it. The water's pass then takes their dots for background; one under a crossing's mark it takes back
+is lost. A green line goes round them with the lines. On a plain display the line alone, dotted: its one color
+can't tell their dots from the water's. A bridge is drawn ")(" and a walkwire ")-(", in the foreground.
 
 The water is the sea, the lakes and the wide rivers near the tracks: a dark blue on the dark themes (Dark, High contrast, Night2), under the names and
 the track, which stay brighter; a pale blue on Light; on a plain display (monochrome, Night) the dim color in a sparse

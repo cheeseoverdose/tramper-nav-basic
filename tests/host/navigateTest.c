@@ -627,7 +627,7 @@ static void test_climb_and_settings(void)
 	}
 	CHECK(view().trip.ascent_m - up <= 10 && view().trip.descent_m - down <= 10);
 	// Settings and the zoom survive a restart; so do ascent and descent
-	nav_settings_t set = { true, 23, 52, true, 40, 7, true, true, 7, true, false, true };
+	nav_settings_t set = { true, 23, 52, true, 40, 7, true, true, 7, true, false, true, true };
 	navigate_set_settings(&set);
 	navigate_set_zoom(NAV_ZOOM_AUTO);
 	navigate_poll(now);
@@ -639,7 +639,7 @@ static void test_climb_and_settings(void)
 	CHECK(v.set.magnetic && v.set.variation == 23 && v.set.utc_q == 52 && v.set.track_up && v.zoom == NAV_ZOOM_AUTO);
 	CHECK(v.set.log_m == 40 && v.set.pan == 7);
 	CHECK(v.set.aprs && v.set.aprs_simplex && v.set.aprs_range == 7 && v.set.aprs_old);
-	CHECK(!v.set.hunt_hidden && v.set.topo_hidden);
+	CHECK(!v.set.hunt_hidden && v.set.topo_hidden && v.set.areas_hidden);
 	CHECK(v.trip.ascent_m == asc);
 	// An APRS range the settings don't have is the default (10 km)
 	set.aprs_range = 0;

@@ -99,7 +99,6 @@ static void test_lines(void)
 	CHECK(all.vertices[BM_TRACK] > 2000);
 	CHECK(all.outside == 0);
 	CHECK(all.bad_first == 0);
-	CHECK(all.vertices[7] == 0);
 	// the region's outline, the one edge of the overview class (the finer ones go on round a river's area where the
 	// tracks' reach cuts it)
 	walk_t outline;
@@ -169,7 +168,8 @@ static bool pts(const bm_point_t *p, void *ctx)
 	if (p->lat < region.lat0 || p->lat > region.lat1 || p->lon < region.lon0 || p->lon > region.lon1)
 		t->outside++;
 	size_t len = strlen(p->name);
-	bool ok = p->kind == BM_SPOT || (len >= 1 && len <= 24);
+	// a spot height, a bridge and a walkwire have no name; the others have one
+	bool ok = p->kind == BM_SPOT || p->kind == BM_BRIDGE || p->kind == BM_WALKWIRE ? len == 0 : len >= 1 && len <= 24;
 	for (size_t i = 0; i < len; i++)
 		ok = ok && p->name[i] >= 0x20 && p->name[i] < 0x7F;
 	if (!ok)
@@ -395,6 +395,29 @@ static void test_rings_close(void)
 	}
 }
 
+// The hunting areas (BM_HUNT), apart from the water: their rings close at every class, all of them at one (a coarser
+// scale has every ring or none), and the header's flag says they are there
+static void test_areas(void)
+{
+	walk_t at[BM_CLASS_MAX + 1];
+	for (uint8_t cls = 0; cls <= BM_CLASS_MAX; cls++) {
+		memset(&at[cls], 0, sizeof at[cls]);
+		basemap_lines(&everywhere, cls, BM_KIND(BM_HUNT), walk, &at[cls]);
+		memset(&ends, 0, sizeof ends);
+		memset(&ends_walk, 0, sizeof ends_walk);
+		basemap_lines(&everywhere, cls, BM_KIND(BM_HUNT), ends_vertex, NULL);
+		unsigned odd = 0;
+		for (uint32_t i = 0; i < ENDS_SLOTS; i++)
+			odd += ends.used[i] && (ends.n[i] & 1u) ? 1u : 0u;
+		CHECK(ends_walk.full == 0 && odd == 0);
+	}
+	uint32_t n = at[BM_CLASS_MAX].vertices[BM_HUNT];
+	printf("hunting areas: %u vertices in %u lines\n", n, at[BM_CLASS_MAX].lines);
+	CHECK(basemap_has_areas() == (n != 0));
+	for (uint8_t cls = 0; cls < BM_CLASS_MAX; cls++)
+		CHECK(at[cls].vertices[BM_HUNT] == 0 || at[cls].vertices[BM_HUNT] == n);
+}
+
 static void test_water(void)
 {
 	static const struct {
@@ -440,6 +463,7 @@ int main(void)
 	test_points();
 	test_tracks();
 	test_rings_close();
+	test_areas();
 	test_water();
 	printf("basemapTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

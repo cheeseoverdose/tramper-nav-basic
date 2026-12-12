@@ -1025,6 +1025,13 @@ static color_t bm_water(void)
 	return plain() ? ui_col.fg : light_bg() ? RGB565(0x20, 0x60, 0xC8) : RGB565(0x40, 0x90, 0xF0);
 }
 
+// The hunting areas: green (DOC's own for where hunting is allowed), dots over them and a line round them; on the plain
+// displays the line alone, dotted (their one color can't be told from the water's dots)
+static color_t bm_area_color(void)
+{
+	return light_bg() ? RGB565(0x28, 0x8C, 0x28) : RGB565(0x58, 0xB8, 0x38);
+}
+
 // ... and the sea and the lakes filled: a dark blue on the dark themes, under the names and the track, which stay the
 // brighter; a pale one on Light; on the plain displays the dim color in a sparse grid of dots
 static color_t bm_water_fill(void)
@@ -1045,7 +1052,8 @@ static void bm_ground_at(const proj_t *pj, int64_t e1, int64_t n1, int32_t *lat,
 // mark flips the first pixel right of a crossing between the background and the fill's color (pixel 0 for one left
 // of the plot), and a walk along each row then fills from a mark to the next. The rings are read in a box round the
 // plot and its rows run on FILL_FAR_DM to the left: past the region's edge from any view near it, and from one far off
-// they are all to the left, in pairs
+// they are all to the left, in pairs. The hunting areas are filled the same way before it, with their own rings: a
+// sparse grid of dots, which the water's pass then counts as background (one under a mark it takes back is lost)
 #define FILL_ROWS	320		// the rows the fill does (a taller plot goes without under them)
 #define FILL_FAR_DM	25000000	// 2500 km
 
@@ -1053,6 +1061,8 @@ typedef struct {
 	const proj_t *pj;
 	int w, y0, rows;
 	color_t ink, bg, bgv;	// the fill's color, a mark meanwhile; the background, and as gfx_get_pixel reads it
+	color_t also;		// a pixel of this color is background too (the hunting areas' dots, under the water)
+	bool areas;		// the hunting areas' pass: their dots, not the water
 	bool have;
 	int32_t x, y;		// the ring's vertex before, on the screen
 	uint8_t inner[FILL_ROWS / 8];	// the rows with a mark right of pixel 0
@@ -1066,7 +1076,8 @@ static void fill_mark(bm_fill_t *f, int32_t x, int r)
 		x = 0;
 	else
 		f->inner[r >> 3] |= (uint8_t)(1u << (r & 7));
-	gfx_pixel((int)x, y, gfx_get_pixel((int)x, y) == f->bgv ? f->ink : f->bg);
+	color_t px = gfx_get_pixel((int)x, y);
+	gfx_pixel((int)x, y, px == f->bgv || px == f->also ? f->ink : f->bg);
 }
 
 // An edge's crossings with the rows' centers: the rows from its upper end to above its lower one, so a vertex two edges
@@ -1118,6 +1129,13 @@ static bool fill_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void
 // staggered), the marks between them back to the background
 static void fill_run(const bm_fill_t *f, int x0, int x1, int y)
 {
+	if (f->areas) {
+		// a hunting area: a dot every 6 pixels on every 4th row, each such row a half step on from the one before
+		// (the water's dots on a plain display are every 4 on every 3rd: no hunting areas there)
+		for (int x = x0; x < x1; x++)
+			gfx_pixel(x, y, (y & 3) == 0 && (x + (y & 4 ? 3 : 0)) % 6 == 0 ? f->ink : f->bg);
+		return;
+	}
 	if (!plain()) {
 		gfx_fill(x0, y, x1 - x0, 1, f->ink);
 		return;
@@ -1153,7 +1171,10 @@ static void __attribute__((noinline)) fill_box(const proj_t *pj, int w, int y0, 
 	}
 }
 
-static void __attribute__((noinline)) bm_fill(const proj_t *pj, uint8_t cls, int w, int y0, int y1)
+// areas: the hunting areas' pass (their rings, their dots), else the water's; bgv: the background as gfx_get_pixel
+// reads it, from before either; also: the hunting areas' color under the water (bgv when they aren't there)
+static void __attribute__((noinline)) bm_fill(const proj_t *pj, uint8_t cls, int w, int y0, int y1, bool areas,
+					       color_t bgv, color_t also)
 {
 	bm_box_t b;
 	fill_box(pj, w, y0, y1, &b);
@@ -1163,17 +1184,22 @@ static void __attribute__((noinline)) bm_fill(const proj_t *pj, uint8_t cls, int
 	f.w = w;
 	f.y0 = y0;
 	f.rows = y1 - y0 + 1 < FILL_ROWS ? y1 - y0 + 1 : FILL_ROWS;
-	f.ink = bm_water_fill();
+	f.areas = areas;
+	f.ink = areas ? bm_area_color() : bm_water_fill();
 	f.bg = ui_col.bg;
-	f.bgv = gfx_get_pixel(0, y0);
-	basemap_lines(&b, cls, BM_KIND(BM_COAST) | BM_KIND(BM_LAKE) | BM_KIND(BM_EDGE), fill_vertex, &f);
+	f.bgv = bgv;
+	f.also = areas ? bgv : also;
+	basemap_lines(&b, cls, areas ? BM_KIND(BM_HUNT) : BM_KIND(BM_COAST) | BM_KIND(BM_LAKE) | BM_KIND(BM_EDGE),
+		      fill_vertex, &f);
 	// each row from the left: pixel 0 holds every crossing left of its center; a row with no other mark is one run
 	for (int r = 0; r < f.rows; r++) {
 		int y = y0 + r, start = 0;
-		bool in = gfx_get_pixel(0, y) != f.bgv;
+		color_t p0 = gfx_get_pixel(0, y);
+		bool in = p0 != f.bgv && p0 != f.also;
 		if (f.inner[r >> 3] & (1u << (r & 7))) {
 			for (int x = 1; x < w; x++) {
-				if (gfx_get_pixel(x, y) == f.bgv)
+				color_t px = gfx_get_pixel(x, y);
+				if (px == f.bgv || px == f.also)
 					continue;
 				in = !in;
 				if (in) {
@@ -1191,7 +1217,7 @@ static void __attribute__((noinline)) bm_fill(const proj_t *pj, uint8_t cls, int
 
 typedef struct {
 	const proj_t *pj;
-	color_t water, road;
+	color_t water, road, area;
 	bool plain;	// one color: every line of the basemap dashed, so the track log's is the solid one
 	bool have;
 	int32_t x, y;
@@ -1205,8 +1231,12 @@ static bool bm_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void *
 	int32_t x, y;
 	project(l->pj, lat, lon, &x, &y);
 	if (!first && l->have) {
-		uint8_t dash = kind == BM_TRACK ? 2 : kind == BM_ROAD || l->plain ? 4 : 0;
-		seg(l->x, l->y, x, y, kind <= BM_RIVER ? l->water : kind == BM_TRACK ? ui_col.fg : l->road, dash);
+		if (kind == BM_HUNT) {
+			seg(l->x, l->y, x, y, l->area, l->plain ? 1 : 0);	// dotted on a plain display
+		} else {
+			uint8_t dash = kind == BM_TRACK ? 2 : kind == BM_ROAD || l->plain ? 4 : 0;
+			seg(l->x, l->y, x, y, kind <= BM_RIVER ? l->water : kind == BM_TRACK ? ui_col.fg : l->road, dash);
+		}
 	}
 	l->have = true;
 	l->x = x;
@@ -1222,7 +1252,7 @@ static void bm_box(const proj_t *pj, int half_px, bm_box_t *b)
 	nav_move(pj->lat, pj->lon, r, r, &b->lat1, &b->lon1);
 }
 
-static void __attribute__((noinline)) bm_lines(const proj_t *pj, const bm_box_t *box, uint8_t cls)
+static void __attribute__((noinline)) bm_lines(const proj_t *pj, const bm_box_t *box, uint8_t cls, bool areas)
 {
 	bm_lines_t l;
 	memset(&l, 0, sizeof l);
@@ -1230,7 +1260,8 @@ static void __attribute__((noinline)) bm_lines(const proj_t *pj, const bm_box_t 
 	l.water = bm_water();
 	l.road = ui_col.dim;
 	l.plain = plain();
-	basemap_lines(box, cls, BM_KINDS_ALL & ~BM_KIND(BM_EDGE), bm_vertex, &l);
+	l.area = l.plain ? ui_col.fg : bm_area_color();
+	basemap_lines(box, cls, BM_KINDS_ALL & ~BM_KIND(BM_EDGE) & ~(areas ? 0u : BM_KIND(BM_HUNT)), bm_vertex, &l);
 }
 
 typedef struct {
@@ -1276,6 +1307,20 @@ static bool bm_point(const bm_point_t *p, void *ctx)
 				break;
 			}
 		}
+		return true;
+	}
+	if (p->kind == BM_BRIDGE || p->kind == BM_WALKWIRE) {
+		// a bridge: its sides, ")(", as a topographic map draws one; a walkwire: the same with its wire, ")-(".
+		// No name
+		if (d->labels)
+			return true;
+		for (int s = -1; s <= 1; s += 2) {
+			gfx_pixel(x + 3 * s, y - 2, ui_col.fg);
+			gfx_fill(x + 2 * s, y - 1, 1, 3, ui_col.fg);
+			gfx_pixel(x + 3 * s, y + 2, ui_col.fg);
+		}
+		if (p->kind == BM_WALKWIRE)
+			gfx_fill(x - 1, y, 3, 1, ui_col.fg);
 		return true;
 	}
 	if (!d->labels) {
@@ -1692,17 +1737,22 @@ static void draw_map(const nav_view_t *v, int y)
 	(void)take(sx, sy - f->h, bar + 4 + sw, f->h + 3);
 	name_plates = false;
 #if CONFIG_NAV_BASEMAP
-	// The basemap under the rest: the water filled, then its lines, the roads and the tracks
+	// The basemap under the rest: the hunting areas' dots, the water filled over them, then the lines, the roads and
+	// the tracks
 	bm_box_t bmb;
 	bm_box(&pj, (w + bottom - y) * 3 / 4, &bmb);
-	bm_fill(&pj, bm_class(bar_m, false), w, y, bottom);
+	bool areas = !v->set.areas_hidden && basemap_has_areas();
+	color_t bgv = gfx_get_pixel(0, y);
+	if (areas && !plain())
+		bm_fill(&pj, bm_class(bar_m, false), w, y, bottom, true, bgv, bgv);
+	bm_fill(&pj, bm_class(bar_m, false), w, y, bottom, false, bgv, areas && !plain() ? bm_area_color() : bgv);
 #endif
 #if CONFIG_NAV_TOPO
 	// The ground's shape over the water and under everything else
 	name_plates = !v->set.topo_hidden && topo_lines(&pj, bar_m);
 #endif
 #if CONFIG_NAV_BASEMAP
-	bm_lines(&pj, &bmb, bm_class(bar_m, false));
+	bm_lines(&pj, &bmb, bm_class(bar_m, false), areas);
 #endif
 	// The track, newest first
 	trk_draw_t t;
@@ -2566,6 +2616,8 @@ static void map_reserve(const nav_view_t *v)
 #if CONFIG_NAV_BASEMAP
 	gfx_reserve(bm_water_fill());
 	gfx_reserve(bm_water());
+	if (!v->set.areas_hidden && basemap_has_areas())
+		gfx_reserve(bm_area_color());
 #endif
 	if (v->set.aprs && v->aprs_capacity != 0)
 		gfx_reserve(aprs_color());
@@ -3606,10 +3658,12 @@ const ui_scr_def_t ui_nav_course_pt_screen = {
 };
 
 // --- Settings: north, the map's way up, Auto zoom, the time zone (sunrise and sunset on the clock), the track log's
-// spacing, and other stations heard on APRS: on the map or not, which, how far from the radio, how long ago ---
+// spacing, other stations heard on APRS (on the map or not, which, how far from the radio, how long ago), and what
+// the map shows ---
 
+// ST_HUNT: with the hunter's calculator; ST_AREAS: with the basemap; ST_TOPO: with the height grids, the last row
 enum { ST_NORTH, ST_VARIATION, ST_MAP, ST_AUTO_ZOOM, ST_ZONE, ST_LOG, ST_APRS, ST_APRS_HEARD, ST_APRS_RANGE,
-	ST_APRS_OLD, ST_HUNT, ST_TOPO, ST_COUNT };	// ST_HUNT: with the hunter's calculator; ST_TOPO: with the height grids
+	ST_APRS_OLD, ST_HUNT, ST_AREAS, ST_TOPO, ST_COUNT };
 static int8_t st_edit = -1;	// the row Up / Down change now (-1: none)
 
 // APRS stations on (and room for their log): APRS heard, APRS range and Old APRS tracks are theirs
@@ -3618,15 +3672,28 @@ static bool aprs_on(const nav_view_t *v)
 	return v->set.aprs && v->aprs_capacity != 0;
 }
 
+// A row the build has
+static bool st_there(uint16_t r)
+{
+	return (r != ST_HUNT || CONFIG_BALLISTICS) && (r != ST_TOPO || CONFIG_NAV_TOPO) &&
+	       (r != ST_AREAS || CONFIG_NAV_BASEMAP);
+}
+
 static uint16_t st_count(void)
 {
-	return ST_COUNT - (CONFIG_NAV_TOPO ? 0 : 1) - (CONFIG_BALLISTICS ? 0 : 1);
+	uint16_t n = 0;
+	for (uint16_t r = 0; r < ST_COUNT; r++)
+		n += st_there(r) ? 1u : 0u;
+	return n;
 }
 
 // The row at a place in the list: the rows of what the build leaves out are passed over
 static uint16_t st_row(uint16_t i)
 {
-	return !CONFIG_BALLISTICS && i >= ST_HUNT ? (uint16_t)(i + 1u) : i;
+	for (uint16_t r = 0; r < ST_COUNT; r++)
+		if (st_there(r) && i-- == 0)
+			return r;
+	return ST_COUNT;
 }
 
 static void st_item(uint16_t i, ui_item_t *it)
@@ -3637,7 +3704,7 @@ static void st_item(uint16_t i, ui_item_t *it)
 		TRN(NAV_ROW_TRACK_SPACING, "Track spacing"), TRN(NAV_ROW_APRS_STATIONS, "APRS stations"),
 		TRN(NAV_ROW_APRS_HEARD, "APRS heard"), TRN(NAV_ROW_APRS_RANGE, "APRS range"),
 		TRN(NAV_ROW_OLD_APRS, "Old APRS tracks"), TRX(NAV_ROW_HUNT_MARKS, "Hunt marks"),
-		TRN(NAV_ROW_CONTOURS, "Contour lines"),
+		TRN(NAV_ROW_HUNTING_AREAS, "Hunting areas"), TRN(NAV_ROW_CONTOURS, "Contour lines"),
 	};
 	item_num_set(it, (uint16_t)(i + 1u));
 	i = st_row(i);
@@ -3705,6 +3772,17 @@ static void st_item(uint16_t i, ui_item_t *it)
 			it->flags |= UI_ITEM_DIM;
 		} else {
 			sb_str(&b, v.set.topo_hidden ? TR(VALUE_OFF, "Off") : TR(VALUE_ON, "On"));
+		}
+		break;
+#endif
+#if CONFIG_NAV_BASEMAP
+	case ST_AREAS:
+		// DOC's permit areas, in the built-in map: a map built without them has none to show
+		if (!basemap_has_areas()) {
+			sb_str(&b, TR(VALUE_NONE, "None"));
+			it->flags |= UI_ITEM_DIM;
+		} else {
+			sb_str(&b, v.set.areas_hidden ? TR(VALUE_OFF, "Off") : TR(VALUE_ON, "On"));
 		}
 		break;
 #endif
@@ -3777,6 +3855,17 @@ static void st_select(uint16_t i, bool hold)
 			return;
 		}
 		s.topo_hidden = !s.topo_hidden;
+		break;
+#endif
+#if CONFIG_NAV_BASEMAP
+	case ST_AREAS:
+		if (!basemap_has_areas()) {
+			ui_toast(TR(NAV_WHY_NO_HUNTING_AREAS, "No hunting areas in this map"));
+			return;
+		}
+		s.areas_hidden = !s.areas_hidden;
+		ui_toast(s.areas_hidden ? TR(NAV_TOAST_HUNTING_AREAS_OFF, "Hunting areas off") :
+			 TR(NAV_TOAST_HUNTING_AREAS_ON, "Hunting areas on the map"));
 		break;
 #endif
 	case ST_HUNT:

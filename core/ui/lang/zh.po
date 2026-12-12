@@ -794,7 +794,7 @@ msgctxt "VALUE_30_MIN"
 msgid "30 min"
 msgstr "30 分钟"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_screens.c
 msgctxt "VALUE_NONE"
 msgid "None"
 msgstr "无"
@@ -5215,6 +5215,11 @@ msgid "Old APRS tracks"
 msgstr "旧 APRS 路线"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_HUNTING_AREAS"
+msgid "Hunting areas"
+msgstr "狩猎区"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_CONTOURS"
 msgid "Contour lines"
 msgstr "等高线"
@@ -5273,6 +5278,21 @@ msgstr "APRS 电台已关闭"
 msgctxt "NAV_WHY_NO_CONTOURS"
 msgid "No height map in this radio"
 msgstr "电台未加载等高线数据"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NO_HUNTING_AREAS"
+msgid "No hunting areas in this map"
+msgstr "此地图没有狩猎区"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_HUNTING_AREAS_OFF"
+msgid "Hunting areas off"
+msgstr "狩猎区已关闭"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_HUNTING_AREAS_ON"
+msgid "Hunting areas on the map"
+msgstr "狩猎区已显示"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_OLD_APRS_ON"

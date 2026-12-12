@@ -792,7 +792,7 @@ msgctxt "VALUE_30_MIN"
 msgid "30 min"
 msgstr "30 min"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_screens.c
 msgctxt "VALUE_NONE"
 msgid "None"
 msgstr "Nessuno"
@@ -5213,6 +5213,11 @@ msgid "Old APRS tracks"
 msgstr "Tracce APRS vecchie"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_HUNTING_AREAS"
+msgid "Hunting areas"
+msgstr "Zone di caccia"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_CONTOURS"
 msgid "Contour lines"
 msgstr "Curve di livello"
@@ -5271,6 +5276,21 @@ msgstr "Stazioni APRS spente"
 msgctxt "NAV_WHY_NO_CONTOURS"
 msgid "No height map in this radio"
 msgstr "Nessuna mappa delle altitudini in questa radio"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NO_HUNTING_AREAS"
+msgid "No hunting areas in this map"
+msgstr "Nessuna zona di caccia in questa mappa"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_HUNTING_AREAS_OFF"
+msgid "Hunting areas off"
+msgstr "Zone di caccia spente"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_HUNTING_AREAS_ON"
+msgid "Hunting areas on the map"
+msgstr "Zone di caccia sulla mappa"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_OLD_APRS_ON"

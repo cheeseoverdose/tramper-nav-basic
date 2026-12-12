@@ -36,6 +36,11 @@ bool basemap_ok(void)
 	return (h[5] & 2u) == 0 || (so >= po + pl && so + 4u <= se && se <= nav_basemap_size);
 }
 
+bool basemap_has_areas(void)
+{
+	return basemap_ok() && (nav_basemap[5] & 4u) != 0;
+}
+
 // The origin and the step, and a box in steps from the origin (a step wider all round: a vertex on the edge counts)
 typedef struct {
 	int32_t lat, lon, unit;

@@ -1594,6 +1594,7 @@ static void state_encode(uint8_t *r)
 	r[99] = nv.set.aprs_old ? 1u : 0u;
 	r[100] = nv.set.hunt_hidden ? 1u : 0u;
 	r[101] = nv.set.topo_hidden ? 1u : 0u;
+	r[102] = nv.set.areas_hidden ? 1u : 0u;
 	UNLOCK();
 	put32(&r[52], st.start_seq);
 	put32(&r[92], st.a_start_seq);
@@ -1619,6 +1620,7 @@ static bool state_decode(const uint8_t *r)
 	nv.set.aprs_old = r[99] == 1u;		// and the last day's
 	nv.set.hunt_hidden = r[100] == 1u;	// 0xFF from before it: shown
 	nv.set.topo_hidden = r[101] == 1u;	// the same
+	nv.set.areas_hidden = r[102] == 1u;	// the same
 	st.a_start_seq = get32(&r[92]) == 0xFFFFFFFFu ? 0u : get32(&r[92]);
 	memset(&nv.target, 0, sizeof nv.target);
 	nv.target.kind = r[10] <= NAV_TARGET_TRACBACK ? r[10] : NAV_TARGET_NONE;

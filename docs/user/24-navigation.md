@@ -41,6 +41,7 @@ needle at the top right points north. **Up** zooms in and **Down** zooms out, fr
 | **Map up** | **North up**, or **Track up**: the map turns so the way you walk is up |
 | **Auto zoom** | The map picks the closest scale that shows where you are going. **Up** or **Down** switch it off |
 | **Hunt marks** | **Shown** (the default) or **Hidden**: the targets and shots marked from **Ballistics** |
+| **Hunting areas** | **On** (the default) or **Off**: DOC's hunting areas on the map ([Basemap](#basemap)) |
 | **Contour lines** | **On** (the default) or **Off**: the ground's contour lines ([Contour lines](#contour-lines)). **Not loaded** while the radio has no height map |
 
 Move the map with **2** (north), **4** (west), **6** (east) and **8** (south). **7** and **9** make each press move
@@ -70,10 +71,18 @@ rivers and streams within 1 km of one. The smaller tarns and ponds within 250 m 
 Topo50 to draw as water are within 1 km, filled in blue. Away from the tracks there are none, so a stream or a wide
 river ends where it leaves them. Where a river from the overview runs by a track, it follows the Topo50 river there.
 
+The hunting areas are DOC's: the land where a DOC hunting permit lets you hunt deer, pigs, goats and other big game,
+from 50 km in, a green line round each and green dots over it (the line alone, dotted, on the Night theme and
+monochrome displays). The game bird blocks, and the blocks where hunting is restricted or prohibited, aren't shown.
+**Hunting areas** in the settings turns them off. You still need a permit for the area, and its conditions (dates,
+dogs, access) are on it, not on the map: the edges are drawn to about 50 m and DOC's own are only as good as the land
+parcels they follow. Check the permit before you hunt.
+
 | On the map | Is |
 |---|---|
 | Blue | Sea, lake or wide river, its shore a line (a sparse dot pattern on the Night theme and monochrome displays) |
 | Blue line | River or stream |
+| Green dots, a green line round them | Hunting area |
 | Solid gray line | Highway |
 | Dashed gray line | Other road |
 | Short dashes, white (black on Light) | Track: a walk, tramping track or route |
