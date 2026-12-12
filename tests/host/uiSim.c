@@ -165,6 +165,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_gps_off", "gps:off" },		// the status strip's GPS dish: off (hollow)
 	{ "home_gps_search", "gps:search" },	// on, no fix (solid)
 	{ "home_gps_fix", "gps:fix" },		// with a fix (waves)
+	// Home's rows for someone outdoors (CONFIG_HOME_INFO): in New Zealand on its grid, the fix lost, none yet
+	{ "home_info", "nav:nz gps:fix" },
+	{ "home_info_lost", "nav:nz gps:search" },
+	{ "home_info_no_fix", "nav:nz gps:search nav:notime wait:1000" },
 	{ "position", "ok 6 2" },
 	{ "gps_sky", "ok 6 2 2" },
 	{ "gps_signal", "ok 6 2 3" },

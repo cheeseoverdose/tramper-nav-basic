@@ -104,6 +104,31 @@ once with the deny tone. On a busy channel there is no tone, and the call you ar
 
 The low and critical battery levels also limit transmitting. See [Battery and power](16-battery-and-power.md).
 
+## Time, position and daylight
+
+Firmware built with the outdoor rows (`CONFIG_HOME_INFO`) shows four more rows at the bottom of Home, above the hint
+row, while the GPS is on. They need a screen with the room for them (240 x 320).
+
+<img src="../ux/screens/240x320i10x5/home_info.png" width="220" alt="Home with the time, the grid position, the elevation and the daylight left">
+
+| Row | Shows |
+|---|---|
+| Time | The clock, from the GPS. It uses the **Time zone** of the navigation settings ([Navigation](24-navigation.md#trip-computer)); firmware built for New Zealand keeps New Zealand time, summer time included, until you set another. With no time zone the time is UTC and says so |
+| Grid | Your position on the NZTM2000 grid of New Zealand's topographic maps, easting then northing in meters (`E1819337 N5657955`), in firmware built for New Zealand while you are there. Otherwise your latitude and longitude |
+| Elevation | Your height from the GPS |
+| Daylight left | The time till sunset. After sunset the row is **Sunrise**, with the time the sun next rises |
+
+| What you see | Means |
+|---|---|
+| No rows | The radio has no GPS, or **Settings > Location > GPS** is off |
+| No GPS fix yet, and **Sats** with a number seen | No fix since you switched the radio on. Under open sky the first one takes up to a few minutes; the number of satellites seen should grow |
+| The position and elevation in the warning color, with an age (`3m ago`) | The fix is lost, under trees or in a gully. They are where the radio last had one, that long ago. The clock keeps running |
+
+<img src="../ux/screens/240x320i10x5/home_info_lost.png" width="220" alt="Home with the fix lost: the last position and its age">
+<img src="../ux/screens/240x320i10x5/home_info_no_fix.png" width="220" alt="Home with no GPS fix yet">
+
+Large text, dual watch and Night2's Home keep their own layouts, without these rows.
+
 ## Large text
 
 **Settings > Display > Large text** shows only the status line, the channel name and the talk target, each as large as

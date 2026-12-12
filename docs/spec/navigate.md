@@ -16,6 +16,7 @@ peaks and huts under it.
 | Track log, waypoints, courses, targets, trip computer, the flash area | `core/navigate/navigate.c`, `navigate.h` |
 | Fixes from the position service, once a second | `core/navigate/navigate_glue.c` |
 | Screens | `core/ui/ui_navigate.c`, through `ui_svc_nav_*` (`core/ui/ui_svc_nav.c`) |
+| New Zealand's clock and map grid (`CONFIG_NAV_NZ`, [section 8](#8-new-zealands-clock-and-grid)) | `core/navigate/nav_nz.c`, `nav_nz.h` |
 | Basemap: reader, data, generator | `core/navigate/basemap.c`, `basemap.h`, `basemap_data.c` (generated); `tools/gen_basemap.py`, `tools/fetch_basemap_data.py`, the Map data workflow |
 | Tests | `tests/host/navigateTest.c`, `tests/host/basemapTest.c`, the `Nav` flows of `tests/host/uiFlowTest.c` |
 
@@ -32,7 +33,8 @@ largest scale. Bearings are whole degrees from an arctangent table.
 the ecliptic longitude, solar noon, the declination and the hour angle for the sun's center 0.833 degrees below the
 horizon) in integers: angles in 10^-4 degree, sines and cosines interpolated from the cosine table, the arccosine by
 bisection. It gives the day whose mean solar noon at the place is nearest to the time passed in; the trip page passes
-the clock's noon when a time zone is set (Settings), else the time now. The host test checks it against the same
+the clock's noon when the clock has a time zone (the one set in Settings, or the build's own: section 8), else the
+time now. The host test checks it against the same
 equation in double precision (within 5 s over five years at latitudes to 60 degrees) and against published times
 (within 3 min). Inside the polar circles it says when the sun stays up or down all day.
 
@@ -117,7 +119,7 @@ and written a few bytes at a time, never as one 128-byte buffer: the UI reads th
 | 34 | 16 | Odometer, moving and stopped seconds, maximum speed |
 | 48 | 4 | Highest and lowest altitude |
 | 52 | 4 | The track's first sector sequence (Clear track) |
-| 56 | 1 | Time zone, quarter hours from UTC (127: not set) |
+| 56 | 1 | Time zone, quarter hours from UTC (127: not set; in a `CONFIG_NAV_NZ` build that is New Zealand's own clock, section 8) |
 | 57 | 1 | The course point gone to |
 | 58 | 2 | Its altitude |
 | 60 | 8 | Ascent and descent, meters |
@@ -230,7 +232,7 @@ Queued for the housekeeping task as the other requests are, each false without t
 | `nav-course` | Follow, Follow in reverse, Add waypoint, Rename, Delete, then its waypoints in order with the way from the one before | digits or OK; OK on a waypoint: its actions |
 | `nav-course-pt` | Move up, Move down, Take out of the course, Go to | digits or OK |
 | `nav-pick` | The waypoints, nearest first, to add one to the course | OK: add it at the end |
-| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone, Track spacing, APRS stations (on, off; dimmed in an area with no room for the log), APRS heard (All, Simplex), APRS range (10 to 100 km in steps of 10; 10 at first), Old APRS tracks (off: the last day's; on: every position logged). The last three are dimmed, and refused with "APRS stations off", while APRS stations is off. With the hunter's calculator, Hunt marks (shown, hidden) | OK: change; on the variation, the time zone, the spacing and the range Up / Down change and OK ends |
+| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone (`Not set` at first; `NZ time` in a `CONFIG_NAV_NZ` build, section 8), Track spacing, APRS stations (on, off; dimmed in an area with no room for the log), APRS heard (All, Simplex), APRS range (10 to 100 km in steps of 10; 10 at first), Old APRS tracks (off: the last day's; on: every position logged). The last three are dimmed, and refused with "APRS stations off", while APRS stations is off. With the hunter's calculator, Hunt marks (shown, hidden) | OK: change; on the variation, the time zone, the spacing and the range Up / Down change and OK ends |
 | `nav-memory` | Settings > My radio > Memory: what is free (waypoints and courses left, the track's free share and about how far it logs at its spacing), and the APRS log's free share; then Delete waypoints (the courses go too), Delete courses, Delete track, Delete APRS tracks | digits or OK: each asks first |
 | `nav-full` | The alert when nearly full: the track log or the APRS log at 99% of what it holds, or 495 of the 500 waypoints. Do not delete (first), a dim line under it with what that leaves (the track writes over its oldest points; marking stops at 500), Delete old track (`navigate_track_trim`), Delete old waypoints (`navigate_wpt_trim`), Delete old APRS (`navigate_aprs_trim`), Delete all (asks first; the APRS log too) | digits or OK; Back: do not delete |
 | `nav-confirm` | Yes / No for Clear track, Reset trip, Delete, and Memory's and the alert's deletes; No is first | |
@@ -282,7 +284,8 @@ less the variation entered.
 
 The trip page has the speed, the odometer, the moving and stopped times, the averages, the maximum speed, the daylight
 left (till sunset; before sunrise the whole day's) and the day's sunrise and sunset where the radio is: on the clock
-with a time zone set, else from now (`in 2:15`, `1:54 ago`). The clock runs on from the last fix.
+when it has a time zone (`nav_zone_q`: the one set, or New Zealand's own in a `CONFIG_NAV_NZ` build), else from now
+(`in 2:15`, `1:54 ago`). The clock runs on from the last fix.
 
 The elevation page draws the heights over the way: the track's newest 2048 points with the newest at the right, or
 while a course is followed its points from its start (when two of them have a height) with the radio where it has
@@ -428,3 +431,56 @@ Water's lines are blue over it (the foreground on plain displays), roads are dim
 dashed (4 pixels on, 4 off), tracks in the foreground in short dashes (2 and 2), as a topographic map draws them. On
 a plain display water and highways are dashed too, so the track log is the one solid line. A peak's name has its
 height.
+
+## 8. New Zealand's clock and grid
+
+`CONFIG_NAV_NZ` (off unless a board's config.mk turns it on) adds two things for use in New Zealand, both in
+`core/navigate/nav_nz.c` and in integers only.
+
+### 8.1 The clock
+
+With no time zone set (127 in byte 56 of the state record), the clock is New Zealand's. `nav_zone_q` gives the clock's
+offset at a time: the zone set, else `nav_nz_utc_q`. A build without the switch has no clock until a zone is set.
+
+| Period | Offset |
+|---|---|
+| From the last Sunday of September, 2:00 standard time, to the first Sunday of April, 3:00 daylight time | UTC+13:00 (NZDT) |
+| The rest of the year | UTC+12:00 (NZST) |
+
+Both changes fall at 14:00 UTC on the Saturday before. `nav_nz_utc_q` finds the year and its two Sundays from the day
+count since 2000-01-01, a Saturday. The rule is the one in force since 2007, and the arithmetic holds for 2000 to 2099.
+The Chatham Islands' clock, 45 minutes ahead, is a time zone to set.
+
+What follows:
+
+- The trip page's sunrise and sunset are on the clock from the first fix, and Home's rows ([ui.md](ui.md) 2.7) have
+  the time.
+- Settings > Time zone says `NZ time` where it said `Not set`. OK opens the change without moving it. Up and Down
+  step round a ring in which New Zealand's own clock lies between UTC+14:00 and UTC-12:00: Down from it gives
+  UTC+14:00, then UTC+13:45 and on; Up from UTC+14:00, or Down from UTC-12:00, comes back to it.
+
+### 8.2 The grid
+
+`nav_nztm` gives a position on the New Zealand Transverse Mercator 2000 grid (NZTM2000, LINZS25002), the grid of the
+Topo50 and Topo250 maps, to the meter; `nav_nztm_mm` gives it in millimeters.
+
+| Parameter | Value |
+|---|---|
+| Ellipsoid | GRS80: a = 6 378 137 m, 1/f = 298.257 222 101 |
+| Origin | latitude 0, longitude 173 E |
+| Scale on the central meridian | 0.9996 |
+| False origin | 1 600 000 m east, 10 000 000 m north |
+
+The projection is the series LINZ publishes for the grid (Redfearn's): the meridian's arc to the latitude, then
+powers of the longitude's distance from the central meridian, to the fifth in the easting and the sixth in the
+northing. Angles and the series' factors are fractions of 2^30 in 64 bits and lengths are millimeters. Sines and
+cosines come from Taylor's series, the radius of curvature from `nav_isqrt64`. The GPS's WGS84 position is taken as
+it is: WGS84 and NZGD2000 differ by under a meter.
+
+The grid is given from 25 S to 55 S within 8 degrees of the meridian (165 E to 179 W), where the terms left out come
+to under 5 cm. Elsewhere `nav_nztm` returns false, and a screen shows latitude and longitude instead. The host test
+checks 1443 places against Krueger's series in double precision (within 4 cm; 6 mm in the North Island) and seven
+places against PROJ's values.
+
+A screen writes the position as `E1819337 N5657955`: the easting, then the northing, seven digits each. Home's rows
+use it.

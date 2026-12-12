@@ -110,6 +110,8 @@ is `tools/bringup.py list --radio <id>`.
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ |
 | `navigate` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | off |
 | `nav_basemap` | not recorded | off | off | off | off | off | off | off |
+| `nav_nz` | not recorded | off | off | off | off | off | off | off |
+| `home_info` | not recorded | off | off | off | off | off | off | off |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `hotspot` | off | pass (seed) | pass (seed) | pass (seed) | not recorded | not recorded | pass, needs re-run | off |
@@ -306,6 +308,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `SATELLITE_TLE` | ○ | ● | ● | ● | ● | ● | ● | ● |
 | `NAVIGATE` | ● | ● | ○ | ● | ● | ● | ● | ○ |
 | `NAV_BASEMAP` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `NAV_NZ` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOME_INFO` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CHANNEL_LIST` | ● | ● | ● | ● | ● | ● | ● | ✕ |
 | `CHANNEL_EDIT` | ● | ● | ● | ● | ● | ● | ● | ✕ |

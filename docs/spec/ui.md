@@ -421,6 +421,31 @@ panel the anti-aliased edges never take the lamps' and the readout's colors. The
 codeplug only when the zone, the rows or the codeplug change (`ui_svc_zone_rows`); Home is drawn many times a second
 while a signal comes in.
 
+### 2.7 Home's rows for someone outdoors
+
+With `CONFIG_HOME_INFO`, Home (section 1) has up to four rows above the hint row while the radio's GPS is on: a label
+at the left, dim, and its value at the right. A rule parts them from the activity lines, which keep to the room above.
+Night2's Home (2.6), Large text and dual watch keep their own layouts and have no rows. The rows come from
+`ui_home_info_h` and `ui_home_info_draw` in `ui_navigate.c`, with the navigation view's fix, clock and settings.
+
+| Row | Value |
+|---|---|
+| Time | The clock, `12:06`: the last fix's time run on, in the time zone set or the build's own ([navigate.md](navigate.md) 8.1). Without a time zone it is UTC and says so, `23:06 UTC` |
+| Grid | The position on the NZTM2000 grid, `E1819337 N5657955`, in a `CONFIG_NAV_NZ` build while the radio is in the grid's country (navigate.md 8.2). Otherwise the latitude and longitude as Settings shows positions, with no label |
+| Elevation | The fix's height, `1120 m` |
+| Daylight left | Till sunset, `8:27`. From sunset to sunrise the row is Sunrise, with the next sunrise as the trip page tells times of the day. `All day` where the sun doesn't set |
+
+| State | What the rows show |
+|---|---|
+| No GPS, or Settings > Location > GPS off | No rows: Home as in section 1 |
+| No fix since the radio was switched on | `No GPS fix yet`, and under it Sats with the satellites the receiver sees (`14 seen`, with `CONFIG_GPS_SKY`) |
+| The fix lost (older than 5 s) | The clock runs on. The place and the height stay, in the warning color, and the place's label gives way to the fix's age (`3m ago`) |
+
+The rows take as much of the activity area as leaves room for the meter's line and the caller's line above them.
+Where four don't fit, the first that do are shown; where two don't fit, none are (the 160 px and 128 px classes).
+A label that would leave less than a character's gap before its value is left out. Home is drawn again every
+second, so the clock and the position follow the fix.
+
 ## 3. Key meanings
 
 The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
@@ -628,6 +653,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | `CONFIG_LANG_ES` | y | Spanish is listed dimmed in Settings > Display > Language (2.5); without any language the lookup and the fonts' Latin-1 glyphs are left out |
 | `CONFIG_UI_COLOR` | y (n on a board with a monochrome panel) | Settings > Display has no Theme, Highlight color or Filled status bar row and the screen keeps the dark theme's colors (about 600 B). For radios whose only screen is monochrome |
 | `CONFIG_HOME_PANEL` | n (a board's config.mk turns it on) | night2 keeps the Home of section 1 (2.6). Needs `CONFIG_UI_COLOR`; unsupported on a panel under 220 px wide |
+| `CONFIG_HOME_INFO` | n (a board's config.mk turns it on) | Home has no rows for someone outdoors (2.7). Needs `CONFIG_NAVIGATE` |
 
 Screens for features that are off (`CONFIG_DMR`, `CONFIG_HOTSPOT`, `CONFIG_VFO_FM`, `CONFIG_VFO_DMR`, `CONFIG_SCAN`, data features) are
 left out or dimmed with the feature. Some radios' default images have only a few KB free (`docs/feature-matrix.md`); the UI was about 50 KB when last measured (`gfx` + fonts about 11 KB, screens and behavior the rest). The frame buffer (40 KB by default) bounds the display: 240x320 at

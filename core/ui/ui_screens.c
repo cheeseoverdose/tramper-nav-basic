@@ -2958,7 +2958,18 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 		draw_chips(v, s);
 		if (ui_layout.sep_y >= 0)
 			gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
+#if CONFIG_HOME_INFO
+		// The rows for someone outdoors under the activity lines, where the area has room for them below the
+		// meter's line and the caller's: the activity lines keep to what is left above them
+		int info = ui_home_info_h(s, ui_layout.activity_h - ui_layout.medium->h - ui_layout.small->h);
+		ui_layout.activity_h -= info;
 		draw_activity(v, s);
+		ui_layout.activity_h += info;
+		if (info != 0)
+			ui_home_info_draw(s, ui_layout.hint_y - info, info);
+#else
+		draw_activity(v, s);
+#endif
 	}
 	ui_draw_banner(s);
 	ui_draw_bottom(s, home_hint(v, s));

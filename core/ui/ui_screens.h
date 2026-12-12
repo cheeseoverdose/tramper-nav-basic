@@ -288,6 +288,13 @@ void ui_splash_walk(int step);
 // next; the same number draws the same damage. The holes themselves are all one size
 void ui_splash_seed(uint32_t seed);
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s);
+#if CONFIG_HOME_INFO
+// Home's rows for someone outdoors, under its activity lines (ui_navigate.c, docs/spec/ui.md 2.7): the time, where the
+// radio is, how high, and the daylight left, while the GPS is on. Their height where room pixels are free above the
+// hint row (0: none now, or no room for two of them), and the rows drawn in that height from y
+int ui_home_info_h(const ui_state_t *s, int room);
+void ui_home_info_draw(const ui_state_t *s, int y, int h);
+#endif
 #if CONFIG_DUAL_WATCH
 // Home while dual watch runs: both channels, each with its frequency, which one PTT uses (PTT) and which one a call is
 // coming in on (RX) or came in on last (Heard)

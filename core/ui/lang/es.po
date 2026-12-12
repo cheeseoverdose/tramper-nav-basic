@@ -1442,7 +1442,7 @@ msgctxt "GPS_TITLE_SIGNAL"
 msgid "Signal"
 msgstr "Señal"
 
-#: core/ui/ui_gps.c core/ui/ui_menus.c
+#: core/ui/ui_gps.c core/ui/ui_menus.c core/ui/ui_navigate.c
 msgctxt "WORD_GRID"
 msgid "Grid"
 msgstr "Cuadrícula"
@@ -1492,12 +1492,12 @@ msgctxt "GPS_BODY_USED"
 msgid " used, "
 msgstr " usados, "
 
-#: core/ui/ui_gps.c
+#: core/ui/ui_gps.c core/ui/ui_navigate.c
 msgctxt "GPS_BODY_SEEN"
 msgid " seen"
 msgstr " vistos"
 
-#: core/ui/ui_gps.c
+#: core/ui/ui_gps.c core/ui/ui_navigate.c
 msgctxt "GPS_LABEL_SATS"
 msgid "Sats"
 msgstr "Sats"
@@ -4863,6 +4863,11 @@ msgid "All day"
 msgstr "Todo el día"
 
 #: core/ui/ui_navigate.c
+msgctxt "WORD_TIME"
+msgid "Time"
+msgstr "Hora"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_LABEL_ELEVATION"
 msgid "Elevation"
 msgstr "Altitud"
@@ -5226,6 +5231,11 @@ msgstr "Símplex"
 msgctxt "NAV_VALUE_APRS_ALL"
 msgid "All"
 msgstr "Todas"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_ZONE_NZ"
+msgid "NZ time"
+msgstr "Hora de NZ"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_TRUE_NORTH"

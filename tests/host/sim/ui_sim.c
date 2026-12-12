@@ -70,6 +70,8 @@
 //                       the hut / following a course (the hut next) / TracBack / standing still / no storage area /
 //                       every waypoint used / the radio in the North Island (the basemap; put it first). Without it:
 //                       a walk's track, eight waypoints, two courses
+//   nav:at:LAT,LON,ALT  the same walk about another place (1e-7 degree, meters; put it first)
+//   nav:notime          no fix since the radio was switched on: no clock yet (with gps:search)
 //   static              the boot static before the splash, frame 1 (static:N frame N; last in a script)
 //   splash              draw the boot screen (put it last: nothing redraws over it); splash:N as it is N steps
 //                       into its walk (of UI_SPLASH_STEPS); splash:tMS as it is MS ms in at start-up, drawn frame
@@ -2377,6 +2379,7 @@ bool ui_svc_position(ui_position_t *out)
 #define SIM_NAV_CAPACITY	(7u * 255u * 32u)	// track points the area holds (a 1 MB area's, near enough)
 static struct {
 	bool ready, log_on, still;
+	bool no_time;		// "nav:notime": no fix since the radio was switched on
 	uint8_t zoom, last_error, nc;
 	bool aprs_cleared;	// Memory > Delete APRS tracks
 	bool aprs_full;		// "nav:aprsfull": the APRS log past 99%
@@ -2473,7 +2476,7 @@ void ui_svc_nav_view(nav_view_t *out)
 	out->pos.alt_m = (int16_t)p.alt_m;
 	out->pos.speed_kmh = sim_nav.still ? 0u : p.speed_kmh;
 	out->pos.course = sim_nav.still ? NAV_COURSE_NONE : p.course;
-	out->pos.time = 850000000u;
+	out->pos.time = sim_nav.no_time ? 0u : 850000000u;
 	out->moving = out->fix && !sim_nav.still;
 	out->target = sim_nav.target;
 	out->trip = sim_nav.trip;
@@ -2482,7 +2485,7 @@ void ui_svc_nav_view(nav_view_t *out)
 	out->capacity = SIM_NAV_CAPACITY;
 	out->aprs_capacity = 30u * 170u;	// a 1 MB area's APRS log
 	out->aprs_points = sim_nav.aprs_cleared ? 0 : sim_nav.aprs_full ? 30u * 170u - 20u : 7u;
-	out->fix_ms = now_ms;
+	out->fix_ms = out->fix ? now_ms : now_ms - 185000u;	// with no fix now, the last one was 3 min 5 s ago
 	out->zoom = sim_nav.zoom;
 	out->set = sim_nav.set;
 	out->course_count = sim_nav.nc;
@@ -4649,6 +4652,19 @@ static bool run_token(char *t, char *err, size_t len)
 			sim_lon = 1755400000;
 			sim_alt = 1120;
 			sim_nav_reset();
+		} else if (strncmp(arg, "at:", 3) == 0) {
+			// the walk somewhere else: nav:at:LAT,LON,ALT (1e-7 degree, meters)
+			long la = 0, lo = 0, al = 0;
+			if (sscanf(arg + 3, "%ld,%ld,%ld", &la, &lo, &al) != 3) {
+				snprintf(err, len, "bad nav:%s", arg);
+				return false;
+			}
+			sim_lat = (int32_t)la;
+			sim_lon = (int32_t)lo;
+			sim_alt = (int16_t)al;
+			sim_nav_reset();
+		} else if (strcmp(arg, "notime") == 0) {
+			sim_nav.no_time = true;
 		} else if (strcmp(arg, "still") == 0) {
 			sim_nav.still = true;
 		} else if (strcmp(arg, "off") == 0) {

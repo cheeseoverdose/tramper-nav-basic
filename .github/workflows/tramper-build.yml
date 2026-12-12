@@ -3,8 +3,9 @@
 #
 # Tramper Nav Basic's firmware for the Baofeng DM-32UV (board dm32), the only radio this fork builds, on every push
 # and on demand (Actions > Build firmware > Run workflow): tools/ci.sh --board dm32 (default and maximal builds, zero
-# warnings, the stack check, the size report), again with CONFIG_NAVIGATE=n and CONFIG_NAV_BASEMAP=n, and the host
-# tests of navigation, the UI and the ballistics solver. The other boards in the tree are RadioFoundry's: not built here.
+# warnings, the stack check, the size report), again with each of CONFIG_NAVIGATE, CONFIG_NAV_BASEMAP, CONFIG_NAV_NZ and
+# CONFIG_HOME_INFO off, and the host tests of navigation, the UI and the ballistics solver. The other boards in the
+# tree are RadioFoundry's: not built here.
 # The image is the artifact tramper-nav-basic-firmware, rfoundry_dm32.bin: install it with the RadioFoundry web
 # installer's "Build it yourself" (Firmware file). It is also in the log, base64 between
 # "FIRMWARE-BEGIN <file> <bytes> <sha256>" and "FIRMWARE-END <file>", for where the artifact can't be downloaded.
@@ -102,7 +103,7 @@ jobs:
           done
           if [ -f build/ci/size-report.md ]; then cat build/ci/size-report.md; fi
 
-      - name: Again with navigation off, and with the basemap off
+      - name: Again with navigation off, and with each of its switches the radio turns on off
         env:
           RUN: ${{ steps.image.outputs.run }}
         run: |
@@ -118,6 +119,13 @@ jobs:
             off "$b" navoff CONFIG_NAVIGATE=n
             if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx NAV_BASEMAP=y; then
               off "$b" mapoff CONFIG_NAV_BASEMAP=n
+            fi
+            # New Zealand's clock and grid, and Home's rows for someone outdoors (each without the other)
+            if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx NAV_NZ=y; then
+              off "$b" nzoff CONFIG_NAV_NZ=n
+            fi
+            if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx HOME_INFO=y; then
+              off "$b" rowsoff CONFIG_HOME_INFO=n
             fi
           done
 
@@ -169,7 +177,7 @@ jobs:
       - name: Host tests (navigation, the UI, the ballistics solver, D-STAR)
         run: |
           make -C tests/host -j"$(nproc)" navigateTest basemapTest keyassignTest gfxTest ballisticsTest uiFlowTest \
-            uiFlowTestCalc uiSim dstarTest
+            uiFlowTestCalc uiFlowTestNoColor uiSim dstarTest
           cd tests/host
           ./navigateTest
           ./ballisticsTest | tail -1
@@ -179,6 +187,7 @@ jobs:
           ./gfxTest
           ./uiFlowTest | tail -3
           ./uiFlowTestCalc | tail -1  # the calculator alone, as the radio ships it (no range simulator, no shotgun)
+          ./uiFlowTestNoColor | tail -1  # without New Zealand's clock and grid and without Home's rows, among others
           ./uiSim --layout | tail -1
 
       - name: The image

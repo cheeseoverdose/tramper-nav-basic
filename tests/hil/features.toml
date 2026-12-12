@@ -347,6 +347,16 @@ switch = "NAV_BASEMAP"
 spec = "docs/spec/navigate.md"
 source = ["core/navigate/basemap.c", "core/navigate/basemap_data.c", "tools/gen_basemap.py"]
 
+[feature.nav_nz]
+switch = "NAV_NZ"
+spec = "docs/spec/navigate.md"
+source = ["core/navigate/nav_nz.c"]
+
+[feature.home_info]
+switch = "HOME_INFO"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_navigate.c"]
+
 # ── Host link and USB ──
 
 [feature.usb]

@@ -39,6 +39,11 @@ CONFIG_VOX ?= n
 # Tramper Nav Basic: the North Island's overview map on the navigation map page (docs/spec/navigate.md 7), with
 # navigation
 CONFIG_NAV_BASEMAP ?= $(CONFIG_NAVIGATE)
+# Tramper Nav Basic: New Zealand's clock (its daylight saving too) until a time zone is set, positions on the NZTM2000
+# grid of its topographic maps, and Home's rows for someone outdoors: the time, the grid position, the height and the
+# daylight left (docs/spec/navigate.md 8, docs/spec/ui.md 2.7). With navigation
+CONFIG_NAV_NZ ?= $(CONFIG_NAVIGATE)
+CONFIG_HOME_INFO ?= $(CONFIG_NAVIGATE)
 # Tramper Nav Basic: the hunter's calculator (Ballistics on the main menu). Its range simulator with the scope models,
 # and its shotgun, are set aside for now: in the tree, off here (ci's maximal configuration still builds them)
 CONFIG_BALLISTICS ?= y

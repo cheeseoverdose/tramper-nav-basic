@@ -406,6 +406,16 @@
 #ifndef CONFIG_NAV_BASEMAP
 #define CONFIG_NAV_BASEMAP		0
 #endif
+// New Zealand's clock and map grid (core/navigate/nav_nz.c, docs/spec/navigate.md 8): the time zone not set is New
+// Zealand's own clock with its daylight saving, and positions can be told on the NZTM2000 grid. Needs NAVIGATE
+#ifndef CONFIG_NAV_NZ
+#define CONFIG_NAV_NZ			0
+#endif
+// Home's rows for someone outdoors, under its activity lines: the time, the position, the height and the daylight
+// left while the GPS is on (core/ui/ui_navigate.c, docs/spec/ui.md 2.7). Needs NAVIGATE
+#ifndef CONFIG_HOME_INFO
+#define CONFIG_HOME_INFO		0
+#endif
 // The hunter's calculator and its scope simulator (core/ballistics, docs/spec/ballistics.md). Needs UI_COLOR
 #ifndef CONFIG_BALLISTICS
 #define CONFIG_BALLISTICS		0
@@ -618,6 +628,9 @@
 #endif
 #if CONFIG_NAV_BASEMAP && !CONFIG_NAVIGATE
 #error "CONFIG_NAV_BASEMAP needs CONFIG_NAVIGATE"
+#endif
+#if (CONFIG_NAV_NZ || CONFIG_HOME_INFO) && !CONFIG_NAVIGATE
+#error "CONFIG_NAV_NZ and CONFIG_HOME_INFO need CONFIG_NAVIGATE"
 #endif
 #if CONFIG_NAVIGATE && !CONFIG_GPS
 #error "CONFIG_NAVIGATE needs CONFIG_GPS"

@@ -195,10 +195,14 @@ The Trip page shows speed, trip odometer, moving and stopped time, moving and ov
 the daylight left, and the day's sunrise and sunset where you are. **Reset trip** in the menu sets the trip to zero
 (asks first). The trip is saved every 10 minutes and when the radio switches off.
 
-Sunrise and sunset show as clock times once you set **Time zone** in the navigation settings (for New Zealand summer
-time, `UTC+13:00`); until then they show how long until or since (`in 2:15`, `1:54 ago`). The first **OK** on
-**Time zone** starts from the whole hours your longitude gives; **Up** / **Down** change it by 15 minutes and **OK**
-keeps it.
+Sunrise and sunset show as clock times once you set **Time zone** in the navigation settings; until then they show
+how long until or since (`in 2:15`, `1:54 ago`). The first **OK** on **Time zone** starts from the whole hours your
+longitude gives; **Up** / **Down** change it by 15 minutes and **OK** keeps it.
+
+Firmware built for New Zealand (`CONFIG_NAV_NZ`) needs no setting there. **Time zone** reads **NZ time**: New
+Zealand's clock, which moves to summer time and back by itself, so sunrise and sunset are clock times from the first
+fix. To use another zone, press **OK** on **Time zone**, then **Up** or **Down**: **Down** goes to `UTC+14:00` and on
+through New Zealand's hours, **Up** to `UTC-12:00`. One step past either end is **NZ time** again.
 
 ## Elevation
 

@@ -338,8 +338,23 @@ static const flow_t flows[] = {
 	  "screen=nav-settings navset=1,2,0,127", 4, false },
 	{ "Nav the map turns with the track", "ok 6 2 ok ctx 0", "3", "screen=nav-settings navset=0,0,1,127", 1, false },
 	{ "Nav auto zoom", "ok 6 2 ok ctx 0", "4", "screen=nav-settings navzoom=12", 1, false },
+#if CONFIG_NAV_NZ
+	// New Zealand's own clock until a zone is set (127): opening the change leaves it; Up and Down step round a
+	// ring where it lies between UTC+14:00 (56) and UTC-12:00 (-48)
+	{ "Nav the time zone is New Zealand's own at first", "ok 6 2 ok ctx 0", "5 ok",
+	  "screen=nav-settings navset=0,0,0,127", 2, false },
+	{ "Nav the time zone: Up from New Zealand's own is UTC-12:00", "ok 6 2 ok ctx 0", "5 up ok",
+	  "screen=nav-settings navset=0,0,0,-48", 3, false },
+	{ "Nav the time zone: Down from it is UTC+14:00", "ok 6 2 ok ctx 0", "5 down ok",
+	  "screen=nav-settings navset=0,0,0,56", 3, false },
+	{ "Nav the time zone: Up from UTC+14:00 is New Zealand's own again", "ok 6 2 ok ctx 0 5 down ok", "5 up ok",
+	  "screen=nav-settings navset=0,0,0,127", 3, false },
+	{ "Nav the time zone: Down from UTC-12:00 too", "ok 6 2 ok ctx 0 5 up ok", "5 down ok",
+	  "screen=nav-settings navset=0,0,0,127", 3, false },
+#else
 	{ "Nav the time zone starts from the longitude", "ok 6 2 ok ctx 0", "5 up ok",
 	  "screen=nav-settings navset=0,0,0,-19", 3, false },
+#endif
 	{ "Nav the track spacing: Up adds 5 m", "ok 6 2 ok ctx 0", "6 up up ok",
 	  "screen=nav-settings navlogm=25 shows=25_m", 4, false },
 	{ "Nav APRS stations: off at first, on in the settings", "ok 6 9 ctx 0", "7",
@@ -1720,6 +1735,61 @@ static const flow_t nav_tall_flows[] = {
 	  "screen=nav shows=ZL2FAR-5 shows=ZL4AWAY-2 shows=12.0_km hides=7.8_km", 1, false },
 	{ "Nav APRS page: none to show", "ok 6 9 ctx 0 7 long:back ok 7 0 down down ok 4 down ok long:back ok 6 9", "enc-",
 	  "screen=nav shows=No_stations_in_range_yet", 1, false },
+#if CONFIG_NAV_NZ
+	// No time zone set is New Zealand's own clock: the settings say so, and the trip page tells the sun's times on
+	// it. Below Whakapapa on 8 December 2026 the sun rises at 5:46 and sets at 20:35 NZDT; the radio's sums are
+	// within the minute or so navigateTest allows them
+	{ "Nav settings: the time zone not set is New Zealand's", "ok 6 2 ok ctx 0", "", "shows=Time_zone shows=NZ_time",
+	  0, false },
+	{ "Nav settings: a zone set shows its hours", "ok 6 2 ok ctx 0", "5 down down down down down ok",
+	  "navset=0,0,0,52 shows=UTC+13:00 hides=NZ_time", 7, false },
+	{ "Nav trip: the sun's times on New Zealand's clock", "nav:nz ok 6 2 ok", "enc+ enc+",
+	  "screen=nav shows=Sunrise shows=5:45 shows=Sunset shows=20:34 hides=ago", 2, false },
+#endif
+};
+#endif
+
+#if CONFIG_HOME_INFO
+// Home's rows for someone outdoors, on the 240 x 320 displays (docs/spec/ui.md 2.7): the radio below Whakapapa at 12:06
+// on 8 December 2026 by New Zealand's clock, its GPS on
+static const flow_t home_info_flows[] = {
+	{ "Home info: the time, the grid position, the height, the daylight left", "nav:nz gps:fix", "",
+	  "screen=home shows=Time shows=12:06 shows=Grid shows=E1819337_N5657955 shows=Elevation shows=1120_m "
+	  "shows=Daylight_left shows=8:27 shows=No_calls_heard_yet", 0, false },
+	// Nothing to tell without a GPS, or with it off: Home as it was
+	{ "Home info: none on a radio without a GPS", "nav:nz", "", "screen=home hides=Daylight hides=Elevation hides=Time",
+	  0, false },
+	{ "Home info: none with the GPS off", "nav:nz gps:off", "", "screen=home hides=Daylight hides=Elevation", 0, false },
+	// The fix lost: the clock runs on, the last place stays with how long ago it was
+	{ "Home info: the fix lost, the last place and its age", "nav:nz gps:search", "",
+	  "screen=home shows=12:09 shows=3m_ago shows=E1819337_N5657955 shows=1120_m hides=Grid", 0, false },
+	// No fix since the radio was switched on: no clock yet; what the receiver sees instead
+	{ "Home info: no fix yet", "nav:nz gps:search nav:notime wait:1000", "",
+	  "screen=home shows=No_GPS_fix_yet shows=Sats shows=14_seen hides=Daylight hides=Elevation", 0, false },
+#if CONFIG_NAV_NZ
+	// Outside New Zealand's grid: latitude and longitude. The clock with no zone set is still New Zealand's, so
+	// Boston's sunrise (12:00 UTC) is at 1:00
+	{ "Home info: latitude and longitude outside the grid", "gps:fix", "",
+	  "screen=home shows=42.360100_N_71.058900_W shows=43_m shows=Sunrise shows=1:00 hides=Grid", 0, false },
+	// A time zone set is the clock's: UTC+14:00, an hour on from New Zealand's summer time
+	{ "Home info: the time zone set is the clock's", "nav:nz gps:fix ok 6 2 ok ctx 0 5 down ok long:back", "",
+	  "screen=home shows=13:06 hides=12:06", 0, false },
+#endif
+	// Under the activity lines, whatever they say
+	{ "Home info: under the last call heard", "nav:nz gps:fix " CALLER, "",
+	  "screen=home shows=TG_91 shows=E1819337_N5657955 shows=Daylight_left", 0, false },
+	{ "Home info: while receiving", "nav:nz gps:fix down down down fmrx", "",
+	  "shows=Receiving shows=dBm shows=E1819337_N5657955 shows=Daylight_left", 0, false },
+	// (FM: a DMR call has its own screen)
+	{ "Home info: while transmitting", "nav:nz gps:fix down", "pttdown", "tx=1 shows=TALKING shows=E1819337_N5657955",
+	  1, false },
+	// Large text keeps its own Home, and so does night2 (its panel and the zone's channels)
+	{ "Home info: large text keeps its own Home", "nav:nz gps:fix ok 7 2 down down down down down ok long:back", "",
+	  "screen=home hides=Daylight hides=E1819337", 0, false },
+#if CONFIG_HOME_PANEL
+	{ "Home info: night2 keeps its own Home", "theme:night2 nav:nz gps:fix", "",
+	  "screen=home shows=Valley_rpt hides=Daylight hides=E1819337", 0, false },
+#endif
 };
 #endif
 
@@ -3000,6 +3070,12 @@ int main(void)
 	for (size_t i = 0; i < sizeof home_panel_flows / sizeof home_panel_flows[0]; i++) {
 		run_flow(&home_panel_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
 		run_flow(&home_panel_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
+	}
+#endif
+#if CONFIG_HOME_INFO
+	for (size_t i = 0; i < sizeof home_info_flows / sizeof home_info_flows[0]; i++) {
+		run_flow(&home_info_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
+		run_flow(&home_info_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
 	}
 #endif
 #if CONFIG_NAV_BASEMAP

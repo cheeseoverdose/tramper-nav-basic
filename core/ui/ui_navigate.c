@@ -1844,20 +1844,23 @@ static void sun_of(const nav_view_t *v, sun_t *s)
 	// the clock runs on from the last fix
 	s->now = v->pos.time + (ui_st.now_ms - v->fix_ms) / 1000u;
 	uint32_t when = s->now;
-	if (v->set.utc_q != NAV_UTC_NONE) {
+	int8_t q = nav_zone_q(v->set.utc_q, s->now);
+	if (q != NAV_UTC_NONE) {
 		// the day on the clock: its noon
-		int64_t off = (int64_t)v->set.utc_q * 900;
+		int64_t off = (int64_t)q * 900;
 		int64_t local = (int64_t)s->now + off;
 		when = (uint32_t)(local - local % 86400 + 43200 - off);
 	}
 	s->sun = nav_sun_times(when, v->pos.lat, v->pos.lon, &s->rise, &s->set);
 }
 
-// A time of the day: on the clock (h:mm) with a time zone set, else from now ("in 2:15", "2:15 ago")
+// A time of the day: on the clock (h:mm) with a time zone (the one set, or the build's own: nav_zone_q), else from now
+// ("in 2:15", "2:15 ago")
 static void sb_when(sbuf_t *b, const nav_view_t *v, uint32_t t, uint32_t now)
 {
-	if (v->set.utc_q != NAV_UTC_NONE) {
-		sb_hm(b, (uint32_t)(((int64_t)t + (int64_t)v->set.utc_q * 900 + 86400) % 86400));
+	int8_t q = nav_zone_q(v->set.utc_q, t);
+	if (q != NAV_UTC_NONE) {
+		sb_hm(b, (uint32_t)(((int64_t)t + (int64_t)q * 900 + 86400) % 86400));
 	} else if (t >= now) {
 		sb_str(b, TR(NAV_PART_IN, "in "));
 		sb_hm(b, t - now);
@@ -1929,6 +1932,144 @@ static void draw_trip(const nav_view_t *v, int y)
 		TF_SUNRISE, TF_MAX_SPEED, TF_STOPPED, TF_AVG };
 	fields_rows(v, &s, trip_field, order, TF_COUNT, y, bottom);
 }
+
+#if CONFIG_HOME_INFO
+// --- Home's rows for someone outdoors (docs/spec/ui.md 2.7): the time, where the radio is, how high, and the daylight
+// left, above the hint row while the GPS is on. Where fewer fit, the first of them ---
+
+enum { HI_TIME, HI_PLACE, HI_HEIGHT, HI_SUN, HI_COUNT };
+#define HI_GAP	4	// above the rows: the line that parts them from the activity lines, and its margins
+
+int ui_home_info_h(const ui_state_t *s, int room)
+{
+	if (s->gps != UI_GPS_SEARCH && s->gps != UI_GPS_FIX)
+		return 0;	// no GPS, or off: nothing to tell
+	int rows = (room - HI_GAP) / ui_layout.small->h;
+	if (rows < 2)
+		return 0;	// the time alone isn't worth the line
+	return (rows > HI_COUNT ? HI_COUNT : rows) * ui_layout.small->h + HI_GAP;
+}
+
+// One row: the value at the right, its label at the left where a character's gap stays between them
+static void hi_row(int y, const char *label, const char *value, color_t lc, color_t vc)
+{
+	const font_t *f = ui_layout.small;
+	int w = gfx_width();
+	char fit[40];
+	gfx_text_fit(f, value, w, fit, sizeof fit);
+	int vw = gfx_text_width(f, fit);
+	gfx_text(f, w - vw, y, fit, vc);
+	gfx_text_fit(f, label, w, fit, sizeof fit);	// the longest of the label's alternates
+	if (gfx_text_width(f, fit) + f->w <= w - vw)
+		gfx_text(f, 0, y, fit, lc);
+}
+
+// Its own frame: Home's other lines are drawn from the caller's without this one's view and texts under them
+__attribute__((noinline)) void ui_home_info_draw(const ui_state_t *s, int y, int h)
+{
+	const font_t *f = ui_layout.small;
+	int rows = (h - HI_GAP) / f->h;
+	gfx_hline(0, y + 1, gfx_width(), ui_col.line);
+	y += HI_GAP;
+	nav_view_t v;
+	ui_svc_nav_view(&v);
+	char val[40], label[24];
+	sbuf_t b;
+	if (v.pos.time == 0) {
+		// no fix since the radio was switched on: no clock and no place yet. The satellites the receiver sees
+		// say whether one is on its way
+		int lines = 1;
+#if CONFIG_GPS_SKY
+		ui_position_t p;
+		bool sky = ui_svc_position(&p);
+		lines += sky ? 1 : 0;
+#endif
+		y += (rows - lines) * f->h / 2;
+		gfx_text(f, 0, y, TR(NAV_WHY_NO_FIX, "No GPS fix yet"), ui_col.dim);
+#if CONFIG_GPS_SKY
+		if (sky) {
+			sb_init(&b, val, sizeof val);
+			sb_u32(&b, p.in_view, 1);
+			sb_str(&b, TR(GPS_BODY_SEEN, " seen"));
+			hi_row(y + f->h, TR(GPS_LABEL_SATS, "Sats"), val, ui_col.dim, ui_col.fg);
+		}
+#endif
+		return;
+	}
+	// A place the GPS no longer confirms: in the warning color, with how long ago it was where the label goes
+	color_t pc = v.fix ? ui_col.fg : ui_col.warn;
+	sun_t sun;
+	sun_of(&v, &sun);
+	for (int i = 0; i < rows && i < HI_COUNT; i++, y += f->h) {
+		const char *name = "";
+		color_t lc = ui_col.dim, vc = ui_col.fg;
+		sb_init(&b, val, sizeof val);
+		switch (i) {
+		case HI_TIME: {
+			// the clock (nav_zone_q: the zone set, or the build's own); UTC, and said so, without one
+			int8_t q = nav_zone_q(v.set.utc_q, sun.now);
+			name = TR(WORD_TIME, "Time");
+			sb_hm(&b, (uint32_t)(((int64_t)sun.now + (q != NAV_UTC_NONE ? q * 900 : 0) + 86400) % 86400));
+			if (q == NAV_UTC_NONE)
+				sb_str(&b, " UTC");
+			break;
+		}
+		case HI_PLACE: {
+			vc = pc;
+			if (!v.fix) {
+				sb_init(&b, label, sizeof label);
+				sb_age(&b, s->now_ms - v.fix_ms);
+				name = label;
+				lc = pc;
+				sb_init(&b, val, sizeof val);
+			}
+#if CONFIG_NAV_NZ
+			// on New Zealand's map grid, to the meter: "E1819337 N5657955"
+			int32_t e, n;
+			if (nav_nztm(v.pos.lat, v.pos.lon, &e, &n)) {
+				if (v.fix)
+					name = TR(WORD_GRID, "Grid");
+				sb_chr(&b, 'E');
+				sb_u32(&b, (uint32_t)e, 7);
+				sb_str(&b, " N");
+				sb_u32(&b, (uint32_t)n, 7);
+				break;
+			}
+#endif
+			sb_coord(&b, v.pos.lat, 'N', 'S');
+			sb_chr(&b, ' ');
+			sb_coord(&b, v.pos.lon, 'E', 'W');
+			break;
+		}
+		case HI_HEIGHT:
+			name = TR(NAV_LABEL_ELEVATION, "Elevation");
+			vc = pc;
+			sb_alt(&b, v.pos.alt_m);
+			break;
+		default:
+			// till sunset by day; by night when the sun next rises
+			name = TR(NAV_LABEL_DAYLIGHT_LEFT, "Daylight left");
+			if (sun.sun == NAV_SUN_UP) {
+				sb_str(&b, TR(NAV_VALUE_ALL_DAY, "All day"));
+			} else if (sun.sun == NAV_SUN_OK && sun.now >= sun.rise && sun.now < sun.set) {
+				sb_hm(&b, sun.set - sun.now);
+			} else if (sun.sun == NAV_SUN_OK) {
+				uint32_t rise = sun.rise, set;
+				if (sun.now >= sun.set && nav_sun_times(sun.set + 43200u, v.pos.lat, v.pos.lon, &rise, &set) != NAV_SUN_OK) {
+					sb_str(&b, "--");	// the sun stays up or down from tomorrow
+					break;
+				}
+				name = TR(NAV_LABEL_SUNRISE, "Sunrise");
+				sb_when(&b, &v, rise, sun.now);
+			} else {
+				sb_hm(&b, 0);
+			}
+			break;
+		}
+		hi_row(y, name, val, lc, vc);
+	}
+}
+#endif
 
 // --- Elevation ---
 
@@ -3288,7 +3429,8 @@ static void st_item(uint16_t i, ui_item_t *it)
 		break;
 	default:
 		if (v.set.utc_q == NAV_UTC_NONE) {
-			sb_str(&b, TR(VALUE_NOT_SET, "Not set"));
+			// a build with a clock of its own (nav_zone_q): that country's, which changes its hour itself
+			sb_str(&b, CONFIG_NAV_NZ ? TR(NAV_VALUE_ZONE_NZ, "NZ time") : TR(VALUE_NOT_SET, "Not set"));
 		} else {
 			int q = v.set.utc_q;
 			sb_str(&b, "UTC");
@@ -3371,8 +3513,9 @@ static void st_select(uint16_t i, bool hold)
 		}
 		break;
 	default:
-		// not set yet: the whole hours the longitude gives, to start the change from
-		if (s.utc_q == NAV_UTC_NONE) {
+		// not set yet: the whole hours the longitude gives, to start the change from. Where not set is a clock
+		// of its own (CONFIG_NAV_NZ) it stays until Up or Down leaves it
+		if (!CONFIG_NAV_NZ && s.utc_q == NAV_UTC_NONE) {
 			int32_t lon = v.pos.time != 0 ? v.pos.lon : 0;
 			s.utc_q = (int8_t)((lon >= 0 ? lon + 75000000 : lon - 75000000) / 150000000 * 4);
 		}
@@ -3421,8 +3564,15 @@ static bool st_key(const input_event_t *ev)
 			s.aprs_range = (uint8_t)n;
 	} else {
 		// UTC-12:00 .. UTC+14:00 a quarter of an hour a step; below the first, not set
+#if CONFIG_NAV_NZ
+		// ... which is New Zealand's own clock, a step past either end: Down from it reaches UTC+14:00 and
+		// New Zealand's two hours a few steps on, Up from UTC+14:00 comes back to it
+		int n = (s.utc_q == NAV_UTC_NONE ? (d > 0 ? -49 : 57) : s.utc_q) + d;
+		s.utc_q = n < -48 || n > 56 ? NAV_UTC_NONE : (int8_t)n;
+#else
 		int n = (s.utc_q == NAV_UTC_NONE ? -49 : s.utc_q) + d;
 		s.utc_q = n < -48 ? NAV_UTC_NONE : (int8_t)(n > 56 ? 56 : n);
+#endif
 	}
 	ui_svc_nav_set_settings(&s);
 	ui_dirty();

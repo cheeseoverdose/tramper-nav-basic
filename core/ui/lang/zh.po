@@ -1444,7 +1444,7 @@ msgctxt "GPS_TITLE_SIGNAL"
 msgid "Signal"
 msgstr "信号"
 
-#: core/ui/ui_gps.c core/ui/ui_menus.c
+#: core/ui/ui_gps.c core/ui/ui_menus.c core/ui/ui_navigate.c
 msgctxt "WORD_GRID"
 msgid "Grid"
 msgstr "网格"
@@ -1494,12 +1494,12 @@ msgctxt "GPS_BODY_USED"
 msgid " used, "
 msgstr " 已用， "
 
-#: core/ui/ui_gps.c
+#: core/ui/ui_gps.c core/ui/ui_navigate.c
 msgctxt "GPS_BODY_SEEN"
 msgid " seen"
 msgstr " 可见"
 
-#: core/ui/ui_gps.c
+#: core/ui/ui_gps.c core/ui/ui_navigate.c
 msgctxt "GPS_LABEL_SATS"
 msgid "Sats"
 msgstr "卫星"
@@ -4865,6 +4865,11 @@ msgid "All day"
 msgstr "全天"
 
 #: core/ui/ui_navigate.c
+msgctxt "WORD_TIME"
+msgid "Time"
+msgstr "时间"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_LABEL_ELEVATION"
 msgid "Elevation"
 msgstr "海拔"
@@ -5228,6 +5233,11 @@ msgstr "单工"
 msgctxt "NAV_VALUE_APRS_ALL"
 msgid "All"
 msgstr "全部"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_ZONE_NZ"
+msgid "NZ time"
+msgstr "新西兰时间"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_TRUE_NORTH"

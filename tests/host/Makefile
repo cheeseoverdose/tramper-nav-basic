@@ -753,7 +753,8 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
 # (ui_svc_stub.c) give way to the simulator's.
 UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
-           $(CORE)/ui/ui_navigate.c $(CORE)/navigate/nav_geo.c $(CORE)/navigate/basemap.c $(CORE)/navigate/basemap_data.c \
+           $(CORE)/ui/ui_navigate.c $(CORE)/navigate/nav_geo.c $(CORE)/navigate/nav_nz.c $(CORE)/navigate/basemap.c \
+           $(CORE)/navigate/basemap_data.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c $(CORE)/ui/ui_ballistics.c $(CORE)/ui/ui_scope.c \
@@ -768,18 +769,21 @@ UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS
 # The calculator's range simulator and shotgun: in the UI builds but uiFlowTestCalc's (the calculator alone, as the
 # DM-32UV ships it)
 BALLSIM := -DCONFIG_BALLISTICS_SIM=1 -DCONFIG_BALLISTICS_SHOTGUN=1
+# New Zealand's clock and grid, and Home's rows for someone outdoors (CONFIG_NAV_NZ, CONFIG_HOME_INFO): in the UI builds
+# but uiFlowTestNoColor's, which builds and runs the flows with both off
+OUTDOOR := -DCONFIG_NAV_NZ=1 -DCONFIG_HOME_INFO=1
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/navigate/*.h $(CORE)/ballistics/*.h \
 	$(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiFlowTestCalc uiSim
 TESTS   += uiFlowTestSatellite
 
 uiFlowTest: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) $(BALLSIM) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) $(BALLSIM) $(OUTDOOR) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # The flows with the ballistic calculator alone (CONFIG_BALLISTICS_SIM=n, CONFIG_BALLISTICS_SHOTGUN=n): no range
 # simulator, no scope models (the turrets' unit and click), no shotgun
 uiFlowTestCalc: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) $(OUTDOOR) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
 # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
@@ -793,13 +797,13 @@ uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 		uiFlowTest.c $(UIAPP) -lz
 
 uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) $(BALLSIM) -DCONFIG_SATELLITE_TLE=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) $(BALLSIM) $(OUTDOOR) -DCONFIG_SATELLITE_TLE=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # UI_LANG=<code> also builds that language in (CONFIG_LANG_<CODE>=1), so a gallery can render in a language that is
 # off by default: make -B uiSim UI_LANG=fr (docs/dev/translating.md). The CJK face compiles to nothing without Chinese
 UI_LANG_FLAG := $(if $(UI_LANG),-DCONFIG_LANG_$(shell echo '$(UI_LANG)' | tr a-z A-Z)=1)
 uiSim: uiSim.c $(UIDEPS) $(CJK)
-	$(CC) $(UIFLAGS) $(BALLSIM) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
+	$(CC) $(UIFLAGS) $(BALLSIM) $(OUTDOOR) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
 
 # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
 # commit's beeps for a before and after comparison. We copy that beep.h into out/beep/radio/ and put out/beep first on
@@ -1526,9 +1530,10 @@ run-settings: settingsTest spiNorTest spiNandTest nandSectorsTest
 # Navigation (core/navigate, docs/spec/navigate.md): the geometry, the sun, the track log, the trip computer, waypoints,
 # courses, TracBack, power cuts in the middle of a write. libm only for the test's double reference of the sun
 TESTS   += navigateTest
-NAVT    := $(CORE)/navigate/navigate.c $(CORE)/navigate/nav_geo.c $(CORE)/storage/storage.c sim/sim_flash.c
+NAVT    := $(CORE)/navigate/navigate.c $(CORE)/navigate/nav_geo.c $(CORE)/navigate/nav_nz.c $(CORE)/storage/storage.c \
+           sim/sim_flash.c
 navigateTest: navigateTest.c $(NAVT) $(wildcard $(CORE)/navigate/*.h $(CORE)/storage/*.h) sim/sim_flash.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_NAVIGATE=1 -o $@ navigateTest.c $(NAVT) -lm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -o $@ navigateTest.c $(NAVT) -lm
 
 run: run-navigate
 run-navigate: navigateTest

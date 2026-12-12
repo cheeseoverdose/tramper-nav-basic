@@ -171,6 +171,23 @@ typedef struct {
 	uint32_t marked_serial;	// moves when a Mark is written
 } nav_view_t;
 
+#if CONFIG_NAV_NZ
+#include "navigate/nav_nz.h"
+#endif
+// The clock's offset from UTC at a time (as nav_fix_t.time), in quarter hours: the time zone set
+// (nav_settings_t.utc_q). With none set it is New Zealand's own clock in a CONFIG_NAV_NZ build, daylight saving and
+// all, and NAV_UTC_NONE in any other: no clock, so times of the day are told from now
+static inline int8_t nav_zone_q(int8_t utc_q, uint32_t t)
+{
+#if CONFIG_NAV_NZ
+	if (utc_q == NAV_UTC_NONE)
+		return nav_nz_utc_q(t);
+#else
+	(void)t;
+#endif
+	return utc_q;
+}
+
 // The short copy lock (another task reads while the housekeeping task writes); NULL for none (host tests)
 void navigate_set_lock(void (*lock)(void), void (*unlock)(void));
 // Start-up, after storage_init: find the area and what it holds; formats it the first time. False: no area

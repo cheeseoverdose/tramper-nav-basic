@@ -10,6 +10,7 @@
 #include "board.h"
 #include "navigate/navigate.h"
 #include "navigate/nav_geo.h"
+#include "navigate/nav_nz.h"
 #include "storage/storage.h"
 #include "sim/sim_flash.h"
 
@@ -1035,6 +1036,111 @@ static void test_sun(void)
 	CHECK(r2 - r > 86000u && r2 - r < 86800u && s2 < utc(2026, 12, 21, 0, 30) - 13u * 3600u);
 }
 
+// The NZTM2000 grid in double, by another way than the firmware's: Krueger's series in the third flattening (Karney
+// 2011, to n^3: under a tenth of a millimeter from PROJ over the country)
+static void nztm_ref(double lat, double lon, double *e, double *n)
+{
+	const double a = 6378137.0, f = 1 / 298.257222101, nn = f / (2 - f), pi = 3.14159265358979323846;
+	const double A = a / (1 + nn) * (1 + nn * nn / 4 + nn * nn * nn * nn / 64);
+	const double al[3] = { nn / 2 - 2 * nn * nn / 3 + 5 * nn * nn * nn / 16, 13 * nn * nn / 48 - 3 * nn * nn * nn / 5,
+			       61 * nn * nn * nn / 240 };
+	double phi = lat * pi / 180, lam = (lon - 173.0) * pi / 180, c = 2 * sqrt(nn) / (1 + nn);
+	double t = sinh(atanh(sin(phi)) - c * atanh(c * sin(phi)));
+	double xi = atan2(t, cos(lam)), eta = atanh(sin(lam) / sqrt(1 + t * t));
+	*e = eta;
+	*n = xi;
+	for (int j = 1; j <= 3; j++) {
+		*e += al[j - 1] * cos(2 * j * xi) * sinh(2 * j * eta);
+		*n += al[j - 1] * sin(2 * j * xi) * cosh(2 * j * eta);
+	}
+	*e = 1600000 + 0.9996 * A * *e;
+	*n = 10000000 + 0.9996 * A * *n;
+}
+
+// New Zealand's grid and clock (nav_nz.h)
+static void test_nz(void)
+{
+	// The grid against the double reference, a point every 0.37 degree of latitude and 0.41 of longitude over the
+	// country and the sea round it, out to the 8 degrees from the meridian the grid is given for
+	double worst = 0, worst_ni = 0;
+	int n = 0;
+	for (double lat = -47.5; lat < -34.0; lat += 0.37) {
+		for (double lon = 165.1; lon < 180.95; lon += 0.41) {
+			int32_t la = (int32_t)floor(lat * 1e7 + 0.5), lo = (int32_t)floor((lon > 180 ? lon - 360 : lon) * 1e7 + 0.5);
+			int64_t e, nn;
+			double re, rn;
+			CHECK(nav_nztm_mm(la, lo, &e, &nn));
+			nztm_ref(la / 1e7, lo / 1e7, &re, &rn);
+			double d = fmax(fabs((double)e / 1000 - re), fabs((double)nn / 1000 - rn));
+			worst = d > worst ? d : worst;
+			if (lat > -42.0 && lon > 172.3 && lon < 178.7)
+				worst_ni = d > worst_ni ? d : worst_ni;
+			n++;
+		}
+	}
+	printf("nztm: %d places, worst %.3f m from the double reference, %.3f m in the North Island\n", n, worst, worst_ni);
+	CHECK(n > 1000 && worst <= 0.05 && worst_ni <= 0.01);
+	// Places, against PROJ (EPSG:4167 to EPSG:2193) to the millimeter: the simulator's spot on Ruapehu, Auckland,
+	// Wellington, Queenstown, Stewart Island, Cape Reinga's coast, East Cape
+	static const struct { int32_t lat, lon; double e, n; } at[] = {
+		{ -392000000, 1755400000, 1819337.124, 5657954.931 }, { -368485000, 1747633000, 1757209.253, 5920482.809 },
+		{ -412865000, 1747762000, 1748735.553, 5427916.479 }, { -450312000, 1686626000, 1258332.205, 5004425.269 },
+		{ -469000000, 1681300000, 1229094.668, 4794425.382 }, { -344300000, 1726800000, 1570598.373, 6190118.380 },
+		{ -376900000, 1785500000, 2089513.604, 5814058.278 },
+	};
+	for (size_t i = 0; i < sizeof at / sizeof at[0]; i++) {
+		int64_t e, nn;
+		int32_t em, nm;
+		CHECK(nav_nztm_mm(at[i].lat, at[i].lon, &e, &nn));
+		CHECK(fabs((double)e / 1000 - at[i].e) <= 0.02 && fabs((double)nn / 1000 - at[i].n) <= 0.02);
+		CHECK(nav_nztm(at[i].lat, at[i].lon, &em, &nm));
+		CHECK(em == (int32_t)floor(at[i].e + 0.5) && nm == (int32_t)floor(at[i].n + 0.5));
+	}
+	// On the central meridian the easting is the false one; the equator's northing is 10,000 km, so latitude 45 S
+	// is that less 0.9996 of the meridian's arc (4,984,944.378 m on GRS80)
+	int64_t e, nn;
+	CHECK(nav_nztm_mm(-450000000, 1730000000, &e, &nn) && e == 1600000000 && llabs(nn - 5017049600LL) <= 10);
+	// East of the date line the longitude wraps: 179.5 W is 7.5 degrees from the meridian, as 180.5 E
+	double re, rn;
+	nztm_ref(-40.0, 180.5, &re, &rn);
+	CHECK(nav_nztm_mm(-400000000, -1795000000, &e, &nn) && fabs((double)e / 1000 - re) <= 0.05);
+	// Outside the grid's country: false, and nothing written
+	int32_t em = 7, nm = 7;
+	CHECK(!nav_nztm(423601000, -710589000, &em, &nm) && em == 7 && nm == 7);	// Boston
+	CHECK(!nav_nztm(-338688000, 1512093000, &em, &nm));	// Sydney: 21.8 degrees west of the meridian
+	CHECK(!nav_nztm(-240000000, 1750000000, &em, &nm) && !nav_nztm(-560000000, 1750000000, &em, &nm));
+	CHECK(!nav_nztm(-400000000, 1649000000, &em, &nm) && !nav_nztm(-400000000, -1789000000, &em, &nm));
+	CHECK(nav_nztm(-400000000, 1650000000, &em, &nm) && nav_nztm(-400000000, -1790000000, &em, &nm));
+
+	// The clock: daylight saving ends at 14:00 UTC on the Saturday before April's first Sunday (3:00 back to 2:00)
+	// and starts at 14:00 UTC on the Saturday before September's last Sunday (2:00 on to 3:00). The Sundays as
+	// published: 2024 April 7 and September 29, 2025 April 6 and September 28, 2026 April 5 and September 27, 2027
+	// April 4 and September 26, 2028 (a leap year) April 2 and September 24, 2032 April 4 and September 26
+	static const struct { int y, apr, sep; } years[] = {
+		{ 2024, 7, 29 }, { 2025, 6, 28 }, { 2026, 5, 27 }, { 2027, 4, 26 }, { 2028, 2, 24 }, { 2032, 4, 26 },
+	};
+	for (size_t i = 0; i < sizeof years / sizeof years[0]; i++) {
+		uint32_t ends = utc(years[i].y, 4, years[i].apr, 0, 0) - 36000u, starts = utc(years[i].y, 9, years[i].sep, 0, 0) - 36000u;
+		CHECK(nav_nz_utc_q(ends - 1u) == 52 && nav_nz_utc_q(ends) == 48);
+		CHECK(nav_nz_utc_q(starts - 1u) == 48 && nav_nz_utc_q(starts) == 52);
+		CHECK(nav_nz_utc_q(utc(years[i].y, 1, 1, 0, 0)) == 52 && nav_nz_utc_q(utc(years[i].y, 12, 31, 23, 59)) == 52);
+		CHECK(nav_nz_utc_q(utc(years[i].y, 7, 1, 0, 0)) == 48);
+	}
+	// Every day of 2000 to 2099 at noon UTC against the rule worked out from the calendar: the first Sunday on or
+	// after April 1 and the last on or before September 30 (2000-01-01 was a Saturday)
+	int wrong = 0;
+	for (int y = 2000; y < 2100; y++) {
+		uint32_t apr = utc(y, 4, 1, 0, 0) / 86400u, sep = utc(y, 9, 30, 0, 0) / 86400u;
+		while ((apr + 6u) % 7u != 0)
+			apr++;
+		while ((sep + 6u) % 7u != 0)
+			sep--;
+		for (uint32_t d = utc(y, 1, 1, 0, 0) / 86400u; d < utc(y + 1, 1, 1, 0, 0) / 86400u; d++)
+			wrong += nav_nz_utc_q(d * 86400u + 43200u) != (d < apr || d >= sep ? 52 : 48);
+	}
+	CHECK(wrong == 0);
+}
+
 int main(void)
 {
 	test_geo();
@@ -1050,6 +1156,7 @@ int main(void)
 	test_aprs_log();
 	test_aprs_ways();
 	test_sun();
+	test_nz();
 	sim_flash_free();
 	printf("navigateTest: %d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;
