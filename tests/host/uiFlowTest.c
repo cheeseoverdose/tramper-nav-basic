@@ -100,6 +100,10 @@ typedef struct {
 #define DOWN31		DOWN17 "down down down down down down down down down down down down down down "
 #define DOWN37		DOWN31 "down down down down down down "
 #define DOWN14		DOWN13 "down "
+#define DOWN4		"down down down down "
+// The .50 BMG's US M8 API (the calibre 10 down from the first, the load after the Hornady A-MAX), then the 12" gong
+// (4 down from the rings) at 100 m
+#define BALL_API_GONG	BALL "2 2 " DOWN4 DOWN4 "down down ok 3 down ok back 8 ctx 1 " DOWN4 "ok 6 1 0 0 ok back"
 
 static const flow_t flows[] = {
 #if CONFIG_BALLISTICS
@@ -144,13 +148,18 @@ static const flow_t flows[] = {
 	  1, true },
 	{ "Ballistics the reptilian rides beside the driver", BALL "8 ctx 1 " DOWN14 "ok", "3 3",
 	  "screen=scope-menu shows=Passenger", 2, true },
-	// ... at 100 m broadside a shot at the car's middle goes through the door into its spine; head on, low on its
-	// side, the engine block stops the bullet short of it
+	// ... at 100 m broadside a shot at the car's middle goes through the door into its spine; head on, low and on its
+	// side, the engine block stops the bullet short of its shins
 	{ "Ballistics a shot through the door into the reptilian at the wheel",
 	  BALL "8 ctx 1 " DOWN14 "ok 3 6 1 0 0 ok back", "ok wait:800", "screen=scope toast=Spine:_down_at_once", 1, true },
 	{ "Ballistics the engine block covers the reptilian head on",
-	  BALL "8 ctx 1 " DOWN14 "ok 2 3 6 1 0 0 ok back 4 4 4 4 4 4 4", "ok wait:800",
+	  BALL "8 ctx 1 " DOWN14 "ok 2 3 6 1 0 0 ok back 4 4 4 4 8 8 8 8 8 8", "ok wait:800",
 	  "screen=scope toast=Cover:_Engine_block", 1, true },
+	// The 1/2" AR500 gong: the default load only takes its paint off; the M8 API goes through it; long 9 a new plate
+	{ "Ballistics the API goes through the gong", BALL_API_GONG, "ok wait:800", "screen=scope toast=Through!_Out_at", 1,
+	  true },
+	{ "Ballistics long 9 hangs a new plate", BALL "8 ctx 1 " DOWN4 "ok back", "long:9", "screen=scope toast=New_plate",
+	  1, true },
 	// The wind flags: at other distances, or none (OK steps them round from halfway)
 	{ "Ballistics the wind flags can go", BALL "8 ctx", "5 5 5 5 5", "screen=scope-menu shows=None", 5, true },
 	// The gel block: the shot's depth and what the bullet kept; 9 a fresh block
@@ -1676,6 +1685,14 @@ static const flow_t ball_tall_flows[] = {
 	  "screen=scope shows=Door>Seat>Seat>Door", 1, true },
 	{ "Ballistics the cutaway shows the reptilian hit", BALL "8 ctx 1 " DOWN14 "ok 3 6 1 0 0 ok back", "ok wait:800",
 	  "screen=scope shows=Door>Seat>Reptilian", 1, true },
+	// paper: a hit's close-up and its score (the rings at 100 m: in the 10)
+	{ "Ballistics a hit on paper close up", BALL "8 ctx 6 1 0 0 ok back", "ok wait:800", "screen=scope shows=Ring_10", 1,
+	  true },
+	// steel: the plate round the hit and what it did (the API through it; the default load: the paint off)
+	{ "Ballistics the gong's close up: through the plate", BALL_API_GONG, "ok wait:800",
+	  "screen=scope shows=Through_the_plate shows=1_hole", 1, true },
+	{ "Ballistics the gong's close up: the paint off", BALL "8 ctx 1 " DOWN4 "ok 6 1 0 0 ok back", "ok wait:800",
+	  "screen=scope shows=Paint_off", 1, true },
 };
 #endif
 

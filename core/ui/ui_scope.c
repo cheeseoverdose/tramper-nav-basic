@@ -21,6 +21,7 @@
 #include "gfx.h"
 
 #define HITS_MAX	24
+#define ST_PAINTED	0x80u	// a steel hit's mark under fresh paint (its splash gone)
 #define EYE_MM		600		// the eye over the ground at the bench
 #define EYE_STAND_MM	1600		// ... standing, a pistol held out at arm's length (its iron sights)
 #define URAD_DEG	17453		// microradians a degree
@@ -54,6 +55,7 @@ static struct {
 	struct {
 		int16_t x, y;		// mm
 		uint8_t d;		// a hole's or a splash's size, mm (a splash: 2 mm a unit)
+		uint8_t k;		// on steel: its mark (STEEL_*), the bullet's radius (mm, bits 2 to 6), ST_PAINTED
 	} hit[HITS_MAX];
 	steel_t steel;
 	uint32_t step_ms;
@@ -85,6 +87,8 @@ static struct {
 		uint16_t neck;		// the narrow channel before it opened or turned, mm
 		uint16_t organs;	// the organs the channel passed through (bits, the creature's table order)
 	} wound;
+	uint32_t paper_ms;		// a paper target's hit: its close-up on show (0: none)
+	int16_t err_x, err_y;		// the shot's strike off the reticle's center on the target's plane, mm
 	uint32_t dust_ms;		// a miss's dust
 	int32_t dust_az, dust_el;	// where (urad)
 	int32_t dust_r_mm, dust_s;	// the cloud's size (mm) and distance (m)
@@ -1026,22 +1030,43 @@ static void marks(const view_t *v, int32_t ox, int32_t oy, int32_t cx_q, int32_t
 		int px = px_x(v, ur(v, x)), py = px_y(v, ur(v, y));
 		bool last = i + 1u == sim.n;
 		if (steel) {
+			// the splash (none once painted over), then what the bullet did to the steel under it: a pit, a dent
+			// with its rim, or a hole (the far side's dark through it) with its bright rim
+			uint8_t k = sim.hit[i].k, mark = k & 3u;
 			int32_t r_mm = sim.hit[i].d;	// half the splash, mm (stored as its radius)
 			int r = px_len(v, ur(v, r_mm));
-			gfx_ellipse(px, py, (int)(((int64_t)r * cx_q) >> 16), r, col[C_STEEL]);
-			if (r >= 3) {
-				uint32_t hs = hash(i + 99u);
-				for (int ray = 0; ray < 6; ray++) {
-					int32_t a = ray * 60 + (int32_t)(hs >> (ray * 4) & 31u);
-					int rl = r + (int)(hs >> (ray * 3) & 3u) * r / 3;
-					gfx_line(px, py, px + rl * nav_cos_q14(a) / 16384, py + rl * nav_sin_q14(a) / 16384, 1,
-						 col[C_STEEL]);
+			if (!(k & ST_PAINTED)) {
+				gfx_ellipse(px, py, (int)(((int64_t)r * cx_q) >> 16), r, col[C_STEEL]);
+				if (r >= 3) {
+					uint32_t hs = hash(i + 99u);
+					for (int ray = 0; ray < 6; ray++) {
+						int32_t a = ray * 60 + (int32_t)(hs >> (ray * 4) & 31u);
+						int rl = r + (int)(hs >> (ray * 3) & 3u) * r / 3;
+						gfx_line(px, py, px + rl * nav_cos_q14(a) / 16384, py + rl * nav_sin_q14(a) / 16384,
+							 1, col[C_STEEL]);
+					}
+					if (mark == STEEL_PAINT)
+						gfx_disc(px, py, r / 4 > 0 ? r / 4 : 1, gfx_mix(col[C_STEEL], col[C_BLACK], 128));
 				}
-				gfx_disc(px, py, r / 4 > 0 ? r / 4 : 1, gfx_mix(col[C_STEEL], col[C_BLACK], 128));
+			}
+			int hr = px_len(v, ur(v, (int32_t)(k >> 2 & 0x1Fu))), cr = hr + (hr + 2) / 2;
+			if (mark == STEEL_PIT) {
+				gfx_disc(px, py, hr / 2 > 0 ? hr / 2 : 1, col[C_BLACK]);
+			} else if (mark == STEEL_DENT) {
+				gfx_disc(px, py, cr > 1 ? cr : 1, col[C_WHITE]);	// a polished crater, bare steel in it
+				gfx_disc(px, py, hr > 0 ? hr : 1, col[C_STEEL]);
+			} else if (mark == STEEL_HOLE) {
+				gfx_disc(px, py, cr > 1 ? cr : 1, col[C_WHITE]);
+				for (int a = 45; a < 360; a += 90)	// the torn lips round it
+					gfx_line(px, py, px + (cr + 2) * nav_cos_q14(a) / 16384, py + (cr + 2) * nav_sin_q14(a) / 16384, 1,
+						 col[C_WHITE]);
+				gfx_disc(px, py, hr > 0 ? hr : 1, col[C_BLACK]);
 			}
 		} else {
+			// in the rings' black the backing shows light through the hole
 			int r = px_len(v, ur(v, sim.hit[i].d / 2));
-			gfx_disc(px, py, r, col[C_BLACK]);
+			bool black = ball_p[BP_TARGET] == TG_RINGS && x * x + y * y <= 50 * 50;
+			gfx_disc(px, py, r, col[black ? C_WHITE : C_BLACK]);
 			if (last && v->kq > 0)
 				gfx_circle(px, py, r + 2, col[C_RED]);
 		}
@@ -3333,7 +3358,7 @@ static void pek_hud(int cx, int cy, int R)
 // splits in three equal pieces 3 to 4 cm in, each its own channel, the deepest about 16 cm at 1235 fps (published
 // 10 % gelatin: 16, 13 and 9.5 cm; 13 to 25 cm in others)
 enum { BT_SOFT, BT_BONDED, BT_TIPPED, BT_MONO, BT_FMJ, BT_MATCH, BT_PELLET, BT_SLUG, BT_SHOT, BT_JHP, BT_RHP, BT_LRN,
-	BT_SEG };
+	BT_SEG, BT_AP };
 static const struct {
 	uint16_t v_open;	// fps: under it the bullet opens less, not at all ramp fps under
 	uint16_t ramp;
@@ -3343,7 +3368,7 @@ static const struct {
 	[BT_TIPPED] = { 1600, 600, 22, 8 }, [BT_MONO] = { 1900, 600, 20, 13 }, [BT_FMJ] = { 9999, 600, 10, 16 },
 	[BT_MATCH] = { 2400, 600, 14, 13 }, [BT_PELLET] = { 9999, 600, 11, 5 }, [BT_SLUG] = { 800, 600, 13, 8 },
 	[BT_SHOT] = { 9999, 600, 10, 14 }, [BT_JHP] = { 950, 250, 16, 18 }, [BT_RHP] = { 1250, 300, 15, 8 },
-	[BT_LRN] = { 9999, 600, 10, 8 }, [BT_SEG] = { 9999, 600, 10, 11 } };
+	[BT_LRN] = { 9999, 600, 10, 8 }, [BT_SEG] = { 9999, 600, 10, 11 }, [BT_AP] = { 9999, 600, 10, 18 } };
 
 static uint8_t bullet_type(void)
 {
@@ -3360,7 +3385,7 @@ static uint8_t bullet_type(void)
 		return BT_LRN;
 	if (rim && strstr(n, " HP") != NULL)
 		return BT_RHP;		// a rimfire's lead hollow point (not its jacketed ones)
-	static const struct { const char *k; uint8_t t; } keys[] = { { "Slug", BT_SLUG }, { "H&N", BT_PELLET },
+	static const struct { const char *k; uint8_t t; } keys[] = { { "API", BT_AP }, { "Slug", BT_SLUG }, { "H&N", BT_PELLET },
 		{ "FMJ", BT_FMJ }, { "Match", BT_MATCH }, { "Scenar", BT_MATCH }, { "A-MAX", BT_MATCH },
 		{ "CX", BT_MONO }, { "TTSX", BT_MONO }, { "Barnes", BT_MONO }, { "Powerhead", BT_MONO },
 		{ "Partition", BT_BONDED }, { "AccuBond", BT_BONDED }, { "Accubond", BT_BONDED }, { "Bonded", BT_BONDED },
@@ -3752,10 +3777,10 @@ static void wound(uint32_t now, uint8_t tg, int32_t wx)
 	// a fast 5.56 mm FMJ breaks up at its cannelure
 	static const uint8_t neck_cm[] = { [BT_SOFT] = 3, [BT_BONDED] = 3, [BT_TIPPED] = 2, [BT_MONO] = 4, [BT_FMJ] = 12,
 		[BT_MATCH] = 6, [BT_PELLET] = 0, [BT_SLUG] = 2, [BT_SHOT] = 0, [BT_JHP] = 2, [BT_RHP] = 2, [BT_LRN] = 150,
-		[BT_SEG] = 3 };
+		[BT_SEG] = 3, [BT_AP] = 12 };
 	static const uint8_t kept_pc[] = { [BT_SOFT] = 65, [BT_BONDED] = 90, [BT_TIPPED] = 50, [BT_MONO] = 98,
 		[BT_FMJ] = 100, [BT_MATCH] = 70, [BT_PELLET] = 100, [BT_SLUG] = 95, [BT_SHOT] = 100, [BT_JHP] = 96,
-		[BT_RHP] = 90, [BT_LRN] = 100, [BT_SEG] = 34 };
+		[BT_RHP] = 90, [BT_LRN] = 100, [BT_SEG] = 34, [BT_AP] = 100 };
 	int32_t open = full > 10 ? (ex - 10) * 100 / (full - 10) : 100;	// how far it opened, %
 	int32_t neck = neck_cm[t] * 10, kept = kept_pc[t];
 	if (full > 10) {
@@ -4110,7 +4135,7 @@ static void rd_strike(uint32_t now, int32_t x)
 		veh_part_span(&rd_p[j], y, &a, &b);
 		if (veh_part_at(&rd_p[j], x, y) && b > sh->stop_d) {
 			car.rider_how = RH_COVER;
-			car.rider_k = car_group(car_kind(&sh->hit[sh->n - 1u]));
+			car.rider_k = car_kind(&sh->hit[sh->n - 1u]);
 			return;
 		}
 	}
@@ -4230,11 +4255,11 @@ static void car_bullet(veh_bullet_t *b)
 	b->gel_mm = (uint16_t)(pen > 60000 ? 60000 : pen);
 	static const uint8_t soft[] = { [BT_SOFT] = 12, [BT_BONDED] = 11, [BT_TIPPED] = 11, [BT_MONO] = 9, [BT_FMJ] = 10,
 		[BT_MATCH] = 10, [BT_PELLET] = 16, [BT_SLUG] = 13, [BT_SHOT] = 16, [BT_JHP] = 12, [BT_RHP] = 13,
-		[BT_LRN] = 15, [BT_SEG] = 14 };
+		[BT_LRN] = 15, [BT_SEG] = 14, [BT_AP] = 6 };
 	static const uint8_t kind[] = { [BT_SOFT] = VB_EXPANDING, [BT_BONDED] = VB_BONDED, [BT_TIPPED] = VB_EXPANDING,
 		[BT_MONO] = VB_MONO, [BT_FMJ] = VB_JACKETED, [BT_MATCH] = VB_JACKETED, [BT_PELLET] = VB_LEAD,
 		[BT_SLUG] = VB_LEAD, [BT_SHOT] = VB_LEAD, [BT_JHP] = VB_HOLLOW, [BT_RHP] = VB_EXPANDING, [BT_LRN] = VB_LEAD,
-		[BT_SEG] = VB_SEGMENTED };
+		[BT_SEG] = VB_SEGMENTED, [BT_AP] = VB_MONO };
 	b->soft10 = soft[t];
 	b->kind = kind[t];
 	if (t == BT_TIPPED && b10 <= 60)
@@ -5002,6 +5027,222 @@ static void car_panel(int x, int y, int w, uint32_t now)
 #undef YPX
 }
 
+// --- Paper: the hit close up ---
+
+// A length on paper in words: cm to a tenth (the rings and the 1 cm grid), inches to a hundredth (the 1 in grid)
+static void paper_len(sbuf_t *b, int32_t mm, bool inch)
+{
+	uint32_t a = (uint32_t)(mm < 0 ? -mm : mm);
+	if (inch) {
+		uint32_t h = (a * 1000u + 127u) / 254u;		// hundredths of an inch
+		sb_u32(b, h / 100u, 1);
+		sb_chr(b, '.');
+		sb_u32(b, h % 100u, 2);
+		sb_str(b, " in");
+	} else {
+		sb_u32(b, a / 10u, 1);				// mm: tenths of a cm
+		sb_chr(b, '.');
+		sb_u32(b, a % 10u, 1);
+		sb_str(b, " cm");
+	}
+}
+
+// The ring a hole scores on the rings (25 mm apart, the 10 the inner): touching a line, the higher; 0 off them
+static int paper_ring(int32_t x, int32_t y, int32_t d)
+{
+	int32_t r = isqrt((int64_t)x * x + (int64_t)y * y) - d / 2;
+	return r <= 150 ? 10 - (r > 0 ? (r - 1) / 25 : 0) : 0;
+}
+
+// The close-up: the face round the point of aim and the last hit (as wide as both need with a margin, 6 cm at least,
+// the face at most), the holes the bullet's size, the last ringed red, the point of aim a red cross. Under it: on the
+// rings the ring it scored; where it went from the point of aim; on a grid what to dial (or hold) to put the next one
+// on it; and from two shots on, the rings' score or the grid's group (its widest, center to center, as long and as an
+// angle)
+static void paper_panel(int x, int y, int w, int hmax)
+{
+	uint8_t tg = (uint8_t)ball_p[BP_TARGET];
+	const font_t *f = &font_5x8;
+	bool inch = tg == TG_GRID_IN, rings = tg == TG_RINGS;
+	int lines = sim.n >= 2 ? 3 : 2, vw = w - 4;
+	if (vw + 6 + lines * (f->h + 1) + 2 > hmax)
+		vw = hmax - 6 - lines * (f->h + 1) - 2;		// a short screen: a wide, low window
+	int h = vw + 6 + lines * (f->h + 1) + 2;
+	gfx_fill(x, y, w, h, col[C_BLACK]);
+	gfx_rect(x, y, w, h, col[C_STEEL]);
+	int32_t d = ball_p[BP_RANGE] > 0 ? ball_p[BP_RANGE] : 100;
+	int32_t hx = sim.hit[sim.n - 1u].x, hy = sim.hit[sim.n - 1u].y, ax = hx - sim.err_x, ay = hy - sim.err_y;
+	int32_t dx = hx - ax < 0 ? ax - hx : hx - ax, dy = hy - ay < 0 ? ay - hy : hy - ay;
+	int32_t span = 2 * (dx > dy ? dx : dy) + 50, face = rings ? 600 : 460;
+	span = span < 60 ? 60 : span > face ? face : span;
+	view_t pv = { .cx = x + w / 2, .cy = y + 2 + vw / 2, .d = d,
+		      .kq = (int32_t)((int64_t)vw * 65536 * d / ((int64_t)span * 1000)) };
+	pv.ax = ur(&pv, (hx + ax) / 2);
+	pv.ay = ur(&pv, (hy + ay) / 2);
+	gfx_clip(x + 2, y + 2, w - 4, vw);
+	paper(&pv, tg);
+	int px = px_x(&pv, ur(&pv, ax)), py = px_y(&pv, ur(&pv, ay));
+	gfx_hline(px - 4, py, 9, col[C_RED]);
+	gfx_vline(px, py - 4, 9, col[C_RED]);
+	gfx_clip_off();
+	static char t[40], fit[40];
+	sbuf_t b;
+	int ty = y + vw + 6;
+	// the ring, or where it went; then where it went, or what to dial or hold
+	for (int line = 0; line < 2; line++) {
+		sb_init(&b, t, sizeof t);
+		color_t c = col[C_WHITE];
+		if (line == 0 && rings) {
+			int ring = paper_ring(hx, hy, sim.hit[sim.n - 1u].d);
+			if (ring) {
+				sb_str(&b, tr(TRX(BALL_PAPER_RING, "Ring ")));
+				sb_u32(&b, (uint32_t)ring, 1);
+			} else {
+				sb_str(&b, tr(TRX(BALL_PAPER_OFF, "Off the rings")));
+			}
+			c = col[C_RED];
+		} else if (line == (rings ? 1 : 0)) {
+			if (sim.err_y == 0 && sim.err_x == 0) {
+				sb_str(&b, tr(TRX(BALL_PAPER_DEAD_ON, "Dead on")));
+			} else {
+				if (sim.err_y != 0) {
+					paper_len(&b, sim.err_y, inch);
+					sb_str(&b, sim.err_y > 0 ? tr(TRX(BALL_PAPER_HIGH, " high")) : tr(TRX(BALL_PAPER_LOW, " low")));
+				}
+				if (sim.err_x != 0) {
+					if (sim.err_y != 0)
+						sb_str(&b, ", ");
+					paper_len(&b, sim.err_x, inch);
+					sb_str(&b, sim.err_x > 0 ? tr(TRX(BALL_PAPER_RIGHT, " right")) :
+					       tr(TRX(BALL_PAPER_LEFT, " left")));
+				}
+			}
+		} else {
+			// to put the next one on the point of aim: dial the turrets back by the miss, or hold the other way
+			const opt_scope_t *sc = ball_scope();
+			int32_t ue = (int32_t)((int64_t)sim.err_y * 1000 / d), uw = (int32_t)((int64_t)sim.err_x * 1000 / d);
+			if (sc->flags & (OPT_DOT | OPT_IRON)) {
+				sb_str(&b, tr(TRX(BALL_PAPER_HOLD, "Hold ")));
+				paper_len(&b, sim.err_y, inch);
+				sb_str(&b, sim.err_y > 0 ? tr(TRX(BALL_PAPER_LOW, " low")) : tr(TRX(BALL_PAPER_HIGH, " high")));
+			} else {
+				int32_t ce = ball_clicks(ue), cw = ball_clicks(uw);
+				if (ce == 0 && cw == 0) {
+					sb_str(&b, tr(TRX(BALL_PAPER_ON, "On: no clicks")));
+				} else {
+					sb_str(&b, tr(TRX(BALL_PAPER_DIAL, "Dial ")));
+					if (ce != 0) {
+						sb_u32(&b, (uint32_t)(ce < 0 ? -ce : ce), 1);
+						sb_str(&b, ce > 0 ? tr(TRX(BALL_PAPER_DOWN, " down")) : tr(TRX(BALL_PAPER_UP, " up")));
+					}
+					if (cw != 0) {
+						if (ce != 0)
+							sb_str(&b, ", ");
+						sb_u32(&b, (uint32_t)(cw < 0 ? -cw : cw), 1);
+						sb_str(&b, cw > 0 ? tr(TRX(BALL_PAPER_LEFT, " left")) :
+						       tr(TRX(BALL_PAPER_RIGHT, " right")));
+					}
+				}
+			}
+		}
+		gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+		gfx_text(f, x + 3, ty + line * (f->h + 1), fit, c);
+	}
+	if (lines == 3) {
+		// the rings' score, or the grid's group: its widest, center to center
+		sb_init(&b, t, sizeof t);
+		sb_u32(&b, sim.n, 1);
+		sb_str(&b, tr(TRX(BALL_PAPER_SHOTS, " shots: ")));
+		if (rings) {
+			uint32_t score = 0;
+			for (uint8_t i = 0; i < sim.n; i++)
+				score += (uint32_t)paper_ring(sim.hit[i].x, sim.hit[i].y, sim.hit[i].d);
+			sb_u32(&b, score, 1);
+			sb_str(&b, tr(TRX(BALL_PAPER_OF, " of ")));
+			sb_u32(&b, 10u * sim.n, 1);
+		} else {
+			int64_t wide2 = 0;
+			for (uint8_t i = 0; i < sim.n; i++)
+				for (uint8_t j = i + 1u; j < sim.n; j++) {
+					int64_t gx = sim.hit[i].x - sim.hit[j].x, gy = sim.hit[i].y - sim.hit[j].y;
+					wide2 = gx * gx + gy * gy > wide2 ? gx * gx + gy * gy : wide2;
+				}
+			int32_t wide = isqrt(wide2);
+			paper_len(&b, wide, inch);
+			sb_str(&b, ", ");
+			ball_sb_angle(&b, (int32_t)((int64_t)wide * 1000 / d), true);
+		}
+		gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+		gfx_text(f, x + 3, ty + 2 * (f->h + 1), fit, col[C_WHITE]);
+	}
+}
+
+// A steel plate's hit close up (its 1/2" AR500): the plate round it as it hangs now, 15 cm across; under it what the
+// bullet did to the steel (red through it), its energy, and what the plate has taken so far
+static void steel_panel(int x, int y, int w, int hmax, uint32_t now)
+{
+	uint8_t tg = (uint8_t)ball_p[BP_TARGET];
+	const font_t *f = &font_5x8;
+	uint8_t holes = 0, dents = 0, pits = 0;
+	for (uint8_t i = 0; i < sim.n; i++) {
+		uint8_t m = sim.hit[i].k & 3u;
+		holes += m == STEEL_HOLE;
+		dents += m == STEEL_DENT;
+		pits += m == STEEL_PIT;
+	}
+	int lines = holes + dents + pits ? 3 : 2, vw = w - 4;
+	if (vw + 6 + lines * (f->h + 1) + 2 > hmax)
+		vw = hmax - 6 - lines * (f->h + 1) - 2;
+	int h = vw + 6 + lines * (f->h + 1) + 2;
+	gfx_fill(x, y, w, h, col[C_BLACK]);
+	gfx_rect(x, y, w, h, col[C_STEEL]);
+	int32_t d = ball_p[BP_RANGE] > 0 ? ball_p[BP_RANGE] : 100, ct, cp, rise;
+	steel_pose(&sim.steel, &ct, &cp, &rise);
+	int32_t hx = (int32_t)(((int64_t)sim.hit[sim.n - 1u].x * cp) >> 16);
+	int32_t hy = rise + (int32_t)(((int64_t)sim.hit[sim.n - 1u].y * ct) >> 16);
+	view_t pv = { .cx = x + w / 2, .cy = y + 2 + vw / 2, .d = d,
+		      .kq = (int32_t)((int64_t)vw * 65536 * d / (150LL * 1000)) };
+	pv.ax = ur(&pv, hx);
+	pv.ay = ur(&pv, hy);
+	gfx_clip(x + 2, y + 2, w - 4, vw);
+	gfx_fill(x + 2, y + 2, w - 4, vw, col[C_FAR]);
+	plate(&pv, tg, now);
+	gfx_clip_off();
+	static char t[40], fit[40];
+	sbuf_t b;
+	int ty = y + vw + 6;
+	uint8_t last = sim.hit[sim.n - 1u].k & 3u;
+	sb_init(&b, t, sizeof t);
+	sb_str(&b, last == STEEL_HOLE ? tr(TRX(BALL_STEEL_THROUGH, "Through the plate")) :
+	       last == STEEL_DENT ? tr(TRX(BALL_STEEL_DENTED, "Dented")) :
+	       last == STEEL_PIT ? tr(TRX(BALL_STEEL_PITTED, "Pitted")) : tr(TRX(BALL_STEEL_PAINT, "Paint off")));
+	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+	gfx_text(f, x + 3, ty, fit, last == STEEL_HOLE ? col[C_RED] : col[C_WHITE]);
+	sb_init(&b, t, sizeof t);
+	sb_u32(&b, sim.e_ftlb, 1);
+	sb_str(&b, tr(TRX(BALL_STEEL_ON, " ft-lb on 1/2\" AR500")));
+	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+	gfx_text(f, x + 3, ty + f->h + 1, fit, col[C_WHITE]);
+	if (lines == 3) {
+		static const tr_id_t one[3] = { TRX(BALL_STEEL_HOLE, " hole"), TRX(BALL_STEEL_DENT, " dent"),
+			TRX(BALL_STEEL_PIT, " pit") };
+		static const tr_id_t many[3] = { TRX(BALL_STEEL_HOLES, " holes"), TRX(BALL_STEEL_DENTS, " dents"),
+			TRX(BALL_STEEL_PITS, " pits") };
+		uint8_t c[3] = { holes, dents, pits };
+		sb_init(&b, t, sizeof t);
+		for (int k = 0; k < 3; k++) {
+			if (!c[k])
+				continue;
+			if (b.p != t)
+				sb_str(&b, ", ");
+			sb_u32(&b, c[k], 1);
+			sb_str(&b, tr(c[k] == 1 ? one[k] : many[k]));
+		}
+		gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+		gfx_text(f, x + 3, ty + 2 * (f->h + 1), fit, col[C_WHITE]);
+	}
+}
+
 // What the wound did, in words: "Heart: down in 50 m"; empty for no organ
 static void wound_words(uint8_t tg, sbuf_t *b, int32_t *fall_ms)
 {
@@ -5419,6 +5660,9 @@ static void fire(uint32_t now)
 	az += gauss() * sigma / 1024;
 	sim.ix = (int32_t)((int64_t)(sim.aim_x + az) * d / 1000);
 	sim.iy = (int32_t)((int64_t)(sim.aim_y + el) * d / 1000);
+	int64_t ex = (int64_t)az * d / 1000, ey = (int64_t)el * d / 1000;
+	sim.err_x = (int16_t)(ex > 30000 ? 30000 : ex < -30000 ? -30000 : ex);
+	sim.err_y = (int16_t)(ey > 30000 ? 30000 : ey < -30000 ? -30000 : ey);
 	sim.impact_ms = now + at.tof_us / 1000u;
 	sim.impact_due = true;
 	sim.p_gms = (uint32_t)((uint64_t)r.weight_dgr * 6479891u / 100000000u * at.vel_mms / 1000000u);
@@ -5485,15 +5729,35 @@ static void strike(uint32_t now)
 			// pellet: 1.5 cm)
 			int32_t dia = 4 + 25 * isqrt((int64_t)sim.e_ftlb * 100) / 100;
 			sim.hit[sim.n - 1u].d = (uint8_t)(dia / 2 > 255 ? 255 : dia / 2);
-			steel_hit(&sim.steel, sim.p_gms, x, y);
+			// what it did to the 1/2" AR500: the paint off, pitted, dented or through it; going through, the plate
+			// takes only the momentum the bullet lost
+			uint8_t t = bullet_type(), b10 = bore10();
+			uint32_t out_fps, p = sim.p_gms;
+			uint8_t mark = steel_strike(t == BT_AP ? SB_AP : t == BT_MONO ? SB_COPPER : SB_LEAD, sim.v_fps,
+						    sim.e_ftlb * 1356u / 1000u, b10, &out_fps);
+			sim.hit[sim.n - 1u].k = (uint8_t)(mark | ((b10 + 10u) / 20u > 31u ? 31u : (b10 + 10u) / 20u) << 2);
+			if (mark == STEEL_HOLE && sim.v_fps > 0)
+				p -= (uint32_t)((uint64_t)p * out_fps / sim.v_fps);
+			steel_hit(&sim.steel, p, x, y);
 			sim.step_ms = now;
+			sim.paper_ms = now ? now : 1;		// its close-up
 			if (ball_p[BP_FLASHER])
 				sim.flash_ms = now;
 			sbuf_t b;
 			sb_init(&b, sim.msg, sizeof sim.msg);
-			sb_str(&b, tg == TG_GONG ? tr(TRX(BALL_TOAST_GONG, "DONG! ")) : tr(TRX(BALL_TOAST_STEEL, "Hit! ")));
-			sb_u32(&b, sim.e_ftlb, 1);
-			sb_str(&b, " ft-lb");
+			if (mark == STEEL_HOLE) {
+				sb_str(&b, tr(TRX(BALL_TOAST_THROUGH, "Through! Out at ")));
+				sb_u32(&b, out_fps, 1);
+				sb_str(&b, " fps");
+			} else {
+				sb_str(&b, tg == TG_GONG ? tr(TRX(BALL_TOAST_GONG, "DONG! ")) : tr(TRX(BALL_TOAST_STEEL, "Hit! ")));
+				sb_u32(&b, sim.e_ftlb, 1);
+				sb_str(&b, " ft-lb");
+				if (mark == STEEL_PIT)
+					sb_str(&b, tr(TRX(BALL_TOAST_PITTED, ", pitted")));
+				else if (mark == STEEL_DENT)
+					sb_str(&b, tr(TRX(BALL_TOAST_DENTED, ", dented")));
+			}
 			ui_toast(sim.msg);
 			return;
 		}
@@ -5536,6 +5800,7 @@ static void strike(uint32_t now)
 			ui_toast(sim.msg);
 			return;
 		}
+		sim.paper_ms = now ? now : 1;		// paper: its close-up
 		say(y >= 0 ? tr(TRX(BALL_TOAST_HIGH, "Hit ")) : tr(TRX(BALL_TOAST_LOW, "Hit ")), y / 1,
 		    y >= 0 ? tr(TRX(BALL_TOAST_CM_HIGH, " cm high, ")) : tr(TRX(BALL_TOAST_CM_LOW, " cm low, ")), x,
 		    x >= 0 ? tr(TRX(BALL_TOAST_CM_RIGHT, " right")) : tr(TRX(BALL_TOAST_CM_LEFT, " left")));
@@ -5572,6 +5837,7 @@ bool ui_scope_tick(uint32_t now)
 		sim.fallen = 0;
 		sim.wound.ms = 0;
 		sim.pat.ms = 0;
+		sim.paper_ms = 0;
 		car_reset();
 	}
 	if (car.seat_was != ball_rider()) {
@@ -5608,8 +5874,16 @@ bool ui_scope_tick(uint32_t now)
 	if (sim.fallen && (int32_t)(now - sim.fall_ms) > (ball_p[BP_TARGET] == TG_ALIEN ? 1500 : 4000))
 		sim.fallen = 0;		// it stands back up (the little green men flip over and are up again at once)
 	if (sim.spray_ms && now - sim.spray_ms > 900u) {
+		// fresh paint: the splashes gone, the pits, dents and holes still in the steel under it
 		sim.spray_ms = 0;
-		sim.n = 0;		// fresh paint
+		uint8_t n = 0;
+		for (uint8_t i = 0; i < sim.n; i++)
+			if ((sim.hit[i].k & 3u) != STEEL_PAINT) {
+				sim.hit[n] = sim.hit[i];
+				sim.hit[n++].k |= ST_PAINTED;
+			}
+		sim.n = n;
+		sim.paper_ms = 0;
 	}
 	// the drums and the lever turn toward their settings
 	int32_t click = ball_scope()->click_m;
@@ -5824,6 +6098,13 @@ static void scope_draw(void)
 		// 8 s, as wide as a tall screen lets it be (the parts' insides want the room); the car's damage after
 		int pw = w >= 200 ? (w - 24 > 180 ? 180 : w - 24) : (R + 20 > 120 ? 120 : R + 20);
 		car_panel(w - pw - 2, top + 2, pw, now);
+	} else if (sim.paper_ms && sim.n && now - sim.paper_ms < 6000u && (tg == TG_RINGS || tg == TG_GRID_CM ||
+		   tg == TG_GRID_IN || tg == TG_GONG || tg == TG_IPSC)) {
+		int pw = w >= 200 ? 150 : R + 20 > 120 ? 120 : R + 20;
+		if (tg == TG_GONG || tg == TG_IPSC)
+			steel_panel(w - pw - 2, top + 2, pw, panel_y - top - 4, now);
+		else
+			paper_panel(w - pw - 2, top + 2, pw, panel_y - top - 4);	// 6 s, as wide as the words want
 	} else if (sim.wound.ms && tg == TG_GEL) {
 		int pw = R + 20 > 120 ? 120 : R + 20;
 		gel_panel(w - pw - 2, top + 2, pw, pw * 2 / 3);	// till the next shot or a fresh block
@@ -5961,13 +6242,21 @@ static bool scope_key(const input_event_t *ev)
 			break;
 		case 9: {
 			uint8_t tg = (uint8_t)ball_p[BP_TARGET];
-			if (tg == TG_GONG || tg == TG_IPSC) {
+			if ((tg == TG_GONG || tg == TG_IPSC) && longp) {
+				// held: a new plate, still, no mark on it
+				sim.n = 0;
+				sim.spray_ms = 0;
+				sim.paper_ms = 0;
+				steel_init(&sim.steel, tg == TG_IPSC ? STEEL_IPSC : STEEL_GONG);
+				ui_toast(tr(TRX(BALL_TOAST_NEW_PLATE, "New plate")));
+			} else if (tg == TG_GONG || tg == TG_IPSC) {
 				sim.spray_ms = ui_st.now_ms;
 				ui_svc_beep(UI_BEEP_SPRAY);
 			} else {
 				sim.n = 0;
 				sim.fallen = 0;
 				sim.wound.ms = 0;	// a fresh block of gel: its panel goes
+				sim.paper_ms = 0;	// fresh paper: its close-up goes
 				car_reset();		// a fresh car
 			}
 			break;

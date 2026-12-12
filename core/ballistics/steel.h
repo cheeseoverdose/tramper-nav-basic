@@ -30,6 +30,18 @@ typedef struct {
 	int32_t ph, ps;		// twist: the right edge away positive
 } steel_t;
 
+// What a hit does to the plate's 1/2" AR500 (500 Brinell, docs/spec/ballistics.md 6). A lead-core or copper bullet
+// splashes on it, its paint knocked off; fast, it pits it (lead-core over 2800 fps, copper over 2600: the speeds the
+// makers' minimum distances keep their plates under). An armor-piercing core goes through while it can perforate the
+// plate and dents it short of that: its depth in armor plate as its energy over its area, at the US .50 M8 API's
+// 22 mm at 100 yd (the .30-06 M2 AP's 0.7 in the same), the plate's 12.7 mm of AR500 as 16.5 mm of it
+enum { STEEL_PAINT, STEEL_PIT, STEEL_DENT, STEEL_HOLE };
+enum { SB_LEAD, SB_COPPER, SB_AP };	// the bullet: lead-core, solid copper, a hard core
+// The mark (STEEL_*) of a bullet of that build hitting at fps with energy_j over its diameter dia10 (0.1 mm); through
+// the plate, its speed out (*out_fps), else 0
+uint8_t steel_strike(uint8_t build, uint32_t fps, uint32_t energy_j, uint16_t dia10, uint32_t *out_fps);
+#define STEEL_ARMOR_MM10	165	// the plate as armor plate, 0.1 mm
+
 void steel_init(steel_t *s, uint8_t kind);
 // A hit: the bullet's momentum (g m/s: its mass in grams times its speed) at x_mm right of and y_mm above the plate's
 // center. The fragments fly off along the face: the plate takes about the bullet's momentum

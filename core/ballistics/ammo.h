@@ -6,7 +6,7 @@
 // the BC is the one that velocity takes; a load with neither is left out. CCI's rimfire (all Gun City lists, in stock
 // or to order from the supplier, but the shot shells) from CCI's 2025 catalog: its velocities at 50 yd give the BCs. Air rifle pellets and slugs carry H&N's own
 // BC and no velocity, which their rifle sets (the calculator keeps the one entered). Asked for by name: Hornady's .50
-// BMG 750 gr A-MAX Match, at its published G1 BC and velocity
+// BMG 750 gr A-MAX Match, at its published G1 BC and velocity, and the US military's .50 M8 API
 #ifndef BALLISTICS_AMMO_H
 #define BALLISTICS_AMMO_H
 
@@ -28,7 +28,7 @@ typedef struct {
 	uint16_t weight_dgr;	// 0.1 grain
 } ammo_t;
 
-#define AMMO_COUNT	135
+#define AMMO_COUNT	136
 extern const ammo_t ammo_loads[AMMO_COUNT];	// by calibre, in AMMO_CAL_* order
 extern const char *const ammo_cal_names[AMMO_CALS];
 

@@ -4,7 +4,9 @@
 // gives no BC, the bullet maker's published figure for the same bullet (marked "BC: bullet maker"), the ammunition
 // maker's own (marked "BC: maker"), or the one its published 50 yd velocity takes in standard air (marked "BC: from
 // 50 yd"); the velocity where the page gives none from the ammunition maker (marked "MV: maker"). H&N's BCs from
-// hn-sport.de. Pistol loads: their maker's test barrel (4 to 6 in)
+// hn-sport.de. Pistol loads: their maker's test barrel (4 to 6 in). The US .50 M8 armor-piercing incendiary (asked for
+// by name): the Army's 622.5 gr at 2910 fps (from a machine gun's 45 in barrel), and the G1 BC of 0.663 shooters
+// give it
 #include "ammo.h"
 #include "ballistics.h"
 
@@ -120,6 +122,7 @@ const ammo_t ammo_loads[AMMO_COUNT] = {
 	{ "H&N Heavy Slug 36", AMMO_CAL_22AIR, BALL_G1, 1090, 0, 360 },
 	{ "H&N Heavy Slug 40", AMMO_CAL_22AIR, BALL_G1, 1160, 0, 400 },
 	{ "Hornady 750 A-MAX Match", AMMO_CAL_50BMG, BALL_G1, 10500, 8595, 7500 },
+	{ "US M8 API", AMMO_CAL_50BMG, BALL_G1, 6630, 8870, 6225 },	// military: 622.5 gr at 2910 fps; BC: shooters'
 	{ "Fiocchi 115 FMJ", AMMO_CAL_9MM, BALL_G1, 1580, 3801, 1150 },	// BC: maker (its US line's 115 FMJ)
 	{ "Fiocchi 124 FMJ", AMMO_CAL_9MM, BALL_G1, 1480, 3505, 1240 },	// BC: maker
 	{ "Fiocchi 158 FMJ subs.", AMMO_CAL_9MM, BALL_G1, 1590, 2865, 1580 },	// BC: maker

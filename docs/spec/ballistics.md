@@ -40,7 +40,7 @@ A hunter's ballistic calculator and a riflescope range simulator, under Tools. B
 
 ## 3. Ammunition
 
-`core/ballistics/ammo.c`: 135 presets in 16 calibers (the .50 BMG Hornady 750 gr A-MAX Match among them), each with the maker's published BC (G1 or G7), muzzle
+`core/ballistics/ammo.c`: 136 presets in 16 calibers (the .50 BMG Hornady 750 gr A-MAX Match and the US M8 API among them), each with the maker's published BC (G1 or G7), muzzle
 velocity and weight. Air rifle pellets and slugs have no muzzle velocity: it is the user's chronograph figure.
 Picking a load fills BC, drag model, velocity and weight; editing any of them leaves the preset.
 
@@ -165,8 +165,23 @@ speed of sound at the weather page's air; the gain falls as 1/r past 100 m and g
 energy.
 
 `core/ballistics/steel.c`: a plate swings as a compound pendulum on its chains and twists about them, from the
-bullet's momentum, in Q16 steps of 1/512 s, damped. 12 inch gong: 305 mm, 5.46 kg. IPSC silhouette: 450 x 760 mm,
-19.4 kg.
+bullet's momentum, in Q16 steps of 1/512 s, damped. The plates are 1/2 inch AR500 (500 Brinell). 12 inch gong: 305 mm,
+7.27 kg. IPSC silhouette: 450 x 760 mm, 25.9 kg.
+
+What a hit leaves (`steel_strike`):
+
+| Bullet | Mark |
+|---|---|
+| lead core, up to 2800 fps; solid copper, up to 2600 | the paint knocked off in a splash |
+| faster than that | a pit: the plate's makers keep their minimum distances so a bullet arrives slower |
+| armor-piercing core (the `API` and `AP` names) | a hole while it can go through, a dent short of that (half way), a pit below |
+
+An armor-piercing core's depth in armor plate is taken as 0.242 mm for each J/mm2 of its energy over its diameter
+squared, set by the US .50 M8 API's 22 mm at 100 yd; the .30-06 M2 AP's 0.70 in (18 mm) is near it. The
+plate's 12.7 mm counts as 16.5 mm of armor plate. Through it, the bullet keeps the root of the share of its depth
+left: out at v sqrt((depth - 16.5) / depth). The plate swings from the momentum the bullet lost, not all of it.
+
+Steel plates keep their pits, dents and holes when repainted (9); long 9 hangs a new plate.
 
 ## 7. Calculator
 
@@ -391,7 +406,7 @@ The view through the scope at the profile's range, on a range with mountains, cl
 | 5 | aim back on the target |
 | 1, 3, the knob | power down, up (the knob a step a detent); long 1, 3: the ends. The keys stand either side of the power ring |
 | 7 | target camera |
-| 9 | spray can (plates), or a fresh target |
+| 9 | spray can (plates), or a fresh target; long 9 on steel: a new plate |
 | 0 | turrets to zero |
 | `*` | dial the solution, or range (5.3) |
 | # | menu: target, live target's facing, the reptilian in the car, range theme, wind flags, range, turrets at zero or dialed, hit flasher, chronograph and its distance, group, power, reticle, ShotCall X energy |
@@ -405,8 +420,14 @@ The view through the scope at the profile's range, on a range with mountains, cl
   reptilian (2.13 m: green with snakelike scales, glowing red eyes, three clawed fingers, as the 1988 Scape Ore Swamp
   witness told it), a mallard drake and a Canada goose in flight, held still at 2.5 m and 3 m up for patterning, a
   ballistic gel block (8.1), a car (8.2).
-- Strikes: holes about the bullet's diameter; on steel the paint comes off in a splash growing with the energy; a
-  miss low or beside raises dust, more with energy and less with distance.
+- Strikes: holes about the bullet's diameter; on steel the paint comes off in a splash growing with the energy, and
+  a pit, dent or hole (6); a miss low or beside raises dust, more with energy and less with distance.
+- Close-up: a hit on paper or steel opens a panel for 6 s. Paper: the face zoomed to fit the point of aim and the
+  hit, the aim as a red cross, the ring scored (rings: "Ring N", the offset, the shots' score out of 10 each) or the
+  offset with the clicks that move the group onto the aim (grids: "Dial 3 down, 1 left", or the hold for a scope
+  without turrets) and the group's size and angle. Steel: 150 mm of the plate around the hit, what the hit did
+  ("Through the plate", "Dented", "Pitted", "Paint off"), the energy in ft-lb, and the plate's counts of holes, dents
+  and pits.
 - Themes: alpine (snow above a snowline), desert (saguaro, tumbleweed, rattlesnake), desert at night through night
   vision (green, grainy; only scopes with an illuminated reticle), snowfield (overcast, snow falling with the wind, a
   forest line far off, 44 firs placed at random from 70 m to 2 km, off a lane along the line of fire).

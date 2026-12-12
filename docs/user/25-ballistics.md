@@ -36,10 +36,16 @@ unless you set another).
 | 2 4 6 8, 5 | aim by hand, back on the target |
 | 1, 3, the knob | power down, up (1 and 3 stand either side of the power ring) |
 | 7 | target camera |
-| 9 | repaint the steel, or a fresh target |
+| 9 | repaint the steel, or a fresh target; long 9 hangs a new steel plate |
 | 0 | turrets to zero |
 | * | dial the solution; on a laser rangefinding scope, range what the crosshair is on |
 | # | the menu: target, how a live target stands, range, wind flags, distance, turrets, hit flasher, chronograph, group, power, reticle |
+
+A hit on paper or steel opens a close-up for 6 seconds. On paper it shows where the bullet went against your aim
+(the red cross): the ring, or on a grid how many clicks move the group onto the aim and how big the group is. The
+steel plates are 1/2 inch AR500: most bullets only knock the paint off, a fast one pits the plate, and an
+armor-piercing one (API, AP) dents it or goes through and comes out the back. The close-up says which and counts
+the plate's holes, dents and pits. Repainting (9) keeps them; long 9 hangs a new plate.
 
 The turrets show their turn as the real ones do: a flag window, a second row of numbers, a button that sinks, or a
 colored band. A laser rangefinding scope reads whatever the beam meets first, so ranging the ground short of the

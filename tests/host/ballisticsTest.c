@@ -687,8 +687,10 @@ static void swing_of(uint8_t kind, uint32_t p, int32_t x, int32_t y, double *swi
 	}
 }
 
-// Steel on chains: a .308 (168 gr, 790 m/s: 8600 g m/s) swings a 12" gong far, a full size IPSC plate a little, an
-// air rifle pellet (18 gr, 250 m/s) barely moves either; off the center it twists; it comes to rest
+// Steel on chains, 1/2" AR500: a .308 (168 gr, 790 m/s: 8600 g m/s) swings a 12" gong far, a full size IPSC plate a
+// little, an air rifle pellet (18 gr, 250 m/s) barely moves either; off the center it twists; it comes to rest. What a
+// hit does to the steel: lead-core and copper bullets take the paint off, pitting it fast; the .50 M8 API goes through
+// at 100 m and out of reach of that dents or pits it
 static void test_steel(void)
 {
 	for (int a = -400000; a <= 400000; a += 4097) {
@@ -699,13 +701,13 @@ static void test_steel(void)
 	int still;
 	swing_of(STEEL_GONG, 8600, 0, 0, &sw, &tw, &still);
 	printf("12\" gong, .308 168 gr at 100 m: swings %.0f deg, still after %d s\n", sw, still);
-	CHECK(sw > 40 && sw < 65 && tw < 0.1 && still > 5 && still < 40);
+	CHECK(sw > 28 && sw < 50 && tw < 0.1 && still > 5 && still < 40);
 	swing_of(STEEL_GONG, 294, 0, 0, &sw, &tw, &still);
 	printf("12\" gong, .22 pellet: swings %.1f deg\n", sw);
 	CHECK(sw > 0.3 && sw < 3);
 	swing_of(STEEL_IPSC, 8600, 0, 0, &sw, &tw, &still);
 	printf("IPSC plate, .308: swings %.0f deg\n", sw);
-	CHECK(sw > 8 && sw < 18);
+	CHECK(sw > 5 && sw < 12);
 	swing_of(STEEL_GONG, 6400, 100, 0, &sw, &tw, &still);
 	printf("12\" gong, 6.5 CM at 300 m, 100 mm right of center: swings %.0f deg, twists %.0f deg\n", sw, tw);
 	CHECK(sw > 25 && sw < 45 && tw > 20 && tw <= 80.1);
@@ -720,6 +722,15 @@ static void test_steel(void)
 	s.th = 68629;	// 60 degrees: the center rises half the chains' top's height over it
 	steel_pose(&s, &ct, &cp, &rise);
 	CHECK(abs(ct - 32768) < 8 && cp == 65536 && abs(rise - 150) <= 1);
+	uint32_t out;
+	CHECK(steel_strike(SB_LEAD, 2600, 3500, 78, &out) == STEEL_PAINT && out == 0);	// a .308 at 100 m
+	CHECK(steel_strike(SB_LEAD, 3050, 1700, 57, &out) == STEEL_PIT);			// a fast .223 close
+	CHECK(steel_strike(SB_COPPER, 2700, 3400, 67, &out) == STEEL_PIT);
+	CHECK(steel_strike(SB_LEAD, 2800, 17700, 130, &out) == STEEL_PAINT);		// the .50 A-MAX: lead
+	// the M8 API (40.34 g): at 2850 fps (15.2 kJ) through, about 1400 fps out; at 2100 fps dented; at 1500 pitted
+	CHECK(steel_strike(SB_AP, 2850, 15220, 130, &out) == STEEL_HOLE && out > 1200 && out < 1700);
+	CHECK(steel_strike(SB_AP, 2100, 8260, 130, &out) == STEEL_DENT && out == 0);
+	CHECK(steel_strike(SB_AP, 1500, 4210, 130, &out) == STEEL_PIT);
 }
 
 // Shot: #4 lead about 0.21 g (32 g: about 155 pellets, as 1 1/8 oz of #4 counts), steel lighter (more of them);

@@ -17,14 +17,46 @@
 #define C2_Q16		9830		// ... the air's, by the rate's square: 0.15 /rad
 #define CT_Q16		163840		// the twist's: 2.5 /s
 
-// 12" AR500 3/8" (5.46 kg) on 150 mm chains 200 mm apart; full size IPSC 3/8" (19.4 kg), chains 120 mm, 300 mm apart.
-// w0sq = M g L / I_swing; kt = M g a^2 / (l I_twist)
+// 12" AR500 1/2" (7.27 kg) on 150 mm chains 200 mm apart; full size IPSC 1/2" (25.9 kg), chains 120 mm, 300 mm apart.
+// w0sq = M g L / I_swing; kt = M g a^2 / (l I_twist): as the 3/8" plates' (the same shapes, a third heavier)
 const steel_def_t steel_defs[STEEL_KINDS] = {
-	[STEEL_GONG] = { .w_mm = 305, .h_mm = 305, .mass_g = 5456, .pivot_mm = 300, .i_swing_gm2 = 523,
-			 .i_twist_gm2 = 32, .w0sq_q8 = 7861, .kt_q8 = 28826 },
-	[STEEL_IPSC] = { .w_mm = 450, .h_mm = 760, .mass_g = 19400, .pivot_mm = 500, .i_swing_gm2 = 5554,
-			 .i_twist_gm2 = 327, .w0sq_q8 = 4385, .kt_q8 = 27885 },
+	[STEEL_GONG] = { .w_mm = 305, .h_mm = 305, .mass_g = 7275, .pivot_mm = 300, .i_swing_gm2 = 697,
+			 .i_twist_gm2 = 43, .w0sq_q8 = 7861, .kt_q8 = 28826 },
+	[STEEL_IPSC] = { .w_mm = 450, .h_mm = 760, .mass_g = 25867, .pivot_mm = 500, .i_swing_gm2 = 7405,
+			 .i_twist_gm2 = 436, .w0sq_q8 = 4385, .kt_q8 = 27885 },
 };
+
+static uint32_t isqrt32(uint64_t v)
+{
+	uint64_t r = 0, bit = 1ULL << 62;
+	while (bit > v)
+		bit >>= 2;
+	while (bit != 0) {
+		if (v >= r + bit) {
+			v -= r + bit;
+			r = (r >> 1) + bit;
+		} else {
+			r >>= 1;
+		}
+		bit >>= 2;
+	}
+	return (uint32_t)r;
+}
+
+uint8_t steel_strike(uint8_t build, uint32_t fps, uint32_t energy_j, uint16_t dia10, uint32_t *out_fps)
+{
+	*out_fps = 0;
+	if (build != SB_AP)
+		return fps > (build == SB_COPPER ? 2600u : 2800u) ? STEEL_PIT : STEEL_PAINT;
+	// a hard core's depth in armor plate, 0.1 mm: 0.242 mm a J/mm^2 of its energy over its diameter squared
+	uint32_t d = dia10 > 10u ? dia10 : 10u;
+	uint64_t pen = (uint64_t)energy_j * 242u / ((uint64_t)d * d);
+	if (pen < STEEL_ARMOR_MM10)
+		return pen * 2u >= STEEL_ARMOR_MM10 ? STEEL_DENT : STEEL_PIT;
+	// through: what the plate took of its energy (as its depth), its speed out as the root of what's left
+	*out_fps = (uint32_t)((uint64_t)fps * isqrt32((uint64_t)(pen - STEEL_ARMOR_MM10) * 65536u * 65536u / pen) >> 16);
+	return STEEL_HOLE;
+}
 
 int32_t steel_sin(int32_t a)
 {
