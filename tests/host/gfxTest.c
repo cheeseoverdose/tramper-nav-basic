@@ -792,6 +792,70 @@ static void test_splash_crt(void)
 	ui_layout_init();
 }
 
+// The splash's turn-on (an old CRT coming on): a dot in the middle, a line across, then the picture squashed into a
+// band about the middle row; and the tennis ball spinning behind the poodle, the poodle the same in every frame
+static int lit_rows(color_t bg, int *top, int *bot)
+{
+	int n = 0;
+	*top = 120;
+	*bot = -1;
+	for (int y = 0; y < 120; y++) {
+		bool lit = false;
+		for (int x = 0; x < 160 && !lit; x++)
+			lit = gfx_get_pixel(x, y) != bg;
+		if (lit) {
+			n++;
+			*top = y < *top ? y : *top;
+			*bot = y;
+		}
+	}
+	return n;
+}
+
+static void test_splash_turn_on(void)
+{
+	hal_display_t d = disp;
+	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
+	d.width = 160; d.height = 120; d.bpp = 4;
+	CHECK(gfx_init(&d));
+	ui_layout_init();
+	ui_draw_splash_start("Radio 12345", "v26.12", "Q0TEST", "");
+	color_t bg = gfx_get_pixel(0, 0);
+	int top, bot, lit = lit_rows(bg, &top, &bot), dot = 0;
+	for (int y = 0; y < 120; y++)
+		for (int x = 0; x < 160; x++)
+			dot += gfx_get_pixel(x, y) != bg && (x - 80) * (x - 80) + (y - 60) * (y - 60) > 25;
+	CHECK(lit > 0 && dot == 0);		// the dot, only in the middle
+	ui_splash_frame(40);
+	lit = lit_rows(bg, &top, &bot);
+	CHECK(lit > 0 && top >= 58 && bot <= 63 && gfx_get_pixel(80, 60) != bg && gfx_get_pixel(0, 60) == bg);	// a line
+	ui_splash_frame(80);
+	CHECK(gfx_get_pixel(0, 60) != bg && gfx_get_pixel(159, 61) != bg);	// across
+	ui_splash_frame(120);
+	lit = lit_rows(bg, &top, &bot);
+	CHECK(lit > 4 && top >= 60 - 60 * 43 / 256 - 1 && bot <= 60 + 60 * 43 / 256 + 1);	// the squashed picture
+	ui_splash_frame(200);
+	int band = lit_rows(bg, &top, &bot);
+	CHECK(band > lit && top < 60 - 60 * 102 / 256);	// opening up
+	ui_splash_frame(240);
+	lit = lit_rows(bg, &top, &bot);
+	CHECK(lit > band && top < 10 && bot > 110);	// whole
+	shot(shot_a);
+	for (uint32_t t = 280; t <= 600; t += 40u)
+		ui_splash_frame(t);
+	shot(shot_b);
+	int moved = shots_differ();
+	// the poodle's face (the middle of the picture) as it was, the ball's seam moved on
+	bool face = true;
+	for (int y = 40; y < 70; y++)
+		for (int x = 70; x < 90; x++)
+			face = face && shot_a[y * 160 + x] == shot_b[y * 160 + x];
+	printf("splash turn-on: a band of %d rows opening, the ball's spin moves %d pixels in 400 ms\n", band, moved);
+	CHECK(moved > 20 && face);
+	gfx_init(&disp);
+	ui_layout_init();
+}
+
 static void test_aa_text(void)
 {
 	// RGB565: edges are blends between the text and what is under it
@@ -1135,6 +1199,7 @@ int main(void)
 	test_splash_footer();
 	test_boot_static();
 	test_splash_crt();
+	test_splash_turn_on();
 	test_pass_wait();
 	test_idle_pill_contrast();
 	test_big_text();

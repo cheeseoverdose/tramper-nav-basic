@@ -268,12 +268,13 @@ int ui_list_rows(const ui_list_t *l);
 // The list's body fits above its rows as ui_draw_list draws it, without being shortened
 bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 
-// The boot screen (ui_splash.c): a wolf over a red disc, NATE DOG stenciled on a plate under it, board and version and
-// the owner's two boot text lines (empty: left out) small along the top. ui_draw_splash draws it whole; at start-up
-// ui_draw_splash_start draws it with no bullet holes yet and ui_splash_walk(1..UI_SPLASH_STEPS) puts them in one at a
-// time. Before it, ui_draw_static draws a frame of TV static, a new pattern for each frame number. At start-up the
-// splash shows UI_SPLASH_MS: ui_splash_frame(t) draws it as it is t ms in (the holes walked in over the time, a glitch
-// halfway, the picture breaking up at the end), drawing only what changed since the last frame
+// The boot screen (ui_splash.c): a poodle in front of a tennis ball, NATE DOG stenciled on a plate under it, board and
+// version and the owner's two boot text lines (empty: left out) small along the top. ui_draw_splash draws it whole; at
+// start-up ui_draw_splash_start draws the first frame of its turn-on (a dot, as an old CRT coming on) and
+// ui_splash_walk(1..UI_SPLASH_STEPS) puts the bullet holes in one at a time, the picture whole first. Before it,
+// ui_draw_static draws a frame of TV static, a new pattern for each frame number. At start-up the splash shows
+// UI_SPLASH_MS: ui_splash_frame(t) draws it as it is t ms in (the turn-on, the ball's spin, the holes walked in over
+// the time, a glitch halfway, the picture breaking up at the end), drawing only what changed since the last frame
 #define UI_SPLASH_STEPS	20
 #define UI_SPLASH_MS	2500u
 void ui_draw_static(uint32_t frame);
