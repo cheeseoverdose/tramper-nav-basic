@@ -26,21 +26,19 @@ Layers, each from public data:
   lakes, ponds and wide rivers near     NZ Lake Polygons under the lakes' smallest and LINZ's NZ River Name Polygons
   the tracks                            (Pilot) (Topo50's rivers drawn as areas; CC BY 4.0) as GeoJSON polygons
                                         (tools/fetch_lakes.py water.geojson)
-  hunting areas                         DOC Recreational Hunting Areas (Department of Conservation, CC BY 4.0) as
-                                        GeoJSON polygons (tools/fetch_backcountry.py hunting.geojson)
   bridges and walkwires on the tracks   NZ Bridge and Walkwire Centrelines (Topo, 1:50k) (Toitu Te Whenua LINZ, CC BY
                                         4.0) as GeoJSON lines (tools/fetch_backcountry.py bridges.geojson)
 
-tools/fetch_basemap_data.py fetches them all but the lakes, the streams and the backcountry layers
-(tools/fetch_lakes.py, tools/fetch_streams.py, tools/fetch_backcountry.py); the Map data workflow
-(.github/workflows/map-data.yml) runs them and this.
+tools/fetch_basemap_data.py fetches them all but the lakes, the streams and the bridges (tools/fetch_lakes.py,
+tools/fetch_streams.py, tools/fetch_backcountry.py); the Map data workflow (.github/workflows/map-data.yml) runs them
+and this.
 
 Every layer but the coast is optional. The output is the blob (--bin) and the C source the firmware builds from it
 (--c, core/navigate/basemap_data.c); --c-from turns a blob made elsewhere (the Map data workflow) into the C source.
 
   gen_basemap.py --ne DIR [--dem DEM.tif] [--gaz peaks.csv --gaz towns.csv] [--summits summits.csv]
                  [--huts huts.geojson] [--tracks tracks.geojson [--streams streams.geojson] [--water water.geojson]
-                 [--bridges bridges.geojson]] [--hunting hunting.geojson] --bin out.bin [--c out.c]
+                 [--bridges bridges.geojson]] --bin out.bin [--c out.c]
   gen_basemap.py --c-from out.bin --c core/navigate/basemap_data.c
 """
 import argparse
@@ -66,7 +64,7 @@ REGION_BOX = (172.30, -41.95, 178.95, -34.10)	# west, south, east, north
 SOUTH_CORNER = [(172.0, -40.25), (174.47, -40.60), (174.47, -42.0), (172.0, -42.0)]
 
 # Kinds of line and point (docs/spec/navigate.md 7.2): their numbers are the format's
-L_COAST, L_LAKE, L_RIVER, L_ROAD_MAJOR, L_ROAD, L_TRACK, L_EDGE, L_HUNT = 0, 1, 2, 3, 4, 5, 6, 7
+L_COAST, L_LAKE, L_RIVER, L_ROAD_MAJOR, L_ROAD, L_TRACK, L_EDGE = 0, 1, 2, 3, 4, 5, 6
 P_TOWN, P_PEAK, P_HUT, P_SPOT, P_BRIDGE, P_WALKWIRE = 0, 1, 2, 3, 4, 5	# P_SPOT: the reader's, for a spot height
 # Classes: the scale a feature is drawn from (docs/spec/navigate.md 7.3). A line's: 0 always; 1 from 50 km (the scale
 # bar); 2 from 10 km; 3 from 2 km
@@ -207,7 +205,7 @@ def eg_decode(data, k):
 
 # Kinds with many short lines: packed several to a chunk, by tile, the pen lifted between them (a 0, 0 delta pair, then
 # a pair that moves to the next line's start), so a short line costs a few bytes rather than a chunk's header
-PACKED = (L_LAKE, L_RIVER, L_ROAD, L_TRACK, L_EDGE, L_HUNT)	# several lines to a chunk: a ring stays whole
+PACKED = (L_LAKE, L_RIVER, L_ROAD, L_TRACK, L_EDGE)	# several lines to a chunk: a ring stays whole, its own line
 TILE_STEPS = 1250	# 0.25 degree
 
 
@@ -325,8 +323,7 @@ def blob(m):
 	points_off = lines_off + len(lines)
 	spots_off = points_off + len(points)
 	spots_end = spots_off + len(spots)
-	flags = 2 | (4 if any(kind == L_HUNT for kind, _, _ in m.lines) else 0)	# spot heights; hunting areas
-	head = struct.pack('<IBBHiiH10xIIIII12xI', MAGIC, VERSION, flags, HEADER, int(round(m.olat * 1e7)),
+	head = struct.pack('<IBBHiiH10xIIIII12xI', MAGIC, VERSION, 2, HEADER, int(round(m.olat * 1e7)),
 			   int(round(m.olon * 1e7)), UNIT_E7, lines_off, len(lines), points_off, len(points), spots_end,
 			   spots_off)
 	assert len(head) == HEADER, len(head)
@@ -1173,57 +1170,6 @@ def reroute_areas(m, rivers, reach, sx, sy):
 	return matched
 
 
-# The hunting areas' class: from the 50 km scale, all their rings at it (the fill counts them, as the water's)
-HUNT_CLASS = 1
-
-
-def add_hunting(m, path, reg, tol, min_ha, close_m=0.0, status=('permitted',), skip=()):
-	"""DOC's recreational hunting areas, those of a status asked for (HuntStatus: Permitted, Restricted, Prohibited;
-	without the field, all): joined into one shape (blocks that touch or overlap, the fill counting their rings by
-	parity), cut to the region, the gaps and inlets narrower than twice close_m closed (they follow land parcels: a
-	road's width between two blocks costs a ring), the parts and holes under min_ha left out, within tol degrees.
-	skip: values of any field that leave an area out (a BlockType: Gamebird, Roar, RHA, Ordinary). Both without case.
-	Returns what the log says of them"""
-	from shapely.geometry import MultiPolygon, Polygon
-	from shapely.ops import unary_union
-	skip = set(v.strip().lower() for v in skip if v.strip())
-	status = set(v.strip().lower() for v in status if v.strip())
-	keep = []
-	for props, g in load_geojson(path):
-		if g.geom_type not in ('Polygon', 'MultiPolygon'):
-			continue
-		st = next((v for k, v in props.items() if k.lower() == 'huntstatus' and isinstance(v, str)), None)
-		if st is not None and status and st.strip().lower() not in status:
-			continue
-		if skip and any(isinstance(v, str) and v.strip().lower() in skip for v in props.values()):
-			continue
-		if not g.is_valid:
-			g = g.buffer(0)
-		keep.append(g)
-	if not keep:
-		return {'areas': 0}
-	shape_ = unary_union(keep).intersection(reg)
-	if close_m > 0:
-		from shapely.ops import transform
-		sx, sy = math.cos(math.radians(STREAM_LAT)) * M_PER_DEG, M_PER_DEG
-		gm = transform(lambda x, y: (x * sx, y * sy), shape_).buffer(close_m, quad_segs=2).buffer(-close_m, quad_segs=2)
-		shape_ = transform(lambda x, y: (x / sx, y / sy), gm).intersection(reg)
-	ha = lambda g: g.area * 111.2 * 87.0 * 100.0
-	parts = [p for p in (getattr(shape_, 'geoms', [shape_])) if p.geom_type == 'Polygon' and ha(p) >= min_ha]
-	parts = [Polygon(p.exterior, [h for h in p.interiors if ha(Polygon(h)) >= min_ha]) for p in parts]
-	stats = {'areas': len(parts), 'km2': sum(ha(p) for p in parts) / 100.0}
-	whole = MultiPolygon(parts)
-	for t in sorted(set([tol, 0.0015, 0.003])):
-		trial = Map(m.olat, m.olon)
-		for ring in lines_of(whole.simplify(t)):	# as one: the parts' edges kept from crossing each other
-			trial.add_line(L_HUNT, HUNT_CLASS, ring)
-		stats['bytes %g' % t] = len(encode_lines(trial)[0])
-		stats['vertices %g' % t] = sum(len(pts) for _, _, pts in trial.lines)
-		if t == tol:
-			m.lines += [line for line in trial.lines if len(line[2]) >= 4]
-	return stats
-
-
 # A bridge or walkwire is a track's when it comes this near one; two of a kind nearer than BRIDGE_APART_M are one
 BRIDGE_APART_M = 20.0
 
@@ -1263,7 +1209,22 @@ def add_ne_rivers(m):
 	m.ne_rivers = []
 
 
+def point_kinds(data):
+	"""The kinds of the blob's named points (its points section)"""
+	po, pl = struct.unpack_from('<II', data, 36)
+	kinds, p = set(), po
+	while p + 5 <= po + pl:
+		kind = data[p] & 0x0F
+		kinds.add(kind)
+		p += 5 + (2 if kind == P_PEAK else 0)
+		p = data.index(b'\0', p) + 1
+	return kinds
+
+
 def write_c(data, path, sources):
+	# a layer the blob turned out without (the bridges, when the build had no LINZ Data Service key) isn't credited
+	if not point_kinds(data) & {P_BRIDGE, P_WALKWIRE}:
+		sources = [src for src in sources if not src.startswith('NZ Bridge and Walkwire')]
 	lines = []
 	lines.append('// SPDX-License-Identifier: CC-BY-4.0')
 	lines.append('// Copyright (c) Toitu Te Whenua Land Information New Zealand; Crown Copyright: Department of '
@@ -1296,7 +1257,6 @@ SOURCES = [
 	'DOC Walking Experiences (Department of Conservation, CC BY 4.0): tramping tracks and routes',
 	'NZ River Name Lines (Pilot) (Toitu Te Whenua LINZ, CC BY 4.0): streams near the tracks',
 	'NZ River Name Polygons (Pilot) (Toitu Te Whenua LINZ, CC BY 4.0): wide rivers near the tracks',
-	'DOC Recreational Hunting Areas (Department of Conservation, CC BY 4.0): hunting areas',
 	'NZ Bridge and Walkwire Centrelines (Topo, 1:50k) (Toitu Te Whenua LINZ, CC BY 4.0): bridges and walkwires',
 ]
 
@@ -1340,18 +1300,6 @@ def main():
 			'--lake-min-ha is drawn (default 250)')
 	ap.add_argument('--river-near-m', type=float, default=1000.0, help='meters from a track a river area is drawn '
 			'(default 1000)')
-	ap.add_argument('--hunting', help='DOC\'s recreational hunting permit areas as GeoJSON polygons '
-			'(tools/fetch_backcountry.py hunting.geojson)')
-	ap.add_argument('--hunt-tol', type=float, default=0.002, help='degrees a hunting area\'s edge may move (default '
-			'0.002)')
-	ap.add_argument('--hunt-min-ha', type=float, default=50.0, help='the smallest hunting area or hole in one kept, '
-			'hectares (default 50)')
-	ap.add_argument('--hunt-close-m', type=float, default=50.0, help='meters: the gaps and inlets in the hunting '
-			'areas narrower than twice this closed (default 50)')
-	ap.add_argument('--hunt-status', default='Permitted', help='the hunting areas\' statuses kept, comma separated '
-			'(default Permitted; the others Restricted, Prohibited)')
-	ap.add_argument('--hunt-skip', default='Gamebird', help='values of any field that leave a hunting area out, comma '
-			'separated (default Gamebird: the game bird blocks)')
 	ap.add_argument('--bridges', help='bridges and walkwires as GeoJSON lines (tools/fetch_backcountry.py '
 			'bridges.geojson): those on the tracks (needs --tracks)')
 	ap.add_argument('--bridge-near-m', type=float, default=40.0, help='meters from a track a bridge or walkwire is '
@@ -1435,11 +1383,6 @@ def main():
 		st = add_bridges(m, a.bridges, reg, a.tracks, a.bridge_near_m)
 		print('basemap: %d bridges and %d walkwires on the tracks (%d farther off left out)' % (
 			st['bridge'], st['walkwire'], st['far']))
-	if a.hunting:
-		st = add_hunting(m, a.hunting, reg, a.hunt_tol, a.hunt_min_ha, a.hunt_close_m, a.hunt_status.split(','),
-				 a.hunt_skip.split(','))
-		print('basemap: hunting areas: %d parts, %.0f km2; %s' % (st['areas'], st.get('km2', 0.0), ', '.join(
-			'%s %d' % (k, v) for k, v in sorted(st.items()) if k.startswith(('bytes', 'vertices')))))
 	if summits:
 		add_spots(m, summits, reg, a.spots_max)
 	data, sizes = blob(m)

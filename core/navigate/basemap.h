@@ -16,7 +16,8 @@
 enum { BM_COAST, BM_LAKE, BM_RIVER, BM_ROAD_MAJOR, BM_ROAD, BM_TRACK, BM_EDGE };
 #define BM_KIND(k)	(1u << (k))	// basemap_lines' kinds
 #define BM_KINDS_ALL	0xFFu
-enum { BM_TOWN, BM_PEAK, BM_HUT, BM_SPOT };			// a point's kind (BM_SPOT: a height with no name)
+// A point's kind (BM_SPOT: a height with no name; a bridge and a walkwire on a track have none either)
+enum { BM_TOWN, BM_PEAK, BM_HUT, BM_SPOT, BM_BRIDGE, BM_WALKWIRE };
 #define BM_CLASS_MAX	3	// a feature's class: the closest zoom it needs, 0 (always) to 3
 
 // The blob (core/navigate/basemap_data.c, generated)

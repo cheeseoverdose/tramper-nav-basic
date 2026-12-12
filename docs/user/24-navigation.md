@@ -69,6 +69,7 @@ Near the tracks there is more water, from the Topo50 maps. The streams within 25
 rivers and streams within 1 km of one. The smaller tarns and ponds within 250 m are there too. The rivers wide enough for
 Topo50 to draw as water are within 1 km, filled in blue. Away from the tracks there are none, so a stream or a wide
 river ends where it leaves them. Where a river from the overview runs by a track, it follows the Topo50 river there.
+A map built with the Topo50 bridges also shows the bridges and walkwires on the tracks, at 2 km and in.
 
 | On the map | Is |
 |---|---|
@@ -81,6 +82,8 @@ river ends where it leaves them. Where a river from the overview runs by a track
 | Triangle | Peak, with its height in meters |
 | Dot and a number | Spot height: a summit's height in meters, to 10 m |
 | House | DOC hut or bivvy |
+| `)(` | Bridge on a track |
+| `)-(` | Walkwire on a track |
 
 The basemap is an overview, not a topographic map: the coast and the larger rivers away from the tracks can be a few
 hundred meters out, a track and the water near it up to about 40 m, a peak's or spot height up to about 20 m low. The tracks are DOC's; tracks that aren't DOC's (farm, forestry)

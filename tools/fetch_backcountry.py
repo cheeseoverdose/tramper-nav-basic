@@ -1,22 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The Tramper Nav Basic Authors
-"""Fetches the backcountry layers tools/gen_basemap.py draws (docs/spec/navigate.md 7.1) into the folder of the other
-sources:
+"""Fetches the bridges and walkwires tools/gen_basemap.py marks on the tracks (docs/spec/navigate.md 7.1) into the
+folder of the other sources:
 
-  hunting.geojson  DOC Recreational Hunting Areas in tools/fetch_basemap_data.py's box: the blocks of public
-                   conservation land and whether recreational hunting is permitted there with a DOC permit,
-                   restricted or prohibited (Crown Copyright: Department of Conservation Te Papa Atawhai, CC BY 4.0),
-                   from DOC's open data feature service, else its map server, else the item of that title in DOC's
-                   ArcGIS organization; in degrees, each kept within 10 m, with its block's name, type and status
-  bridges.geojson  NZ Bridge Centrelines and NZ Walkwire Centrelines (Topo, 1:50k) there (Toitu Te Whenua LINZ, CC BY
-                   4.0): kind "bridge" or "walkwire", with the bridge's use. From LINZ's feature services on ArcGIS
-                   Online when it has them there, else the LINZ Data Service's WFS, which needs a key: the environment's
-                   LINZ_KEY (the Map data workflow's secret of that name), never written anywhere
+  bridges.geojson  NZ Bridge Centrelines and NZ Walkwire Centrelines (Topo, 1:50k) in tools/fetch_basemap_data.py's
+                   box (Toitu Te Whenua LINZ, CC BY 4.0): kind "bridge" or "walkwire", with the bridge's use. From
+                   LINZ's feature services on ArcGIS Online when it has them there, else the LINZ Data Service's WFS,
+                   which needs a key: the environment's LINZ_KEY (the Map data workflow's secret of that name), never
+                   written anywhere. Without either, no file
 
-A tool of its own, beside fetch_basemap_data.py and fetch_lakes.py: these are quick, so the Map data workflow fetches
-them every run, outside the sources' cache. Each file is written when its layer answers; the log lists their fields
-and how their features divide by them.
+A tool of its own, beside fetch_basemap_data.py and fetch_lakes.py: the layers are quick, so the Map data workflow
+fetches them every run, outside the sources' cache. The log lists their fields and how their features divide by them.
 
   fetch_backcountry.py OUT_DIR
 """
@@ -29,13 +24,8 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from fetch_basemap_data import ARCGIS, BOX, DOC_HUTS_ITEM, get, log
+from fetch_basemap_data import BOX, get, log
 
-HUNTING_LAYERS = [
-	'https://services1.arcgis.com/3JjYDyG3oajxU6HO/ArcGIS/rest/services/DOC_Recreational_Hunting_Areas/FeatureServer/0',
-	'https://mapserver.doc.govt.nz/arcgis/rest/services/DTO/RecHunting/MapServer/0',
-]
-HUNTING_TITLE = 'DOC Recreational Hunting Areas'
 LINZ = 'https://services.arcgis.com/xdsHIIxuCWByZiCB/ArcGIS/rest/services'
 # Topo50's bridges and walkwires among LINZ's services (NZ_Bridge_Centrelines_Topo_1_50k and the like): the shortest
 # name that matches
@@ -90,62 +80,6 @@ def tally(what, feats, measure=None):
 		if 1 < len(vals) <= 25:
 			log('%s: by %s: %s' % (what, k, sorted(((str(v), round(n)) for v, n in vals.items()),
 								key=lambda x: -x[1])))
-
-
-def area_km2(f):
-	from shapely.geometry import shape
-	try:
-		return shape(f['geometry']).area * 111.2 * 87.0
-	except Exception:	# noqa: BLE001
-		return 0.0
-
-
-def hunting_layers():
-	yield from HUNTING_LAYERS
-	try:
-		org = json.loads(get(ARCGIS + 'content/items/%s?f=json' % DOC_HUTS_ITEM)).get('orgId')
-		q = 'title:"%s"' % HUNTING_TITLE + (' AND orgid:%s' % org if org else '')
-		res = json.loads(get(ARCGIS + 'search?' + urllib.parse.urlencode({'q': q, 'f': 'json', 'num': 20})))
-		for r in res.get('results', []):
-			if r.get('url') and r.get('title', '').strip().lower() == HUNTING_TITLE.lower():
-				svc = r['url'].rstrip('/')
-				yield svc if svc.split('/')[-1].isdigit() else svc + '/0'
-	except Exception as e:	# noqa: BLE001
-		log('hunting: search: %s' % e)
-
-
-def polygon_layer(url):
-	"""A feature service's first polygon layer (its URL as given when it names a layer)"""
-	if url.rstrip('/').split('/')[-1].isdigit():
-		return url
-	info = json.loads(get_said(url.rstrip('/') + '?f=json'))
-	for l in info.get('layers', []):
-		if l.get('geometryType') in (None, 'esriGeometryPolygon'):
-			return '%s/%d' % (url.rstrip('/'), l['id'])
-	raise RuntimeError('no polygon layer')
-
-
-def hunting(out):
-	for url in hunting_layers():
-		feats = None
-		for offset_deg in (0.0001, None):	# thinned by the service, else as it is
-			try:
-				feats = [f for f in query(polygon_layer(url), offset_deg) if f.get('geometry') and
-					 f['geometry'].get('type') in ('Polygon', 'MultiPolygon')]
-				break
-			except Exception as e:	# noqa: BLE001
-				log('hunting: %s (offset %s): %s' % (url, offset_deg, e))
-		if feats is None:
-			continue
-		if not feats:
-			log('hunting: %s: none in the box' % url)
-			continue
-		log('hunting: %d areas, %.0f km2, from %s' % (len(feats), sum(area_km2(f) for f in feats), url))
-		tally('hunting (km2)', feats, area_km2)
-		with open(os.path.join(out, 'hunting.geojson'), 'w', encoding='utf-8') as f:
-			json.dump({'type': 'FeatureCollection', 'features': feats}, f)
-		return 'hunting.geojson: %s (Department of Conservation, CC BY 4.0), %s' % (HUNTING_TITLE, url)
-	raise RuntimeError('no layer of hunting areas answered')
 
 
 def lds_layer(key, title):
@@ -238,7 +172,7 @@ def main():
 	out = sys.argv[1]
 	os.makedirs(out, exist_ok=True)
 	srcs = []
-	for what, fetch in (('hunting', hunting), ('bridges', bridges)):
+	for what, fetch in (('bridges', bridges),):
 		try:
 			srcs.append(fetch(out))
 		except Exception as e:	# noqa: BLE001

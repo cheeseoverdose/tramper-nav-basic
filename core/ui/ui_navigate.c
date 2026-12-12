@@ -1240,8 +1240,8 @@ typedef struct {
 	uint8_t marks;	// the finest class of peak and hut
 } bm_points_t;
 
-// A town is a ring, a peak a triangle, a hut a house; then, in a second pass after the waypoints' names, their names
-// and the spot heights (a dot and its height). A symbol's name is left out with it, and so is one that would cover the
+// A town is a ring, a peak a triangle, a hut a house, a bridge ")(" and a walkwire ")-("; then, in a second pass after
+// the waypoints' names, their names and the spot heights (a dot and its height). A symbol's name is left out with it, and so is one that would cover the
 // scale, north, the radio or the crosshair
 static bool bm_point(const bm_point_t *p, void *ctx)
 {
@@ -1276,6 +1276,20 @@ static bool bm_point(const bm_point_t *p, void *ctx)
 				break;
 			}
 		}
+		return true;
+	}
+	if (p->kind == BM_BRIDGE || p->kind == BM_WALKWIRE) {
+		// a bridge: its sides, ")(", as a topographic map draws one; a walkwire: the same with its wire, ")-(".
+		// No name
+		if (d->labels)
+			return true;
+		for (int s = -1; s <= 1; s += 2) {
+			gfx_pixel(x + 3 * s, y - 2, ui_col.fg);
+			gfx_fill(x + 2 * s, y - 1, 1, 3, ui_col.fg);
+			gfx_pixel(x + 3 * s, y + 2, ui_col.fg);
+		}
+		if (p->kind == BM_WALKWIRE)
+			gfx_fill(x - 1, y, 3, 1, ui_col.fg);
 		return true;
 	}
 	if (!d->labels) {

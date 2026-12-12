@@ -3,15 +3,14 @@
 #
 # The navigation map's built-in basemap (docs/spec/navigate.md 7), built from its public sources: Natural Earth (public
 # domain), LINZ's national 8 m DEM, the New Zealand Gazetteer, the Topo50 lakes, streams, bridges and walkwires (Toitu
-# Te Whenua LINZ, CC BY 4.0) and DOC's huts, tracks and hunting areas (Department of Conservation, CC BY 4.0).
+# Te Whenua LINZ, CC BY 4.0) and DOC's huts and tracks (Department of Conservation, CC BY 4.0).
 # tools/fetch_basemap_data.py fetches them (the lakes and the other inland water, tools/fetch_lakes.py, and the
-# hunting areas, bridges and walkwires, tools/fetch_backcountry.py, every run: they are quick and outside the cache; the
+# bridges and walkwires, tools/fetch_backcountry.py, every run: they are quick and outside the cache; the
 # streams, tools/fetch_streams.py, into a cache of their own), tools/gen_basemap.py builds the blob as asked (Actions >
 # Map data > Run workflow; on a push 1000 m cells, the coast within 0.002 degree, every grade of track within 0.0001,
 # the streams within 250 m of a track and the named ones within 1 km at 0.0002, the lakes and ponds under 5 ha within
-# 250 m and the wide rivers' areas within 1 km, the permitted hunting areas but the game bird blocks, their gaps under
-# 100 m closed, from 50 ha, within 0.002, the bridges and walkwires within 40 m of a track, 1200 named peaks and 3200
-# spot heights). The blob is the artifact
+# 250 m and the wide rivers' areas within 1 km, the bridges and walkwires within 40 m of a track, 1200 named peaks and
+# 3200 spot heights). The blob is the artifact
 # basemap and, base64 between BASEMAP-BEGIN and BASEMAP-END, in the log: turn it into the source the firmware builds
 # with
 #
@@ -70,12 +69,6 @@ on:
       river_near_m:
         description: Meters from a track a wide river's area is drawn
         default: '1000'
-      hunt_tol:
-        description: Degrees a hunting area's edge may move
-        default: '0.002'
-      hunt_skip:
-        description: Values of any field that leave a hunting area out, comma separated
-        default: 'Gamebird'
 
 permissions:
   contents: read
@@ -127,11 +120,11 @@ jobs:
 
       # The bridges and walkwires come from the LINZ Data Service, whose WFS needs a key: the repository's secret
       # LINZ_KEY (Settings > Secrets and variables > Actions), a free key from data.linz.govt.nz. Without it, none
-      - name: Fetch the hunting areas, bridges and walkwires
+      - name: Fetch the bridges and walkwires
         env:
           LINZ_KEY: ${{ secrets.LINZ_KEY }}
         run: |
-          python3 tools/fetch_backcountry.py mapdata || echo "::warning::no hunting areas, bridges or walkwires"
+          python3 tools/fetch_backcountry.py mapdata || echo "::warning::no bridges or walkwires"
 
       # The streams are many (about 410 000 lines) and take half an hour: a cache of their own, kept until their fetch
       # tool changes
@@ -164,18 +157,6 @@ jobs:
             echo LAKES-BEGIN
             gzip -9c mapdata/lakes.geojson | base64 -w 76
             echo LAKES-END
-            echo "::endgroup::"
-          fi
-
-      # For tuning the hunting areas away from the sources: hunting.geojson gzipped, base64 between HUNTING-BEGIN and
-      # HUNTING-END
-      - name: The hunting areas, base64
-        run: |
-          if [ -s mapdata/hunting.geojson ]; then
-            echo "::group::HUNTING"
-            echo HUNTING-BEGIN
-            gzip -9c mapdata/hunting.geojson | base64 -w 76
-            echo HUNTING-END
             echo "::endgroup::"
           fi
 
@@ -213,11 +194,6 @@ jobs:
           [ -s mapdata/water.geojson ] &&
             args="$args --water mapdata/water.geojson --water-near-m ${wnear:-250} --river-near-m ${rnear:-1000}"
           [ -s mapdata/water.geojson ] || echo "::warning::no water near the tracks from LINZ: the map has none"
-          htol="${{ github.event.inputs.hunt_tol }}"
-          hskip="${{ github.event.inputs.hunt_skip }}"
-          [ -s mapdata/hunting.geojson ] && args="$args --hunting mapdata/hunting.geojson --hunt-tol ${htol:-0.002}"
-          [ -s mapdata/hunting.geojson ] && args="$args --hunt-skip ${hskip:-Gamebird}"
-          [ -s mapdata/hunting.geojson ] || echo "::warning::no hunting areas from DOC: the map has none"
           [ -s mapdata/bridges.geojson ] && [ -s mapdata/tracks.geojson ] &&
             args="$args --bridges mapdata/bridges.geojson"
           [ -s mapdata/bridges.geojson ] || echo "::warning::no bridges or walkwires from LINZ: the map has none"

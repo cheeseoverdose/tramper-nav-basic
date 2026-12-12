@@ -341,9 +341,11 @@ over the sea, so the map's water goes on past the capes.
 | Streams near the tracks: every river, stream, canal and drain within 250 m of a track, a named one within 1 km | NZ River Name Lines (Pilot), LDS layer 103632 (Toitū Te Whenua LINZ): Topo50's river, canal and drain centerlines with the map's names, through LINZ's ArcGIS feature service at 0.0001° | CC BY 4.0 |
 | Lakes and ponds under 5 ha within 250 m of a track | NZ Lake Polygons (Topo, 1:50k), as the lakes | CC BY 4.0 |
 | Wide rivers within 1 km of a track, as water | NZ River Name Polygons (Pilot), LDS layer 103631 (Toitū Te Whenua LINZ): Topo50's rivers and canals wide enough to draw as areas, through LINZ's ArcGIS feature service at 0.0001° | CC BY 4.0 |
+| Bridges and walkwires within 40 m of a track (when the build had a LINZ Data Service key, the Map data workflow's secret `LINZ_KEY`) | NZ Bridge Centrelines (Topo, 1:50k), LDS layer 50244, and NZ Walkwire Centrelines (Topo, 1:50k) (Toitū Te Whenua LINZ), through the LINZ Data Service's WFS | CC BY 4.0 |
 
 `tools/fetch_basemap_data.py` fetches them (`tools/fetch_lakes.py` the lakes and the other water, `tools/fetch_streams.py`
-the streams) and `tools/gen_basemap.py` builds the blob; the Map data workflow (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which
+the streams, `tools/fetch_backcountry.py` the bridges and walkwires) and `tools/gen_basemap.py` builds the blob; the Map
+data workflow (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which
 `gen_basemap.py --c-from` turns into `basemap_data.c`. Names lose their macrons (the fonts are Latin-1) and run to 24
 characters; "Mount", "Mt" and "Maunga" before a peak's name and a hut's "Hut" go. Peak and spot heights are the DEM's:
 interpolated from 20 m contours, they can be up to about 20 m under the summit. The About page credits the sources.
@@ -380,8 +382,10 @@ Lakes, rivers, roads, tracks and edges are packed several lines to a chunk this 
 next the nearest start to where it ended (a line going on from that point needs no pen up): a chunk's 16-byte header would cost
 more than a short line's vertices. Chunks are sorted by class, then kind.
 
-A point: kind (low 4 bits: town, peak, hut) and class, latitude and longitude (u16 steps), a peak's height (u16,
-meters), the name (ASCII, NUL-terminated). Points are sorted by class, then kind, a peak by height.
+A point: kind (low 4 bits: town, peak, hut, 4 bridge, 5 walkwire) and class, latitude and longitude (u16 steps), a
+peak's height (u16, meters), the name (ASCII, NUL-terminated; a bridge's and a walkwire's empty). Points are sorted by
+class, then kind, a peak by height. A bridge or walkwire is a track's crossing, at its centerline's middle; one within
+20 m of another of its kind is left out.
 
 Spot heights, heights with no name: the class 2 count and the class 3 count (u16 each), then each class's spots by
 latitude, each a varint (7 bits a byte, the top bit set when more follow) of the steps north of the one before (the
@@ -405,7 +409,7 @@ chunk or point of a finer class than asked for, and a class's spot heights at th
 | 0 | all scales | all scales | coast of islands from 50 km²; lakes from 300 km² | the larger towns |
 | 1 | 50 km and in | 20 km and in | the other islands from 1 km²; lakes from 5 km²; the main rivers and the highways | towns; peaks from 1500 m or 600 m of prominence |
 | 2 | 10 km and in | 5 km and in | lakes from 0.3 km²; the other rivers and roads; tramping tracks and routes | smaller towns and cities; peaks from 900 m or 250 m of prominence; huts; spot heights from 200 m of prominence |
-| 3 | 2 km and in | 2 km and in | the other lakes, from 5 ha; walks (Easiest, Easy); the streams, smaller lakes, ponds and wide rivers near the tracks | villages; the other peaks, from 200 m; bivvies; the other spot heights |
+| 3 | 2 km and in | 2 km and in | the other lakes, from 5 ha; walks (Easiest, Easy); the streams, smaller lakes, ponds and wide rivers near the tracks | villages; the other peaks, from 200 m; bivvies; the other spot heights; bridges and walkwires |
 
 A lake's shore may move a sixth of the lake's size (the side of a square of its area), from 30 m to 180 m; its islands
 from 5 ha stay. That is 438 lakes in 12 KB (the fetch has about 1 000, from 2 ha: twice the bytes).
@@ -449,7 +453,7 @@ peak or spot height of its class or coarser.
 ### 7.4 Drawing
 
 Under the track, in this order: the water, then the lines, then the points' symbols (a town a ring, a peak a triangle, a
-hut a house), then the waypoints, then the points' names where they fit (the waypoints' names and the APRS callsigns
+hut a house, a bridge ")(" and a walkwire ")-(", which have no name), then the waypoints, then the points' names where they fit (the waypoints' names and the APRS callsigns
 first) and the spot heights, each a dot and its height in meters, dim, where the height fits beside the dot.
 
 The water is the sea, the lakes and the wide rivers near the tracks: a dark blue on the dark themes (Dark, High contrast, Night2), under the names and
