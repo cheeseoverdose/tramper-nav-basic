@@ -58,6 +58,14 @@ uint8_t steel_strike(uint8_t build, uint32_t fps, uint32_t energy_j, uint16_t di
 	return STEEL_HOLE;
 }
 
+bool steel_flasher(uint32_t ms)
+{
+	// 1010101 000 101 000 111: H, the letters' gap, I, the gap, T, read from bit 18 down; then 7 units dark
+	static const uint32_t hit = 0x55147u;
+	uint32_t u = ms / STEEL_FLASH_UNIT_MS, k = u % 26u;
+	return u / 26u < 2u && k < 19u && ((hit >> (18u - k)) & 1u);
+}
+
 int32_t steel_sin(int32_t a)
 {
 	int64_t x = a % (2 * PI_Q16);

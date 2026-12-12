@@ -55,6 +55,7 @@ const opt_reticle_t opt_reticles[RET_COUNT] = {
 	[RET_MOA_HASH] = { "MOA hash", OPT_MOA, RS_HASH, 0, 0, 0, 2000, 10000, 30000, 1000, 0, 0, 0, 0, 0 },
 	[RET_CROSS] = { "Crosshair", OPT_MIL, RS_CROSS, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 	[RET_GLOCK] = { "White U, white dot", OPT_MOA, RS_IRON, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+	[RET_BEAD] = { "Brass bead, mid bead", OPT_MOA, RS_IRON, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 };
 
 #define MIL	OPT_MIL, 100	// 0.1 mil clicks
@@ -162,6 +163,10 @@ const opt_scope_t opt_scopes[OPT_SCOPES] = {
 	// shows about 6 degrees across, so its view is that wide)
 	{ "Glock factory sights", 10, 10, 1050, 1050, 0, 0, FIX | OPT_IRON, OPT_MOA, 250, 6000, 100, 100, 0,
 	  R(RET_GLOCK), TU_CAPPED, -1 },
+	// A field shotgun's sights: a brass bead at the muzzle and a smaller mid bead on an 8 mm vent rib, looked down
+	// with both eyes open; no glass, the view about 8 degrees across (a little wider than the pistol's)
+	{ "Shotgun bead and rib", 10, 10, 1400, 1400, 0, 0, FIX | OPT_IRON | OPT_BEAD, OPT_MOA, 250, 6000, 100, 100, 0,
+	  R(RET_BEAD), TU_CAPPED, -1 },
 };
 
 int32_t opt_m_to_urad(int32_t m, uint8_t unit)

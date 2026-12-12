@@ -23,13 +23,15 @@ enum {
 	BP_TARGET, BP_THEME, BP_CHRONO, BP_CHRONO_M, BP_GROUP, BP_AUTODIAL, BP_FLASHER,
 	BP_SHOTCALL,	// the Eliminator's ShotCall X: under this energy at the reading (0: never)
 	BP_FACING,	// how a live target stands to the shooter: FC_*
-	BP_GUN,		// 0 a rifle (the load above), 1 a 12 gauge shotgun (the shot below)
+	BP_GUN,		// the firearm: GUN_* (a rifle or a pistol: the load above; a 12 gauge shotgun: the shot below)
 	BP_SHOT, BP_PAYLOAD, BP_SHOTMAT, BP_SHELL, BP_CHOKE,	// SHOT_*, g, lead or steel, 2 3/4 or 3 in, CHOKE_*
 	BP_FLAGS,	// the simulator's wind flags: FL_*
 	BP_RIDER,	// the reptilian aboard a vehicle: RD_*
 	BP_COUNT
 };
 
+// The firearm (BP_GUN), as stored; its menu lists them pistol, rifle, shotgun
+enum { GUN_RIFLE, GUN_SHOTGUN, GUN_PISTOL, GUN_COUNT };
 // The simulator's targets and ranges (BP_TARGET, BP_THEME)
 enum { TG_RINGS, TG_GRID_CM, TG_GRID_IN, TG_DEER, TG_GONG, TG_IPSC, TG_MAGPIE, TG_RABBIT, TG_BIGFOOT, TG_ALIEN, TG_REPTILE,
 	TG_MALLARD, TG_GOOSE, TG_GEL, TG_CAR, TG_COUNT };
@@ -43,6 +45,8 @@ enum { RD_NONE, RD_DRIVER, RD_PASSENGER, RD_COUNT };
 
 extern int16_t ball_p[BP_COUNT];
 extern const tr_id_t ball_target_names[TG_COUNT];
+// The shotgun's shot is what the profile shoots (not a rifle's or a pistol's load)
+static inline bool ball_shotgun(void) { return ball_p[BP_GUN] == GUN_SHOTGUN; }
 
 // A value changed: the solutions are worked out again at the next tick, the profile saved a little later
 void ball_changed(void);

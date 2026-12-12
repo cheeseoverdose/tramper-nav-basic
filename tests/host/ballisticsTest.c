@@ -458,11 +458,15 @@ static void test_optics(void)
 	CHECK(OPT_LED_PITCH == 200 && (OPT_LED_POINTS - 1) * OPT_LED_PITCH / 100 == 352);
 	for (int k = 0; k < RET_COUNT; k++)
 		CHECK(opt_reticles[k].name != NULL && opt_reticles[k].style <= RS_IRON);
-	CHECK(opt_scopes[OPT_SCOPES - 2].flags & OPT_DOT);
+	CHECK(opt_scopes[OPT_SCOPES - 3].flags & OPT_DOT);
 	// a pistol's iron sights: no glass, no power but 1x, the view about 6 degrees across (the radio at arm's length)
-	const opt_scope_t *g = &opt_scopes[OPT_SCOPES - 1];
-	CHECK((g->flags & OPT_IRON) && (g->flags & OPT_FIXED) && g->mag_lo10 == 10 && g->objective_mm == 0);
+	const opt_scope_t *g = &opt_scopes[OPT_SCOPES - 2];
+	CHECK((g->flags & OPT_IRON) && !(g->flags & OPT_BEAD) && (g->flags & OPT_FIXED) && g->mag_lo10 == 10 &&
+	      g->objective_mm == 0);
 	CHECK(g->fov_lo_cm == 1050 && opt_reticles[g->reticles[0]].style == RS_IRON);
+	// a shotgun's bead and rib: the same, the view about 8 degrees across
+	const opt_scope_t *bd = &opt_scopes[OPT_SCOPES - 1];
+	CHECK((bd->flags & OPT_IRON) && (bd->flags & OPT_BEAD) && (bd->flags & OPT_FIXED) && bd->fov_lo_cm == 1400);
 	// Helix 6-24 FFP: 6.7 m at 6x, 1.7 m at 24x, and at 12x (a third of the way) the field x power on a line:
 	// (402 + (408 - 402) / 3) / 12 = 3.37 m
 	const opt_scope_t *h = &opt_scopes[3];
@@ -731,6 +735,28 @@ static void test_steel(void)
 	CHECK(steel_strike(SB_AP, 2850, 15220, 130, &out) == STEEL_HOLE && out > 1200 && out < 1700);
 	CHECK(steel_strike(SB_AP, 2100, 8260, 130, &out) == STEEL_DENT && out == 0);
 	CHECK(steel_strike(SB_AP, 1500, 4210, 130, &out) == STEEL_PIT);
+	// the hit flasher spells HIT in Morse twice (a run of 1 unit lit a dot, 3 a dash; 3 dark between letters, 7
+	// between words), then stays dark
+	char morse[40];
+	unsigned n = 0, run = 0;
+	bool was = false;
+	for (uint32_t u = 0; u < 60u && n + 2 < sizeof morse; u++) {
+		bool on = steel_flasher(u * STEEL_FLASH_UNIT_MS + STEEL_FLASH_UNIT_MS / 2);
+		if (on != was && run > 0) {
+			if (was)
+				morse[n++] = run == 1 ? '.' : run == 3 ? '-' : '?';
+			else if (run == 3)
+				morse[n++] = ' ';
+			else if (run == 7)
+				morse[n++] = '/';
+			run = 0;
+		}
+		was = on;
+		run++;
+	}
+	morse[n] = 0;
+	CHECK(strcmp(morse, ".... .. -/.... .. -") == 0);
+	CHECK(!steel_flasher(52u * STEEL_FLASH_UNIT_MS) && !steel_flasher(600000u));
 }
 
 // Shot: #4 lead about 0.21 g (32 g: about 155 pellets, as 1 1/8 oz of #4 counts), steel lighter (more of them);
@@ -747,7 +773,20 @@ static void test_shot(void)
 	CHECK(bc > 255 && bc < 285);
 	CHECK(shot_fps(SHOT_5, false, false, 32) == 1280 && shot_fps(SHOT_5, true, false, 36) == 1350 &&
 	      shot_fps(SHOT_2, true, true, 36) == 1400);
-	CHECK(shot_sigma_urad(SHOT_4, CHOKE_FULL, false) == 6713 && shot_sigma_urad(SHOT_SLUG, CHOKE_FULL, false) == 0);
+	CHECK(shot_sigma_urad(SHOT_SLUG, CHOKE_FULL, false) == 0 && shot_flyers(SHOT_SLUG, false) == 0);
+	// the core and its flyers put the choke's share in the 30 in circle at 40 yd (R = 10417 urad): lead full 70 %,
+	// modified 60; steel 10 points tighter
+	static const struct { uint8_t choke; bool steel; uint8_t pct; } pat[] = { { CHOKE_FULL, false, 70 },
+		{ CHOKE_MOD, false, 60 }, { CHOKE_CYL, false, 40 }, { CHOKE_FULL, true, 80 }, { CHOKE_IC, true, 60 } };
+	for (unsigned i = 0; i < sizeof pat / sizeof pat[0]; i++) {
+		double s = shot_sigma_urad(SHOT_4, pat[i].choke, pat[i].steel), f = shot_flyers(SHOT_4, pat[i].steel) / 100.0;
+		double k = SHOT_FLYER_X10 / 10.0, r = 10417.0;
+		double p = (1 - f) * (1 - exp(-r * r / (2 * s * s))) + f * (1 - exp(-r * r / (2 * k * k * s * s)));
+		CHECK(fabs(p * 100 - pat[i].pct) < 0.5);
+	}
+	// the string at 40 yd: lead about 11.5 ft (3.5 m), steel about 8.5 ft (2.6 m)
+	CHECK(shot_string_mm(SHOT_4, false, 37) > 3400u && shot_string_mm(SHOT_4, false, 37) < 3700u);
+	CHECK(shot_string_mm(SHOT_4, true, 37) > 2500u && shot_string_mm(SHOT_4, true, 37) < 2750u);
 }
 
 int main(void)

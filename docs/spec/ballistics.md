@@ -52,7 +52,7 @@ The fit gives the published BCs back within 0.005 where both are known.
 
 ### 3.1 Shotgun
 
-The rifle page's Gun row switches to a 12 gauge shotgun (`core/ballistics/shot.c`): shot BB to #7 (US sizes) in lead
+The firearm page's Type row (Pistol, Rifle, Shotgun 12 ga) picks a 12 gauge shotgun (`core/ballistics/shot.c`): shot BB to #7 (US sizes) in lead
 (11.0 g/cm3) or steel (7.86), 28 to 36 g, 2 3/4 or 3 inch shells; 9 pellet 00 and 27 pellet #4 buckshot; a slug.
 
 | Figure | Source |
@@ -60,9 +60,13 @@ The rifle page's Gun row switches to a 12 gauge shotgun (`core/ballistics/shot.c
 | Velocity | Rio's published loads: lead Game Load 32 g 1280 fps, 36 g 1250; BlueSteel 32 g 1360, 36 g 1350; Royal BlueSteel Magnum (3 in) 36 g 1400; #4 buck 1345; between them on a line; the 28 g loads, 3 inch lead, 00 buck (1325) and the slug (1560, G1 BC 0.08) assumed |
 | Pellets | the payload over a pellet's mass (32 g of #4 lead: about 155) |
 | Flight | one pellet against a sphere's drag (`BALL_SPHERE`), its BC its sectional density; the drag's transonic rise set so #4 lead from 1330 fps keeps about 870 fps at 30 yards, as published shotshell tables have it |
-| Pattern | the choke's share of the pellets in a 30 inch circle at 40 yards (lead: cylinder 40 %, improved cylinder 50, modified 60, improved modified 65, full 70, extra full 75; steel 5 points tighter), taken as a Rayleigh spread growing with the distance |
+| Pattern | the choke's share of the pellets in a 30 inch circle at 40 yards (lead: cylinder 40 %, improved cylinder 50, modified 60, improved modified 65, full 70, extra full 75), the standard ratings |
+| Steel | 10 points tighter than lead: steel stays round. Field & Stream measured 62.5 % against lead's 52.6 % through the same modified choke; Tom Roster finds lead through a full choke barely 70 % at 40 yards and steel 80 to 92 % |
+| Spread | a normal spread round the pattern's center, growing with the distance (its angle fixed): the 30 inch share then follows the published tables (cylinder about 60 % at 30 yards and 27 % at 50) within a few points. Its core holds 90 % of lead's pellets (97 % of steel's); the rest are flyers, pellets deformed in the bore and the choke, 2.5 times as wide. The core's sigma is solved so core and flyers give the rating |
+| Shot to shot | the spread 12 % wider or narrower at random each shot: the same load and choke pattern 20 points apart and more (American Rifleman, 1927 and 1946) |
+| String | the shot string's length at the target: #4 lead 11 to 12 feet at 40 yards, #4 steel 8 to 9 (Roster), so about 96 and 71 mm a meter of the range |
 
-Switching to the shotgun brings a rifle's zero and range in to 35 m and 30 m.
+Choosing the shotgun brings a rifle's zero and range in to 35 m and 30 m and its sight to the bead (5.2.2).
 
 ## 4. Profile
 
@@ -126,6 +130,17 @@ on the right), the front sight stands up at its front and leaves the top of the 
 shows, and the slide's back face and the rear sight ride up and toward the eye (foreshortened as they tip back); the
 hands go with the frame, the thumb pointing where the bore points.
 
+### 5.2.2 Bead and rib (`OPT_BEAD`)
+
+A field shotgun's sights, with `OPT_IRON`: a 3.2 mm brass bead at the muzzle and a 2 mm steel mid bead on an 8 mm
+vent rib, looked down from the comb. No glass, no power: the view is 140 mrad across (about 8 degrees). The pattern
+centers on the bead at 37 m (40 yards), the bead's top 20 mm over the bore; those rows show the bead's own values,
+dimmed. The view, from the eye: the rib's matte top 12 mm under the eye from the breech (280 mm on) to the muzzle (990
+mm, a 28 inch barrel), its cross grooves every 15 mm and its edges lit, the blued barrel beside and under it with the
+sky caught in a stripe either side, the receiver's top running off the bottom of the view; the front bead's top on
+the mark, the mid bead a little under it. In the recoil the range drops away under the bead and comes back. Picking
+the bead makes the gun a shotgun.
+
 ### 5.3 Laser rangefinding scope (`OPT_LRF`)
 
 A hold scope: its capped turrets stay at zero. The range button (`*`) fires the laser along the reticle's center.
@@ -186,9 +201,14 @@ Steel plates keep their pits, dents and holes when repainted (9); long 9 hangs a
 ## 7. Calculator
 
 Tools > Ballistics. Main page: range, the correction (up and wind in the scope's unit and clicks), velocity and
-energy there. Pages: rifle (load picker, BC, drag, velocity, weight, sight height, zero, powder sensitivity, spin
-drift), weather (temperature, pressure or altitude, humidity), wind (zones), incline, scope (scope and reticle
-pickers, or a custom scope), dope chart (from, step, to), simulator, Coriolis and bearing. Numbers are typed in
+energy there. Pages: firearm (its type, then calibre, load, BC, drag, velocity, weight, sight height, zero, powder
+sensitivity, spin drift), weather (temperature, pressure or altitude, humidity), wind (zones), incline, scope (scope
+and reticle pickers, or a custom scope), dope chart (from, step, to), Go shoot (the simulator), Coriolis and bearing.
+
+The firearm's type comes first: Pistol, Rifle or Shotgun 12 ga. Picking it opens the calibre list (a pistol's: 9 mm,
+.45 ACP, .22 LR, .22 WMR; a rifle's: the rest but 9 mm and .45 ACP), and picking a calibre opens its loads. A type
+brings its own sights: a pistol's (5.2.1), the shotgun's bead (5.2.2), or for a rifle that had either, the default
+scope. Numbers are typed in
 place: digits from the right, Up and Down step, `*` the sign, OK sets, Back cancels.
 
 Map targets (with `CONFIG_NAVIGATE`): Mark target saves a target waypoint where the range and bearing put it, then a
@@ -415,13 +435,19 @@ The view through the scope at the profile's range, on a range with mountains, cl
 - The view: the field of view at the power; the exit pupil under 2.5 mm darkens it; the reticle true at every power
   in the first focal plane, at its calibrated power in the second.
 - Targets: paper rings or grids, a 12 inch gong, an IPSC plate (both on a rebar stand, an optional hit flasher on the
-  left leg flashing HIT in Morse), a red stag (1.26 m at the withers, a royal's twelve points, the mane of the roar,
+  left leg flashing HIT in Morse, .... .. -, 120 ms a unit, twice: `steel_flasher`), a red stag (1.26 m at the withers, a royal's twelve points, the mane of the roar,
   the cream rump patch), a magpie on a fence post, a rabbit, Bigfoot (2.3 m), green alien (1.07 m, hands up),
   reptilian (2.13 m: green with snakelike scales, glowing red eyes, three clawed fingers, as the 1988 Scape Ore Swamp
   witness told it), a mallard drake and a Canada goose in flight, held still at 2.5 m and 3 m up for patterning, a
   ballistic gel block (8.1), a car (8.2).
 - Strikes: holes about the bullet's diameter; on steel the paint comes off in a splash growing with the energy, and
   a pit, dent or hole (6); a miss low or beside raises dust, more with energy and less with distance.
+- A shotgun's pattern: every pellet where it crossed the target's plane, in the scene and in a close-up for 6 s (on
+  paper and steel on the right, beside a live target's cutaway on the left): the target as it stood when the string
+  got there, the pellets on it red and those past it black, the 30 inch circle round the pattern's center, how many
+  hit, how many fell in the circle, the string's length. A live target's cutaway shows the whole creature and every
+  pellet in it (up to 40): its hole and its path as deep as it went, red where it reached the vitals, and the
+  pellets' count and depths.
 - Close-up: a hit on paper or steel opens a panel for 6 s. Paper: the face zoomed to fit the point of aim and the
   hit, the aim as a red cross, the ring scored (rings: "Ring N", the offset, the shots' score out of 10 each) or the
   offset with the clicks that move the group onto the aim (grids: "Dial 3 down, 1 left", or the hold for a scope
@@ -433,7 +459,14 @@ The view through the scope at the profile's range, on a range with mountains, cl
   forest line far off, 44 firs placed at random from 70 m to 2 km, off a lane along the line of fire).
 - Area 51: a dry lake bed under rugged brown ranges; an air base 6 km off (hangars, the tower, the runway along the
   horizon); a razor wire fence at 800 m (posts every 3 m, three wires, coiled wire on top, warning signs); three
-  Humvees driving across at 260 m, 620 m and 1.45 km, 70 mrad either side of the line of fire, raising dust; a UFO
+  Humvee patrols on tracks at 260 m, 620 m and 1.45 km, now and then: each track's time runs in 80 s slots (the
+  tracks' staggered), a third of them with a pass at a random time, either way at 8 to 14 m/s, from out of sight 70
+  mrad one side to out of sight the other. The Humvee: an up-armored M1151 in desert tan from the side (4.9 m long,
+  the roof at 1.83 m, 37 inch tires 3.3 m apart, the long hood, the raked windshield, two doors with small thick
+  windows, the cargo deck, the gunner's shield and the .50's barrel, two whip antennas swaying), its wheels turning
+  and dust churned up at them; behind it a puff off the rear wheels every 300 ms rising, spreading and drifting with
+  the crosswind, a few clumps each, thinning as it ages, sand fresh, then the lake bed's pale gray, then the haze's,
+  gone after 10 s; a UFO
   crossing the sky every 23 s, its lights blinking. The laser reads the Humvees and the fence.
 - Depth on the snowfield: firs hazier with distance (dark green, grey-green past 300 m, blue-grey past 800 m); at
   over 8x a fir under half or over twice the target's range (out of the scope's focus) loses its detail. The laser

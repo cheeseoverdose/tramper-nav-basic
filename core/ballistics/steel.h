@@ -42,6 +42,11 @@ enum { SB_LEAD, SB_COPPER, SB_AP };	// the bullet: lead-core, solid copper, a ha
 uint8_t steel_strike(uint8_t build, uint32_t fps, uint32_t energy_j, uint16_t dia10, uint32_t *out_fps);
 #define STEEL_ARMOR_MM10	165	// the plate as armor plate, 0.1 mm
 
+// A hit flasher's LED ms after a hit: HIT in Morse (.... .. -), a unit STEEL_FLASH_UNIT_MS, a word's gap after it,
+// twice
+bool steel_flasher(uint32_t ms);
+#define STEEL_FLASH_UNIT_MS	120u
+
 void steel_init(steel_t *s, uint8_t kind);
 // A hit: the bullet's momentum (g m/s: its mass in grams times its speed) at x_mm right of and y_mm above the plate's
 // center. The fragments fly off along the face: the plate takes about the bullet's momentum

@@ -11,13 +11,13 @@ simulated riflescope. The full description is in [the spec](../spec/ballistics.m
 | Row | What it holds |
 |---|---|
 | Range | the target's distance, m |
-| Rifle | the load (from the list, or your own BC, drag model, velocity in fps, weight), sight height, zero, powder temperature change, spin drift |
+| Firearm | its type first (pistol, rifle or shotgun), then the cartridge and the load (from the list, or your own BC, drag model, velocity in fps, weight), sight height, zero, powder temperature change, spin drift |
 | Weather | temperature, pressure or altitude (the GPS's when it has a fix), humidity |
 | Wind | up to three zones along the way, each a speed and the clock direction it comes from |
 | Incline | up or down to the target |
 | Scope | the scope and reticle, or your own: its unit and click |
 | Dope | a chart from, every, to |
-| Simulator | the range simulator |
+| Go shoot | the range simulator |
 | Coriolis, Bearing | for long shots |
 | Mark target, Range from map | a target waypoint on the map; the range and bearing to it |
 
@@ -56,6 +56,11 @@ elevation dial shows the distance it is dialed for.
 range at its own size, a 9 mm pistol at 25 m. Hold the top of the front post on the mark, level with the rear
 sight's top and centered in the notch: that is where it hits at 25 m (Glock's own zero). The sights' zero and height
 are fixed; those rows show them dimmed.
+
+**Shotgun.** Choose Shotgun as the firearm's type: the view is down the rib with the brass bead on the target
+(the pattern centered on it at 37 m). After a shot a close-up shows every pellet where it crossed: red on the target,
+black past it, the 30 inch circle, how many hit, and how long the shot string was. On a bird the cutaway beside it
+shows every pellet's path into it.
 
 **Wind flags.** Range flags, red over yellow as on NRA ranges, stand beside the line of fire. Choose none, one
 (halfway, a quarter or three quarters out), all three, or one every 100 m in the menu. Each shows the wind where it

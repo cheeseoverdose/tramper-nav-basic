@@ -26,6 +26,7 @@
 #define EYE_STAND_MM	1600		// ... standing, a pistol held out at arm's length (its iron sights)
 #define URAD_DEG	17453		// microradians a degree
 #define PEK_ROWS	40		// the Veracity PH display's table
+#define PAT_WOUNDS	40		// a shotgun's pellets in a live target, kept for the cutaway
 
 typedef struct {
 	int cx, cy;		// where the view's center is on the screen
@@ -73,6 +74,14 @@ static struct {
 		uint16_t n, hits, vitals;
 		int32_t sigma_mm;	// its spread there
 		int32_t cx, cy;		// its center on the target's plane, mm
+		uint8_t fly;		// its flyers, % (shot_flyers)
+		uint32_t string_mm;	// the shot string's length there
+		uint8_t wn;		// the pellets in a live target kept for the cutaway (PAT_WOUNDS at most)
+		struct {
+			int16_t x, y;	// where it went in, mm on the creature (its on_target frame)
+			uint16_t pen;	// how deep it went, mm
+			bool vital;	// it reached the lungs, the heart, the brain or the spine
+		} w[PAT_WOUNDS];
 	} pat;
 	uint8_t dust_kind;		// the puff: 0 dust, 1 blood, 2 alien blood (green), 3 sparks off alien skin
 	uint8_t tg_was;			// the target the hits are on (another: they go)
@@ -827,36 +836,183 @@ static void box_at(const view_t *v, int32_t s, int32_t x0, int32_t y0, int32_t x
 }
 
 #define FENCE_M	800
-static const struct {
-	int16_t s, speed_dm;	// m out; m/s x 10 across (+ right)
-	int16_t x0;		// m across at the start
-} hv[] = { { 260, 90, -20 }, { 620, -140, 60 }, { 1450, 110, -150 } };
 
-// Where a Humvee is across, mm: driving across and back into view, 70 mrad either side of the line of fire
-static int32_t hv_x(unsigned i, uint32_t now)
+// The patrols: a Humvee now and then on each of three tracks across the lake bed (m out), never on a timetable.
+// Each track's time runs in slots of HV_SLOT_MS (the tracks' slots staggered); a third of the slots have a pass in
+// them, at a random time in the slot, either way, at 8 to 14 m/s, from out of sight 70 mrad one side to out of
+// sight the other
+#define HV_SLOT_MS	80000u
+#define HV_DUST_MS	10000u		// how long its dust hangs in the air after it
+#define HV_PUFF_MS	300u		// a puff of dust off the wheels this often
+static const int16_t hv_lane[] = { 260, 620, 1450 };
+#define HV_LANES	(sizeof hv_lane / sizeof hv_lane[0])
+
+typedef struct {
+	int32_t from, v;	// where it comes in (mm across) and its speed (mm/s, + right)
+	uint32_t t0, dur;	// when it comes in and how long it takes across, ms
+} hv_pass_t;
+
+// The pass in track i's slot k, if there is one
+static bool hv_pass(unsigned i, uint32_t k, hv_pass_t *p)
 {
-	int32_t w = hv[i].s * 70;	// mm, half the run: 70 mrad either side
-	int64_t x = (int64_t)hv[i].x0 * 1000 + (int64_t)hv[i].speed_dm * (int64_t)(now % 3600000u) / 10;
-	return (int32_t)(((x + w) % (2 * w) + 2 * w) % (2 * w)) - w;
+	uint32_t h = hash(k * 2654435761u ^ (uint32_t)(i + 1u) * 0x9e3779b9u), h2 = hash(h + 0x68e31da4u);
+	if ((h & 0xFFu) >= 85u)
+		return false;
+	int32_t w = hv_lane[i] * 70 + 3000;	// the run: 70 mrad either side and the Humvee's length
+	int32_t speed = 8000 + (int32_t)((h >> 8) & 0xFFFu) * 6000 / 4096;
+	p->dur = (uint32_t)(2 * w) * 1000u / (uint32_t)speed;
+	uint32_t room = HV_SLOT_MS > p->dur ? HV_SLOT_MS - p->dur : 0u;
+	p->t0 = k * HV_SLOT_MS + (uint32_t)((uint64_t)room * (h2 & 0xFFFFu) / 65536u) + (uint32_t)i * 27000u;
+	bool right = (h2 >> 16) & 1u;
+	p->v = right ? speed : -speed;
+	p->from = right ? -w : w;
+	return true;
 }
 
-static void humvee(const view_t *v, unsigned i, uint32_t now)
+// The pass on track i that is on now or whose dust still hangs (the slot's, else the slot before's)
+static bool hv_now(unsigned i, uint32_t now, hv_pass_t *p)
 {
-	int32_t s = hv[i].s, x = hv_x(i, now), dir = hv[i].speed_dm > 0 ? 1 : -1;
-	color_t tan = col[C_PLANT], dark = col[C_MTN2];
-	// its dust behind it
-	for (int k = 1; k <= 3; k++) {
-		int32_t dx = x - dir * (2400 + k * 700);
-		int px = px_x(v, g_az(dx, s)), py = px_y(v, g_el(v, 300 + k * 150, s)), r = px_len(v, g_az(250 + k * 200, s));
-		gfx_ellipse(px, py, r + 1, r * 2 / 3 + 1, col[C_DUST]);
+	uint32_t t = now - (uint32_t)i * 27000u, k = t / HV_SLOT_MS;
+	if (now < (uint32_t)i * 27000u)
+		return false;
+	for (int back = 0; back <= 1; back++) {
+		if ((uint32_t)back > k)
+			break;
+		if (hv_pass(i, k - (uint32_t)back, p) && now >= p->t0 && now < p->t0 + p->dur + HV_DUST_MS)
+			return true;
 	}
-	box_at(v, s, x - 2400, 500, x + 2400, 1500, tan);			// the body
-	box_at(v, s, x - 1100 * dir - 200, 1500, x + 1400 * dir, 1900, tan);	// the cab
-	box_at(v, s, x - 900, 1560, x + 1100, 1800, dark);			// its windows
-	box_at(v, s, x - 300, 1900, x + 400, 2300, dark);			// the gunner's ring
+	return false;
+}
+
+// Where it is across at t (mm); false once it has gone by
+static bool hv_x_at(const hv_pass_t *p, uint32_t t, int32_t *x)
+{
+	if (t < p->t0 || t >= p->t0 + p->dur)
+		return false;
+	*x = p->from + (int32_t)((int64_t)p->v * (int32_t)(t - p->t0) / 1000);
+	return true;
+}
+
+// A face of the Humvee's side between four of its points (mm: along it from its middle, forward positive, and up)
+static void hv_quad(const view_t *v, int32_t s, int32_t x, int32_t dir, const int16_t q[8], color_t c)
+{
+	int px[4], py[4];
+	for (int k = 0; k < 4; k++) {
+		px[k] = px_x(v, g_az(x + dir * q[2 * k] * 10, s));
+		py[k] = px_y(v, g_el(v, q[2 * k + 1] * 10, s));
+	}
+	gfx_quad(px[0], py[0], px[1], py[1], px[2], py[2], px[3], py[3], c);
+}
+
+// Its dust: a puff off the rear wheels every HV_PUFF_MS while it drives, each rising, spreading and drifting with the
+// crosswind, a few clumps each, thinning out as it ages: sand fresh, the lake bed's pale gray, then the haze's
+static void hv_dust(const view_t *v, unsigned i, const hv_pass_t *p, uint32_t now)
+{
+	int32_t s = hv_lane[i], cross, along;
+	wind_at(s, &cross, &along);
+	int32_t dir = p->v > 0 ? 1 : -1;
+	uint32_t last = now < p->t0 + p->dur ? now : p->t0 + p->dur;
+	for (uint32_t te = p->t0; te <= last; te += HV_PUFF_MS) {
+		uint32_t age = now - te;
+		if (age >= HV_DUST_MS)
+			continue;
+		int32_t x;
+		if (!hv_x_at(p, te, &x))
+			continue;
+		x -= dir * 2100;	// behind the rear wheels
+		int32_t a = (int32_t)age;
+		int32_t cx = x + cross * 100 * a / 1000 + p->v * (a < 1000 ? a : 1000) / 5000;	// carried on, then the wind's
+		int32_t cy = 400 + 420 * a / 1000;
+		int32_t r = 450 + 380 * a / 1000;
+		int n = 6 - (int)(5 * a / (int32_t)HV_DUST_MS);
+		color_t c = age < HV_DUST_MS / 4u ? col[C_DUST] : age < HV_DUST_MS * 2u / 3u ? col[C_FAR] : col[C_SKY2];
+		uint32_t h = hash(te ^ (uint32_t)i * 0x45d9f3bu);
+		for (int j = 0; j < n; j++, h = hash(h)) {
+			int32_t ox = ((int32_t)(h & 0xFFu) - 128) * r / 128, oy = ((int32_t)(h >> 8 & 0xFFu) - 128) * r / 320;
+			int32_t cr = r * (2 + (int32_t)(h >> 16 & 3u)) / 10;
+			int px = px_x(v, g_az(cx + ox, s)), py = px_y(v, g_el(v, cy + oy, s)), pr = px_len(v, g_az(cr, s));
+			gfx_ellipse(px, py, pr > 0 ? pr : 1, pr * 2 / 3 > 0 ? pr * 2 / 3 : 1, c);
+		}
+	}
+}
+
+// An up-armored Humvee (an M1151 with the gunner's shield, desert tan) from the side, driving: 4.9 m long, the cab's
+// roof at 1.83 m, 37 inch tires on a 3.3 m wheelbase, the long hood sloping to the grille, the raked windshield, two
+// doors with small thick windows, the short cargo deck behind, the gunner's shield on the roof with the .50's barrel
+// over the hood, two whip antennas at the back; lit tan above, shadowed tan below, the wheels turning
+static void humvee(const view_t *v, unsigned i, const hv_pass_t *p, uint32_t now)
+{
+	int32_t x;
+	if (!hv_x_at(p, now, &x))
+		return;
+	int32_t s = hv_lane[i], dir = p->v > 0 ? 1 : -1;
+	color_t lit = col[C_TUFT], tan = col[C_PLANT], dark = col[C_MTN2], blk = col[C_BLACK];
+	// cm along (+ forward) and up, corners in order round each face
+	static const int16_t lower[8] = { -242, 45, 238, 45, 242, 95, -242, 95 };	// the body under the beltline
+	static const int16_t hood[8] = { 30, 95, 242, 95, 238, 118, 30, 135 };		// the hood, down to the grille
+	static const int16_t deck[8] = { -242, 95, -135, 95, -135, 128, -242, 125 };	// the cargo deck's side
+	static const int16_t cab[8] = { -135, 128, 30, 135, 5, 183, -135, 183 };	// the cab, the windshield raked
+	static const int16_t wind[8] = { 26, 139, 30, 135, 7, 180, 3, 180 };		// the windshield's edge
+	static const int16_t win1[8] = { -40, 142, 18, 142, 2, 172, -40, 172 };		// the front door's window
+	static const int16_t win2[8] = { -112, 142, -58, 142, -58, 172, -112, 172 };	// the back door's
+	static const int16_t sh1[8] = { -60, 183, 22, 183, 22, 238, -60, 238 };		// the gunner's shield
+	static const int16_t sh2[8] = { 22, 183, 34, 183, 34, 230, 22, 236 };		// its front plate, angled
+	static const int16_t skirt[8] = { -242, 45, 242, 45, 240, 62, -242, 62 };	// the shadow under the body
+	hv_quad(v, s, x, dir, lower, tan);
+	hv_quad(v, s, x, dir, skirt, dark);
+	hv_quad(v, s, x, dir, hood, lit);
+	hv_quad(v, s, x, dir, deck, tan);
+	hv_quad(v, s, x, dir, cab, lit);
+	hv_quad(v, s, x, dir, wind, blk);
+	hv_quad(v, s, x, dir, win1, blk);
+	hv_quad(v, s, x, dir, win2, blk);
+	hv_quad(v, s, x, dir, sh1, tan);
+	hv_quad(v, s, x, dir, sh2, dark);
+	// the doors' seams, the grille's slots, the .50's barrel over the hood, the antennas swaying
+	int k1 = px_len(v, g_az(1000, s));	// pixels a meter there
+	if (k1 >= 6) {
+		static const int16_t seams[] = { -125, 30, -50 };
+		for (unsigned j = 0; j < sizeof seams / sizeof seams[0]; j++) {
+			int sx = px_x(v, g_az(x + dir * seams[j] * 10, s));
+			gfx_vline(sx, px_y(v, g_el(v, 1780, s)), px_y(v, g_el(v, 500, s)) - px_y(v, g_el(v, 1780, s)), dark);
+		}
+		for (int g = 0; g < 4; g++) {
+			int gy = px_y(v, g_el(v, 650 + g * 120, s)), gx0 = px_x(v, g_az(x + dir * 2300, s)), gx1 =
+				px_x(v, g_az(x + dir * 2400, s));
+			gfx_hline(gx0 < gx1 ? gx0 : gx1, gy, (gx1 > gx0 ? gx1 - gx0 : gx0 - gx1) + 1, dark);
+		}
+	}
+	int b0x = px_x(v, g_az(x + dir * 300, s)), b1x = px_x(v, g_az(x + dir * 1350, s)), by = px_y(v, g_el(v, 2120, s));
+	gfx_line(b0x, by, b1x, by, k1 >= 20 ? 2 : 1, blk);
+	for (int a = 0; a < 2; a++) {
+		int32_t ax = x - dir * (2150 + a * 150);
+		int32_t sway = (int32_t)nav_sin_q14((int32_t)((now / 7u + (uint32_t)a * 90u) % 360u)) * 150 / 16384 - dir * 250;
+		gfx_line(px_x(v, g_az(ax, s)), px_y(v, g_el(v, 1250, s)), px_x(v, g_az(ax + sway, s)),
+			 px_y(v, g_el(v, 3300, s)), 1, dark);
+	}
+	// the wheels: the arch's shadow, the tire, the hub, a lug or two turning with the speed
 	for (int k = -1; k <= 1; k += 2) {
-		int px = px_x(v, g_az(x + k * 1600, s)), py = px_y(v, g_el(v, 450, s)), r = px_len(v, g_az(450, s));
-		gfx_disc(px, py, r > 0 ? r : 1, col[C_BLACK]);
+		int32_t wx = x + k * 1650;
+		int px = px_x(v, g_az(wx, s)), py = px_y(v, g_el(v, 470, s)), r = px_len(v, g_az(470, s));
+		if (r < 1)
+			r = 1;
+		gfx_disc(px, py - r / 6, r + r / 6, dark);
+		gfx_disc(px, py, r, blk);
+		gfx_disc(px, py, r / 2, tan);
+		if (r >= 4) {
+			int32_t turn = (int32_t)((int64_t)(p->v > 0 ? p->v : -p->v) * (int32_t)(now - p->t0) / 470 * 180 / 3141 % 360);
+			int32_t ang = dir > 0 ? -turn : turn;
+			gfx_disc(px + r * 3 / 8 * nav_cos_q14(ang) / 16384, py + r * 3 / 8 * nav_sin_q14(ang) / 16384, r / 8 + 1,
+				 dark);
+			gfx_disc(px, py, r / 6 + 1, dark);
+		}
+	}
+	// fresh dust churned up at the wheels
+	uint32_t h = hash(now / 90u ^ (uint32_t)i);
+	for (int k = -1; k <= 1; k += 2) {
+		int px = px_x(v, g_az(x + k * 1650 - dir * 500, s)), py = px_y(v, g_el(v, 150, s)), r = px_len(v, g_az(350, s));
+		gfx_ellipse(px + (int)(h & 3u) - 1, py, r + 1, r / 2 + 1, col[C_DUST]);
+		h = hash(h);
 	}
 }
 
@@ -902,19 +1058,27 @@ static void draw_area51(const view_t *v, uint32_t now, bool near)
 			box_at(v, s, x - 300, 1330, x + 300, 1450, col[C_RED]);
 		}
 	}
-	for (unsigned i = 0; i < sizeof hv / sizeof hv[0]; i++)
-		if ((hv[i].s < v->d) == near)
-			humvee(v, i, now);
+	for (unsigned i = 0; i < HV_LANES; i++) {
+		hv_pass_t p;
+		if ((hv_lane[i] < v->d) == near && hv_now(i, now, &p)) {
+			hv_dust(v, i, &p, now);
+			humvee(v, i, &p, now);
+		}
+	}
 }
 
 // What the laser meets of it: a Humvee, the fence (the nearest), m; 0 none
 static uint32_t lrf_area51(int32_t climb, uint32_t now)
 {
 	uint32_t best = 0;
-	for (unsigned i = 0; i < sizeof hv / sizeof hv[0]; i++) {
-		int32_t s = hv[i].s, bx = (int32_t)((int64_t)sim.aim_x * s / 1000) - hv_x(i, now);
+	for (unsigned i = 0; i < HV_LANES; i++) {
+		hv_pass_t p;
+		int32_t x;
+		if (!hv_now(i, now, &p) || !hv_x_at(&p, now, &x))
+			continue;
+		int32_t s = hv_lane[i], bx = (int32_t)((int64_t)sim.aim_x * s / 1000) - x;
 		int32_t by = EYE_MM + (int32_t)((int64_t)climb * s / 1000), spot = s / 2;
-		if (by >= -spot && by <= 2300 + spot && bx >= -2400 - spot && bx <= 2400 + spot && (best == 0 || (uint32_t)s < best))
+		if (by >= -spot && by <= 2380 + spot && bx >= -2420 - spot && bx <= 2420 + spot && (best == 0 || (uint32_t)s < best))
 			best = (uint32_t)s;
 	}
 	int32_t by = EYE_MM + (int32_t)((int64_t)climb * FENCE_M / 1000);
@@ -997,24 +1161,20 @@ static void rebar(const view_t *v, int32_t x0, int32_t y0, int32_t x1, int32_t y
 		}
 }
 
-// A hit flasher on the stand's left leg: its LED blinks HIT in Morse (.... .. -) twice after a hit
+// A hit flasher on the stand's left leg: its LED blinks HIT in Morse (.... .. -) twice after a hit (steel_flasher), a
+// glow round it while lit, bright enough to see at any power
 static void flasher(const view_t *v, int32_t x, int32_t y, uint32_t now)
 {
 	t_fill(v, x - 30, y - 25, x + 30, y + 25, col[C_BLACK]);
-	static const uint32_t hit_morse = 0x5D47u;	// 1010101 000 101 000 111, read from bit 18 down
-	bool on = false;
-	if (sim.flash_ms != 0 && now >= sim.flash_ms) {
-		uint32_t u = (now - sim.flash_ms) / 120u, cyc = u / 26u, k = u % 26u;
-		on = cyc < 2u && k < 19u && (0x55451u >> (18u - k) & 1u);
-		(void)hit_morse;
-	}
+	bool on = sim.flash_ms != 0 && now >= sim.flash_ms && steel_flasher(now - sim.flash_ms);
 	int px = px_x(v, ur(v, x)), py = px_y(v, ur(v, y));
 	int r = px_len(v, ur(v, 12));
 	if (r < 1)
 		r = 1;
 	if (on) {
-		gfx_disc(px, py, r * 3 + 1, gfx_mix(col[C_RED], col[C_WHITE], 120));
+		gfx_disc(px, py, r * 3 + 2, gfx_mix(col[C_RED], col[C_WHITE], 120));
 		gfx_disc(px, py, r + 1, col[C_RED]);
+		gfx_disc(px, py, r / 2, col[C_WHITE]);
 	} else {
 		gfx_disc(px, py, r, gfx_mix(col[C_RED], col[C_BLACK], 90));
 	}
@@ -2962,6 +3122,104 @@ static void gun_recoil(gun_t *g, uint32_t t)
 		g->slide = 0;
 }
 
+// --- A shotgun's bead and rib, looked down from the comb ---
+
+// 0.01 mm from the eye: x right, y up, z on along the barrel. The rib's flat top 12 mm under the eye's level, 8 mm wide,
+// from the barrel's breech (280 mm on) to the muzzle (990 mm: a 28 inch barrel); a 3.2 mm (1/8 in) brass bead at the
+// muzzle and a 2 mm steel mid bead at 520 mm; the barrel 6 mm under the rib, 26 mm across at the breech and 20.5 at
+// the muzzle; the receiver 32 mm across, its top 4 mm under the rib's, from 120 mm to the breech. Held this way the
+// mid bead stands a little under the front one (a gun that shoots a little high), the rib narrowing up to them
+#define RIB_E		1200
+#define RIB_W		400		// half the rib's width
+#define RIB_Z0		28000
+#define RIB_Z1		99000
+#define BEAD_D		320
+#define MID_Z		52000
+#define MID_D		200
+#define RCV_Z0		12000
+
+typedef struct {
+	int ax, ay;		// the front bead's top on the screen: on the mark
+	int32_t kq;		// pixels a microradian, Q16
+} rib_t;
+
+// A point to the screen: the line of sight runs from the eye over the front bead's top
+static void rib_at(const rib_t *r, int32_t x, int32_t y, int32_t z, int *sx, int *sy)
+{
+	const int32_t los = (int32_t)((int64_t)(RIB_E - BEAD_D) * 1000000 / RIB_Z1);
+	int32_t ux = (int32_t)((int64_t)x * 1000000 / z), uy = (int32_t)((int64_t)y * 1000000 / z) + los;
+	*sx = r->ax + (int)(((int64_t)ux * r->kq + 32768) >> 16);
+	*sy = r->ay - (int)(((int64_t)uy * r->kq + 32768) >> 16);
+}
+
+// A face lying flat at height y: x0 to x1 across at z0, x2 to x3 at z1 (a taper)
+static void rib_flat(const rib_t *r, int32_t x0, int32_t x1, int32_t x2, int32_t x3, int32_t y, int32_t z0, int32_t z1,
+		     color_t c)
+{
+	int px[4], py[4];
+	rib_at(r, x0, y, z0, &px[0], &py[0]);
+	rib_at(r, x1, y, z0, &px[1], &py[1]);
+	rib_at(r, x3, y, z1, &px[2], &py[2]);
+	rib_at(r, x2, y, z1, &px[3], &py[3]);
+	gfx_quad(px[0], py[0], px[1], py[1], px[2], py[2], px[3], py[3], c);
+}
+
+// A bead of diameter d sitting on the rib at z: lit from above, a glint
+static void rib_bead(const rib_t *r, int32_t z, int32_t d, color_t c)
+{
+	int bx, by;
+	rib_at(r, 0, -RIB_E + d / 2, z, &bx, &by);
+	int rad = (int)(((int64_t)d / 2 * 1000000 / z * r->kq + 32768) >> 16);
+	if (rad < 1)
+		rad = 1;
+	gfx_disc(bx, by, rad, col[C_FRAME]);
+	gfx_disc(bx, by - (rad > 1), rad - (rad > 1), c);
+	gfx_pixel(bx - rad / 3, by - rad / 2, col[C_WHITE]);
+}
+
+// The gun under the view, the front bead's top on the mark (ax, ay): the receiver's top running off the bottom, the
+// blued barrel beside and under the rib, the rib's matte top with its cross grooves and lit edges, the mid bead,
+// the brass bead
+static void shotgun_rib(int ax, int ay, int32_t kq)
+{
+	rib_t r = { ax, ay, kq };
+	// the palette's own colors only (scope_draw keeps them): a mix would take the nearest, the sky's
+	color_t blue = col[C_FRAME], lit = col[C_GRIP], dull = col[C_GRIP], edge = col[C_STEEL];
+	// the barrel: its widest at its axis, then the sky caught in a stripe either side of the rib where its top
+	// curves away
+	rib_flat(&r, -1300, 1300, -1025, 1025, -RIB_E - 600 - 1150, RIB_Z0, RIB_Z1, blue);
+	rib_flat(&r, -950, -600, -760, -480, -RIB_E - 600, RIB_Z0, RIB_Z1, lit);
+	rib_flat(&r, 600, 950, 480, 760, -RIB_E - 600, RIB_Z0, RIB_Z1, lit);
+	// the receiver from below the view up to the breech, its top flat and lit, its front edge
+	rib_flat(&r, -1600, 1600, -1600, 1600, -RIB_E - 400, RCV_Z0, RIB_Z0, blue);
+	rib_flat(&r, -900, 900, -900, 900, -RIB_E - 400, RCV_Z0, RIB_Z0, dull);
+	int fx0, fy0, fx1, fy1;
+	rib_at(&r, -1600, -RIB_E - 400, RIB_Z0, &fx0, &fy0);
+	rib_at(&r, 1600, -RIB_E - 400, RIB_Z0, &fx1, &fy1);
+	gfx_line(fx0, fy0, fx1, fy1, 1, col[C_BLACK]);
+	// the rib's top, matte, and its edges catching the light
+	rib_flat(&r, -RIB_W, RIB_W, -RIB_W, RIB_W, -RIB_E, RIB_Z0, RIB_Z1, col[C_BLACK]);
+	for (int side = -1; side <= 1; side += 2) {
+		int x0, y0, x1, y1;
+		rib_at(&r, side * RIB_W, -RIB_E, RIB_Z0, &x0, &y0);
+		rib_at(&r, side * RIB_W, -RIB_E, RIB_Z1, &x1, &y1);
+		gfx_line(x0, y0, x1, y1, 1, edge);
+	}
+	// cross grooves every 15 mm, where they stand 2 pixels apart or more
+	int last = -1000;
+	for (int32_t z = RIB_Z0 + 1500; z < RIB_Z1 - 750; z += 1500) {
+		int x0, y0, x1, y1;
+		rib_at(&r, -RIB_W + 60, -RIB_E, z, &x0, &y0);
+		rib_at(&r, RIB_W - 60, -RIB_E, z, &x1, &y1);
+		if (last - y0 < 2 && last != -1000)
+			continue;
+		last = y0;
+		gfx_hline(x0, y0, x1 - x0 + 1, blue);
+	}
+	rib_bead(&r, MID_Z, MID_D, col[C_STEEL]);
+	rib_bead(&r, RIB_Z1, BEAD_D, col[C_YELLOW]);
+}
+
 // --- The chronograph: a long low box on a tripod, rods in two Vs up to the arched shades, the speed on its LCD ---
 
 static void chrono(int x, int y, int w, int h)
@@ -3372,7 +3630,7 @@ static const struct {
 
 static uint8_t bullet_type(void)
 {
-	if (ball_p[BP_GUN])
+	if (ball_shotgun())
 		return ball_p[BP_SHOT] == SHOT_SLUG ? BT_SLUG : BT_SHOT;
 	if (ball_p[BP_LOAD] < 0)
 		return BT_SOFT;		// one's own load: taken as a soft point
@@ -3405,7 +3663,7 @@ static uint8_t bore10(void)
 		[AMMO_CAL_243] = 62, [AMMO_CAL_270] = 70, [AMMO_CAL_308] = 78, [AMMO_CAL_223] = 57, [AMMO_CAL_338LM] = 86,
 		[AMMO_CAL_300BLK] = 78, [AMMO_CAL_22AIR] = 55, [AMMO_CAL_50BMG] = 130, [AMMO_CAL_9MM] = 90,
 		[AMMO_CAL_45ACP] = 115, [AMMO_CAL_22LR] = 57, [AMMO_CAL_22WMR] = 57, [AMMO_CAL_17HMR] = 44 };
-	if (ball_p[BP_GUN])
+	if (ball_shotgun())
 		return (uint8_t)(shot_diam_um((uint8_t)ball_p[BP_SHOT]) / 100u > 255u ? 255u :
 				 shot_diam_um((uint8_t)ball_p[BP_SHOT]) / 100u);
 	if (ball_p[BP_LOAD] < 0)
@@ -5401,8 +5659,15 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 	int ph = h - 3 * (f->h + 1) - 22;
 	gfx_fill(x, y, w, h, col[C_BLACK]);
 	gfx_rect(x, y, w, h, col[C_STEEL]);
-	// the window twice as close as the creature's own, on the hit: the path through its depth long enough to see
+	// the window twice as close as the creature's own, on the hit: the path through its depth long enough to see; a
+	// shotgun's pellets: the whole creature, every pellet in it
+	bool pellets = sim.pat.ms == sim.wound.ms && sim.pat.wn > 0;
 	int32_t span = c->span / 2, cx = (c->cx + sim.wound.x) / 2, cy = (c->cy + sim.wound.y) / 2;
+	if (pellets) {
+		span = c->span;
+		cx = c->cx;
+		cy = c->cy;
+	}
 #define PXY(mm) (y + 2 + ph / 2 - (int)(((int32_t)(mm) - cy) * (w - 4) / span))
 #define PXL(mm) ((int)((int32_t)(mm) * (w - 4) / span))
 	gfx_clip(x + 1, y + 1, w - 2, ph);
@@ -5443,10 +5708,23 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 	if (c->in != NULL)
 		shapes(&pv, c->in, c->in_n, -target_height(tg), 65536);
 	xs_q16 = xs_was;
+	// a shotgun's pellets: each one's hole in the near side and its path in as deep as it went, red where it reached
+	// the vitals
+	for (uint8_t k = 0; pellets && k < sim.pat.wn; k++) {
+		int px0 = P3X(sim.pat.w[k].x, 0), py0 = PXY(sim.pat.w[k].y);
+		int px1 = P3X(sim.pat.w[k].x, (int32_t)sim.pat.w[k].pen < D ? (int32_t)sim.pat.w[k].pen : D);
+		color_t pc = sim.pat.w[k].vital ? col[C_RED] : col[C_WHITE];
+		gfx_line(px0, py0, px1, py0, 1, pc);
+		gfx_fill(px0 - 1, py0 - 1, 3, 3, col[C_BLACK]);
+		gfx_pixel(px0, py0, pc);
+		gfx_pixel(px1, py0, col[C_STEEL]);
+	}
 	// the path: in through the near side, along the depth (turned to run across the panel), the stretch round it
 	int ex = P3X(sim.wound.x, 0), ey = PXY(sim.wound.y);
 	int tcr = PXL(sim.wound.tc * 5) + 1, chr = PXL(sim.wound.bore10 * sim.wound.exp10 / 200) + 1;
-	if (!(sim.wound.flags & W_PING)) {
+	if (pellets) {
+		// the pellets drawn above
+	} else if (!(sim.wound.flags & W_PING)) {
 		int pw = PXL((int64_t)D * sa / 16384);
 		if (pw > 2 && sim.wound.body > 0)
 			track(ex, ey, pw, ph / 3, sim.wound.body, false, (int)((int64_t)256 * 16384 / (sa > 2000 ? sa : 2000)));
@@ -5493,7 +5771,24 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
 	gfx_text(f, x + 3, ty, fit, col[C_WHITE]);
 	sb_init(&b, t, sizeof t);
-	if (sim.wound.flags & W_EXIT) {
+	if (pellets) {
+		// "9 pellets 4-9 cm"
+		uint16_t lo = 0xFFFF, hi = 0;
+		for (uint8_t k = 0; k < sim.pat.wn; k++) {
+			lo = sim.pat.w[k].pen < lo ? sim.pat.w[k].pen : lo;
+			hi = sim.pat.w[k].pen > hi ? sim.pat.w[k].pen : hi;
+		}
+		sb_u32(&b, sim.pat.hits, 1);
+		sb_str(&b, tr(TRX(BALL_WOUND_PELLETS, " pellets ")));
+		sb_u32(&b, lo / 10u, 1);
+		if (hi / 10u != lo / 10u) {
+			sb_chr(&b, '-');
+			sb_u32(&b, hi / 10u, 1);
+		}
+		sb_str(&b, " cm");
+		gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+		gfx_text(f, x + 3, ty + f->h + 1, fit, col[C_WHITE]);
+	} else if (sim.wound.flags & W_EXIT) {
 		sb_str(&b, tr(TRX(BALL_WOUND_EXIT, "Exit")));
 		sb_chr(&b, ' ');
 		sb_u32(&b, (uint32_t)sim.wound.bore10 * sim.wound.exp10 * 13u / 1000u, 1);
@@ -5504,11 +5799,13 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 		sb_u32(&b, sim.wound.pen / 10u, 1);
 		sb_str(&b, " cm");
 	}
-	sb_str(&b, "  x");
-	sb_u32(&b, sim.wound.exp10 / 10u, 1);
-	sb_chr(&b, '.');
-	sb_u32(&b, sim.wound.exp10 % 10u, 1);
-	gfx_text(f, x + 3, ty + f->h + 1, t, col[C_WHITE]);
+	if (!pellets) {
+		sb_str(&b, "  x");
+		sb_u32(&b, sim.wound.exp10 / 10u, 1);
+		sb_chr(&b, '.');
+		sb_u32(&b, sim.wound.exp10 % 10u, 1);
+		gfx_text(f, x + 3, ty + f->h + 1, t, col[C_WHITE]);
+	}
 	int32_t fall;
 	sb_init(&b, t, sizeof t);
 	if (!(sim.wound.flags & W_PING))
@@ -5522,18 +5819,21 @@ static void wound_panel(int x, int y, int w, int h, uint32_t now)
 
 // --- The shotgun's pattern ---
 
+// Pellet i of the pattern: off its center by a normal spread each way (sigma, mm), a flyer (sim.pat.fly %) wider
 static void pellet(uint32_t seed, uint32_t i, int32_t sigma, int32_t *dx, int32_t *dy)
 {
 	uint32_t a = hash(seed ^ (i * 2654435761u)), b = hash(a + 0x9e3779b9u);
 	int32_t gx = (int32_t)(a & 0xFFu) + (int32_t)(a >> 8 & 0xFFu) + (int32_t)(a >> 16 & 0xFFu) + (int32_t)(a >> 24) - 510;
 	int32_t gy = (int32_t)(b & 0xFFu) + (int32_t)(b >> 8 & 0xFFu) + (int32_t)(b >> 16 & 0xFFu) + (int32_t)(b >> 24) - 510;
+	if (hash(b ^ 0x632be5abu) % 100u < sim.pat.fly)
+		sigma = sigma * SHOT_FLYER_X10 / 10;
 	*dx = gx * sigma / 147;		// four U(0, 255): mean 510, deviation 147
 	*dy = gy * sigma / 147;
 }
 
 static bool shotgun_shot(void)
 {
-	return ball_p[BP_GUN] && ball_p[BP_SHOT] != SHOT_SLUG;
+	return ball_shotgun() && ball_p[BP_SHOT] != SHOT_SLUG;
 }
 
 // The string gets there: each pellet on the target or not; the plate takes the ones that hit together, a live target
@@ -5544,6 +5844,7 @@ static void pattern_strike(uint32_t now, uint8_t tg)
 	uint16_t organs = 0;
 	bool wounded = false;
 	const cview_t *c = cv(tg);
+	sim.pat.wn = 0;
 	for (uint32_t i = 0; i < sim.pat.n; i++) {
 		int32_t dx, dy;
 		uint8_t zone;
@@ -5558,9 +5859,16 @@ static void pattern_strike(uint32_t now, uint8_t tg)
 			wound(now, tg, x);
 			organs |= sim.wound.organs;
 			uint8_t w = worst(c, sim.wound.organs);
-			if (w != 0xFFu && c->o[w].kind >= OK_LUNGS)
-				vitals++;	// this pellet reached them
+			bool vital = w != 0xFFu && c->o[w].kind >= OK_LUNGS;
+			vitals += vital;	// this pellet reached them
 			wounded = true;
+			if (sim.pat.wn < PAT_WOUNDS) {
+				sim.pat.w[sim.pat.wn].x = sim.wound.x;
+				sim.pat.w[sim.pat.wn].y = sim.wound.y;
+				sim.pat.w[sim.pat.wn].pen = sim.wound.pen;
+				sim.pat.w[sim.pat.wn].vital = vital;
+				sim.pat.wn++;
+			}
 		}
 	}
 	if (wounded)
@@ -5608,6 +5916,73 @@ static void draw_pattern(const view_t *v, uint8_t tg, uint32_t now)
 		int px = px_x(v, ur(v, x)), py = px_y(v, ur(v, y));
 		gfx_fill(px - dot, py - dot, 1 + 2 * dot, 1 + 2 * dot, hit ? col[C_RED] : col[C_STEEL]);
 	}
+}
+
+// The shotgun's pattern on the target's plane, close up, for 6 s: the target as it stands, every pellet where it
+// crossed (on the target red, past it black), the 30 inch circle a choke's pattern is rated in round its center;
+// under it how many hit and how many fell in the circle. v: the scope's view (the target's place in it)
+static void pattern_panel(const view_t *v, int x, int y, int w, int hmax, uint32_t now)
+{
+	uint8_t tg = (uint8_t)ball_p[BP_TARGET];
+	const font_t *f = &font_5x8;
+	int vw = w - 4;
+	if (vw + 6 + 3 * (f->h + 1) + 2 > hmax)
+		vw = hmax - 6 - 3 * (f->h + 1) - 2;
+	if (vw < 24)
+		return;
+	int h = vw + 6 + 3 * (f->h + 1) + 2;
+	gfx_fill(x, y, w, h, col[C_BLACK]);
+	gfx_rect(x, y, w, h, col[C_STEEL]);
+	// five spreads across, the circle and a margin at the least
+	int32_t span = sim.pat.sigma_mm * 5 > 900 ? sim.pat.sigma_mm * 5 : 900;
+	view_t pv = *v;
+	pv.cx = x + w / 2;
+	pv.cy = y + 2 + vw / 2;
+	pv.kq = (int32_t)((int64_t)vw * 65536 * pv.d / ((int64_t)span * 1000));
+	pv.ax = ur(&pv, sim.pat.cx);
+	pv.ay = ur(&pv, sim.pat.cy);
+	bool air = tg == TG_MALLARD || tg == TG_GOOSE;
+	view_clip(x + 2, y + 2, w - 4, vw);
+	gfx_fill(x + 2, y + 2, w - 4, vw, air ? col[C_SKY] : col[C_FAR]);
+	target(&pv, live(tg) ? sim.pat.ms : now);	// a live target where it was when the shot got there
+	gfx_circle(pv.cx, pv.cy, px_len(&pv, ur(&pv, 381)), col[C_WHITE]);
+	uint16_t in = 0;
+	for (uint32_t i = 0; i < sim.pat.n; i++) {
+		int32_t dx, dy;
+		uint8_t zone;
+		pellet(sim.pat.seed, i, sim.pat.sigma_mm, &dx, &dy);
+		int32_t px = sim.pat.cx + dx, py = sim.pat.cy + dy;
+		bool hit = on_target(tg, unturn(tg, px), py, &zone);
+		in += (int64_t)dx * dx + (int64_t)dy * dy <= 381LL * 381;
+		int sx = px_x(&pv, ur(&pv, px)), sy = px_y(&pv, ur(&pv, py));
+		gfx_fill(sx, sy, 2, 2, hit ? col[C_RED] : col[C_BLACK]);
+	}
+	gfx_clip_off();
+	static char t[40], fit[40];
+	sbuf_t b;
+	int ty = y + vw + 6;
+	sb_init(&b, t, sizeof t);
+	sb_u32(&b, sim.pat.hits, 1);
+	sb_str(&b, tr(TRX(BALL_PATTERN_OF, " of ")));
+	sb_u32(&b, sim.pat.n, 1);
+	sb_str(&b, tr(TRX(BALL_PATTERN_HIT, " hit")));
+	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+	gfx_text(f, x + 3, ty, fit, sim.pat.hits ? col[C_RED] : col[C_WHITE]);
+	sb_init(&b, t, sizeof t);
+	sb_u32(&b, in, 1);
+	sb_str(&b, tr(TRX(BALL_PATTERN_IN_30, " in 30 in: ")));
+	sb_u32(&b, sim.pat.n ? (uint32_t)in * 100u / sim.pat.n : 0u, 1);
+	sb_str(&b, " %");
+	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+	gfx_text(f, x + 3, ty + f->h + 1, fit, col[C_WHITE]);
+	sb_init(&b, t, sizeof t);	// "String 3.5 m long"
+	sb_str(&b, tr(TRX(BALL_PATTERN_STRING, "String ")));
+	sb_u32(&b, (sim.pat.string_mm + 50u) / 1000u, 1);
+	sb_chr(&b, '.');
+	sb_u32(&b, (sim.pat.string_mm + 50u) / 100u % 10u, 1);
+	sb_str(&b, tr(TRX(BALL_PATTERN_LONG, " m long")));
+	gfx_text_fit(f, t, w - 6, fit, sizeof fit);
+	gfx_text(f, x + 3, ty + 2 * (f->h + 1), fit, col[C_STEEL]);
 }
 
 // --- The tick: the shot, its strike when the bullet gets there, the plate's swing, the drums and the lever ---
@@ -5674,7 +6049,12 @@ static void fire(uint32_t now)
 		bool st = ball_p[BP_SHOTMAT] != 0;
 		sim.pat.seed = hash(now ^ 0x5bd1e995u ^ (sim.pat.seed << 7));	// the clock: a new pattern every shot
 		sim.pat.n = shot_count(sh, st, (uint16_t)ball_p[BP_PAYLOAD]);
-		sim.pat.sigma_mm = (int32_t)((int64_t)shot_sigma_urad(sh, (uint8_t)ball_p[BP_CHOKE], st) * d / 1000);
+		// no two patterns alike: the spread 12 % either way from shot to shot (the same load and choke patterns
+		// 20 points apart and more, docs/spec/ballistics.md 3.1)
+		sim.pat.sigma_mm = (int32_t)((int64_t)shot_sigma_urad(sh, (uint8_t)ball_p[BP_CHOKE], st) * d / 1000 *
+					     (88 + (int32_t)(hash(sim.pat.seed ^ 0x2545f491u) % 25u)) / 100);
+		sim.pat.fly = shot_flyers(sh, st);
+		sim.pat.string_mm = shot_string_mm(sh, st, d);
 		sim.pat.cx = sim.ix;
 		sim.pat.cy = sim.iy;
 		sim.pat.ms = 0;
@@ -5908,6 +6288,7 @@ static void scope_draw(void)
 	uint32_t now = ui_st.now_ms;
 	const opt_scope_t *s = ball_scope();
 	bool iron = (s->flags & OPT_IRON) != 0;	// a pistol's sights: no glass, the range at its own size
+	bool bead = (s->flags & OPT_BEAD) != 0;	// ... or a shotgun's bead and rib
 	int w = gfx_width();
 	gfx_clear(RGB565(0, 0, 0));
 	// the exit pupil: the objective over the power; under 2.5 mm the picture darkens
@@ -5924,8 +6305,11 @@ static void scope_draw(void)
 		C_SKY2, C_STEEL };
 	static const uint8_t keep_iron[] = { C_BLACK, C_WHITE, C_RED, C_SKY, C_NEAR, C_FAR, C_WOOD, C_MTN, C_MTN2,
 		C_STEEL, C_SKIN, C_FRAME };
-	const uint8_t *kp = iron ? keep_iron : keep;
-	unsigned kn = iron ? sizeof keep_iron : sizeof keep;
+	// the shotgun's: the gun's blued steel, its lit top and the brass bead in place of the hand's
+	static const uint8_t keep_bead[] = { C_BLACK, C_WHITE, C_RED, C_SKY, C_NEAR, C_FAR, C_WOOD, C_MTN, C_MTN2,
+		C_STEEL, C_FRAME, C_GRIP, C_YELLOW };
+	const uint8_t *kp = bead ? keep_bead : iron ? keep_iron : keep;
+	unsigned kn = bead ? sizeof keep_bead : iron ? sizeof keep_iron : sizeof keep;
 	for (unsigned k = 0; k < kn; k++)
 		if (kp[k] != C_PLANT || ball_p[BP_THEME] != TH_ALPINE)	// no plants on the alpine range
 			gfx_reserve(col[kp[k]]);
@@ -5938,7 +6322,7 @@ static void scope_draw(void)
 	if (ball_rider() != RD_NONE)
 		gfx_reserve(col[C_LIZ]);
 	gfx_reserve(ui_col.strip_bg);
-	if (iron) {
+	if (iron && !bead) {
 		gfx_reserve(col[C_TUFT]);
 		gfx_reserve(col[C_SKY2]);
 		gfx_reserve(col[C_GRIP]);
@@ -5953,8 +6337,8 @@ static void scope_draw(void)
 	sb_u32(&b, (uint32_t)ball_p[BP_RANGE], 1);
 	sb_str(&b, " m ");
 	sb_str(&b, tr(ball_target_names[ball_p[BP_TARGET] % TG_COUNT]));
-	int top = ui_draw_top(ui_view(), &ui_st, iron ? tr(TRX(BALL_TITLE_IRONS, "Irons")) :
-			      tr(TRX(BALL_TITLE_SCOPE_SIM, "Scope")), title);
+	int top = ui_draw_top(ui_view(), &ui_st, bead ? tr(TRX(BALL_TITLE_BEAD, "Bead")) :
+			      iron ? tr(TRX(BALL_TITLE_IRONS, "Irons")) : tr(TRX(BALL_TITLE_SCOPE_SIM, "Scope")), title);
 	int panel_h = L->small->h + 36, panel_y = L->hint_y - panel_h;
 	int R = (panel_y - top) / 2 - 2;
 	if (R > w / 2 - 4)
@@ -5965,14 +6349,15 @@ static void scope_draw(void)
 
 	// the recoil: the rifle comes up and back, the scope's shadow closes in, then it settles (a pistol's: gun_recoil)
 	int32_t rec = 0, shrink = 0;
-	if (!iron && sim.shot_ms && now - sim.shot_ms < 600u) {
+	if ((!iron || bead) && sim.shot_ms && now - sim.shot_ms < 600u) {
 		int32_t amp = (int32_t)(sim.muzzle_j / 150u);
 		amp = amp < 2 ? 2 : amp > 26 ? 26 : amp;
 		rec = amp * pulse_q8((int32_t)((now - sim.shot_ms) * 256u / 60u)) / 256;
 		shrink = rec / 2;
 	}
 
-	view_t v = { .cx = cx, .cy = cy + (iron ? 0 : (int)rec), .ax = sim.aim_x, .ay = sim.aim_y, .d = ball_p[BP_RANGE] };
+	view_t v = { .cx = cx, .cy = cy + (iron && !bead ? 0 : (int)rec), .ax = sim.aim_x, .ay = sim.aim_y,
+		     .d = ball_p[BP_RANGE] };
 	uint32_t fov = opt_fov_cm(s, (uint16_t)mag);
 	// the field across the circle; a pistol's sights: across the screen
 	v.kq = (int32_t)((int64_t)(iron ? w : 2 * R) * 65536 / ((int64_t)fov * 100));
@@ -6039,7 +6424,11 @@ static void scope_draw(void)
 			gfx_pixel(gx, gy, (q >> 20 & 3u) == 0 ? col[C_WHITE] : col[C_SKY2]);
 		}
 	}
-	if (iron) {
+	if (bead) {
+		// the shotgun's rib and bead, the bead on the mark; in the recoil the range drops away under it
+		shotgun_rib(cx, cy, v.kq);
+		gfx_clip_off();
+	} else if (iron) {
 		// the pistol in the hands, its sights on the mark but in the recoil
 		gun_t g = { .ax = cx, .ay = cy, .kq = v.kq, .s14 = 0, .c14 = 16384, .slide = 0 };
 		if (sim.shot_ms && now - sim.shot_ms < 600u)
@@ -6094,10 +6483,14 @@ static void scope_draw(void)
 	}
 	if (ball_p[BP_CHRONO])
 		chrono(2, top + 2, iw, ih);
+	bool pat_live = sim.pat.ms && now - sim.pat.ms < 6000u && live(tg);
 	if (tg == TG_CAR && car.ms && now - car.ms < 8000u) {
 		// 8 s, as wide as a tall screen lets it be (the parts' insides want the room); the car's damage after
 		int pw = w >= 200 ? (w - 24 > 180 ? 180 : w - 24) : (R + 20 > 120 ? 120 : R + 20);
 		car_panel(w - pw - 2, top + 2, pw, now);
+	} else if (sim.pat.ms && now - sim.pat.ms < 6000u && !live(tg) && tg != TG_GEL && tg != TG_CAR) {
+		int pw = w >= 200 ? 150 : R + 20 > 120 ? 120 : R + 20;
+		pattern_panel(&v, w - pw - 2, top + 2, pw, panel_y - top - 4, now);	// a shotgun's on paper or steel
 	} else if (sim.paper_ms && sim.n && now - sim.paper_ms < 6000u && (tg == TG_RINGS || tg == TG_GRID_CM ||
 		   tg == TG_GRID_IN || tg == TG_GONG || tg == TG_IPSC)) {
 		int pw = w >= 200 ? 150 : R + 20 > 120 ? 120 : R + 20;
@@ -6110,7 +6503,14 @@ static void scope_draw(void)
 		gel_panel(w - pw - 2, top + 2, pw, pw * 2 / 3);	// till the next shot or a fresh block
 	} else if (sim.wound.ms && now - sim.wound.ms < 4000u) {
 		int pw = R + 20 > 120 ? 120 : R + 20;
+		if (pat_live && pw > w / 2 - 3)
+			pw = w / 2 - 3;		// the pattern's panel beside it
 		wound_panel(w - pw - 2, top + 2, pw, pw * 9 / 10, now);
+	}
+	// a shotgun's pattern on a live target: the pellets round it on the left, its wounds on the right
+	if (pat_live) {
+		int pw = R + 20 > 110 ? 110 : R + 20;
+		pattern_panel(&v, 2, top + 2, pw > w / 2 - 3 ? w / 2 - 3 : pw, panel_y - top - 4, now);
 	}
 
 	// the turrets and the power ring (none on a pistol)
@@ -6144,7 +6544,8 @@ static void scope_draw(void)
 static void zoom(const opt_scope_t *s, int n, bool to_end)
 {
 	if (s->flags & OPT_IRON) {
-		ui_toast(tr(TRX(BALL_TOAST_IRONS_ZOOM, "Iron sights: no zoom")));
+		ui_toast(s->flags & OPT_BEAD ? tr(TRX(BALL_TOAST_BEAD_ZOOM, "Bead sight: no zoom")) :
+			 tr(TRX(BALL_TOAST_IRONS_ZOOM, "Iron sights: no zoom")));
 		return;
 	}
 	if (s->flags & OPT_FIXED) {
@@ -6185,7 +6586,8 @@ static bool scope_key(const input_event_t *ev)
 	if ((s->flags & (OPT_DOT | OPT_IRON)) && (press || ev->gesture == GESTURE_PRESS) && (ev->action == ACT_NAV_UP ||
 	    ev->action == ACT_NAV_DOWN || ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT ||
 	    ev->action == ACT_QUICK)) {
-		ui_toast(s->flags & OPT_IRON ? tr(TRX(BALL_TOAST_IRONS_HOLD, "Iron sights: 25 m zero, hold over")) :
+		ui_toast(s->flags & OPT_BEAD ? tr(TRX(BALL_TOAST_BEAD_HOLD, "Bead: centered at 37 m, hold over")) :
+			 s->flags & OPT_IRON ? tr(TRX(BALL_TOAST_IRONS_HOLD, "Iron sights: 25 m zero, hold over")) :
 			 tr(TRX(BALL_TOAST_DOT, "Red dot: 50 m zero, hold over")));
 		return true;
 	}

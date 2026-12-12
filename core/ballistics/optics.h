@@ -49,7 +49,7 @@ enum {
 	RET_APR1C_MIL, RET_APR2D_MIL, RET_APR1C_MOA, RET_APR2D_MOA, RET_EHR1C_MOA, RET_EHR1D_MOA, RET_MPR1C_MIL,
 	RET_MPR1C_MOA, RET_MPR1D_MIL, RET_RAPTR1, RET_RAPTR1F, RET_RAPTR1S, RET_LPR1D_MIL, RET_LPR1D_BDC, RET_L4A,
 	RET_DUPLEX_IRIS, RET_DUPLEX_VX5, RET_P4FL_MIL, RET_P4FL_MOA, RET_HYPR_MIL, RET_X177, RET_WIND_MOA, RET_RC_MOA,
-	RET_3PW_MOA, RET_DOT2, RET_MIL_HASH, RET_MOA_HASH, RET_CROSS, RET_GLOCK, RET_COUNT
+	RET_3PW_MOA, RET_DOT2, RET_MIL_HASH, RET_MOA_HASH, RET_CROSS, RET_GLOCK, RET_BEAD, RET_COUNT
 };
 #define RET_NONE	0xFFu
 
@@ -63,6 +63,8 @@ enum {
 #define OPT_DOT		0x80u	// a red dot sight with no turrets: zeroed at 50 m for good, held over or under
 #define OPT_IRON	0x100u	// a pistol's iron sights: no glass, no turrets, no power; their own height over the bore,
 				// regulated for 25 m with the top of the front post on the mark (docs/spec/ballistics.md 5.5)
+#define OPT_BEAD	0x200u	// with OPT_IRON: a shotgun's bead at the end of its rib, looking down the rib; the pattern
+				// centered on the bead at 37 m (40 yd)
 #define OPT_PEK		0x40u	// a clickless elevation dial read by a sensor: a display in the view shows the distance
 				// it is dialed for, the wind hold there, the rifle's cant and angle
 
@@ -98,7 +100,7 @@ enum { TU_PLAIN, TU_REVTRAK, TU_RISE, TU_ZL2, TU_DT, TU_CAPPED, TU_PEK };
 #define OPT_LED_MOA20	35
 #define OPT_LED_MOA_MAX	63
 
-#define OPT_SCOPES	42	// the table's scopes; the custom one after them is built from the profile
+#define OPT_SCOPES	43	// the table's scopes; the custom one after them is built from the profile
 extern const opt_scope_t opt_scopes[OPT_SCOPES];
 // The custom scope (the profile's): its unit and click, focal plane and power range, with the field of a common
 // riflescope (6 m at 100 m at 10x) and a plain hash reticle in its unit

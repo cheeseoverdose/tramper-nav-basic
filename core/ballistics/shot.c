@@ -70,9 +70,25 @@ uint32_t shot_sigma_urad(uint8_t shot, uint8_t choke, bool steel)
 {
 	if (shot == SHOT_SLUG)
 		return 0;
-	// R / sqrt(-2 ln(1 - p)), R = 15 in at 40 yd (10417 urad)
-	static const uint16_t lead[CHOKE_COUNT] = { 10306, 8848, 7695, 7189, 6713, 6256 };
-	static const uint16_t st[CHOKE_COUNT] = { 9526, 8243, 7189, 6713, 6256, 5806 };
+	// the core's sigma such that it and the flyers (SHOT_FLYER_X10 times as wide) put the choke's share in R = 15 in
+	// at 40 yd (10417 urad): (1 - f)(1 - e^(-R^2 / 2 s^2)) + f (1 - e^(-R^2 / 2 (k s)^2)) = p, solved offline
+	static const uint16_t lead[CHOKE_COUNT] = { 9752, 8330, 7194, 6689, 6208, 5738 };
+	static const uint16_t st[CHOKE_COUNT] = { 8695, 7548, 6565, 6105, 5649, 5179 };
 	uint8_t c = choke < CHOKE_COUNT ? choke : CHOKE_MOD;
 	return steel && shot < SHOT_BUCK00 ? st[c] : lead[c];
+}
+
+uint8_t shot_flyers(uint8_t shot, bool steel)
+{
+	if (shot == SHOT_SLUG)
+		return 0;
+	return steel && shot < SHOT_BUCK00 ? 3u : 10u;
+}
+
+uint32_t shot_string_mm(uint8_t shot, bool steel, uint32_t range_m)
+{
+	if (shot == SHOT_SLUG)
+		return 0;
+	// #4 lead 11 to 12 ft at 40 yd, #4 steel 8 to 9 (Roster): about 96 and 71 mm a meter of the range
+	return range_m * (steel && shot < SHOT_BUCK00 ? 71u : 96u);
 }

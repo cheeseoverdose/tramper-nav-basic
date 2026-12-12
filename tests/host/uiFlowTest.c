@@ -103,7 +103,10 @@ typedef struct {
 #define DOWN4		"down down down down "
 // The .50 BMG's US M8 API (the calibre 10 down from the first, the load after the Hornady A-MAX), then the 12" gong
 // (4 down from the rings) at 100 m
-#define BALL_API_GONG	BALL "2 2 " DOWN4 DOWN4 "down down ok 3 down ok back 8 ctx 1 " DOWN4 "ok 6 1 0 0 ok back"
+#define BALL_API_GONG	BALL "2 2 " DOWN4 DOWN4 "down down ok down ok back 8 ctx 1 " DOWN4 "ok 6 1 0 0 ok back"
+// The shotgun (the firearm menu's third: down from the rifle) and its bead, the mallard (11 down from the rings)
+#define BALL_SHOTGUN	BALL "2 1 down ok back "
+#define DOWN11		DOWN4 DOWN4 "down down down "
 
 static const flow_t flows[] = {
 #if CONFIG_BALLISTICS
@@ -155,6 +158,15 @@ static const flow_t flows[] = {
 	{ "Ballistics the engine block covers the reptilian head on",
 	  BALL "8 ctx 1 " DOWN14 "ok 2 3 6 1 0 0 ok back 4 4 4 4 8 8 8 8 8 8", "ok wait:800",
 	  "screen=scope toast=Cover:_Engine_block", 1, true },
+	// The main page's rows say what they open; the firearm's type comes first, then its cartridge
+	{ "Ballistics the main page: Firearm first", "", BALL, "screen=ballistics shows=Firearm", 4, false },
+	{ "Ballistics the firearm's type: pistol, rifle, shotgun", BALL "2", "1",
+	  "screen=ball-pick shows=Pistol shows=Rifle shows=Shotgun_12_ga", 1, false },
+	{ "Ballistics a pistol: then its cartridges only", BALL "2 1", "up ok",
+	  "screen=ball-pick shows=9mm_Luger shows=.45_ACP hides=.308_Win", 2, false },
+	{ "Ballistics a calibre: then its loads", BALL "2 2", "ok", "screen=ball-pick shows=Load", 1, false },
+	// The shotgun looks down its rib at the bead; its pattern close up, every pellet on the paper or past it
+	{ "Ballistics the shotgun's bead and rib", BALL_SHOTGUN, "8", "screen=scope shows=Bead", 1, true },
 	// The 1/2" AR500 gong: the default load only takes its paint off; the M8 API goes through it; long 9 a new plate
 	{ "Ballistics the API goes through the gong", BALL_API_GONG, "ok wait:800", "screen=scope toast=Through!_Out_at", 1,
 	  true },
@@ -1688,6 +1700,14 @@ static const flow_t ball_tall_flows[] = {
 	// paper: a hit's close-up and its score (the rings at 100 m: in the 10)
 	{ "Ballistics a hit on paper close up", BALL "8 ctx 6 1 0 0 ok back", "ok wait:800", "screen=scope shows=Ring_10", 1,
 	  true },
+	// the main page's row that opens the range: Go shoot
+	{ "Ballistics the main page: Go shoot", "", BALL, "screen=ballistics shows=Go_shoot", 4, false },
+	// a shotgun's pattern: the paper with every pellet, how many in the 30 inch circle, the string's length
+	{ "Ballistics a shotgun's pattern close up", BALL_SHOTGUN "8", "ok wait:400",
+	  "screen=scope shows=in_30_in: shows=m_long", 1, true },
+	// ... on a mallard: the pellets round it on the left, every pellet's path in it on the right
+	{ "Ballistics every pellet in the mallard", BALL_SHOTGUN "8 ctx 1 " DOWN11 "ok back", "ok wait:400",
+	  "screen=scope shows=pellets shows=String", 1, true },
 	// steel: the plate round the hit and what it did (the API through it; the default load: the paint off)
 	{ "Ballistics the gong's close up: through the plate", BALL_API_GONG, "ok wait:800",
 	  "screen=scope shows=Through_the_plate shows=1_hole", 1, true },

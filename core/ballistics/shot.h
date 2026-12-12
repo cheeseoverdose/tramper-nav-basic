@@ -22,9 +22,15 @@ uint16_t shot_count(uint8_t shot, bool steel, uint16_t payload_g);
 uint16_t shot_bc(uint8_t shot, bool steel);
 // The muzzle velocity, fps, from Rio's published loads (docs/spec/ballistics.md 3.1)
 uint16_t shot_fps(uint8_t shot, bool steel, bool magnum, uint16_t payload_g);
-// The pattern's spread, urad: the Rayleigh sigma that puts the choke's share of the pellets inside a 30 inch circle
-// at 40 yards (lead: cylinder 40 %, improved cylinder 50, modified 60, improved modified 65, full 70, extra full 75;
-// steel 5 points tighter); 0 for the slug
+// The pattern's spread, urad: the Rayleigh sigma of its core that, with its flyers, puts the choke's share of the
+// pellets inside a 30 inch circle at 40 yards (lead: cylinder 40 %, improved cylinder 50, modified 60, improved
+// modified 65, full 70, extra full 75; steel, which stays round, 10 points tighter); 0 for the slug
 uint32_t shot_sigma_urad(uint8_t shot, uint8_t choke, bool steel);
+// Flyers: pellets deformed in the barrel and the choke, flying SHOT_FLYER_X10 / 10 times as wide as the core: a
+// share of the load, %: lead 10, steel 3
+uint8_t shot_flyers(uint8_t shot, bool steel);
+#define SHOT_FLYER_X10	25
+// The shot string's length at range_m, mm: lead about 96 mm a meter of the range, steel 71 (11-12 and 8-9 ft at 40 yd)
+uint32_t shot_string_mm(uint8_t shot, bool steel, uint32_t range_m);
 
 #endif

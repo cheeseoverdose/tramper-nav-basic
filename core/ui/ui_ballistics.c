@@ -21,7 +21,7 @@ int16_t ball_p[BP_COUNT];
 // --- The values: name, range, default, step, decimals, kind ---
 
 enum { K_NUM, K_ENUM, K_PICK };		// typed or stepped; a choice that OK steps on; a list to pick from
-enum { PK_CAL, PK_LOAD, PK_SCOPE, PK_RET, PK_TARGET, PK_COUNT };	// the pickers (SCR_BALL_PICK's arg)
+enum { PK_CAL, PK_LOAD, PK_SCOPE, PK_RET, PK_TARGET, PK_GUN, PK_COUNT };	// the pickers (SCR_BALL_PICK's arg)
 
 typedef struct {
 	tr_id_t name;
@@ -86,7 +86,7 @@ static const bp_def_t defs[BP_COUNT] = {
 	[BP_GROUP] = { TRX(BALL_ROW_GROUP, "Rifle's group"), 0, 50, 5, 1, 1, K_NUM, " MOA" },
 	[BP_AUTODIAL] = { TRX(BALL_ROW_AUTODIAL, "Turrets"), 0, 1, 1, 1, 0, K_ENUM, "" },
 	[BP_FLASHER] = { TRX(BALL_ROW_FLASHER, "Hit flasher"), 0, 1, 0, 1, 0, K_ENUM, "" },
-	[BP_GUN] = { TRX(BALL_ROW_GUN, "Gun"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_GUN] = { TRX(BALL_ROW_FIREARM_TYPE, "Type"), PK_GUN, 0, GUN_RIFLE, 1, 0, K_PICK, "" },
 	[BP_SHOT] = { TRX(BALL_ROW_SHOT, "Shot"), 0, SHOT_COUNT - 1, SHOT_4, 1, 0, K_ENUM, "" },
 	[BP_PAYLOAD] = { TRX(BALL_ROW_PAYLOAD, "Load"), 28, 36, 32, 1, 0, K_NUM, " g" },
 	[BP_SHOTMAT] = { TRX(BALL_ROW_SHOTMAT, "Shot metal"), 0, 1, 0, 1, 0, K_ENUM, "" },
@@ -106,7 +106,9 @@ static const tr_id_t unit_names[2] = { TRX(BALL_VALUE_MRAD, "MRAD"), TRX(BALL_VA
 static const tr_id_t click_names[3] = { TRX(BALL_VALUE_CLICK_TENTH, "0.1 / 1/4 MOA"),
 	TRX(BALL_VALUE_CLICK_HALF, "0.05 / 1/8 MOA"), TRX(BALL_VALUE_CLICK_BIG, "0.2 / 1/2 MOA") };
 static const tr_id_t plane_names[2] = { TRX(BALL_VALUE_SFP, "SFP"), TRX(BALL_VALUE_FFP, "FFP") };
-static const tr_id_t gun_names[2] = { TRX(BALL_VALUE_RIFLE, "Rifle"), TRX(BALL_VALUE_SHOTGUN, "Shotgun 12 ga") };
+static const tr_id_t gun_names[GUN_COUNT] = { [GUN_RIFLE] = TRX(BALL_VALUE_RIFLE, "Rifle"),
+	[GUN_SHOTGUN] = TRX(BALL_VALUE_SHOTGUN, "Shotgun 12 ga"), [GUN_PISTOL] = TRX(BALL_VALUE_PISTOL, "Pistol") };
+static const uint8_t gun_order[GUN_COUNT] = { GUN_PISTOL, GUN_RIFLE, GUN_SHOTGUN };	// the type's menu
 static const tr_id_t metal_names[2] = { TRX(BALL_VALUE_LEAD, "Lead"), TRX(BALL_VALUE_STEEL, "Steel") };
 static const tr_id_t shell_names[2] = { TRX(BALL_VALUE_SHELL70, "2 3/4 in"), TRX(BALL_VALUE_SHELL76, "3 in") };
 static const tr_id_t choke_names[CHOKE_COUNT] = { TRX(BALL_VALUE_CYL, "Cylinder"), TRX(BALL_VALUE_IC, "Improved cyl."),
@@ -202,7 +204,7 @@ void ball_load(void)
 		ball_p[i] = defs[i].def;
 	static uint8_t rec[UI_BALL_REC_MAX];
 	uint16_t n = ui_svc_ballistics_load(rec, sizeof rec);
-	if (n >= 2 && (rec[0] == 1 || rec[0] == 2)) {
+	if (n >= 2 && rec[0] >= 1 && rec[0] <= 3) {
 		uint8_t count = rec[1] < BP_COUNT ? rec[1] : BP_COUNT;
 		for (uint8_t i = 0; i < count && 2u + 2u * i + 1u < n; i++) {
 			int16_t v = (int16_t)(rec[2 + 2 * i] | rec[3 + 2 * i] << 8);
@@ -210,12 +212,14 @@ void ball_load(void)
 			if (d->kind == K_PICK || (v >= d->lo && v <= d->hi))
 				ball_p[i] = v;
 		}
-		// version 1 had 41 scopes: its custom one (41) is after the Glock's sights now
-		if (rec[0] == 1 && ball_p[BP_SCOPE] == 41)
+		// version 1 had 41 scopes, version 2 42: the custom one (41, 42) is after the shotgun's bead now
+		if ((rec[0] == 1 && ball_p[BP_SCOPE] == 41) || (rec[0] == 2 && ball_p[BP_SCOPE] == 42))
 			ball_p[BP_SCOPE] = OPT_SCOPES;
 	}
 	if (ball_p[BP_CAL] < 0 || ball_p[BP_CAL] >= AMMO_CALS)
 		ball_p[BP_CAL] = 0;
+	if (ball_p[BP_GUN] < 0 || ball_p[BP_GUN] >= GUN_COUNT)
+		ball_p[BP_GUN] = GUN_RIFLE;
 	if (ball_p[BP_SCOPE] < 0 || ball_p[BP_SCOPE] > OPT_SCOPES)
 		ball_p[BP_SCOPE] = defs[BP_SCOPE].def;
 	if (ball_p[BP_TARGET] < 0 || ball_p[BP_TARGET] >= TG_COUNT)
@@ -230,7 +234,7 @@ _Static_assert(2 + 2 * BP_COUNT <= UI_BALL_REC_MAX, "the profile's record fits i
 static bool save_now(void)
 {
 	static uint8_t rec[2 + 2 * BP_COUNT];
-	rec[0] = 2;
+	rec[0] = 3;
 	rec[1] = BP_COUNT;
 	for (uint8_t i = 0; i < BP_COUNT; i++) {
 		rec[2 + 2 * i] = (uint8_t)ball_p[i];
@@ -242,14 +246,15 @@ static bool save_now(void)
 // --- The scope, the solver's inputs and the solutions ---
 
 // A value the sight sets for itself, else the profile's: a red dot is zeroed at 50 m for good (no turrets); a
-// pistol's sights are regulated for 25 m with the post's top on the mark, about 15 mm over the bore (a Glock's)
+// pistol's sights are regulated for 25 m with the post's top on the mark, about 15 mm over the bore (a Glock's); a
+// shotgun's bead centers the pattern at 37 m (40 yd), the bead's top about 20 mm over the bore (the rib on the barrel)
 int16_t ball_value(uint8_t id)
 {
 	uint16_t f = ball_scope()->flags;
 	if (id == BP_ZERO && (f & (OPT_DOT | OPT_IRON)))
-		return f & OPT_IRON ? 25 : 50;
+		return f & OPT_BEAD ? 37 : f & OPT_IRON ? 25 : 50;
 	if (id == BP_SIGHT && (f & OPT_IRON))
-		return 15;
+		return f & OPT_BEAD ? 20 : 15;
 	return ball_p[id];
 }
 
@@ -301,7 +306,7 @@ void ball_inputs(ball_rifle_t *r, ball_env_t *e)
 	r->zero_m = (uint16_t)ball_value(BP_ZERO);
 	r->mv_per_10c = (int16_t)((int32_t)ball_p[BP_TSENS] * 3048 / 1000);
 	r->mv_temp_c10 = (int16_t)(ball_p[BP_MVTEMP] * 10);
-	if (ball_p[BP_GUN]) {
+	if (ball_shotgun()) {
 		uint8_t sh = (uint8_t)ball_p[BP_SHOT];
 		bool st = ball_p[BP_SHOTMAT] != 0;
 		r->drag = sh == SHOT_SLUG ? BALL_G1 : BALL_SPHERE;
@@ -311,7 +316,7 @@ void ball_inputs(ball_rifle_t *r, ball_env_t *e)
 		r->weight_dgr = (uint16_t)(shot_mass_ug(sh, st) * 10u / 64799u);
 		r->mv_per_10c = 0;
 	}
-	if (!ball_p[BP_GUN] && ball_p[BP_SPIN] && ball_p[BP_BLEN] > 0) {
+	if (!ball_shotgun() && ball_p[BP_SPIN] && ball_p[BP_BLEN] > 0) {
 		r->twist_left = ball_p[BP_TWHAND] != 0;
 		r->twist_in100 = (uint16_t)(ball_p[BP_TWIST] * 10);
 		r->length_in1000 = (uint16_t)((int32_t)ball_p[BP_BLEN] * 1000 / 254);	// 0.1 mm to 0.001 in
@@ -464,12 +469,35 @@ static void night_scope(void)
 
 // --- Picking a value from a list (SCR_BALL_PICK, arg: PK_*) ---
 
+// A pistol's calibres; a rifle takes the rest but the pistol-only ones
+static bool cal_pistol(uint8_t c)
+{
+	return c == AMMO_CAL_9MM || c == AMMO_CAL_45ACP || c == AMMO_CAL_22LR || c == AMMO_CAL_22WMR;
+}
+
+static bool cal_fits(uint8_t c, int16_t gun)
+{
+	return gun == GUN_PISTOL ? cal_pistol(c) : c != AMMO_CAL_9MM && c != AMMO_CAL_45ACP;
+}
+
+// The calibre picker's list: the firearm's calibres in AMMO_CAL_* order (out), how many
+static uint8_t cal_list(uint8_t *out)
+{
+	uint8_t n = 0;
+	for (uint8_t c = 0; c < AMMO_CALS; c++)
+		if (cal_fits(c, ball_p[BP_GUN]))
+			out[n++] = c;
+	return n;
+}
+
 static uint16_t pick_count(void)
 {
-	uint8_t n;
+	uint8_t n, cals[AMMO_CALS];
 	switch (ui_frame()->arg) {
 	case PK_CAL:
-		return AMMO_CALS;
+		return cal_list(cals);
+	case PK_GUN:
+		return GUN_COUNT;
 	case PK_LOAD:
 		ammo_first((uint8_t)ball_p[BP_CAL], &n);
 		return n;
@@ -484,10 +512,13 @@ static uint16_t pick_count(void)
 
 static const char *pick_name(uint16_t i)
 {
-	uint8_t n;
+	uint8_t n, cals[AMMO_CALS];
 	switch (ui_frame()->arg) {
 	case PK_CAL:
-		return ammo_cal_names[i];
+		n = cal_list(cals);
+		return ammo_cal_names[cals[i < n ? i : 0]];
+	case PK_GUN:
+		return tr(gun_names[gun_order[i % GUN_COUNT]]);
 	case PK_LOAD:
 		return ammo_loads[ammo_first((uint8_t)ball_p[BP_CAL], &n) + i].name;
 	case PK_SCOPE:
@@ -501,10 +532,19 @@ static const char *pick_name(uint16_t i)
 
 static int16_t pick_now(void)
 {
-	uint8_t n;
+	uint8_t n, cals[AMMO_CALS];
 	switch (ui_frame()->arg) {
 	case PK_CAL:
-		return ball_p[BP_CAL];
+		n = cal_list(cals);
+		for (uint8_t k = 0; k < n; k++)
+			if (cals[k] == ball_p[BP_CAL])
+				return k;
+		return -1;
+	case PK_GUN:
+		for (uint8_t k = 0; k < GUN_COUNT; k++)
+			if (gun_order[k] == ball_p[BP_GUN])
+				return k;
+		return -1;
 	case PK_LOAD:
 		return ball_p[BP_LOAD] < 0 ? -1 : (int16_t)(ball_p[BP_LOAD] - ammo_first((uint8_t)ball_p[BP_CAL], &n));
 	case PK_SCOPE:
@@ -530,6 +570,51 @@ static void load_apply(int16_t i)
 		ball_p[BP_MV] = (int16_t)(((uint32_t)a->mv_dms * 1000 + 1524) / 3048);
 }
 
+// The first scope in the table with these flags (the pistol's sights, the shotgun's bead), else -1
+static int16_t scope_with(uint16_t flags, uint16_t not)
+{
+	for (int16_t k = 0; k < OPT_SCOPES; k++)
+		if ((opt_scopes[k].flags & flags) == flags && !(opt_scopes[k].flags & not))
+			return k;
+	return -1;
+}
+
+// A firearm type set: a calibre it takes (its first load) if the one set isn't; its own sights (a pistol's, the
+// shotgun's bead; a rifle's the default scope if it had either); a zero and range to suit
+static void gun_set(uint8_t g)
+{
+	uint8_t n;
+	ball_p[BP_GUN] = g;
+	if (g != GUN_SHOTGUN && !cal_fits((uint8_t)ball_p[BP_CAL], g)) {
+		uint8_t c = g == GUN_PISTOL ? AMMO_CAL_9MM : 0;
+		ball_p[BP_CAL] = c;
+		ball_p[BP_BDIA] = (int16_t)cal_dia[c];
+		load_apply((int16_t)ammo_first(c, &n));
+	}
+	uint16_t f = ball_scope()->flags;
+	int16_t want = ball_p[BP_SCOPE];
+	if (g == GUN_PISTOL)
+		want = scope_with(OPT_IRON, OPT_BEAD);
+	else if (g == GUN_SHOTGUN)
+		want = scope_with(OPT_BEAD, 0);
+	else if (f & OPT_IRON)
+		want = defs[BP_SCOPE].def;		// a rifle off a pistol's sights or the bead: the default scope
+	if (want >= 0 && want != ball_p[BP_SCOPE]) {
+		ball_p[BP_SCOPE] = want;
+		ball_p[BP_RET] = 0;
+		const opt_scope_t *s = ball_scope();
+		ball_p[BP_MAG] = clamp16(ball_p[BP_MAG], (int16_t)s->mag_lo10, (int16_t)s->mag_hi10);
+	}
+	if (g == GUN_PISTOL && ball_p[BP_RANGE] > 50)
+		ball_p[BP_RANGE] = 25;
+	if (g == GUN_SHOTGUN) {
+		if (ball_p[BP_ZERO] > 50)
+			ball_p[BP_ZERO] = 35;
+		if (ball_p[BP_RANGE] > 80)
+			ball_p[BP_RANGE] = 30;
+	}
+}
+
 static void pick_item(uint16_t i, ui_item_t *it)
 {
 	str_copy(it->label, sizeof it->label, pick_name(i));
@@ -551,14 +636,30 @@ static void pick_select(uint16_t i, bool hold)
 {
 	(void)hold;
 	uint8_t n;
+	uint8_t cals[AMMO_CALS];
 	switch (ui_frame()->arg) {
-	case PK_CAL:
-		if (ball_p[BP_CAL] != (int16_t)i) {
-			ball_p[BP_CAL] = (int16_t)i;
-			ball_p[BP_BDIA] = (int16_t)cal_dia[i];
-			load_apply((int16_t)ammo_first((uint8_t)i, &n));
+	case PK_CAL: {
+		n = cal_list(cals);
+		uint8_t c = cals[i < n ? i : 0];
+		if (ball_p[BP_CAL] != c) {
+			ball_p[BP_CAL] = c;
+			ball_p[BP_BDIA] = (int16_t)cal_dia[c];
+			load_apply((int16_t)ammo_first(c, &n));
 		}
-		break;
+		// then its load
+		ball_changed();
+		ui_pop();
+		ui_push(SCR_BALL_PICK, PK_LOAD);
+		return;
+	}
+	case PK_GUN:
+		// a type, then its cartridge (a shotgun's shot is on its page)
+		gun_set(gun_order[i % GUN_COUNT]);
+		ball_changed();
+		ui_pop();
+		if (ball_p[BP_GUN] != GUN_SHOTGUN)
+			ui_push(SCR_BALL_PICK, PK_CAL);
+		return;
 	case PK_LOAD:
 		load_apply((int16_t)(ammo_first((uint8_t)ball_p[BP_CAL], &n) + i));
 		break;
@@ -571,17 +672,11 @@ static void pick_select(uint16_t i, bool hold)
 		ball_p[BP_RET] = 0;
 		const opt_scope_t *s = ball_scope();
 		ball_p[BP_MAG] = clamp16(ball_p[BP_MAG], (int16_t)s->mag_lo10, (int16_t)s->mag_hi10);
-		if (s->flags & OPT_IRON) {
-			// a pistol's sights: a pistol and its cartridge (9 mm unless it has one), at a pistol's distance
-			int16_t c = ball_p[BP_CAL];
-			ball_p[BP_GUN] = 0;
-			if (c != AMMO_CAL_9MM && c != AMMO_CAL_45ACP && c != AMMO_CAL_22LR && c != AMMO_CAL_22WMR) {
-				ball_p[BP_CAL] = AMMO_CAL_9MM;
-				ball_p[BP_BDIA] = (int16_t)cal_dia[AMMO_CAL_9MM];
-				load_apply((int16_t)ammo_first(AMMO_CAL_9MM, &n));
-			}
-			if (ball_p[BP_RANGE] > 50)
-				ball_p[BP_RANGE] = 25;
+		if ((s->flags & OPT_BEAD) && ball_p[BP_GUN] != GUN_SHOTGUN) {
+			gun_set(GUN_SHOTGUN);		// a shotgun's bead: a shotgun
+			ui_toast(tr(TRX(BALL_TOAST_BEAD, "Bead: the pattern centered at 37 m")));
+		} else if ((s->flags & (OPT_IRON | OPT_BEAD)) == OPT_IRON && ball_p[BP_GUN] != GUN_PISTOL) {
+			gun_set(GUN_PISTOL);		// a pistol's sights: a pistol (9 mm unless it has one)
 			ui_toast(tr(TRX(BALL_TOAST_IRONS, "Pistol sights: 25 m zero, top of the post")));
 		}
 		break;
@@ -608,7 +703,8 @@ static void pick_enter(void)
 static const char *pick_title(void)
 {
 	static const tr_id_t t[PK_COUNT] = { TRX(BALL_TITLE_CALIBRE, "Calibre"), TRX(BALL_TITLE_LOAD, "Load"),
-		TRX(BALL_TITLE_SCOPE, "Scope"), TRX(BALL_TITLE_RETICLE, "Reticle"), TRX(BALL_TITLE_TARGET, "Target") };
+		TRX(BALL_TITLE_SCOPE, "Scope"), TRX(BALL_TITLE_RETICLE, "Reticle"), TRX(BALL_TITLE_TARGET, "Target"),
+		TRX(BALL_TITLE_FIREARM, "Firearm") };
 	return tr(t[ui_frame()->arg % PK_COUNT]);
 }
 
@@ -633,6 +729,8 @@ static const uint8_t rows_shotgun[] = { BP_GUN, BP_SHOT, BP_PAYLOAD, BP_SHOTMAT,
 	BP_ZERO };
 static const uint8_t rows_rifle[] = { BP_GUN, BP_CAL, BP_LOAD, BP_BC, BP_DRAG, BP_MV, BP_WEIGHT, BP_SIGHT, BP_ZERO, BP_SPIN,
 	BP_TWIST, BP_TWHAND, BP_BLEN, BP_BDIA, BP_TSENS, BP_MVTEMP };
+static const uint8_t rows_pistol[] = { BP_GUN, BP_CAL, BP_LOAD, BP_BC, BP_DRAG, BP_MV, BP_WEIGHT, BP_SIGHT, BP_ZERO,
+	BP_TSENS, BP_MVTEMP };
 static const uint8_t rows_weather[] = { BP_TEMP, BP_PSRC, BP_ALT, BP_PRESS, BP_RH, RW_GPS_ALT, BP_LAT };
 static const uint8_t rows_wind[] = { BP_ZONES, BP_W1S, BP_W1D, BP_W1U, BP_W2S, BP_W2D, BP_W2U, BP_W3S, BP_W3D };
 static const uint8_t rows_scope[] = { BP_SCOPE, BP_RET, BP_MAG, BP_CUNIT, BP_CCLICK, BP_CFFP, BP_CLO, BP_CHI };
@@ -644,9 +742,13 @@ static const uint8_t *rows_of(uint8_t *n)
 {
 	switch (ui_frame()->scr) {
 	case SCR_BALL_RIFLE:
-		if (ball_p[BP_GUN]) {
+		if (ball_shotgun()) {
 			*n = sizeof rows_shotgun;
 			return rows_shotgun;
+		}
+		if (ball_p[BP_GUN] == GUN_PISTOL) {
+			*n = sizeof rows_pistol;
+			return rows_pistol;
 		}
 		*n = sizeof rows_rifle;
 		return rows_rifle;
@@ -727,7 +829,7 @@ static void value_text(sbuf_t *b, uint8_t id, int32_t v)
 		sb_str(b, ammo_cal_names[ball_p[BP_CAL]]);
 		return;
 	case BP_LOAD:
-		if (ball_p[BP_GUN]) {		// the shotgun's load: "#4 Lead 32 g", "00 buck x9", "Slug"
+		if (ball_shotgun()) {		// the shotgun's load: "#4 Lead 32 g", "00 buck x9", "Slug"
 			uint8_t sh = (uint8_t)ball_p[BP_SHOT] % SHOT_COUNT;
 			sb_str(b, shot_names[sh]);
 			if (sh < SHOT_BUCK00) {
@@ -787,7 +889,7 @@ static void value_text(sbuf_t *b, uint8_t id, int32_t v)
 		sb_str(b, tr(flag_names[v % FL_COUNT]));
 		return;
 	case BP_GUN:
-		sb_str(b, tr(gun_names[v & 1]));
+		sb_str(b, tr(gun_names[(uint16_t)v % GUN_COUNT]));
 		return;
 	case BP_SHOT:
 		sb_str(b, shot_names[v % SHOT_COUNT]);
@@ -922,7 +1024,7 @@ static void rows_item(uint16_t i, ui_item_t *it)
 	ball_point_t p;
 	switch (id) {
 	case RW_RIFLE:
-		sb_str(&b, tr(TRX(BALL_ROW_RIFLE, "Rifle")));
+		sb_str(&b, tr(TRX(BALL_ROW_FIREARM, "Firearm")));
 		value_text(&vb, BP_LOAD, 0);
 		break;
 	case RW_WEATHER:
@@ -959,7 +1061,7 @@ static void rows_item(uint16_t i, ui_item_t *it)
 		sb_str(&vb, " m");
 		break;
 	case RW_SIM:
-		sb_str(&b, tr(TRX(BALL_ROW_SIM, "Scope simulator")));
+		sb_str(&b, tr(TRX(BALL_ROW_GO_SHOOT, "Go shoot")));
 		sb_str(&vb, tr(ball_target_names[ball_p[BP_TARGET] % TG_COUNT]));
 		break;
 	case RW_MARK:
@@ -1004,15 +1106,6 @@ static void set_value(uint8_t id, int32_t v)
 		break;
 	case BP_MAG:
 		mag_clamp();
-		break;
-	case BP_GUN:
-		// to the shotgun: a shotgun's zero and range, if they were a rifle's
-		if (ball_p[BP_GUN]) {
-			if (ball_p[BP_ZERO] > 50)
-				ball_p[BP_ZERO] = 35;
-			if (ball_p[BP_RANGE] > 80)
-				ball_p[BP_RANGE] = 30;
-		}
 		break;
 	case BP_THEME:
 		night_scope();
@@ -1283,7 +1376,7 @@ const ui_scr_def_t ui_ball_screen = {
 };
 
 const ui_scr_def_t ui_ball_rifle_screen = {
-	.name = "ball-rifle", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN, .prefix = TRX(BALL_TITLE_RIFLE, "Rifle"),
+	.name = "ball-rifle", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN, .prefix = TRX(BALL_TITLE_FIREARM, "Firearm"),
 	.hint_fn = rows_hint, .count = rows_count, .item = rows_item, .select = rows_select, .key = rows_key,
 	.enter = rows_enter,
 };
