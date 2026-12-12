@@ -4,8 +4,9 @@
 # Tramper Nav Basic's firmware for the Baofeng DM-32UV (board dm32), the only radio this fork builds, on every push
 # and on demand (Actions > Build firmware > Run workflow): tools/ci.sh --board dm32 (default and maximal builds, zero
 # warnings, the stack check, the size report), again with each of CONFIG_NAVIGATE, CONFIG_NAV_BASEMAP, CONFIG_NAV_NZ,
-# CONFIG_NAV_TOPO and CONFIG_HOME_INFO off, and the host tests of navigation, the map's height grids and their
-# loader, the UI and the ballistics solver. The other boards in the tree are RadioFoundry's: not built here.
+# CONFIG_NAV_TOPO and CONFIG_HOME_INFO off, once with the range simulator set aside (CONFIG_BALLISTICS_SIM and
+# CONFIG_BALLISTICS_SHOTGUN, in the basemap's room), and the host tests of navigation, the map's height grids and
+# their loader, the UI and the ballistics solver. The other boards in the tree are RadioFoundry's: not built here.
 # The image is the artifact tramper-nav-basic-firmware, rfoundry_dm32.bin: install it with the RadioFoundry web
 # installer's "Build it yourself" (Firmware file). It is also in the log, base64 between
 # "FIRMWARE-BEGIN <file> <bytes> <sha256>" and "FIRMWARE-END <file>", for where the artifact can't be downloaded.
@@ -107,12 +108,14 @@ jobs:
         env:
           RUN: ${{ steps.image.outputs.run }}
         run: |
-          off() {	# off BOARD NAME VAR=n
-            $RUN make BOARD="$1" "$3" BUILD="build/t-$2-$1" -j"$(nproc)" > "build/ci/$1-$2.log" 2>&1 ||
-              { tail -40 "build/ci/$1-$2.log"; exit 1; }
-            if grep -E "warning:" "build/ci/$1-$2.log"; then exit 1; fi
-            echo "$1: builds with $3"
-            rm -rf "build/t-$2-$1" 2>/dev/null || true
+          off() {	# off BOARD NAME VAR=VALUE ...
+            ob=$1 on=$2
+            shift 2
+            $RUN make BOARD="$ob" "$@" BUILD="build/t-$on-$ob" -j"$(nproc)" > "build/ci/$ob-$on.log" 2>&1 ||
+              { tail -40 "build/ci/$ob-$on.log"; exit 1; }
+            if grep -E "warning:" "build/ci/$ob-$on.log"; then exit 1; fi
+            echo "$ob: builds with $*"
+            rm -rf "build/t-$on-$ob" 2>/dev/null || true
           }
           for log in build/ci/*-default.log; do
             b=$(basename "$log" -default.log)
@@ -130,6 +133,10 @@ jobs:
             fi
             if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx HOME_INFO=y; then
               off "$b" rowsoff CONFIG_HOME_INFO=n
+            fi
+            # The range simulator set aside, so it keeps building: in the basemap's room, which it can't share
+            if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx BALLISTICS_SIM=n; then
+              off "$b" simon CONFIG_BALLISTICS_SIM=y CONFIG_BALLISTICS_SHOTGUN=y CONFIG_NAV_BASEMAP=n
             fi
           done
 

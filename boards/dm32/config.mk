@@ -49,7 +49,8 @@ CONFIG_HOME_INFO ?= $(CONFIG_NAVIGATE)
 # past its first 256 KB (about 17,000 callsigns still fit) and the voice prompts', which this firmware never plays
 CONFIG_NAV_TOPO ?= $(CONFIG_NAV_NZ)
 # Tramper Nav Basic: the hunter's calculator (Ballistics on the main menu). Its range simulator with the scope models,
-# and its shotgun, are set aside for now: in the tree, off here (ci's maximal configuration still builds them)
+# and its shotgun, are set aside for now: in the tree, off here and in ci's maximal configuration (with the basemap's
+# streams they no longer fit beside the rest). The firmware workflow builds them on their own, with the basemap off
 CONFIG_BALLISTICS ?= y
 CONFIG_BALLISTICS_SIM ?= n
 CONFIG_BALLISTICS_SHOTGUN ?= n
@@ -74,7 +75,7 @@ MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH LANG_IT LANG_DEFAULT_IT LANG_FR LANG_DEF
 # and the switches turned off above, with what follows them
 MAXIMAL_SKIP += DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW HOTSPOT \
 	HOTSPOT_SPLIT SATELLITE_TLE NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL \
-	NET_APRSIS MDNS TFTP TFTP_IDDB DMR_CONTROL_STATION SNMP
+	NET_APRSIS MDNS TFTP TFTP_IDDB DMR_CONTROL_STATION SNMP BALLISTICS_SIM BALLISTICS_SHOTGUN
 # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not
 # written, unconfirmed"): off by default, and off in ci's maximal configuration too
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
