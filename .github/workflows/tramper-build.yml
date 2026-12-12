@@ -166,13 +166,14 @@ jobs:
             rm -rf "$dir"
           done
 
-      - name: Host tests (navigation, the UI, the ballistics solver)
+      - name: Host tests (navigation, the UI, the ballistics solver, D-STAR)
         run: |
           make -C tests/host -j"$(nproc)" navigateTest basemapTest keyassignTest gfxTest ballisticsTest uiFlowTest \
-            uiFlowTestCalc uiSim
+            uiFlowTestCalc uiSim dstarTest
           cd tests/host
           ./navigateTest
           ./ballisticsTest | tail -1
+          ./dstarTest | tail -1
           ./basemapTest
           ./keyassignTest
           ./gfxTest

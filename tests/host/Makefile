@@ -133,6 +133,12 @@ TESTS   += p25EngineTest
 p25EngineTest: p25EngineTest.c $(CORE)/p25/p25_engine.c $(CORE)/p25/p25_engine.h $(CORE)/air/air_session.c $(CORE)/air/air_session.h $(CORE)/air/air_framer.c $(P25) $(FEC)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ p25EngineTest.c $(CORE)/p25/p25_engine.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(P25) $(FEC)
 
+# D-STAR on air (core/dstar): the radio header's FEC against a reference encoder, the data segment, the slow data
+DSTAR   := $(CORE)/dstar/dstar.c
+TESTS   += dstarTest
+dstarTest: dstarTest.c $(DSTAR) $(wildcard $(CORE)/dstar/*.h) $(FEC)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ dstarTest.c $(DSTAR) $(FEC)
+
 # NXDN frames, their FEC and calls through the framer (core/nxdn); the engine on two made-up providers
 NXDN    := $(CORE)/nxdn/nxdn_frame.c $(CORE)/nxdn/nxdn_rx.c $(CORE)/nxdn/nxdn_call.c
 TESTS   += nxdnTest nxdnEngineTest
@@ -277,6 +283,7 @@ run: $(TESTS)
 	./p25EngineTest
 	./nxdnTest | tail -1
 	./nxdnEngineTest | tail -1
+	./dstarTest | tail -1
 	./p25TrunkTest
 	./p25VoiceTest
 	./hrc6000AirTest
