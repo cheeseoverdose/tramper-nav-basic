@@ -198,7 +198,7 @@ def eg_decode(data, k):
 
 # Kinds with many short lines: packed several to a chunk, by tile, the pen lifted between them (a 0, 0 delta pair, then
 # a pair that moves to the next line's start), so a short line costs a few bytes rather than a chunk's header
-PACKED = (L_LAKE, L_RIVER, L_ROAD, L_TRACK)	# several lines to a chunk: a ring stays whole, its own line
+PACKED = (L_LAKE, L_RIVER, L_ROAD, L_TRACK, L_EDGE)	# several lines to a chunk: a ring stays whole, its own line
 TILE_STEPS = 1250	# 0.25 degree
 
 
@@ -825,6 +825,23 @@ STREAM_LAT = -39.0
 RIVER_ALONG_M = 1500.0
 
 
+def track_index(tracks_path, reg, sx, sy):
+	"""The tracks as they are in the source, in local meters (x sx, y sy), in pieces of up to 32 vertices: an index of
+	short lines finds the near ones faster than one of whole tracks. Returns the index and the pieces"""
+	import shapely
+	from shapely.geometry import LineString
+	segs = []
+	for props, g in load_geojson(tracks_path):
+		if not g.intersects(reg):
+			continue
+		for line in lines_of(g.intersection(reg)):
+			for i in range(0, len(line) - 1, 31):
+				piece = line[i:i + 32]
+				if len(piece) >= 2:
+					segs.append(LineString([(x * sx, y * sy) for x, y in piece]))
+	return shapely.STRtree(segs), segs
+
+
 def add_streams(m, path, reg, tracks_path, tol, near_m, named_m):
 	"""LINZ's 1:50k streams near the walking tracks: each stream's stretches within near_m of a track, a named
 	stream's within named_m, from 2 km in (class 3). Each stream's vertices are tested against the tracks as they
@@ -835,17 +852,7 @@ def add_streams(m, path, reg, tracks_path, tol, near_m, named_m):
 	import shapely
 	from shapely.geometry import LineString
 	sx, sy = math.cos(math.radians(STREAM_LAT)) * M_PER_DEG, M_PER_DEG
-	segs = []
-	for props, g in load_geojson(tracks_path):
-		if not g.intersects(reg):
-			continue
-		for line in lines_of(g.intersection(reg)):
-			# pieces of up to 32 vertices: an index of short lines finds the near ones faster than of whole tracks
-			for i in range(0, len(line) - 1, 31):
-				piece = line[i:i + 32]
-				if len(piece) >= 2:
-					segs.append(LineString([(x * sx, y * sy) for x, y in piece]))
-	tree = shapely.STRtree(segs)
+	tree, _ = track_index(tracks_path, reg, sx, sy)
 	feats = [((props.get('name') or '').strip(), lines_of(g)) for props, g in load_geojson(path) if g.intersects(reg)]
 	stats = {'km': 0.0, 'kept_km': 0.0, 'named_km': 0.0, 'stretches': 0, 'rerouted': 0, 'rerouted_km': 0.0}
 	batch, kept = [], []
@@ -984,6 +991,114 @@ def reroute_rivers(m, kept, sx, sy):
 	return done
 
 
+def add_water(m, path, reg, tracks_path, land, near_m, river_m, tol, lakes_path=None, lake_min_ha=0.0):
+	"""The inland water the lakes leave out, near the walking tracks, from 2 km in (class 3): each lake or pond under
+	the lakes' smallest (lake_min_ha: lakes_path's, and water.geojson's lakes, tools/fetch_lakes.py) within near_m of
+	a track, whole; and the rivers Topo50 draws as areas (water.geojson's rivers), within river_m of a track, their
+	sections joined and cut to that reach. Cut to the coast's land as the lakes are: the water fill counts the rings
+	(docs/spec/navigate.md 7.4). A river area's shore is drawn as a lake's; where the reach cuts it, its ring goes on
+	as an edge (L_EDGE), which the fill counts and nothing draws. tol: degrees a shore may move, a lake's at most a
+	sixth of its size. Returns what the log says of them"""
+	import shapely
+	from shapely.geometry import LineString
+	from shapely.ops import transform, unary_union
+	sx, sy = math.cos(math.radians(STREAM_LAT)) * M_PER_DEG, M_PER_DEG
+	tree, segs = track_index(tracks_path, reg, sx, sy)
+	to_m = lambda g: transform(lambda x, y: (x * sx, y * sy), g)
+	stats = {'lakes': 0, 'lake_ha': 0.0, 'rivers': 0, 'river_ha': 0.0, 'shore_km': 0.0, 'cut_km': 0.0}
+	polys = lambda g: [g] if g.geom_type == 'Polygon' else [p for p in getattr(g, 'geoms', [])
+								 if p.geom_type == 'Polygon']
+
+	def cut_to_land(g):
+		if not g.is_valid:
+			g = g.buffer(0)	# a shore the service thinned that crosses itself
+		if not g.intersects(reg):
+			return None
+		g = g.intersection(reg)
+		if land is not None:
+			g = g.intersection(land)
+		return None if g.is_empty or g.area <= 0 else g
+
+	def ring_ok(ring):
+		pts = []
+		for lon, lat in ring:
+			p = m.steps(lon, lat)
+			if not pts or p != pts[-1]:
+				pts.append(p)
+		return len(pts) >= 4
+
+	small, rivers = [], []
+	for props, g in load_geojson(lakes_path) if lakes_path else ():
+		g = cut_to_land(g)
+		if g is not None and g.area * 111.2 * 87.0 * 100.0 < lake_min_ha:
+			small.append(g)
+	for props, g in load_geojson(path):
+		if g.geom_type not in ('Polygon', 'MultiPolygon'):
+			continue
+		g = cut_to_land(g)
+		if g is None:
+			continue
+		(rivers if props.get('kind') == 'river' else small).append(g)
+	for g in small:
+		if not len(tree.query(to_m(g), predicate='dwithin', distance=near_m)):
+			continue
+		for p in polys(g):
+			ha = to_m(p).area / 1e4
+			rings = [r for r in lines_of(p.simplify(min(tol, math.sqrt(ha * 1e4) / 6.0 / M_PER_DEG))) if ring_ok(r)]
+			for ring in rings:
+				m.add_line(L_LAKE, 3, ring)
+			if rings:
+				stats['lakes'] += 1
+				stats['lake_ha'] += ha
+	rivers = [to_m(g) for g in rivers if len(tree.query(to_m(g), predicate='dwithin', distance=river_m))]
+	if not rivers:
+		return stats
+	back = lambda c: (c[0] / sx, c[1] / sy)
+	tol_m = tol * M_PER_DEG
+	for whole in polys(unary_union(rivers)):
+		near = tree.query(whole, predicate='dwithin', distance=river_m)
+		reach = unary_union([segs[i].buffer(river_m, quad_segs=4) for i in near])
+		shore = whole.boundary.intersection(reach.buffer(1.0))
+		shapely.prepare(shore)
+		for part in polys(whole.intersection(reach)):
+			stats['rivers'] += 1
+			stats['river_ha'] += part.area / 1e4
+			for ring in [part.exterior] + list(part.interiors):
+				pts = list(ring.coords)[:-1]
+				if len(pts) < 3:
+					continue
+				# each side of the ring the river's shore or the reach's cut, by its middle; the ring split into
+				# runs of one or the other, from a change, each run's ends the vertices it shares with the next
+				mids = shapely.points([((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
+						       for a, b in zip(pts, pts[1:] + pts[:1])])
+				cut = [not near_shore for near_shore in shapely.dwithin(shore, mids, 0.5)]
+				n = len(pts)
+				start = next((i for i in range(n) if cut[i] != cut[i - 1]), None)
+				runs = []
+				if start is None:
+					runs.append((cut[0], pts + pts[:1]))
+				else:
+					i = start
+					while True:
+						j = i
+						run = [pts[i]]
+						while True:
+							run.append(pts[(j + 1) % n])
+							j = (j + 1) % n
+							if j == start or cut[j] != cut[i]:
+								break
+						runs.append((cut[i], run))
+						if j == start:
+							break
+						i = j
+				for is_cut, run in runs:
+					g = LineString(run).simplify(tol_m)
+					coords = [back(c) for c in g.coords]
+					stats['cut_km' if is_cut else 'shore_km'] += g.length / 1000.0
+					m.add_line(L_EDGE if is_cut else L_LAKE, 3, coords)
+	return stats
+
+
 def add_ne_rivers(m):
 	"""Natural Earth's rivers, last: the streams near the tracks may run through them (reroute_rivers)"""
 	for name, cls, coords in m.ne_rivers:
@@ -1058,6 +1173,13 @@ def main():
 			'(default 1000)')
 	ap.add_argument('--stream-tol', type=float, default=0.0002, help='degrees a stream may move (default 0.0002, the '
 			'blob\'s step)')
+	ap.add_argument('--water', help='the inland water near the tracks as GeoJSON polygons (tools/fetch_lakes.py '
+			'water.geojson): its small lakes and ponds and its river areas, and --lakes\' lakes under --lake-min-ha '
+			'(needs --tracks)')
+	ap.add_argument('--water-near-m', type=float, default=250.0, help='meters from a track a lake or pond under '
+			'--lake-min-ha is drawn (default 250)')
+	ap.add_argument('--river-near-m', type=float, default=1000.0, help='meters from a track a river area is drawn '
+			'(default 1000)')
 	ap.add_argument('--cell-m', type=float, default=1000.0, help='--dump-cells\' cell, meters (default 1000)')
 	ap.add_argument('--coast-tol', type=float, default=0.002, help='degrees the coast may move to save points (default 0.002)')
 	ap.add_argument('--line-tol', type=float, default=0.0025, help='degrees the lakes (0.8 of it), rivers and roads may '
@@ -1118,6 +1240,18 @@ def main():
 			      sum(len(pts) for _, _, pts in only.lines), len(encode_lines(only)[0]), st['rerouted'],
 			      st['rerouted_km']))
 	add_ne_rivers(m)
+	if a.water:
+		if not a.tracks:
+			die('--water needs --tracks')
+		before = len(m.lines)
+		st = add_water(m, a.water, reg, a.tracks, land, a.water_near_m, a.river_near_m, a.stream_tol, a.lakes,
+			       a.lake_min_ha)
+		only = Map(m.olat, m.olon)
+		only.lines = m.lines[before:]
+		print('basemap: water: %d small lakes and ponds, %.1f ha; %d river areas, %.0f ha, %.0f km of shore, %.0f km '
+		      'cut; %d vertices, %d bytes' % (st['lakes'], st['lake_ha'], st['rivers'], st['river_ha'], st['shore_km'],
+						     st['cut_km'], sum(len(pts) for _, _, pts in only.lines),
+						     len(encode_lines(only)[0])))
 	print('basemap: %d points too near a more important one left out' % generalize(m, a.peaks_max))
 	if summits:
 		add_spots(m, summits, reg, a.spots_max)
