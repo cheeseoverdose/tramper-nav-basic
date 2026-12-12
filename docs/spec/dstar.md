@@ -44,7 +44,7 @@ The air interface sees it as a 2-level profile at 4800 symbols/s, Gaussian BT 0.
 
 Callsigns are ASCII, space-filled. P_FCS is CRC-CCITT as the HDLC frame check computes it: reflected (0x8408),
 preset to ones, the result inverted (the check value of `123456789` is 0x906E). The standard names only the
-polynomial; this is the form its reflected polynomial implies (unconfirmed on air, 5).
+polynomial; this is the form its reflected polynomial implies (unconfirmed on air, 6).
 
 On air (Ap1 to Ap3), in order:
 
@@ -57,7 +57,7 @@ On air (Ap1 to Ap3), in order:
 The receiver undoes them with soft values: the scrambler flips signs, the interleave places them back, and the
 constraint-length-5 Viterbi decoder (`core/fec/conv.h`) decodes them with this code's taps as masks, two input bits
 past the tail added with nothing known of them so that its path may end in state 0. When P_FCS fails it tries again
-with G2's output first: which output the standard's figure sends first is not certain (5).
+with G2's output first: which output the standard's figure sends first is not certain (6).
 
 Correction: a burst of 24 bits wrong on air always decodes (the interleave spreads it); bits wrong at random, 4 of
 660 always, 14 in 98 % of blocks, 24 in 75 % (`dstarTest`).
@@ -77,13 +77,30 @@ bytes. A block whose first half was missed is dropped.
 
 The voice part goes to the codec as nine bytes, bit a of the frame in bit a % 8 of byte a / 8 (`mbe2400.h`).
 
-## 4. Tests
+## 4. Receive on the framer (`dstar_rx`)
+
+`dstar_air_mode` is the mode's table for the air interface's framer ([air-interface.md](air-interface.md) 5): 4800
+symbols a second, two levels, Gaussian, continuous. Its hooks are bound to a `dstar_rx_t`.
+
+| Part | What |
+|---|---|
+| Syncs | Two patterns of 24 symbols lock the framer. The voice frames' sync is the data segment of every 21st frame (`1010101010 1101000 1101000`), 72 symbols into its frame. The header's (the bit sync's last nine bits and the frame sync `111011001010000`) is searched for only at a transmission's start; its unit is the pattern and the 660 header bits |
+| Units | The head hook sees a unit's first 48 symbols: after the header's sync a unit of 24 + 660 symbols; the end pattern (48 bits, up to 6 wrong) is no frame, so the framer searches again at once; anything else is a voice frame of 96 |
+| Header | Its symbols' soft values go to `dstar_header_put` as they arrive (the framer hands a long unit over in pieces), descrambled and put back in the code's order there, and are decoded at the 660th |
+| Voice frames | Counted from the sync's frame (0) to 20; a frame the sync was due in and missed is placed by counting, for two superframes at most. The 72 voice bits go to the `voice` hook as the codec's 9 bytes, the data segment of frames 1 to 20 to the slow data (3) |
+| Late entry | A transmission entered at a voice sync starts with no header (`start(NULL)`); the header the slow data repeats arrives through `header` once its 41 bytes pass P_FCS, wherever in a round the receiver came in |
+| End | `end(false)` at the end pattern, `end(true)` when the syncs stop |
+
+Not yet written: the engine on the air session, the voice through the codec to the speaker, the radio's mode and
+screens. `CONFIG_DSTAR` stays off until they are.
+
+## 5. Tests
 
 | Test | What |
 |---|---|
-| `tests/host/dstarTest.c` | P_FCS against the HDLC check value; the header encoder against a reference written there bit by bit from the standard's words (the register, the matrix written down its columns and read along its rows, the scrambler); decoding clean, through a burst, through random and weak errors, with G2 first; noise never a header; the data mask, the sync and end patterns against their bit strings; the slow data's message, a lone second half, the header again |
+| `tests/host/dstarTest.c` | P_FCS against the HDLC check value; the header encoder against a reference written there bit by bit from the standard's words (the register, the matrix written down its columns and read along its rows, the scrambler); decoding clean, through a burst, through random and weak errors, with G2 first; noise never a header; the data mask, the sync and end patterns against their bit strings; the slow data's message, a lone second half, the header again; whole transmissions built bit by bit through the framer and `dstar_rx`: the header, 63 voice frames in order with their places, the message, the end; late entry and the header from the slow data, from the middle of a round too; two transmissions in a row; a signal cut off; noise |
 
-## 5. Unconfirmed
+## 6. Unconfirmed
 
 Nothing here has met a D-STAR signal yet. What a first on-air header settles: P_FCS's preset and inversion, and
 which code output goes first (the decoder tries both).

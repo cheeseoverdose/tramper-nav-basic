@@ -4,12 +4,16 @@
 // D-STAR on air (core/dstar/dstar.c): P_FCS against the HDLC check value, the radio header against a reference encoder
 // written here bit by bit from the JARL standard (the register, the matrix filled down its columns and read along its
 // rows, the scrambler), decoded clean, through errors and with the code's outputs the other way round; the data
-// segment's scrambling against the scrambler's first bits; the slow data's message and header.
+// segment's scrambling against the scrambler's first bits; the slow data's message and header. Receive
+// (dstar_rx.c): whole transmissions built here bit by bit through the framer: the header, the voice frames in order
+// with their places, the message, the end; a transmission entered late, its header from the slow data; two in a row;
+// a lost signal; noise.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "dstar/dstar.h"
+#include "dstar/dstar_rx.h"
+#include "air/air_syms.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -75,7 +79,7 @@ static void fill_header(dstar_header_t *h)
 	memcpy(h->rpt1, "DIRECT  ", DSTAR_CALL);
 	memcpy(h->ur, "CQCQCQ  ", DSTAR_CALL);
 	memcpy(h->my, "ZL1ABC  ", DSTAR_CALL);
-	memcpy(h->sfx, "DM32", DSTAR_SUFFIX);
+	memcpy(h->sfx, "PORT", DSTAR_SUFFIX);
 }
 
 static void test_header(void)
@@ -213,6 +217,233 @@ static void test_slow_data(void)
 		send_block(&s, f, hb, &blocks);
 	}
 	CHECK(s.hdr_ok && memcmp(s.hdr, bytes, sizeof bytes) == 0, "the header in the slow data");
+	// entered in the middle of a round: found at the end of the next
+	dstar_slow_reset(&s);
+	int got_at = -1;
+	for (int k = 3, f = 1; k < 27; k++, f = f + 2 > 19 ? 1 : f + 2) {
+		int at = 5 * (k % 9), n = DSTAR_HEADER_BYTES - at < 5 ? DSTAR_HEADER_BYTES - at : 5;
+		uint8_t hb[6] = { (uint8_t)(DSTAR_SLOW_HEADER | n) };
+		memcpy(hb + 1, bytes + at, (size_t)n);
+		send_block(&s, f, hb, &blocks);
+		if (s.hdr_ok && got_at < 0)
+			got_at = k;
+	}
+	CHECK(got_at == 17 && memcmp(s.hdr, bytes, sizeof bytes) == 0, "the header from the middle of a round: at %d",
+	      got_at);
+}
+
+// ── whole transmissions, as a transmitter sends them ──
+#define TX_MAX	(64 + 15 + DSTAR_HEADER_BITS + 200 * DSTAR_FRAME_BITS + 48 + 200)
+static uint8_t tx_bits[TX_MAX];
+static uint32_t tx_n;
+
+static void put_bits(const uint8_t *bytes, int n)
+{
+	for (int a = 0; a < n; a++)
+		tx_bits[tx_n++] = (uint8_t)((bytes[a / 8] >> (a % 8)) & 1u);
+}
+
+static void put_string(const char *s)
+{
+	while (*s)
+		tx_bits[tx_n++] = (uint8_t)(*s++ - '0');
+}
+
+// The voice part of frame k: a pattern made from k, so order shows
+static void voice_of(int k, uint8_t v[9])
+{
+	for (int i = 0; i < 9; i++)
+		v[i] = (uint8_t)(k * 7 + i * 13);
+}
+
+// A transmission: bit sync, frame sync, the header, frames voice frames (the sync's data segment in each 21st from the
+// first, the message and the header again in the slow data between), then the end
+static void transmit(const dstar_header_t *h, int frames, const char *msg)
+{
+	uint8_t bytes[DSTAR_HEADER_BYTES], air[DSTAR_HEADER_BITS];
+	dstar_header_pack(h, bytes);
+	for (int i = 0; i < 64; i++)
+		tx_bits[tx_n++] = (uint8_t)!(i & 1);
+	put_string("111011001010000");
+	dstar_header_encode(bytes, air);
+	for (int i = 0; i < DSTAR_HEADER_BITS; i++)
+		tx_bits[tx_n++] = air[i];
+	// the slow data's blocks: the message (four), then the header again (nine), round and round
+	uint8_t blocks[13][6];
+	for (int i = 0; i < 4; i++) {
+		blocks[i][0] = (uint8_t)(DSTAR_SLOW_MSG | i);
+		memcpy(blocks[i] + 1, msg + 5 * i, 5);
+	}
+	for (int i = 0; i < 9; i++) {
+		int at = 5 * i, n = DSTAR_HEADER_BYTES - at < 5 ? DSTAR_HEADER_BYTES - at : 5;
+		memset(blocks[4 + i], 0x66, 6);
+		blocks[4 + i][0] = (uint8_t)(DSTAR_SLOW_HEADER | n);
+		memcpy(blocks[4 + i] + 1, bytes + at, (size_t)n);
+	}
+	int blk = 0;
+	for (int k = 0; k < frames; k++) {
+		uint8_t v[9], seg[3];
+		voice_of(k, v);
+		put_bits(v, DSTAR_VOICE_BITS);
+		int n = k % DSTAR_SUPERFRAME;
+		if (n == 0) {
+			put_bits(dstar_sync_data, DSTAR_DATA_BITS);
+			continue;
+		}
+		for (int i = 0; i < 3; i++)
+			seg[i] = (uint8_t)(blocks[blk][3 * ((n - 1) & 1) + i] ^ dstar_data_mask[i]);
+		put_bits(seg, DSTAR_DATA_BITS);
+		if (!(n & 1))
+			blk = (blk + 1) % 13;
+	}
+	put_bits(dstar_end, DSTAR_END_BITS);
+	for (int i = 0; i < 100; i++)
+		tx_bits[tx_n++] = (uint8_t)(rng() & 1);	// the receiver's noise after it
+}
+
+static struct {
+	int starts, headers, ends, lost, voice, texts;
+	bool start_header;
+	dstar_header_t h;
+	char text[DSTAR_SLOW_TEXT + 1];
+	int first_k, last_k, order_bad;
+	uint8_t places[400];
+} rx_got;
+
+static void on_start(const dstar_header_t *h, void *ctx)
+{
+	rx_got.starts++;
+	rx_got.start_header = h != NULL;
+	if (h)
+		rx_got.h = *h;
+	rx_got.last_k = -1;
+}
+
+static void on_header(const dstar_header_t *h, void *ctx)
+{
+	rx_got.headers++;
+	rx_got.h = *h;
+}
+
+static void on_voice(const dstar_voice_t *v, void *ctx)
+{
+	// which frame k it is: the pattern voice_of made
+	int k = -1;
+	for (int c = 0; c < 256 && k < 0; c++) {
+		uint8_t w[9];
+		voice_of(c, w);
+		if (memcmp(w, v->voice, 9) == 0)
+			k = c;
+	}
+	if (rx_got.last_k >= 0 && k != rx_got.last_k + 1)
+		rx_got.order_bad++;
+	if (rx_got.voice == 0)
+		rx_got.first_k = k;
+	if (k >= 0 && k < 400 && v->n != k % DSTAR_SUPERFRAME)
+		rx_got.order_bad++;
+	rx_got.last_k = k;
+	rx_got.voice++;
+}
+
+static void on_text(const char *text, void *ctx)
+{
+	rx_got.texts++;
+	memcpy(rx_got.text, text, DSTAR_SLOW_TEXT);
+}
+
+static void on_end(bool lost, void *ctx)
+{
+	if (lost)
+		rx_got.lost++;
+	else
+		rx_got.ends++;
+}
+
+static const dstar_rx_hooks_t rx_hooks = { .start = on_start, .header = on_header, .voice = on_voice, .text = on_text,
+					   .end = on_end };
+
+// tx_bits[from..to) into a receiver in chunks of 48 symbols, soft values at the nominal level with noise up to noise
+static dstar_rx_stats_t receive(uint32_t from, uint32_t to, int noise)
+{
+	static uint8_t fbuf[(DSTAR_RX_BUF_SYMS + 3) / 4];
+	static int8_t fsoft[DSTAR_RX_BUF_SYMS];
+	static dstar_rx_t rx;
+	static air_framer_t fr;
+
+	memset(&rx_got, 0, sizeof rx_got);
+	dstar_rx_init(&rx, &rx_hooks, NULL);
+	air_framer_init(&fr, &dstar_air_mode, &rx, fbuf, fsoft, DSTAR_RX_BUF_SYMS);
+	for (uint32_t at = from; at < to; at += 48) {
+		uint8_t hard[12] = { 0 };
+		int8_t sv[48];
+		uint16_t n = (uint16_t)(to - at < 48 ? to - at : 48);
+		air_chunk_t ch = { .t_us = at * 208u, .nsyms = n, .sync_at = -1, .hard = hard, .soft = sv };
+		for (uint16_t i = 0; i < n; i++) {
+			uint8_t b = tx_bits[at + i];
+			int v = (b ? AIR_SOFT_OUTER : -AIR_SOFT_OUTER) + (noise ? (int)(rng() % (2 * noise + 1)) - noise : 0);
+			sv[i] = (int8_t)(v > 127 ? 127 : v < -127 ? -127 : v);
+			air_sym_put(hard, i, v >= 0 ? 1 : 3);
+		}
+		air_framer_rx(&fr, &ch);
+	}
+	return rx.stats;
+}
+
+static void test_receive(void)
+{
+	dstar_header_t h;
+	fill_header(&h);
+	static const char msg[] = "QSL VIA BUREAU 73   ";
+
+	tx_n = 0;
+	for (int i = 0; i < 300; i++)
+		tx_bits[tx_n++] = (uint8_t)(rng() & 1);	// noise before it
+	transmit(&h, 63, msg);
+	dstar_rx_stats_t st = receive(0, tx_n, 24);
+	CHECK(rx_got.starts == 1 && rx_got.start_header && memcmp(&rx_got.h, &h, sizeof h) == 0, "the header");
+	CHECK(rx_got.voice == 63 && rx_got.first_k == 0 && rx_got.order_bad == 0, "63 frames in order: %d, from %d, %d out",
+	      rx_got.voice, rx_got.first_k, rx_got.order_bad);
+	CHECK(rx_got.texts > 0 && memcmp(rx_got.text, msg, DSTAR_SLOW_TEXT) == 0, "the message: %.20s", rx_got.text);
+	CHECK(rx_got.ends == 1 && rx_got.lost == 0 && st.headers == 1 && st.late == 0, "the end: %d ends %d lost",
+	      rx_got.ends, rx_got.lost);
+
+	// late: from the middle of the 2nd superframe, the header from the slow data a superframe on
+	uint32_t late_from = 300 + 64 + 15 + DSTAR_HEADER_BITS + 30 * DSTAR_FRAME_BITS + 40;
+	st = receive(late_from, tx_n, 24);
+	CHECK(rx_got.starts == 1 && !rx_got.start_header && st.late == 1, "late: a start without a header");
+	CHECK(rx_got.first_k == 42 && rx_got.order_bad == 0 && rx_got.voice == 21, "late: from the next sync, frame %d, %d frames",
+	      rx_got.first_k, rx_got.voice);
+	// late into a long one: its header from the slow data
+	tx_n = 0;
+	transmit(&h, 150, msg);
+	st = receive(64 + 15 + DSTAR_HEADER_BITS + 5 * DSTAR_FRAME_BITS, tx_n, 24);
+	CHECK(rx_got.headers == 1 && memcmp(&rx_got.h, &h, sizeof h) == 0 && st.slow_headers == 1, "late: the header again");
+
+	// two in a row: both headers
+	tx_n = 0;
+	transmit(&h, 25, msg);
+	dstar_header_t h2 = h;
+	memcpy(h2.my, "ZL2XYZ  ", DSTAR_CALL);
+	transmit(&h2, 25, msg);
+	st = receive(0, tx_n, 24);
+	CHECK(st.headers == 2 && rx_got.starts == 2 && rx_got.ends == 2 && memcmp(rx_got.h.my, "ZL2XYZ  ", 8) == 0,
+	      "two in a row: %u headers, %d starts, %d ends", st.headers, rx_got.starts, rx_got.ends);
+
+	// cut off in the middle: lost, after the frames are counted through two superframes
+	tx_n = 0;
+	transmit(&h, 40, msg);
+	uint32_t cut = 64 + 15 + DSTAR_HEADER_BITS + 30 * DSTAR_FRAME_BITS;
+	for (uint32_t i = cut; i < cut + 60 * DSTAR_FRAME_BITS && i < TX_MAX; i++)
+		tx_bits[i] = (uint8_t)(rng() & 1);
+	st = receive(0, cut + 60 * DSTAR_FRAME_BITS, 24);
+	CHECK(rx_got.lost == 1 && rx_got.ends == 0, "cut off: lost (%d lost, %d ends)", rx_got.lost, rx_got.ends);
+
+	// noise alone: nothing
+	tx_n = 0;
+	for (int i = 0; i < 20000; i++)
+		tx_bits[tx_n++] = (uint8_t)(rng() & 1);
+	st = receive(0, tx_n, 60);
+	CHECK(rx_got.starts == 0 && rx_got.voice == 0, "noise: %d starts", rx_got.starts);
 }
 
 int main(void)
@@ -221,6 +452,7 @@ int main(void)
 	test_header();
 	test_data_segment();
 	test_slow_data();
+	test_receive();
 	printf(failures ? "# FAILED dstarTest: %d of %d\n" : "# PASSED dstarTest: %d checks\n", failures ? failures : checks,
 	       checks);
 	return failures != 0;

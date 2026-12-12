@@ -47,16 +47,23 @@ bool dstar_header_unpack(const uint8_t in[DSTAR_HEADER_BYTES], dstar_header_t *h
 // The header on air: 660 bits as 0 / 1 bytes in the order sent (the code, the interleave, the scrambler)
 void dstar_header_encode(const uint8_t bytes[DSTAR_HEADER_BYTES], uint8_t bits[DSTAR_HEADER_BITS]);
 
-// The decoder's memory: the soft values back in the code's order and the Viterbi decoder's decisions
+// The decoder's memory: the soft values, descrambled and back in the code's order as they come in, and the Viterbi
+// decoder's decisions
 #define DSTAR_HEADER_IN		(DSTAR_HEADER_BITS / 2 + 2)	// the decoder's input bits: 2 more, unseen (dstar.c)
 typedef struct {
 	int8_t soft[2 * DSTAR_HEADER_IN];
 	uint16_t dec[DSTAR_HEADER_IN];
 	uint8_t bits[(DSTAR_HEADER_IN + 7) / 8];
+	uint16_t n;			// soft values in so far
+	uint8_t scr;			// the scrambler's register
 } dstar_header_mem_t;
 
-// From 660 soft values in the order received (positive a 1, the size how sure): the 41 bytes, true when P_FCS holds.
-// fixed, when not NULL: the coded bits the decoder corrected
+// A header as it comes in: begin, then each soft value in the order received (positive a 1, the size how sure), then
+// end: the 41 bytes, true when P_FCS holds. fixed, when not NULL: the coded bits the decoder corrected
+void dstar_header_begin(dstar_header_mem_t *m);
+void dstar_header_put(dstar_header_mem_t *m, int8_t soft);
+bool dstar_header_end(dstar_header_mem_t *m, uint8_t out[DSTAR_HEADER_BYTES], int *fixed);
+// All of it at once: 660 soft values in the order received
 bool dstar_header_decode(const int8_t soft[DSTAR_HEADER_BITS], uint8_t out[DSTAR_HEADER_BYTES], int *fixed,
 			 dstar_header_mem_t *m);
 

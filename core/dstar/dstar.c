@@ -106,20 +106,26 @@ void dstar_header_encode(const uint8_t bytes[DSTAR_HEADER_BYTES], uint8_t bits[D
 	}
 }
 
-// The soft values descrambled and in the code's order, then decoded with G1 first or G2 first, two input bits more
-// past the tail with nothing known of them: the 16-state decoder ends in state 0 only after four 0 bits, and this
-// code's tail is two
-static bool header_try(const int8_t *soft, const fec_conv_code_t *code, uint8_t out[DSTAR_HEADER_BYTES], int *fixed,
-		       dstar_header_mem_t *m)
+void dstar_header_begin(dstar_header_mem_t *m)
 {
-	uint8_t s = 0x7Fu;
-	for (int k = 0; k < DSTAR_HEADER_BITS; k++) {
-		int8_t v = soft[k];
-		if (scramble_bit(&s))
-			v = v == -128 ? 127 : (int8_t)-v;
-		m->soft[interleave_at(k)] = v;
-	}
-	memset(m->soft + DSTAR_HEADER_BITS, 0, 4);
+	m->n = 0;
+	m->scr = 0x7Fu;
+	memset(m->soft, 0, sizeof m->soft);
+}
+
+void dstar_header_put(dstar_header_mem_t *m, int8_t soft)
+{
+	if (m->n >= DSTAR_HEADER_BITS)
+		return;
+	if (scramble_bit(&m->scr))
+		soft = soft == -128 ? 127 : (int8_t)-soft;
+	m->soft[interleave_at(m->n++)] = soft;
+}
+
+// Decoded with G1 first or G2 first, two input bits more past the tail with nothing known of them (their soft values
+// stay 0): the 16-state decoder ends in state 0 only after four 0 bits, and this code's tail is two
+static bool header_try(dstar_header_mem_t *m, const fec_conv_code_t *code, uint8_t out[DSTAR_HEADER_BYTES], int *fixed)
+{
 	int f = fec_conv_decode(code, m->soft, DSTAR_HEADER_IN, m->dec, m->bits);
 	memset(out, 0, DSTAR_HEADER_BYTES);
 	for (int a = 0; a < 8 * DSTAR_HEADER_BYTES; a++)
@@ -130,11 +136,21 @@ static bool header_try(const int8_t *soft, const fec_conv_code_t *code, uint8_t 
 	return dstar_fcs(out, 39) == (uint16_t)(out[39] | out[40] << 8);
 }
 
+bool dstar_header_end(dstar_header_mem_t *m, uint8_t out[DSTAR_HEADER_BYTES], int *fixed)
+{
+	if (m->n < DSTAR_HEADER_BITS)
+		return false;
+	// G1 first is what the standard's figure suggests; G2 first is tried when P_FCS fails (unconfirmed on air)
+	return header_try(m, &dstar_code, out, fixed) || header_try(m, &dstar_code_swapped, out, fixed);
+}
+
 bool dstar_header_decode(const int8_t soft[DSTAR_HEADER_BITS], uint8_t out[DSTAR_HEADER_BYTES], int *fixed,
 			 dstar_header_mem_t *m)
 {
-	// G1 first is what the standard's figure suggests; G2 first is tried when P_FCS fails (unconfirmed on air)
-	return header_try(soft, &dstar_code, out, fixed, m) || header_try(soft, &dstar_code_swapped, out, fixed, m);
+	dstar_header_begin(m);
+	for (int k = 0; k < DSTAR_HEADER_BITS; k++)
+		dstar_header_put(m, soft[k]);
+	return dstar_header_end(m, out, fixed);
 }
 
 static uint8_t block_type(const uint8_t *b)
@@ -171,12 +187,16 @@ bool dstar_slow_put(dstar_slow_t *s, int n, const uint8_t seg[3])
 		memcpy(s->text + 5 * len, s->block + 1, 5);
 		s->text_have |= (uint8_t)(1u << len);
 	} else if (t == DSTAR_SLOW_HEADER && len >= 1 && len <= 5) {
-		if (s->hdr_n + len > DSTAR_HEADER_BYTES)
-			s->hdr_n = 0;	// a new round of it
+		// The last 41 bytes, wherever a round began: P_FCS finds the one that is a header
+		if (s->hdr_n + len > DSTAR_HEADER_BYTES) {
+			uint8_t drop = (uint8_t)(s->hdr_n + len - DSTAR_HEADER_BYTES);
+			memmove(s->hdr, s->hdr + drop, (size_t)(s->hdr_n - drop));
+			s->hdr_n = (uint8_t)(s->hdr_n - drop);
+		}
 		memcpy(s->hdr + s->hdr_n, s->block + 1, len);
 		s->hdr_n = (uint8_t)(s->hdr_n + len);
-		if (s->hdr_n == DSTAR_HEADER_BYTES) {
-			s->hdr_ok = dstar_fcs(s->hdr, 39) == (uint16_t)(s->hdr[39] | s->hdr[40] << 8);
+		if (s->hdr_n == DSTAR_HEADER_BYTES && dstar_fcs(s->hdr, 39) == (uint16_t)(s->hdr[39] | s->hdr[40] << 8)) {
+			s->hdr_ok = true;
 			s->hdr_n = 0;
 		}
 	} else if (t == DSTAR_SLOW_DATA && len <= 5) {
