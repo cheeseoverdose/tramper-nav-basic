@@ -63,13 +63,16 @@ cities at every scale; lakes over 5 km², highways, rivers and towns from 50 km;
 prominent) from 20 km; lakes over 30 ha, roads, tramping tracks and routes, and smaller towns from 10 km; huts, peaks
 over 900 m and the most prominent spot heights from 5 km; short walks, the streams near the tracks, tarns and lakes from
 5 ha, villages, bivvies, the other named peaks (from 200 m) and spot heights at 2 km and in. Spot heights are summits
-with no name, most of them near the tracks and huts. The streams are those of the Topo50 maps within 250 m of a track,
-and the named rivers and streams within 1 km of one: away from the tracks there are none, so a stream ends where it
-leaves them. Where a river from the overview runs by a track, it follows the Topo50 line there.
+with no name, most of them near the tracks and huts.
+
+Near the tracks there is more water, from the Topo50 maps. The streams within 250 m of a track are there, and the named
+rivers and streams within 1 km of one. The smaller tarns and ponds within 250 m are there too. The rivers wide enough for
+Topo50 to draw as water are within 1 km, filled in blue. Away from the tracks there are none, so a stream or a wide
+river ends where it leaves them. Where a river from the overview runs by a track, it follows the Topo50 river there.
 
 | On the map | Is |
 |---|---|
-| Blue | Sea or lake, its shore a line (a sparse dot pattern on the Night theme and monochrome displays) |
+| Blue | Sea, lake or wide river, its shore a line (a sparse dot pattern on the Night theme and monochrome displays) |
 | Blue line | River or stream |
 | Solid gray line | Highway |
 | Dashed gray line | Other road |
@@ -79,12 +82,12 @@ leaves them. Where a river from the overview runs by a track, it follows the Top
 | Dot and a number | Spot height: a summit's height in meters, to 10 m |
 | House | DOC hut or bivvy |
 
-The basemap is an overview, not a topographic map: the coast and the larger rivers can be a few hundred meters out, a
-track or a stream near one up to about 40 m, a peak's or spot height up to about 20 m low. The tracks are DOC's; tracks that aren't DOC's (farm, forestry)
+The basemap is an overview, not a topographic map: the coast and the larger rivers away from the tracks can be a few
+hundred meters out, a track and the water near it up to about 40 m, a peak's or spot height up to about 20 m low. The tracks are DOC's; tracks that aren't DOC's (farm, forestry)
 aren't on it. Huts and tracks are DOC's lists when the firmware was built, open or not: check with DOC before you
 count on one. Carry a map and compass in the hills. Its sources are on the
-About page: Natural Earth, Toitū Te Whenua LINZ (elevation, the New Zealand Gazetteer, the lakes and the streams) and
-the Department of Conservation (huts and tracks), under CC BY 4.0 except Natural Earth (public domain).
+About page: Natural Earth, Toitū Te Whenua LINZ (elevation, the New Zealand Gazetteer, the lakes, rivers and streams)
+and the Department of Conservation (huts and tracks), under CC BY 4.0 except Natural Earth (public domain).
 
 ### Contour lines
 

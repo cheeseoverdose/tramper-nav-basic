@@ -317,7 +317,7 @@ oldest sector's points, so the alert says the oldest track is next to go; markin
 | Track | (track sectors - 1) x 255 points always held: a 1 MB area holds 55 080, about 275 km at 5 m apart, 825 km at 15 m and 2 750 km at 50 m |
 | APRS log | (log sectors - 1) x 170 positions always held: 5 100 in a 1 MB area |
 | RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the APRS stations told apart while the map or the page is drawn (about 350 bytes) |
-| Basemap | program flash: the blob (`nav_basemap_size`, 198 KB as built: 159 KB of lines, 79 KB of them streams, 46 KB tracks and 12 KB lakes, 26 KB of points, 13 KB of spot heights) and about 4 KB of code |
+| Basemap | program flash: the blob (`nav_basemap_size`, 208 KB as built: 169 KB of lines, 79 KB of them streams, 46 KB tracks, 12 KB lakes and 10 KB the other water near the tracks, 26 KB of points, 13 KB of spot heights) and about 4 KB of code |
 
 ## 7. Basemap
 
@@ -332,16 +332,18 @@ over the sea, so the map's water goes on past the capes.
 | Layer | Source | License |
 |---|---|---|
 | Lakes from 5 ha (cut to the coast's land) | NZ Lake Polygons (Topo, 1:50k), LDS layer 50293 (Toitū Te Whenua LINZ), through LINZ's ArcGIS feature service at 0.0001° (about 10 m) | CC BY 4.0 |
-| Rivers, roads (highways and others), the larger towns | Natural Earth 10 m; a river near a track goes through LINZ's line of it (the streams below) | public domain |
+| Rivers, roads (highways and others), the larger towns | Natural Earth 10 m; a river near a track goes through LINZ's line or area of it (below) | public domain |
 | The coast | the land of the New Zealand Contour-Interpolated 8m DEM (Toitū Te Whenua LINZ), at about 80 m | CC BY 4.0 |
 | Peak heights, spot heights | the same DEM: a named peak's height at 8 m (the highest within 150 m of the named point); the spot heights from its summits that stand 30 m or more above their cols at 0.0025°, each placed and measured again at 8 m | CC BY 4.0 |
 | Peaks, hills, mountains and volcanoes from 200 m; towns, cities and villages | the New Zealand Gazetteer (Toitū Te Whenua LINZ) | CC BY 4.0 |
 | Huts and bivvies (the list has no open or closed: all of them, each name once) | DOC Huts (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
 | Tracks: walks (DOC's grades Easiest and Easy), tramping tracks and routes (Intermediate, Advanced, Expert), 5,100 km in the region | DOC Walking Experiences, its routes layer (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
 | Streams near the tracks: every river, stream, canal and drain within 250 m of a track, a named one within 1 km | NZ River Name Lines (Pilot), LDS layer 103632 (Toitū Te Whenua LINZ): Topo50's river, canal and drain centerlines with the map's names, through LINZ's ArcGIS feature service at 0.0001° | CC BY 4.0 |
+| Lakes and ponds under 5 ha within 250 m of a track | NZ Lake Polygons (Topo, 1:50k), as the lakes | CC BY 4.0 |
+| Wide rivers within 1 km of a track, as water | NZ River Name Polygons (Pilot), LDS layer 103631 (Toitū Te Whenua LINZ): Topo50's rivers and canals wide enough to draw as areas, through LINZ's ArcGIS feature service at 0.0001° | CC BY 4.0 |
 
-`tools/fetch_basemap_data.py` fetches them (`tools/fetch_lakes.py` the lakes, `tools/fetch_streams.py` the streams)
-and `tools/gen_basemap.py` builds the blob; the Map data workflow (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which
+`tools/fetch_basemap_data.py` fetches them (`tools/fetch_lakes.py` the lakes and the other water, `tools/fetch_streams.py`
+the streams) and `tools/gen_basemap.py` builds the blob; the Map data workflow (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which
 `gen_basemap.py --c-from` turns into `basemap_data.c`. Names lose their macrons (the fonts are Latin-1) and run to 24
 characters; "Mount", "Mt" and "Maunga" before a peak's name and a hut's "Hut" go. Peak and spot heights are the DEM's:
 interpolated from 20 m contours, they can be up to about 20 m under the summit. The About page credits the sources.
@@ -374,8 +376,8 @@ longitude), then the other vertices as latitude and longitude deltas. Each delta
 k + 1. The codes run on across bytes, high bit first; the last byte is padded with 0 bits, where the reader stops (no
 code is all 0 bits). The generator gives each chunk the order that codes it shortest: about a fifth smaller than
 varints. A pair of 0 and 0 lifts the pen: the pair after it moves to the start of another line, drawn from there.
-Lakes, rivers, roads and tracks are packed several lines to a chunk this way, a 0.25° tile at a time, each line's next the
-nearest start to where it ended (a line going on from that point needs no pen up): a chunk's 16-byte header would cost
+Lakes, rivers, roads, tracks and edges are packed several lines to a chunk this way, a 0.25° tile at a time, each line's
+next the nearest start to where it ended (a line going on from that point needs no pen up): a chunk's 16-byte header would cost
 more than a short line's vertices. Chunks are sorted by class, then kind.
 
 A point: kind (low 4 bits: town, peak, hut) and class, latitude and longitude (u16 steps), a peak's height (u16,
@@ -387,9 +389,10 @@ first from the origin), then 3 bytes: the steps east in the low 15 bits, the hei
 `basemap_points` gives them after the named points, kind `BM_SPOT`, an empty name.
 
 The coast's islands, the lakes' shores and the edge are closed rings: a ring's chunks go on one from the last's last
-vertex, and its last vertex is its first. The edge is the region's outline (class 0, never drawn): the water fill's
-outer ring (7.4). A lake is cut to the coast's land, so the water is the region less the land plus the lakes: inside an
-odd number of the rings.
+vertex, and its last vertex is its first. The edge is the region's outline (class 0): the water fill's outer ring
+(7.4). A wide river's area near the tracks (7.3) is a ring too, its shore of the lake kind and, where the tracks' reach
+cuts it, the rest of the edge kind, all of one class. No edge is drawn. A lake or river area is cut to the coast's
+land, so the water is the region less the land plus the lakes and rivers: inside an odd number of the rings.
 
 ### 7.3 Classes
 
@@ -402,7 +405,7 @@ chunk or point of a finer class than asked for, and a class's spot heights at th
 | 0 | all scales | all scales | coast of islands from 50 km²; lakes from 300 km² | the larger towns |
 | 1 | 50 km and in | 20 km and in | the other islands from 1 km²; lakes from 5 km²; the main rivers and the highways | towns; peaks from 1500 m or 600 m of prominence |
 | 2 | 10 km and in | 5 km and in | lakes from 0.3 km²; the other rivers and roads; tramping tracks and routes | smaller towns and cities; peaks from 900 m or 250 m of prominence; huts; spot heights from 200 m of prominence |
-| 3 | 2 km and in | 2 km and in | the other lakes, from 5 ha; walks (Easiest, Easy); the streams near the tracks | villages; the other peaks, from 200 m; bivvies; the other spot heights |
+| 3 | 2 km and in | 2 km and in | the other lakes, from 5 ha; walks (Easiest, Easy); the streams, smaller lakes, ponds and wide rivers near the tracks | villages; the other peaks, from 200 m; bivvies; the other spot heights |
 
 A lake's shore may move a sixth of the lake's size (the side of a square of its area), from 30 m to 180 m; its islands
 from 5 ha stay. That is 438 lakes in 12 KB (the fetch has about 1 000, from 2 ha: twice the bytes).
@@ -420,8 +423,18 @@ A Natural Earth river is drawn through LINZ's line of it by a track, at its own 
 the Topo50 map has it. LINZ splits a river where another joins it, so its stretches named for the river ("Patea River"
 for "Patea") are joined end to end first. A run of them that goes along the river's line (within 1.5 km of it on
 average, its ends at least half its length apart on it) takes the place of that part of the line. The cut reaches as
-far again past each end as the end is from the line, so the line slants into the run. 71 stretches, 28 km, are drawn
+far again past each end as the end is from the line, so the line slants into the run. 54 stretches, 24 km, are drawn
 so.
+
+A lake or pond under 5 ha is kept whole when it is within 250 m of a track: 147 of them, 85 ha. Its shore may move a
+sixth of its size, at most 0.0002°; one that comes out under three vertices on the blob's step goes. The rivers
+Topo50 draws as areas (the wider ones, which the streams leave out) are kept within 1 km of a track: their sections
+joined, cut to that reach, their shores within 0.0002°. That is 181 parts, 11 km², 700 km of shore, in 10 KB with the
+small lakes. Where the reach cuts an area, its ring goes on in the edge kind (7.2). A part of a river's area along its
+Natural Earth line takes the place of that stretch of the line, as the streams' runs do: its first and last shore points
+on the line (its shore within 1.5 km of it, over 100 m of it) stand for the run's ends. The part is then drawn at the
+river's class, so the river has no gap at the coarser scales: 37 parts. Natural Earth's rivers are cut by the areas
+first, then by the streams.
 
 A peak's prominence is that of the DEM's summit within 400 m of it, how far it stands above its col. Within a kind,
 the more important point first (a town by its size, a peak by its height and twice its prominence), a point nearer
@@ -439,7 +452,7 @@ Under the track, in this order: the water, then the lines, then the points' symb
 hut a house), then the waypoints, then the points' names where they fit (the waypoints' names and the APRS callsigns
 first) and the spot heights, each a dot and its height in meters, dim, where the height fits beside the dot.
 
-The water is the sea and the lakes: a dark blue on the dark themes (Dark, High contrast, Night2), under the names and
+The water is the sea, the lakes and the wide rivers near the tracks: a dark blue on the dark themes (Dark, High contrast, Night2), under the names and
 the track, which stay brighter; a pale blue on Light; on a plain display (monochrome, Night) the dim color in a sparse
 grid of dots, every 4 pixels on every 3rd row. A pixel is water when its center is inside an odd number of the rings of
 the classes the scale draws (the edge, the coast, the lakes), as a ray from it to the left crosses them. The coast, lake
