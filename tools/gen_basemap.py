@@ -866,7 +866,7 @@ def main():
 			'times that the largest\'s (default 30)')
 	ap.add_argument('--huts', help='DOC Huts as GeoJSON')
 	ap.add_argument('--tracks', help='walking and tramping tracks as GeoJSON lines')
-	ap.add_argument('--track-tol', type=float, default=0.0004, help='degrees a track may move (default 0.0004)')
+	ap.add_argument('--track-tol', type=float, default=0.0001, help='degrees a track may move (default 0.0001)')
 	ap.add_argument('--track-short', type=float, default=1.0, help='km: with no grades, shorter tracks only from 2 km in '
 			'(default 1)')
 	ap.add_argument('--track-grades', help='the grades to keep, comma separated (default: all)')

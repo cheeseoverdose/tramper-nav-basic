@@ -6,7 +6,7 @@
 # and DOC's huts and tracks (Department of Conservation, CC BY 4.0). tools/fetch_basemap_data.py fetches them (the
 # lakes, tools/fetch_lakes.py, every run: they are quick and outside the cache), tools/gen_basemap.py builds the
 # blob as asked (Actions > Map data > Run workflow; on a push 1000 m cells, the coast within 0.002 degree, every grade of
-# track within 0.0004, 1200 named peaks and 3200 spot heights). The blob is the artifact basemap and, base64 between
+# track within 0.0001, 1200 named peaks and 3200 spot heights). The blob is the artifact basemap and, base64 between
 # BASEMAP-BEGIN and BASEMAP-END, in the log: turn it into the source the firmware builds with
 #
 #   gen_basemap.py --c-from basemap.bin --c core/navigate/basemap_data.c
@@ -31,7 +31,7 @@ on:
         default: '0.002'
       track_tol:
         description: Degrees a track may move to save points
-        default: '0.0004'
+        default: '0.0001'
       track_grades:
         description: The track grades to keep, comma separated (all when empty)
         default: ''
@@ -140,7 +140,7 @@ jobs:
           ltol="${{ github.event.inputs.lake_tol_m }}"
           cell="${cell:-1000}"
           tol="${tol:-0.002}"
-          ttol="${ttol:-0.0004}"
+          ttol="${ttol:-0.0001}"
           peaks="${peaks:-1200}"
           spots="${spots:-3200}"
           lmin="${lmin:-5}"
