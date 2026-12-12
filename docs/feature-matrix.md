@@ -111,6 +111,7 @@ is `tools/bringup.py list --radio <id>`.
 | `navigate` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | off |
 | `nav_basemap` | not recorded | off | off | off | off | off | off | off |
 | `nav_nz` | not recorded | off | off | off | off | off | off | off |
+| `nav_topo` | not recorded | off | off | off | off | off | off | off |
 | `home_info` | not recorded | off | off | off | off | off | off | off |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -144,7 +145,7 @@ is `tools/bringup.py list --radio <id>`.
 | `mdns` | off | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
 | `tftp` | off | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
 | `tftp_iddb` | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off |
-| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | ✕ |
+| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ |
 | `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run |
 | `snmp` | off | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
 | `net_ppp` | off | off | pass (seed) | pass (seed) | off | off | off | off |
@@ -309,6 +310,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `NAVIGATE` | ● | ● | ○ | ● | ● | ● | ● | ○ |
 | `NAV_BASEMAP` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `NAV_NZ` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `NAV_TOPO` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `HOME_INFO` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CHANNEL_LIST` | ● | ● | ● | ● | ● | ● | ● | ✕ |

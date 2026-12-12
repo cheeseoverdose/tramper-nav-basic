@@ -44,6 +44,10 @@ CONFIG_NAV_BASEMAP ?= $(CONFIG_NAVIGATE)
 # daylight left (docs/spec/navigate.md 8, docs/spec/ui.md 2.7). With navigation
 CONFIG_NAV_NZ ?= $(CONFIG_NAVIGATE)
 CONFIG_HOME_INFO ?= $(CONFIG_NAVIGATE)
+# Tramper Nav Basic: the map's contour lines, from the North Island height file tools/gen_topo.py makes and
+# tools/topo_write.py loads into the data flash (docs/spec/navigate.md 9). The file takes the DMR ID database's room
+# past its first 256 KB (about 17,000 callsigns still fit) and the voice prompts', which this firmware never plays
+CONFIG_NAV_TOPO ?= $(CONFIG_NAV_NZ)
 # Tramper Nav Basic: the hunter's calculator (Ballistics on the main menu). Its range simulator with the scope models,
 # and its shotgun, are set aside for now: in the tree, off here (ci's maximal configuration still builds them)
 CONFIG_BALLISTICS ?= y

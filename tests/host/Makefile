@@ -1552,6 +1552,39 @@ run-basemap: basemapTest
 	./basemapTest
 .PHONY: run-basemap
 
+# The height grid for the map's contour lines (core/navigate/topo.c, docs/spec/navigate.md 9) against its encoder, and
+# topoTool, which packs sheets of heights into the file the radio reads (tools/gen_topo.py runs it), reads a file
+# back with the radio's reader, and lists the built-in basemap's tracks and huts, where the fine grid is kept
+TESTS   += topoTest
+TOPOT   := $(CORE)/navigate/topo.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c topo_enc.c
+TOPOH   := $(wildcard $(CORE)/navigate/topo*.h) topo_enc.h
+TOPOD   := -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_TOPO=1
+topoTest: topoTest.c $(TOPOT) $(TOPOH)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow $(TOPOD) -o $@ topoTest.c $(TOPOT) -lm
+TOPOB   := $(CORE)/navigate/topo.c $(CORE)/navigate/basemap.c $(CORE)/navigate/basemap_data.c
+topoTool: topoTool.c topo_enc.c $(TOPOB) $(TOPOH) $(CORE)/navigate/basemap.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow $(TOPOD) -DCONFIG_NAV_BASEMAP=1 -o $@ topoTool.c topo_enc.c $(TOPOB) -lm
+
+run: run-topo
+run-topo: topoTest
+	./topoTest
+.PHONY: run-topo
+
+# tools/topo_write.py, the height grids' loader, against cpsSimTopo: cpsSim (below) as a radio that draws contour lines
+# is built, so its DMR ID database gives its second area up to a height file (topoWriteClientTest.py)
+TESTS   += cpsSimTopo
+cpsSimTopo: cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(CORE)/navigate/topo.c $(TOPOH) $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(TOPOD) -o $@ cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(CORE)/navigate/topo.c
+
+run: run-topowrite
+run-topowrite: cpsSimTopo topoTool
+ifneq ($(PYTHON),)
+	$(PYTHON) -B topoWriteClientTest.py
+else
+	@echo "# topoWriteClientTest skipped (no python3)"
+endif
+.PHONY: run-topowrite
+
 # The hunter's calculator's solver (core/ballistics, docs/spec/ballistics.md) against a double-precision reference of
 # the same model and a published trajectory table. libm only for the reference
 TESTS   += ballisticsTest
@@ -2008,7 +2041,7 @@ run-boards::
 # Every test in TESTS must be run by a group: run: $(TESTS) above expands before the later TESTS += lines, so a test
 # missing from its group's run lines is built by no rule and run by none (two were, unnoticed). HELPERS are programs
 # a test script drives, not tests of their own
-HELPERS := pppPeer cpsSim snmpPeer
+HELPERS := pppPeer cpsSim cpsSimTopo snmpPeer
 run: check-run
 check-run:
 	@for t in $(filter-out $(HELPERS),$(TESTS)); do \

@@ -411,6 +411,12 @@
 #ifndef CONFIG_NAV_NZ
 #define CONFIG_NAV_NZ			0
 #endif
+// The navigation map's contour lines, from height grids kept as a file in the data flash where the open-firmware
+// layout has its voice prompts and most of its DMR ID database (core/navigate/topo.c, docs/spec/navigate.md 9).
+// Needs NAV_NZ: the grids are on its map grid
+#ifndef CONFIG_NAV_TOPO
+#define CONFIG_NAV_TOPO			0
+#endif
 // Home's rows for someone outdoors, under its activity lines: the time, the position, the height and the daylight
 // left while the GPS is on (core/ui/ui_navigate.c, docs/spec/ui.md 2.7). Needs NAVIGATE
 #ifndef CONFIG_HOME_INFO
@@ -628,6 +634,9 @@
 #endif
 #if CONFIG_NAV_BASEMAP && !CONFIG_NAVIGATE
 #error "CONFIG_NAV_BASEMAP needs CONFIG_NAVIGATE"
+#endif
+#if CONFIG_NAV_TOPO && !CONFIG_NAV_NZ
+#error "CONFIG_NAV_TOPO needs CONFIG_NAV_NZ"
 #endif
 #if (CONFIG_NAV_NZ || CONFIG_HOME_INFO) && !CONFIG_NAVIGATE
 #error "CONFIG_NAV_NZ and CONFIG_HOME_INFO need CONFIG_NAVIGATE"

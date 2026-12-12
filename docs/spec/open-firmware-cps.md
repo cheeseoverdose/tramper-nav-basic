@@ -642,6 +642,11 @@ RadioFoundry takes a header only if its records end inside the open-firmware are
 flash's end on a board without a flash map). A larger count or record size is no database, so a lookup never reads
 what follows the area.
 
+A build that draws contour lines (`CONFIG_NAV_TOPO`) keeps its height grids as a file from flash image 0x90000 on,
+over the voice prompts' data and area 2 ([navigate.md](navigate.md) 9.2). While the flash holds such a file, the
+database's room is area 1 alone: a header whose records need area 2 is no database. A database written over the
+file takes the file's mark with it, and is whole again.
+
 RadioFoundry also reads format `C` (header bytes 2-3 `C`, 0): a dictionary-coded database about half the size of
 `N`, laid out so a refresh changes few 4 KB blocks ([iddb-compact.md](iddb-compact.md)). Byte 3 is 0, so firmware
 that doesn't read it sees no database.

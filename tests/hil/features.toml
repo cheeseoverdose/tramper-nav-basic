@@ -352,6 +352,11 @@ switch = "NAV_NZ"
 spec = "docs/spec/navigate.md"
 source = ["core/navigate/nav_nz.c"]
 
+[feature.nav_topo]
+switch = "NAV_TOPO"
+spec = "docs/spec/navigate.md"
+source = ["core/navigate/topo.c", "tools/gen_topo.py", "tools/topo_write.py"]
+
 [feature.home_info]
 switch = "HOME_INFO"
 spec = "docs/spec/ui.md"

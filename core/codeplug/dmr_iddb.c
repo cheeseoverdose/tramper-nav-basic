@@ -9,6 +9,9 @@
 #include "codeplug/dmr_iddb.h"
 #include "codeplug/codeplug.h"
 #include "board.h"
+#if CONFIG_NAV_TOPO
+#include "navigate/topo.h"
+#endif
 
 #if CONFIG_DMR
 
@@ -79,6 +82,13 @@ static uint32_t room_end(void)
 static uint32_t room(uint32_t area2)
 {
 	uint32_t end = room_end();
+#if CONFIG_NAV_TOPO
+	// The map's height grids, when the radio holds them, are where area 2 and the voice prompts would be
+	// (navigate/topo.h): area 1 is then all the database's room, and a header that says more is no database
+	if (topo_there() && end > IDDB_AREA1 + IDDB_AREA1_SIZE) {
+		end = IDDB_AREA1 + IDDB_AREA1_SIZE;
+	}
+#endif
 	if (end > area2) {
 		return IDDB_AREA1_SIZE + (end - area2);
 	}

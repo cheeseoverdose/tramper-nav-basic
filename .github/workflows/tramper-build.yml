@@ -3,9 +3,9 @@
 #
 # Tramper Nav Basic's firmware for the Baofeng DM-32UV (board dm32), the only radio this fork builds, on every push
 # and on demand (Actions > Build firmware > Run workflow): tools/ci.sh --board dm32 (default and maximal builds, zero
-# warnings, the stack check, the size report), again with each of CONFIG_NAVIGATE, CONFIG_NAV_BASEMAP, CONFIG_NAV_NZ and
-# CONFIG_HOME_INFO off, and the host tests of navigation, the UI and the ballistics solver. The other boards in the
-# tree are RadioFoundry's: not built here.
+# warnings, the stack check, the size report), again with each of CONFIG_NAVIGATE, CONFIG_NAV_BASEMAP, CONFIG_NAV_NZ,
+# CONFIG_NAV_TOPO and CONFIG_HOME_INFO off, and the host tests of navigation, the map's height grids and their
+# loader, the UI and the ballistics solver. The other boards in the tree are RadioFoundry's: not built here.
 # The image is the artifact tramper-nav-basic-firmware, rfoundry_dm32.bin: install it with the RadioFoundry web
 # installer's "Build it yourself" (Firmware file). It is also in the log, base64 between
 # "FIRMWARE-BEGIN <file> <bytes> <sha256>" and "FIRMWARE-END <file>", for where the artifact can't be downloaded.
@@ -124,6 +124,10 @@ jobs:
             if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx NAV_NZ=y; then
               off "$b" nzoff CONFIG_NAV_NZ=n
             fi
+            # ... and the map's contour lines (the DMR ID database then has both its areas whatever the flash holds)
+            if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx NAV_TOPO=y; then
+              off "$b" topooff CONFIG_NAV_TOPO=n
+            fi
             if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx HOME_INFO=y; then
               off "$b" rowsoff CONFIG_HOME_INFO=n
             fi
@@ -174,12 +178,15 @@ jobs:
             rm -rf "$dir"
           done
 
-      - name: Host tests (navigation, the UI, the ballistics solver, D-STAR)
+      - name: Host tests (navigation, the height grids, the UI, the ballistics solver, D-STAR)
         run: |
           make -C tests/host -j"$(nproc)" navigateTest basemapTest keyassignTest gfxTest ballisticsTest uiFlowTest \
-            uiFlowTestCalc uiFlowTestNoColor uiSim dstarTest
+            uiFlowTestCalc uiFlowTestNoColor uiSim dstarTest topoTest topoTool cpsSimTopo
           cd tests/host
           ./navigateTest
+          ./topoTest | tail -1
+          ./topoTool check ../data/topo/whakapapa.topo  # the test file, by the radio's own reader
+          python3 -B topoWriteClientTest.py  # the loader, against a simulated radio
           ./ballisticsTest | tail -1
           ./dstarTest | tail -1
           ./basemapTest
@@ -187,7 +194,7 @@ jobs:
           ./gfxTest
           ./uiFlowTest | tail -3
           ./uiFlowTestCalc | tail -1  # the calculator alone, as the radio ships it (no range simulator, no shotgun)
-          ./uiFlowTestNoColor | tail -1  # without New Zealand's clock and grid and without Home's rows, among others
+          ./uiFlowTestNoColor | tail -1  # without New Zealand's clock and grid, contour lines and Home's rows, among others
           ./uiSim --layout | tail -1
 
       - name: The image

@@ -18,7 +18,8 @@ peaks and huts under it.
 | Screens | `core/ui/ui_navigate.c`, through `ui_svc_nav_*` (`core/ui/ui_svc_nav.c`) |
 | New Zealand's clock and map grid (`CONFIG_NAV_NZ`, [section 8](#8-new-zealands-clock-and-grid)) | `core/navigate/nav_nz.c`, `nav_nz.h` |
 | Basemap: reader, data, generator | `core/navigate/basemap.c`, `basemap.h`, `basemap_data.c` (generated); `tools/gen_basemap.py`, `tools/fetch_basemap_data.py`, the Map data workflow |
-| Tests | `tests/host/navigateTest.c`, `tests/host/basemapTest.c`, the `Nav` flows of `tests/host/uiFlowTest.c` |
+| Contour lines (`CONFIG_NAV_TOPO`, [section 9](#9-contour-lines)): the height file's reader, the code both ends share, the encoder and the tools | `core/navigate/topo.c`, `topo.h`, `topo_code.h`; `tests/host/topo_enc.c`, `topoTool.c`; `tools/gen_topo.py`, `tools/topo_write.py` |
+| Tests | `tests/host/navigateTest.c`, `tests/host/basemapTest.c`, `tests/host/topoTest.c`, `tests/host/topoWriteClientTest.py`, the `Nav` flows of `tests/host/uiFlowTest.c` |
 
 ## 1. Geometry
 
@@ -484,3 +485,214 @@ places against PROJ's values.
 
 A screen writes the position as `E1819337 N5657955`: the easting, then the northing, seven digits each. Home's rows
 use it.
+
+## 9. Contour lines
+
+`CONFIG_NAV_TOPO` (off unless a board's config.mk turns it on; needs `CONFIG_NAV_NZ`). The map draws contour lines
+from heights kept as a file in the data flash. The firmware image holds none of it: the file is made on a computer
+(`tools/gen_topo.py`) and loaded over the codeplug protocol (`tools/topo_write.py`), and it stays through firmware
+updates. Without a file the map is as it was.
+
+The file made here is the North Island of New Zealand, on the NZTM2000 grid (8.2):
+
+| Grid | A height every | Where | Tiles | Bytes |
+|---|---|---|---|---|
+| Base | 160 m | everywhere: 117,654 km² with the sea inside its blocks | 20,426 | 2,240,637 |
+| Fine | 32 m | within 2 km of the basemap's tracks and huts: 14,671 km² | 22,923 | 3,994,266 |
+
+With its tables the file is 6,451,702 bytes of the 6,619,136 it has room for.
+
+### 9.1 Source
+
+| Data | Source | License |
+|---|---|---|
+| Heights | New Zealand Contour-Interpolated 8m DEM (Toitū Te Whenua LINZ), which LINZ interpolated from the Topo50 maps' 20 m contours; read at 32 m from the copies inside its files | CC BY 4.0 |
+| Where the fine grid is kept | the basemap's tracks (a point every 100 m along them) and huts (7.1) | CC BY 4.0 |
+
+LINZ publishes the DEM as one GeoTIFF a Topo50 sheet: 24 km by 36 km, 3000 by 4500 heights. A fine height is the mean
+of 4 by 4 of them (the file's own reduced copy), a base height the mean of 5 by 5 fine ones, so a sheet is 10 by 15
+blocks of 2.4 km and both grids' squares fall on the sheets' edges. Heights are whole meters, rounded down; sea, and
+a sheet LINZ has none for, is 0. The lines can be no better than the DEM, and the DEM no better than the Topo50
+maps' contours it was made from.
+
+### 9.2 The file
+
+The file is at `hal_flash_map_t.openfw_flash` + 0x90000 and may reach `openfw_end`. The open-firmware layout has its
+voice prompts there (their header is in the sector before) and the second area of its DMR ID database from +0xB8000
+([open-firmware-cps.md](open-firmware-cps.md) 7.5, 7.6). Both uses can't be had at once:
+
+| The flash holds | The map | The DMR ID database |
+|---|---|---|
+| A height file | has contour lines | has its first area alone, 256 KB: a database whose header says more is none (`dmr_iddb.c` asks `topo_there`) |
+| A database written over the file | has none: the file's mark is gone | is whole |
+
+All numbers are little-endian. The header is 64 bytes:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `TNTP` |
+| 4 | 1 | Version, 1 |
+| 5 | 1 | A height step, meters (1) |
+| 6 | 2 | A base square's side, meters (160); a fine square's is a fifth |
+| 8 | 4 | The first base sample's easting, meters |
+| 12 | 4 | Its northing |
+| 16 | 2 | Blocks across a sheet, and down it (10, 15) |
+| 18 | 2 | Base squares along a block (15), fine tiles along a block (3) |
+| 20 | 2 | Sheets across, and down (18, 22) |
+| 22 | 1 | Fine squares along a fine tile (25) |
+| 23 | 1 | The grid: 1 NZTM2000 |
+| 24 | 4 | The file's length |
+| 28 | 4 | CRC-32 of the file with this field as 0 (for a loader) |
+| 32 | 4 | Where the mark is (0: none) |
+| 36 | 4 | Where the blocks start |
+| 40 | 4 | CRC-32 of the header and the sheet table, with this field and the one at 28 as 0 |
+
+After it:
+
+| Part | Content |
+|---|---|
+| Sheet table | 4 bytes a sheet, rows from the north, each from the west: where the sheet's block table is, 0 for a sheet with no land |
+| Block tables | For each sheet with land, 3 bytes a block (rows from the north) and 3 more: where each block starts, and where the last ends. Two blocks at one offset: the first is all sea |
+| Blocks | See below |
+| Mark | The 16 bytes `TNTP still here.` between two blocks, at file offset 0x28000 or the first block boundary after it: where a DMR ID database's second area starts |
+
+A block is a square of 15 base squares a side (2.4 km). It holds one base tile and up to nine fine tiles of 25 fine
+squares a side (800 m). A tile has one more sample a side than squares, so its last row and column are the next
+tile's first, and a fine tile's corners are where base samples are.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | Which fine tiles the block has: bit 3 r + c for row r from the north, column c from the west |
+| 2 | 2 | The base tile's code length (0: none, the block's base squares are all sea) |
+| 4 | 2 each | Each fine tile's code length, in the order of the bits |
+| | | The base tile's code, then the fine tiles' |
+
+The reader (`topo.c`) checks the header, its CRC and the mark once, and again after a host's write session
+(`codeplug_serial()` moved). It keeps three rows of samples, a 64-byte read buffer and the last sheet's table offset:
+about 0.5 KB of RAM whatever the file's size. No offset or length from the file is used before it is checked against
+the file's length, so a damaged file gives wrong lines or none, never a read outside the file.
+
+### 9.3 A tile's code
+
+A tile's first sample is 12 bits as it is. The others follow row by row, each as the difference from a guess made
+from the samples before it. `topo_code.h` holds what the decoder and the encoder must do alike.
+
+| Sample | Guess | Roughness |
+|---|---|---|
+| Inside the tile | (14 W + 9 N − 4 NW + 4 NE − 3 WW − 4 NN + 8) / 16 from the six samples west, north, north-west, north-east, two west and two north (the nearest stands in for one the tile hasn't) | \|W − NW\| + \|N − NW\| + \|NE − N\| |
+| On the tile's edge | P1 + 7 (P1 − P2) / 8 from the two before it along that edge | 3 \|P1 − P2\| |
+
+The weights inside are a least-squares fit to North Island country: about a tenth fewer bits than the plane through
+the nearest three.
+
+The roughness gives the sample's class, and the class the unit its difference is coded in:
+
+| Roughness | 0 | 1–2 | 3–5 | 6–10 | 11–21 | 22–33 | 34–44 | 45 and up |
+|---|---|---|---|---|---|---|---|---|
+| Class | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| Unit, steps | 1 | 1 | 1 | 1 | 3 | 5 | 7 | 9 |
+
+A difference is rounded to the nearest whole count of its unit, and the sample the decoder has is the guess plus
+count × unit (held to 0..4095). So a sample on gentle ground is exact, and one on steep ground is within 1, 2, 3 or 4
+steps. A contour line moves far for a meter of height on gentle ground and hardly at all on steep ground, where the
+lines stand close anyway. The classes' ends are where a unit moves a line a fifth of a square at most. Measured over
+six sheets, the lines drawn from the decoded samples are 0.065 of a square from the exact samples' on average, 95 in
+100 within 0.17 and 99 in 100 within 0.27 (9 m on the fine grid). A fine tile's code is 30% shorter than with every
+sample exact.
+
+Both ends guess from the samples as decoded, so the errors don't add up.
+
+Against the 8 m DEM itself, on the sheets of Ruapehu (BJ34) and the Tararua Range (BN34): where a line drawn from the
+decoded fine samples crosses a side of a square, the DEM's own 20 m line is 2.3 m away at the middle crossing, within
+8 m at 95 in 100 and within 14 m at 99 in 100. With exact samples those would be 1 m, 7 m and 12 m: most of what is
+left is the 32 m grid's.
+
+Edges. Two tiles side by side hold the same samples along the edge they share, and a line must cross from one to
+the other without a step. A tile's four corners are therefore exact (unit 1), and a sample on an edge is guessed from
+that edge alone: the north and south edges from the west, the west and east edges from the north. Both tiles then
+decode the same samples there. A fine tile next to base squares has no such match: a line can step there by the
+difference between the two grids.
+
+Runs. Inside a tile, class 0 (the four neighbors alike) starts a run at W's height: a 1 bit says 2^r more samples
+keep it, a 0 bit and r bits say how many do before one that doesn't. r follows `topo_run_bits` (the block MELCODE of
+JPEG-LS), up after a 1 and down after a 0. A run ends at the last sample before the east edge. The sample that ends
+a run is a bit for down or up and its distance less one.
+
+Counts. A count c is the value 2c for c ≥ 0, else −2c − 1, as a Golomb-Rice code: the value's high part as that many
+1 bits and a 0, then its k low bits. A high part of 20 or more is twenty 1 bits and the value in 13 bits. k is the
+least with count << k ≥ sum for the sample's model. A model keeps the sum of the counts' sizes and how many there
+were, both halved at 32. There are 16: seven classes inside the tile, eight on its edges (class 0 too: an edge has
+no runs) and the run's end. Each starts a tile at a fixed sum, base and fine tiles with their own. Bits are taken
+from each byte's high end.
+
+Averages over the file: 110 bytes a base tile and 174 a fine tile (2.1 bits a sample).
+
+### 9.4 Drawing
+
+`draw_map` calls `topo_lines` after the basemap's water and before its lines, so rivers, roads, tracks, the track
+log and every mark are over the contours, and the sea and lakes (height 0, or level) have none.
+
+| Scale | A line every | Every fifth, brighter | Grid |
+|---|---|---|---|
+| 20 m to 500 m | 20 m | 100 m | fine where the block has the tile, else base |
+| 1 km | 50 m | 250 m | the same |
+| 2 km | 100 m | 500 m | base |
+| 5 km | 200 m | 1000 m | base |
+| 10 km and out | none | | |
+
+A fine square is 4 pixels at the 500 m scale and 2 at 1 km; a base square is 5 pixels at 2 km and 2 at 5 km.
+
+The grid's place on the plot comes from three positions through `nav_nztm_mm`: the plot's center and the points
+1 km north and 1 km east of it. Between them they give what a step east and a step south on the grid are in pixels,
+with the grid's turn against true north (up to 3.5° in the North Island), the plot's own turn (Track up) and the scale
+in four numbers. The lines so lie on the basemap and the track at any place and heading. Blocks within half the
+plot's diagonal of its center are looked at; a block or a fine tile is read only when its corners' box touches the
+plot.
+
+A tile's rows come from the decoder one at a time with the row before. For each square between them the lines whose
+heights lie between its corners' are drawn by marching squares: a line's ends are where its height falls between two
+corners along a side, and a saddle is told by the mean of its four corners. A sample of s steps stands for s + 1/2,
+so no corner is ever on a line. The base tile leaves out the squares a drawn fine tile covers.
+
+| Display | Lines | Every fifth |
+|---|---|---|
+| Dark themes | `#70481E` | `#B07634` |
+| Light | `#D8B890` | `#A87030` |
+| Night themes and monochrome displays | the dim color, every other pixel | the dim color, solid |
+
+A 16-color panel has room for the lines' two colors only if the header's text leaves it: `nav_draw` gives the map's
+own colors their palette entries before anything is drawn (`map_reserve`, `gfx_reserve`: the track's, the
+waypoints', the water's two, the APRS stations' when they are on, the hunt marks' when the last frame had some, the
+lines' two when a file is there). The text's anti-aliased edges take the entries left, or the nearest shade.
+
+While lines are drawn (a block of the file is on the plot), every name on the map is on a plate of the background
+a pixel wider each side, as the APRS callsigns always are: the waypoints' names, the hunt marks' distances, the
+basemap's names and spot heights. Without the plate the lines run through the letters.
+
+The settings' Contour lines (2.4 byte 101, section 5) turns them off.
+
+### 9.5 Making and loading a file
+
+```
+make -C tests/host topoTool
+python3 tools/gen_topo.py --out north-island.topo [--radius 2000] [--work DIR]
+python3 tools/topo_write.py north-island.topo [--port PORT]
+```
+
+`gen_topo.py` fetches the sheets (192 for the North Island, about a second each; `--work` keeps them), makes each
+sheet's two grids, keeps the fine tiles within `--radius` of the built-in basemap's tracks and huts (`topoTool near`
+lists them from the basemap in the tree: a point every 100 m along each track, and each hut; `--near` takes another
+list of "latitude,longitude" lines), and has `topoTool pack` write the file. `topoTool check` then reads every tile
+back with the radio's own reader. `topoTool info` tells how a file's bytes are spent. The same sheets, basemap and
+tools make the same file byte for byte.
+
+`topo_write.py` writes the file's 4 KB blocks over the fast codeplug protocol ([cps-fast.md](cps-fast.md)) in one
+direct session: the block with the header first with the header erased, then the others, the header's block last. A
+session cut short so leaves no file, never part of one. It skips blocks the radio already holds, and reads the file's
+blocks back by CRC-32 at the end. `--check` compares and writes nothing. `--erase` takes a file off the radio (the
+header's block is erased), for a DMR ID database that needs the room.
+
+Tests: `topoTest` (tiles of six kinds of ground through the code and back on both grids, edges shared, the file's
+tables, the header's checks, damage, the DMR ID database's room), `topoWriteClientTest.py` (the loader against
+`cpsSimTopo`, a simulated radio built with the switch), and the `Nav contour lines` flows of `uiFlowTest` with the
+small file of `tests/data/topo`.
