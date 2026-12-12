@@ -5,6 +5,8 @@
 // adds J r / I to the swing's rate (r: the hit's height under the chains' top) and J x / I_t to the twist's (x: right
 // of the center), J the bullet's momentum on the face. Steps of 1/512 s, semi-implicit Euler
 #include "steel.h"
+#include "config.h"
+#if CONFIG_BALLISTICS_SIM
 
 #define Q16		65536LL
 #define PI_Q16		205887LL
@@ -149,3 +151,5 @@ void steel_pose(const steel_t *s, int32_t *cos_th, int32_t *cos_ph, int32_t *ris
 	*cos_ph = steel_cos(s->ph);
 	*rise_mm = (int32_t)(((int64_t)steel_defs[s->kind].pivot_mm * (Q16 - *cos_th)) >> 16);
 }
+
+#endif

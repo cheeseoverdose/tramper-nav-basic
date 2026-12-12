@@ -7,6 +7,8 @@
 #include "navigate/nav_geo.h"
 
 #include <stddef.h>
+#include "config.h"
+#if CONFIG_BALLISTICS_SIM
 
 // What a millimeter of each takes: hard ones the energy a 9 mm bullet spends going through it (J), soft ones the
 // gelatin it's worth (mm x 100). Mild steel 60 J a mm (two 0.8 mm door skins about a quarter of a 9 mm's energy,
@@ -706,3 +708,5 @@ uint16_t veh_flat_s(uint8_t kind, uint16_t dia10, uint16_t fps)
 		t /= 2;		// a rifle bullet tumbles out through a bigger hole
 	return (uint16_t)(t < 2 ? 2 : t > 1200 ? 1200 : t);
 }
+
+#endif

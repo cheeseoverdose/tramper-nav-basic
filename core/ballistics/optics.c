@@ -3,8 +3,11 @@
 // The riflescopes and reticles (optics.h). Figures from the makers' product pages and manuals (Element Optics,
 // Schmidt & Bender, Leupold), December 2026; a figure a maker doesn't publish is assumed and the scope marked
 // OPT_GUESS. A reticle's layout is its published spacings drawn as plain marks; approx: only some are published
+#include "config.h"
 #include "optics.h"
 
+// The tables are the range simulator's (CONFIG_BALLISTICS_SIM); the calculator alone uses only the custom scope
+#if CONFIG_BALLISTICS_SIM
 #define R(...)	{ __VA_ARGS__, RET_NONE, RET_NONE, RET_NONE }
 
 // Holds under the center: how far down, and the wind dots' distance either side (0: none), m-units; 0 ends
@@ -168,6 +171,8 @@ const opt_scope_t opt_scopes[OPT_SCOPES] = {
 	{ "Shotgun bead and rib", 10, 10, 1400, 1400, 0, 0, FIX | OPT_IRON | OPT_BEAD, OPT_MOA, 250, 6000, 100, 100, 0,
 	  R(RET_BEAD), TU_CAPPED, -1 },
 };
+
+#endif
 
 int32_t opt_m_to_urad(int32_t m, uint8_t unit)
 {

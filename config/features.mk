@@ -370,11 +370,19 @@ CONFIG_NAV_BASEMAP ?= n
 # docs/spec/ballistics.md): Tools > Ballistics, the dope chart, and a scope to shoot targets with. About 60 KB of code;
 # needs a color display (UI_COLOR). Off unless a board's config.mk turns it on
 CONFIG_BALLISTICS ?= n
+# The calculator's range simulator: the scope view and its targets, steel and vehicles (core/ui/ui_scope.c,
+# core/ballistics/steel.c and vehicle.c) and the scope and reticle models (optics.c's tables); without it the
+# calculator's scope is its turrets' unit and click alone. Needs BALLISTICS and BALLISTICS_SHOTGUN (its bead and
+# patterns)
+CONFIG_BALLISTICS_SIM ?= n
+# The calculator's shotgun: its loads and patterns (core/ballistics/shot.c), the firearm menu's Shotgun. Needs
+# BALLISTICS
+CONFIG_BALLISTICS_SHOTGUN ?= n
 
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR HOME_PANEL UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE NAVIGATE NAV_BASEMAP KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW MBE2400 BALLISTICS
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE NAVIGATE NAV_BASEMAP KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW MBE2400 BALLISTICS BALLISTICS_SIM BALLISTICS_SHOTGUN
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -403,6 +411,8 @@ $(if $(and $(call feature_on,DMR_AES),$(if $(call feature_on,DMR_PRIVACY),,x)),$
 $(if $(and $(call feature_on,CJK_GLYPHS),$(if $(call feature_on,LANG_ZH),,x)),$(error CONFIG_CJK_GLYPHS=y needs CONFIG_LANG_ZH=y))
 $(if $(and $(call feature_on,HOME_PANEL),$(if $(call feature_on,UI_COLOR),,x)),$(error CONFIG_HOME_PANEL=y needs CONFIG_UI_COLOR=y))
 $(if $(and $(call feature_on,BALLISTICS),$(if $(call feature_on,UI_COLOR),,x)),$(error CONFIG_BALLISTICS=y needs CONFIG_UI_COLOR=y))
+$(foreach f,BALLISTICS_SIM BALLISTICS_SHOTGUN,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,BALLISTICS),,x)),$(error CONFIG_$(f)=y needs CONFIG_BALLISTICS=y)))
+$(if $(and $(call feature_on,BALLISTICS_SIM),$(if $(call feature_on,BALLISTICS_SHOTGUN),,x)),$(error CONFIG_BALLISTICS_SIM=y needs CONFIG_BALLISTICS_SHOTGUN=y))
 $(foreach f,SFR_DUALPATH_RX SFR_CWID,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,SFR),,x)),$(error CONFIG_$(f)=y needs CONFIG_SFR=y)))
 $(foreach f,DMR_TRUNK_TX,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,DMR_TRUNK),,x)),$(error CONFIG_$(f)=y needs CONFIG_DMR_TRUNK=y)))
 $(foreach f,DMR_TRUNK_SUPL DMR_TRUNK_GW,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,DMR_TRUNK_TX),,x)),$(error CONFIG_$(f)=y needs CONFIG_DMR_TRUNK_TX=y)))

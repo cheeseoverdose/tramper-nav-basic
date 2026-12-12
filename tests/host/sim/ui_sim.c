@@ -3613,7 +3613,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "vfo") == 0) snprintf(got, sizeof got, "%u", view.vfo);
 	else if (strcmp(key, "freq") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.rx_hz);
 	else if (strcmp(key, "txfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.tx_hz);
-#if CONFIG_BALLISTICS
+#if CONFIG_BALLISTICS && CONFIG_BALLISTICS_SIM
 	else if (strcmp(key, "lrf") == 0) snprintf(got, sizeof got, "%d", (int)ui_scope_lrf());
 #endif
 #if CONFIG_NAVIGATE

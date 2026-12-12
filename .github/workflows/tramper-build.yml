@@ -168,7 +168,8 @@ jobs:
 
       - name: Host tests (navigation, the UI, the ballistics solver)
         run: |
-          make -C tests/host -j"$(nproc)" navigateTest basemapTest keyassignTest gfxTest ballisticsTest uiFlowTest uiSim
+          make -C tests/host -j"$(nproc)" navigateTest basemapTest keyassignTest gfxTest ballisticsTest uiFlowTest \
+            uiFlowTestCalc uiSim
           cd tests/host
           ./navigateTest
           ./ballisticsTest | tail -1
@@ -176,6 +177,7 @@ jobs:
           ./keyassignTest
           ./gfxTest
           ./uiFlowTest | tail -3
+          ./uiFlowTestCalc | tail -1  # the calculator alone, as the radio ships it (no range simulator, no shotgun)
           ./uiSim --layout | tail -1
 
       - name: The image

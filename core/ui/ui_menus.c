@@ -75,8 +75,11 @@ extern const ui_scr_def_t ui_satellite_passes_screen;	// ui_satellite.c
 extern const ui_scr_def_t ui_dual_screen, ui_dual_pick_screen, ui_dual_zone_screen;	// ui_dual.c
 #if CONFIG_BALLISTICS
 extern const ui_scr_def_t ui_ball_screen, ui_ball_rifle_screen, ui_ball_weather_screen, ui_ball_wind_screen,
-	ui_ball_scope_screen, ui_ball_pick_screen, ui_ball_dopeset_screen, ui_ball_dope_screen;	// ui_ballistics.c
+	ui_ball_scope_screen, ui_ball_pick_screen, ui_ball_dopeset_screen, ui_ball_dope_screen,
+	ui_ball_cori_screen;	// ui_ballistics.c
+#if CONFIG_BALLISTICS_SIM
 extern const ui_scr_def_t ui_scope_screen, ui_scope_menu_screen;	// ui_scope.c, ui_ballistics.c
+#endif
 #endif
 #endif
 
@@ -92,14 +95,16 @@ void item_num_set(ui_item_t *it, uint16_t n)
 
 // ======================= Hub =======================
 
-enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS };
+// Ballistics (with CONFIG_BALLISTICS) after Settings: the hunter's calculator on the main menu, not under Tools
+enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS,
+	HUB_BALLISTICS };
 
 static bool hub_has_last(void)
 {
 	return !ui_has_action(ACT_CONTEXT);	// few-key boards: "Last caller" stands in for CONTEXT (7.5)
 }
 
-static uint16_t hub_count(void) { return hub_has_last() ? 8 : 7; }
+static uint16_t hub_count(void) { return (hub_has_last() ? 8 : 7) + (CONFIG_BALLISTICS ? 1 : 0); }
 
 static uint8_t hub_entry(uint16_t i)
 {
@@ -110,7 +115,8 @@ static void hub_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
-		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings") };
+		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings"),
+		TRX(HUB_ROW_BALLISTICS, "Ballistics") };
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
 	item_num(it, e);
@@ -133,7 +139,7 @@ static void hub_item(uint16_t i, ui_item_t *it)
 static void hub_select(uint16_t i, bool hold)
 {
 	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, SCR_ZONES, SCR_CHANNELS,
-				       SCR_TOOLS, SCR_SETTINGS };
+				       SCR_TOOLS, SCR_SETTINGS, SCR_BALL };
 	(void)hold;
 	uint8_t e = hub_entry(i);
 	if (e == HUB_LAST_CALLER) {
@@ -155,7 +161,12 @@ static void hub_select(uint16_t i, bool hold)
 }
 
 static const ui_scr_def_t hub_screen = {
-	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
+	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
+#if CONFIG_BALLISTICS
+	.hint = TRX(HUB_HINT_1_8_OPEN_BACK, "1-8 open  Back"),
+#else
+	.hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
+#endif
 	.count = hub_count, .item = hub_item, .select = hub_select,
 };
 
@@ -6460,7 +6471,7 @@ static bool tool_shown(uint16_t i)
 		return offer_waiting();	// only while another radio's zone waits
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
-	       (i != T_NAVIGATE || CONFIG_NAVIGATE) && (i != T_BALLISTICS || CONFIG_BALLISTICS);
+	       (i != T_NAVIGATE || CONFIG_NAVIGATE) && i != T_BALLISTICS;	// Ballistics is on the main menu
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -8422,6 +8433,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_BALL_WEATHER] = &ui_ball_weather_screen, [SCR_BALL_WIND] = &ui_ball_wind_screen,
 	[SCR_BALL_SCOPE] = &ui_ball_scope_screen, [SCR_BALL_PICK] = &ui_ball_pick_screen,
 	[SCR_BALL_DOPESET] = &ui_ball_dopeset_screen, [SCR_BALL_DOPE] = &ui_ball_dope_screen,
+#if CONFIG_BALLISTICS_SIM
 	[SCR_SCOPE] = &ui_scope_screen, [SCR_SCOPE_MENU] = &ui_scope_menu_screen,
+#endif
+	[SCR_BALL_CORI] = &ui_ball_cori_screen,
 #endif
 };

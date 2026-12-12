@@ -51,10 +51,10 @@ is `tools/bringup.py list --radio <id>`.
 | `am_rx` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `bcast_fm` | not recorded | ✕ | not recorded | not written | ✕ | ✕ | ✕ | ✕ |
 | `rx_ext` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not written | not recorded |
-| `p25` | off | not recorded | not recorded | not recorded | not written | not recorded | not recorded | partial, needs re-run |
-| `p25_trunk` | off | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
-| `nxdn` | off | not recorded | not recorded | not recorded | not written | not recorded | not recorded | partial, needs re-run |
-| `nxdn_scrambler` | off | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
+| `p25` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | partial, needs re-run |
+| `p25_trunk` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
+| `nxdn` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | partial, needs re-run |
+| `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
 | `mbe2400` | off | off | off | off | off | off | off | off |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run |
 | `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run |
@@ -312,13 +312,15 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `ZONE_EDIT` | ● | ● | ● | ● | ● | ● | ● | ✕ |
 | `CONTACT_EDIT` | ● | ● | ● | ● | ● | ● | ● | ✕ |
 | `VOLUME_BAR` | ● | ● | ● | ● | ● | ● | ● | ● |
-| `P25` | ○ | ● | ● | ● | … | ● | ● | ● |
-| `P25_TRUNK` | ○ | ● | ● | ● | … | ● | ● | ● |
-| `NXDN` | ○ | ● | ● | ● | … | ● | ● | ● |
-| `NXDN_SCRAMBLER` | ○ | ● | ● | ● | … | ● | ● | ● |
+| `P25` | ● | ● | ● | ● | … | ● | ● | ● |
+| `P25_TRUNK` | ● | ● | ● | ● | … | ● | ● | ● |
+| `NXDN` | ● | ● | ● | ● | … | ● | ● | ● |
+| `NXDN_SCRAMBLER` | ● | ● | ● | ● | … | ● | ● | ● |
 | `AIR_RAW` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `BALLISTICS` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `BALLISTICS_SIM` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `BALLISTICS_SHOTGUN` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) |
 <!-- end generated -->

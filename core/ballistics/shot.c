@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 #include "ballistics/shot.h"
+#include "config.h"
+#if CONFIG_BALLISTICS_SHOTGUN
 
 const char *const shot_names[SHOT_COUNT] = { "BB", "#1", "#2", "#3", "#4", "#5", "#6", "#7", "00 buck x9",
 	"#4 buck x27", "Slug" };
@@ -92,3 +94,5 @@ uint32_t shot_string_mm(uint8_t shot, bool steel, uint32_t range_m)
 	// #4 lead 11 to 12 ft at 40 yd, #4 steel 8 to 9 (Roster): about 96 and 71 mm a meter of the range
 	return range_m * (steel && shot < SHOT_BUCK00 ? 71u : 96u);
 }
+
+#endif

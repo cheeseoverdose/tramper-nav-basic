@@ -64,7 +64,7 @@ typedef enum {
 	// rifle, the weather, the wind, the scope; a value picked from a list (arg: which); the dope chart's range and the
 	// chart; the scope simulator (ui_scope.c) and its menu
 	SCR_BALL, SCR_BALL_RIFLE, SCR_BALL_WEATHER, SCR_BALL_WIND, SCR_BALL_SCOPE, SCR_BALL_PICK, SCR_BALL_DOPESET,
-	SCR_BALL_DOPE, SCR_SCOPE, SCR_SCOPE_MENU,
+	SCR_BALL_DOPE, SCR_SCOPE, SCR_SCOPE_MENU, SCR_BALL_CORI,
 #endif
 	SCR_COUNT
 } ui_scr_t;
@@ -114,7 +114,8 @@ void ui_menus_name_text(char *target, uint8_t max, void (*done)(void));
 // The hunter's calculator (ui_ballistics.c): once a pass (true: draw again)
 bool ui_ballistics_tick(uint32_t now_ms);
 void ui_ballistics_reset(void);	// at ui_app_init: the profile is read again when it is next wanted
-int32_t ui_scope_lrf(void);	// the simulator's Eliminator: its reading, m (0 none, -1 RANGE ERROR, -2 TOO FAR)
+// The simulator's Eliminator (CONFIG_BALLISTICS_SIM): its reading, m (0 none, -1 RANGE ERROR, -2 TOO FAR)
+int32_t ui_scope_lrf(void);
 #endif
 
 // A filtered list's raw row and its label (NULL: empty); false stops the pass

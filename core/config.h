@@ -406,6 +406,13 @@
 #ifndef CONFIG_BALLISTICS
 #define CONFIG_BALLISTICS		0
 #endif
+// The calculator's range simulator and its scope models; its shotgun (docs/spec/ballistics.md). Need BALLISTICS
+#ifndef CONFIG_BALLISTICS_SIM
+#define CONFIG_BALLISTICS_SIM		0
+#endif
+#ifndef CONFIG_BALLISTICS_SHOTGUN
+#define CONFIG_BALLISTICS_SHOTGUN	0
+#endif
 #ifndef CONFIG_NET_KISS
 #define CONFIG_NET_KISS			(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
 #endif

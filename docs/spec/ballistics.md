@@ -3,9 +3,16 @@
 
 # Ballistics
 
-A hunter's ballistic calculator and a riflescope range simulator, under Tools. Built with `CONFIG_BALLISTICS`
+A hunter's ballistic calculator on the main menu, and a riflescope range simulator. Built with `CONFIG_BALLISTICS`
 (needs `CONFIG_UI_COLOR`). Code: `core/ballistics/` (solver, ammunition, optics, steel), `core/ui/ui_ballistics.c`
 (calculator), `core/ui/ui_scope.c` (simulator). Which radios build it: [feature-matrix.md](../feature-matrix.md).
+
+Two switches add to the calculator ([build-config.md](../build-config.md)):
+
+| Switch | Adds | Without it |
+|---|---|---|
+| `CONFIG_BALLISTICS_SIM` | the range simulator (8), its targets, steel (6) and vehicles, and the scope and reticle models (5); needs the shotgun switch | the scope page is the turrets' unit and click (a custom scope), no Go shoot row |
+| `CONFIG_BALLISTICS_SHOTGUN` | the shotgun (3.1): its loads, its type in the firearm menu | the firearm types are pistol and rifle |
 
 ## 1. Units
 
@@ -200,12 +207,18 @@ Steel plates keep their pits, dents and holes when repainted (9); long 9 hangs a
 
 ## 7. Calculator
 
-Tools > Ballistics. Main page: range, the correction (up and wind in the scope's unit and clicks), velocity and
-energy there. Pages: firearm (its type, then calibre, load, BC, drag, velocity, weight, sight height, zero, powder
-sensitivity, spin drift), weather (temperature, pressure or altitude, humidity), wind (zones), incline, scope (scope
-and reticle pickers, or a custom scope), dope chart (from, step, to), Go shoot (the simulator), Coriolis and bearing.
+Ballistics on the main menu (8, after Settings). The main page puts the solution at the range over its rows, as what
+to dial: "Up 1.4 mil = 14 clicks" (past the turret's travel, "Hold over" and the angle), the wind the same way ("Left
+0.3 mil = 3 clicks", or "No wind to dial"), then the speed (fps) and energy (ft-lb) there. Its rows: range, firearm
+(its type, then calibre, load, BC, drag, velocity, weight, sight height, zero, powder sensitivity, spin drift),
+weather (temperature, pressure or altitude, humidity; the row shows "15°C, 0 m"), wind (zones), incline, scope (scope
+and reticle pickers, or a custom scope; without the simulator: Turrets, the unit and the click in it, "MRAD 0.1"),
+dope chart (from, step, to), Go shoot (the simulator), Coriolis (a page: on or off, the bearing, the latitude; the
+row shows "Off" or "On, 45°").
 
-The firearm's type comes first: Pistol, Rifle or Shotgun 12 ga. Picking it opens the calibre list (a pistol's: 9 mm,
+The firearm's type comes first: Pistol, Rifle or Shotgun 12 ga (the shotgun with its switch). Changing it brings a
+zero, sight height and range to suit when they were the other type's: a pistol's 25 m and 15 mm, a rifle's 100 m and
+45 mm. Picking it opens the calibre list (a pistol's: 9 mm,
 .45 ACP, .22 LR, .22 WMR; a rifle's: the rest but 9 mm and .45 ACP), and picking a calibre opens its loads. A type
 brings its own sights: a pistol's (5.2.1), the shotgun's bead (5.2.2), or for a rifle that had either, the default
 scope. Numbers are typed in

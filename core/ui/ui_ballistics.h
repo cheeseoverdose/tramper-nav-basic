@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 #include "ballistics/ballistics.h"
 #include "ballistics/optics.h"
 #include "fmt.h"
@@ -46,7 +47,7 @@ enum { RD_NONE, RD_DRIVER, RD_PASSENGER, RD_COUNT };
 extern int16_t ball_p[BP_COUNT];
 extern const tr_id_t ball_target_names[TG_COUNT];
 // The shotgun's shot is what the profile shoots (not a rifle's or a pistol's load)
-static inline bool ball_shotgun(void) { return ball_p[BP_GUN] == GUN_SHOTGUN; }
+static inline bool ball_shotgun(void) { return CONFIG_BALLISTICS_SHOTGUN && ball_p[BP_GUN] == GUN_SHOTGUN; }
 
 // A value changed: the solutions are worked out again at the next tick, the profile saved a little later
 void ball_changed(void);
@@ -79,7 +80,7 @@ uint32_t ball_ftlb(uint32_t joule);
 // Solve now at range_m (and the chronograph's distance when chrono_m isn't 0): for a shot in the simulator
 bool ball_shot(uint16_t range_m, ball_point_t *at, uint16_t chrono_m, ball_point_t *at_chrono);
 
-// The simulator (ui_scope.c): its tick (true: draw again) and a reset when its profile changed
+// The simulator (ui_scope.c, CONFIG_BALLISTICS_SIM): its tick (true: draw again) and a reset when its profile changed
 bool ui_scope_tick(uint32_t now_ms);
 void ui_scope_changed(void);
 

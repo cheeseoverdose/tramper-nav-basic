@@ -9,7 +9,7 @@
 // turrets, 2 4 6 8 the aim (finer the higher the power), 5 back on the target, 1 3 the power, OK fire, * dial the
 // solution, 0 the turrets to zero, 7 the target camera, 9 repaint or stand the target up, # the menu
 #include "config.h"
-#if CONFIG_BALLISTICS
+#if CONFIG_BALLISTICS && CONFIG_BALLISTICS_SIM
 #include <string.h>
 #include "ui_nav.h"
 #include "ui_ballistics.h"

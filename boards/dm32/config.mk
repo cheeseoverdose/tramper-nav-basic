@@ -39,16 +39,17 @@ CONFIG_VOX ?= n
 # Tramper Nav Basic: the North Island's overview map on the navigation map page (docs/spec/navigate.md 7), with
 # navigation
 CONFIG_NAV_BASEMAP ?= $(CONFIG_NAVIGATE)
-# Tramper Nav Basic: the hunter's calculator and its scope simulator (Tools > Ballistics)
+# Tramper Nav Basic: the hunter's calculator (Ballistics on the main menu). Its range simulator with the scope models,
+# and its shotgun, are set aside for now: in the tree, off here (ci's maximal configuration still builds them)
 CONFIG_BALLISTICS ?= y
+CONFIG_BALLISTICS_SIM ?= n
+CONFIG_BALLISTICS_SHOTGUN ?= n
 # Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
 CONFIG_LANG_ES ?= n
-# Tramper Nav Basic: off for the night2 home screen and the ballistics calculator: P25 with its trunking and NXDN (the
-# air interface and the MBE core go with them), DMR Tier III trunking, the hotspot with split duplex, the satellite
-# predictor, and PPP on the programming cable with the IP gateway and every service on it (TCP, HTTP and web control,
-# rigctld, KISS, APRS-IS, mDNS, TFTP, SNMP, the control station). CPS, the debug link, the iGate and SFR stay
-CONFIG_P25 ?= n
-CONFIG_NXDN ?= n
+# Tramper Nav Basic: off for the night2 home screen and the ballistics calculator: DMR Tier III trunking, the hotspot
+# with split duplex, the satellite predictor, and PPP on the programming cable with the IP gateway and every service on
+# it (TCP, HTTP and web control, rigctld, KISS, APRS-IS, mDNS, TFTP, SNMP, the control station). CPS, the debug link,
+# the iGate and SFR stay; P25 with its trunking and NXDN are back (the range simulator set aside made the room)
 CONFIG_DMR_TRUNK ?= n
 CONFIG_HOTSPOT ?= n
 CONFIG_SATELLITE_TLE ?= n
@@ -62,7 +63,7 @@ BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (d
 # radios' maximal builds
 MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH LANG_IT LANG_DEFAULT_IT LANG_FR LANG_DEFAULT_FR LANG_ES LANG_DEFAULT_ES
 # and the switches turned off above, with what follows them
-MAXIMAL_SKIP += P25 P25_TRUNK NXDN NXDN_SCRAMBLER DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW HOTSPOT \
+MAXIMAL_SKIP += DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW HOTSPOT \
 	HOTSPOT_SPLIT SATELLITE_TLE NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL \
 	NET_APRSIS MDNS TFTP TFTP_IDDB DMR_CONTROL_STATION SNMP
 # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not

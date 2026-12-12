@@ -93,7 +93,7 @@ typedef struct {
 // The ballistics screens (ui_ballistics.c, ui_scope.c, docs/spec/ballistics.md 7 and 8): Tools > Ballistics, its pages
 // by their row digits; the simulator with the default scope (the fifth), and with the Eliminator (31 down from it)
 // and the Theos 6-36 MRAD (17 down)
-#define BALL		"ok 6 up ok "
+#define BALL		"ok 8 "
 #define BALL_SCOPE(n)	BALL "6 1 " n " ok back 8 "
 #define DOWN13		"down down down down down down down down down down down down down "
 #define DOWN17		"down down down down down down down down down down down down down down down down down "
@@ -106,17 +106,28 @@ typedef struct {
 #define BALL_API_GONG	BALL "2 2 " DOWN4 DOWN4 "down down ok down ok back 8 ctx 1 " DOWN4 "ok 6 1 0 0 ok back"
 // The shotgun (the firearm menu's third: down from the rifle) and its bead, the mallard (11 down from the rings)
 #define BALL_SHOTGUN	BALL "2 1 down ok back "
+// The main page's rows after the dope chart: Go shoot (the simulator's), Coriolis, then the map's
+#if CONFIG_BALLISTICS_SIM
+#define BALL_CORI	"9"
+#define DOWN_MARK	"down down down down down down down down down "
+#else
+#define BALL_CORI	"8"
+#define DOWN_MARK	"down down down down down down down down "
+#endif
 #define DOWN11		DOWN4 DOWN4 "down down down "
 
 static const flow_t flows[] = {
 #if CONFIG_BALLISTICS
-	{ "Ballistics opens from Tools", "", BALL, "screen=ballistics", 4, false },
+	{ "Ballistics opens from the main menu", "", BALL, "screen=ballistics", 2, false },
 	{ "Ballistics the rifle page", BALL, "2", "screen=ball-rifle", 1, false },
 	{ "Ballistics the weather page", BALL, "3", "screen=ball-weather", 1, false },
 	{ "Ballistics the wind page", BALL, "4", "screen=ball-wind", 1, false },
 	{ "Ballistics the scope page", BALL, "6", "screen=ball-scope", 1, false },
+#if CONFIG_BALLISTICS_SIM
 	{ "Ballistics the scope picker", BALL "6", "1", "screen=ball-pick", 1, false },
+#endif
 	{ "Ballistics the dope chart's settings", BALL, "7", "screen=ball-dope-set", 1, false },
+#if CONFIG_BALLISTICS_SIM
 	{ "Ballistics the simulator", BALL, "8", "screen=scope", 1, false },
 	{ "Ballistics the simulator's menu", BALL "8", "ctx", "screen=scope-menu", 1, false },
 	{ "Ballistics * dials the simulator's turrets, not quick settings", BALL "8", "quick",
@@ -158,13 +169,23 @@ static const flow_t flows[] = {
 	{ "Ballistics the engine block covers the reptilian head on",
 	  BALL "8 ctx 1 " DOWN14 "ok 2 3 6 1 0 0 ok back 4 4 4 4 8 8 8 8 8 8", "ok wait:800",
 	  "screen=scope toast=Cover:_Engine_block", 1, true },
+#endif
 	// The main page's rows say what they open; the firearm's type comes first, then its cartridge
 	{ "Ballistics the main page: Firearm first", "", BALL, "screen=ballistics shows=Firearm", 4, false },
+#if !CONFIG_BALLISTICS_SHOTGUN
+	{ "Ballistics the firearm's type: pistol or rifle", BALL "2", "1",
+	  "screen=ball-pick shows=Pistol shows=Rifle hides=Shotgun_12_ga", 1, false },
+#endif
+	// Coriolis and the bearing it is worked out for: a page of their own
+	{ "Ballistics Coriolis has its page", BALL, BALL_CORI, "screen=ball-coriolis shows=Bearing", 1, false },
+#if CONFIG_BALLISTICS_SHOTGUN
 	{ "Ballistics the firearm's type: pistol, rifle, shotgun", BALL "2", "1",
 	  "screen=ball-pick shows=Pistol shows=Rifle shows=Shotgun_12_ga", 1, false },
+#endif
 	{ "Ballistics a pistol: then its cartridges only", BALL "2 1", "up ok",
 	  "screen=ball-pick shows=9mm_Luger shows=.45_ACP hides=.308_Win", 2, false },
 	{ "Ballistics a calibre: then its loads", BALL "2 2", "ok", "screen=ball-pick shows=Load", 1, false },
+#if CONFIG_BALLISTICS_SIM
 	// The shotgun looks down its rib at the bead; its pattern close up, every pellet on the paper or past it
 	{ "Ballistics the shotgun's bead and rib", BALL_SHOTGUN, "8", "screen=scope shows=Bead", 1, true },
 	// The 1/2" AR500 gong: the default load only takes its paint off; the M8 API goes through it; long 9 a new plate
@@ -177,18 +198,19 @@ static const flow_t flows[] = {
 	// The gel block: the shot's depth and what the bullet kept; 9 a fresh block
 	{ "Ballistics the gel block tells the depth", BALL "8 ctx 1 " DOWN13 "ok back", "ok wait:400",
 	  "screen=scope toast=Gel:_36_cm,_kept_50_%", 1, false },
+#endif
 #if CONFIG_NAVIGATE
 	// Mark target on map: the target where the range and bearing put it, the shot here, joined on the map (drawn names
 	// and the distance need a screen with room for them: checked where every layout has it, the waypoints)
-	{ "Ballistics marks the target and the shot on the map", BALL "down down down down down down down down down down",
+	{ "Ballistics marks the target and the shot on the map", BALL DOWN_MARK,
 	  "ok wait:300", "screen=ballistics navwpts=10 toast=Target_and_shot_marked_on_the_map", 1, false },
-	{ "Ballistics the map shows the target and the shot", BALL "down down down down down down down down down down ok "
+	{ "Ballistics the map shows the target and the shot", BALL DOWN_MARK "ok "
 	  "wait:300 back back back back", "ok 6 2 ok", "screen=nav navwpts=10 navhunt=shown", 4, false },
 	{ "Nav Hunt marks: shown at first, hidden in the settings", "ok 6 9 ctx 0",
 	  "down down down down down down down down down down ok", "screen=nav-settings navhunt=hidden "
 	  "toast=Hunt_marks_hidden shows=Hidden", 11, false },
 	{ "Ballistics hidden hunt marks leave the map", "ok 6 9 ctx 0 down down down down down down down down down down ok "
-	  "back back back back " BALL "down down down down down down down down down down ok wait:300 back back back back",
+	  "back back back back " BALL DOWN_MARK "ok wait:300 back back back back",
 	  "ok 6 2 ok", "screen=nav navwpts=10 navhunt=hidden hides=Tgt_300m", 4, false },
 #endif
 #endif
@@ -1686,7 +1708,7 @@ static const flow_t nav_tall_flows[] = {
 };
 #endif
 
-#if CONFIG_BALLISTICS
+#if CONFIG_BALLISTICS && CONFIG_BALLISTICS_SIM
 // On a 240x320 screen and a radio with a knob: the power ring on the range turned with it as 1 and 3 do; the car's
 // cutaway, too long a list for the small screens' panel
 static const flow_t ball_tall_flows[] = {
@@ -1981,7 +2003,11 @@ static const flow_t flows_k[] = {
 	  "talk=3100 pos=4 screen=home", 1, false },
 	{ "N encoder: down a list", "ok", "enc+ enc+", "focus=Recent", 2, false },
 	{ "N encoder: back up a list", "ok enc+ enc+", "enc-", "focus=Messages", 1, false },
+	#if CONFIG_BALLISTICS
+	{ "N encoder: wraps up to the last row", "ok", "enc-", "focus=Ballistics", 1, false },
+#else
 	{ "N encoder: wraps up to the last row", "ok", "enc-", "focus=Settings", 1, false },
+#endif
 	{ "N encoder: a number goes up", "ok 7 2 ok", "enc+", "focus=Brightness", 1, false },
 	{ "P auto power off warns", "ok 7 7 down ok long:back", "wait:1741000", "banner=Switching_off poweroff=0", 0,
 	  false },
@@ -2013,7 +2039,8 @@ static const flow_t flows_f[] = {
 	  "writes=1 toast=Saved_channel_3", 1, true },
 #endif
 	// No programmable keys: the Keys group ends at its three general rows (ui.md 3.1)
-	{ "F no key rows without keys", "ok up ok up up up up up ok", "down down down", "focus=Long hides=Key_1", 3, false },
+	{ "F no key rows without keys", CONFIG_BALLISTICS ? "ok up up ok up up up up up ok" : "ok up ok up up up up up ok",
+	  "down down down", "focus=Long hides=Key_1", 3, false },
 #if CONFIG_ZONE_EDIT
 	// No CONTEXT: long OK opens a zone's list in Zones and Channel actions in the list (information-architecture 7.5)
 	{ "F 23 move the channel in use down", "", "ok down down down down ok long:ok long:ok down ok",
@@ -2905,7 +2932,7 @@ int main(void)
 	for (size_t i = 0; i < sizeof nav_tall_flows / sizeof nav_tall_flows[0]; i++)
 		run_flow(&nav_tall_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
 #endif
-#if CONFIG_BALLISTICS
+#if CONFIG_BALLISTICS && CONFIG_BALLISTICS_SIM
 	for (size_t i = 0; i < sizeof ball_tall_flows / sizeof ball_tall_flows[0]; i++)
 		run_flow(&ball_tall_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
 #endif

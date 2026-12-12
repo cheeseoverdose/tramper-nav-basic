@@ -3,8 +3,8 @@
 
 # Ballistics
 
-Tools > Ballistics works out where a bullet goes and how to dial or hold for it, and lets you practice in a
-simulated riflescope. The full description is in [the spec](../spec/ballistics.md).
+Ballistics (8 on the main menu) works out where a bullet goes and how to dial or hold for it. Builds with the range
+simulator also let you practice in a simulated riflescope (Go shoot). The full description is in [the spec](../spec/ballistics.md).
 
 ## The calculator
 
@@ -15,16 +15,20 @@ simulated riflescope. The full description is in [the spec](../spec/ballistics.m
 | Weather | temperature, pressure or altitude (the GPS's when it has a fix), humidity |
 | Wind | up to three zones along the way, each a speed and the clock direction it comes from |
 | Incline | up or down to the target |
-| Scope | the scope and reticle, or your own: its unit and click |
+| Scope (Turrets without the simulator) | the scope and reticle, or your own: its unit and click |
 | Dope | a chart from, every, to |
 | Go shoot | the range simulator |
-| Coriolis, Bearing | for long shots |
+| Coriolis | for long shots: on or off, the bearing to the target, the latitude |
 | Mark target, Range from map | a target waypoint on the map; the range and bearing to it |
 
-The main page shows the correction in your scope's unit and clicks, then the speed (fps) and energy (ft-lb) at the
-target. To change a number, select it, type the digits, and press OK; Back cancels.
+The main page says what to dial for the range: "Up 1.4 mil = 14 clicks" and the wind the same way ("Left 0.3 mil =
+3 clicks", or "No wind to dial"), then the speed (fps) and energy (ft-lb) at the target. Past the turret's travel it
+says how far to hold over instead. To change a number, select it, type the digits, and press OK; Back cancels.
 
 ## The simulator
+
+Only in builds with the range simulator (`CONFIG_BALLISTICS_SIM`); it is set aside on some radios
+([build-config.md](../build-config.md)).
 
 The view through the scope at the calculator's range, aimed at the target with the turrets dialed (from a 100 m zero
 unless you set another).
