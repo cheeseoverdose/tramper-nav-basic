@@ -923,7 +923,7 @@ def reroute_rivers(m, kept, sx, sy):
 	across, so it bends into the run rather than jutting out to it. Between two runs nearer than that, a straight
 	line joins them. Returns the stretches that did, by index into kept: each at its river's class"""
 	from shapely.geometry import LineString, Point
-	from shapely.ops import linemerge, substring
+	from shapely.ops import linemerge
 	rivers = {}
 	for i, (name, cls, coords) in enumerate(m.ne_rivers):
 		if name:
@@ -957,6 +957,15 @@ def reroute_rivers(m, kept, sx, sy):
 				line = lines[i]
 				spans.setdefault(i, []).append((d0, d1, members, run, line.distance(Point(g.coords[0])),
 								line.distance(Point(g.coords[-1]))))
+	return cut_ne_rivers(m, lines, spans, sx, sy)
+
+
+def cut_ne_rivers(m, lines, spans, sx, sy):
+	"""Natural Earth's rivers (m.ne_rivers) cut where something drawn in their place runs along them (spans: by a river's
+	index, (from, to, its stretches by index into the caller's list, its first and last points (lon, lat), how far each is
+	from the line); lines: the rivers' lines in local meters), as reroute_rivers says. Returns the stretches, each at its
+	river's class"""
+	from shapely.ops import substring
 	back = lambda g: [(x / sx, y / sy) for x, y in g.coords] if g is not None and g.geom_type == 'LineString' else []
 	done = {}
 	pieces = {}
@@ -1038,7 +1047,10 @@ def add_water(m, path, reg, tracks_path, land, near_m, river_m, tol, lakes_path=
 		g = cut_to_land(g)
 		if g is None:
 			continue
-		(rivers if props.get('kind') == 'river' else small).append(g)
+		if props.get('kind') == 'river':
+			rivers.append(((props.get('name') or '').strip(), g))
+		else:
+			small.append(g)
 	for g in small:
 		if not len(tree.query(to_m(g), predicate='dwithin', distance=near_m)):
 			continue
@@ -1050,53 +1062,105 @@ def add_water(m, path, reg, tracks_path, land, near_m, river_m, tol, lakes_path=
 			if rings:
 				stats['lakes'] += 1
 				stats['lake_ha'] += ha
-	rivers = [to_m(g) for g in rivers if len(tree.query(to_m(g), predicate='dwithin', distance=river_m))]
+	rivers = [(name, gm) for name, gm in ((name, to_m(g)) for name, g in rivers)
+		  if len(tree.query(gm, predicate='dwithin', distance=river_m))]
 	if not rivers:
 		return stats
 	back = lambda c: (c[0] / sx, c[1] / sy)
 	tol_m = tol * M_PER_DEG
-	for whole in polys(unary_union(rivers)):
-		near = tree.query(whole, predicate='dwithin', distance=river_m)
-		reach = unary_union([segs[i].buffer(river_m, quad_segs=4) for i in near])
-		shore = whole.boundary.intersection(reach.buffer(1.0))
-		shapely.prepare(shore)
-		for part in polys(whole.intersection(reach)):
-			stats['rivers'] += 1
-			stats['river_ha'] += part.area / 1e4
-			for ring in [part.exterior] + list(part.interiors):
-				pts = list(ring.coords)[:-1]
-				if len(pts) < 3:
-					continue
-				# each side of the ring the river's shore or the reach's cut, by its middle; the ring split into
-				# runs of one or the other, from a change, each run's ends the vertices it shares with the next
-				mids = shapely.points([((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
-						       for a, b in zip(pts, pts[1:] + pts[:1])])
-				cut = [not near_shore for near_shore in shapely.dwithin(shore, mids, 0.5)]
-				n = len(pts)
-				start = next((i for i in range(n) if cut[i] != cut[i - 1]), None)
-				runs = []
-				if start is None:
-					runs.append((cut[0], pts + pts[:1]))
-				else:
-					i = start
+	near = sorted(set(int(j) for _, gm in rivers for j in tree.query(gm, predicate='dwithin', distance=river_m)))
+	reach = unary_union([segs[j].buffer(river_m, quad_segs=4) for j in near])
+	matched = reroute_areas(m, rivers, reach, sx, sy)
+	stats['rerouted'] = len(matched)
+	whole = unary_union([gm for _, gm in rivers])
+	shore = whole.boundary.intersection(reach.buffer(1.0))
+	shapely.prepare(shore)
+	for part in polys(whole.intersection(reach)):
+		# the finest class of a Natural Earth river it stands for, all its rings at it (a coarser scale has the
+		# whole ring, its edges too, or none of it)
+		cls = min([c for g, c in matched if g.intersects(part)], default=3)
+		stats['rivers'] += 1
+		stats['river_ha'] += part.area / 1e4
+		for ring in [part.exterior] + list(part.interiors):
+			pts = list(ring.coords)[:-1]
+			if len(pts) < 3:
+				continue
+			# each side of the ring the river's shore or the reach's cut, by its middle; the ring split into
+			# runs of one or the other, from a change, each run's ends the vertices it shares with the next
+			mids = shapely.points([((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
+					       for a, b in zip(pts, pts[1:] + pts[:1])])
+			cut = [not near_shore for near_shore in shapely.dwithin(shore, mids, 0.5)]
+			n = len(pts)
+			start = next((i for i in range(n) if cut[i] != cut[i - 1]), None)
+			runs = []
+			if start is None:
+				runs.append((cut[0], pts + pts[:1]))
+			else:
+				i = start
+				while True:
+					j = i
+					run = [pts[i]]
 					while True:
-						j = i
-						run = [pts[i]]
-						while True:
-							run.append(pts[(j + 1) % n])
-							j = (j + 1) % n
-							if j == start or cut[j] != cut[i]:
-								break
-						runs.append((cut[i], run))
-						if j == start:
+						run.append(pts[(j + 1) % n])
+						j = (j + 1) % n
+						if j == start or cut[j] != cut[i]:
 							break
-						i = j
-				for is_cut, run in runs:
-					g = LineString(run).simplify(tol_m)
-					coords = [back(c) for c in g.coords]
-					stats['cut_km' if is_cut else 'shore_km'] += g.length / 1000.0
-					m.add_line(L_EDGE if is_cut else L_LAKE, 3, coords)
+					runs.append((cut[i], run))
+					if j == start:
+						break
+					i = j
+			for is_cut, run in runs:
+				g = LineString(run).simplify(tol_m)
+				coords = [back(c) for c in g.coords]
+				stats['cut_km' if is_cut else 'shore_km'] += g.length / 1000.0
+				m.add_line(L_EDGE if is_cut else L_LAKE, cls, coords)
 	return stats
+
+
+def reroute_areas(m, rivers, reach, sx, sy):
+	"""Natural Earth's rivers (m.ne_rivers) through Topo50's areas of the same rivers near the tracks (rivers: (name,
+	polygon in local meters); reach: where they are drawn), as reroute_rivers does through LINZ's lines: each part of a
+	river's area in the reach that lies along the river's line (its shore within RIVER_ALONG_M of it, over 100 m of
+	it) takes the place of the line from where its first shore point falls on it to where its last does. The line
+	runs to those two points. Returns each part that did, with the class of its river, for the area to be drawn at"""
+	from shapely.geometry import LineString, Point
+	from shapely.ops import unary_union
+	by_key = {}
+	for i, (name, cls, coords) in enumerate(m.ne_rivers):
+		if name:
+			by_key.setdefault(ascii_name(name, 64).lower() + ' river', []).append(i)
+	named = {}
+	for name, gm in rivers:
+		key = ascii_name(name, 64).lower() if name else ''
+		if key in by_key:
+			named.setdefault(key, []).append(gm)
+	lines, spans, matched = {}, {}, []
+	for key, gms in sorted(named.items()):
+		area = unary_union(gms).intersection(reach)
+		for part in [area] if area.geom_type == 'Polygon' else [g for g in getattr(area, 'geoms', [])
+									  if g.geom_type == 'Polygon']:
+			best = None
+			for i in by_key[key]:
+				if i not in lines:
+					lines[i] = LineString([(x * sx, y * sy) for x, y in m.ne_rivers[i][2]])
+				line = lines[i]
+				near = [(line.project(Point(c)), line.distance(Point(c)), c) for c in part.exterior.coords]
+				near = [t for t in near if t[1] <= RIVER_ALONG_M]
+				if len(near) < 2:
+					continue
+				lo, hi = min(near), max(near)
+				if hi[0] - lo[0] < 100.0:
+					continue
+				off = sum(t[1] for t in near) / len(near)
+				if best is None or off < best[0]:
+					best = (off, i, lo, hi)
+			if best:
+				_, i, lo, hi = best
+				ends = [(lo[2][0] / sx, lo[2][1] / sy), (hi[2][0] / sx, hi[2][1] / sy)]
+				spans.setdefault(i, []).append((lo[0], hi[0], [], ends, lo[1], hi[1]))
+				matched.append((part, m.ne_rivers[i][1]))
+	cut_ne_rivers(m, lines, spans, sx, sy)
+	return matched
 
 
 def add_ne_rivers(m):
@@ -1227,6 +1291,18 @@ def main():
 		add_huts(m, a.huts, reg)
 	if a.tracks:
 		add_tracks(m, a.tracks, reg, a.track_tol, a.track_short, a.track_grades)
+	if a.water:
+		if not a.tracks:
+			die('--water needs --tracks')
+		before = len(m.lines)
+		st = add_water(m, a.water, reg, a.tracks, land, a.water_near_m, a.river_near_m, a.stream_tol, a.lakes,
+			       a.lake_min_ha)
+		only = Map(m.olat, m.olon)
+		only.lines = m.lines[before:]
+		print('basemap: water: %d small lakes and ponds, %.1f ha; %d river areas, %.0f ha, %.0f km of shore, %.0f km '
+		      'cut, %d in Natural Earth\'s rivers\' place; %d vertices, %d bytes' % (
+			      st['lakes'], st['lake_ha'], st['rivers'], st['river_ha'], st['shore_km'], st['cut_km'],
+			      st.get('rerouted', 0), sum(len(pts) for _, _, pts in only.lines), len(encode_lines(only)[0])))
 	if a.streams:
 		if not a.tracks:
 			die('--streams needs --tracks')
@@ -1240,18 +1316,6 @@ def main():
 			      sum(len(pts) for _, _, pts in only.lines), len(encode_lines(only)[0]), st['rerouted'],
 			      st['rerouted_km']))
 	add_ne_rivers(m)
-	if a.water:
-		if not a.tracks:
-			die('--water needs --tracks')
-		before = len(m.lines)
-		st = add_water(m, a.water, reg, a.tracks, land, a.water_near_m, a.river_near_m, a.stream_tol, a.lakes,
-			       a.lake_min_ha)
-		only = Map(m.olat, m.olon)
-		only.lines = m.lines[before:]
-		print('basemap: water: %d small lakes and ponds, %.1f ha; %d river areas, %.0f ha, %.0f km of shore, %.0f km '
-		      'cut; %d vertices, %d bytes' % (st['lakes'], st['lake_ha'], st['rivers'], st['river_ha'], st['shore_km'],
-						     st['cut_km'], sum(len(pts) for _, _, pts in only.lines),
-						     len(encode_lines(only)[0])))
 	print('basemap: %d points too near a more important one left out' % generalize(m, a.peaks_max))
 	if summits:
 		add_spots(m, summits, reg, a.spots_max)

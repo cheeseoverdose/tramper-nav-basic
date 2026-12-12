@@ -99,7 +99,13 @@ static void test_lines(void)
 	CHECK(all.vertices[BM_TRACK] > 2000);
 	CHECK(all.outside == 0);
 	CHECK(all.bad_first == 0);
-	CHECK(all.vertices[BM_EDGE] >= 5 && all.vertices[BM_EDGE] < 20 && all.vertices[7] == 0);
+	CHECK(all.vertices[7] == 0);
+	// the region's outline, the one edge of the overview class (the finer ones go on round a river's area where the
+	// tracks' reach cuts it)
+	walk_t outline;
+	memset(&outline, 0, sizeof outline);
+	basemap_lines(&region, 0, BM_KIND(BM_EDGE), walk, &outline);
+	CHECK(outline.vertices[BM_EDGE] >= 5 && outline.vertices[BM_EDGE] < 20);
 	for (unsigned i = 0; i < NEARS; i++) {
 		printf("  %s: %u m from the nearest vertex\n", nears[i].name, nears[i].best_m);
 		CHECK(nears[i].best_m < 3000u);	// the deltas add up: a decoding slip would carry the line far off
@@ -327,7 +333,9 @@ static bool water_at(double lat, double lon, uint8_t cls)
 	return (r.crossings & 1u) != 0;
 }
 
-// The rings close, however their lines are split or packed: every vertex is the end of an even number of edges
+// The rings close, however their lines are split or packed: every vertex is the end of an even number of edges. At
+// every class: a scale draws the classes up to its own, and a ring whose lines were in two classes would be open at
+// the coarser one, its water spilling along the rows
 #define ENDS_SLOTS	65536u
 static struct {
 	int32_t lat[ENDS_SLOTS], lon[ENDS_SLOTS];
@@ -373,16 +381,18 @@ static bool ends_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void
 
 static void test_rings_close(void)
 {
-	memset(&ends, 0, sizeof ends);
-	memset(&ends_walk, 0, sizeof ends_walk);
-	basemap_lines(&everywhere, BM_CLASS_MAX, WATER_KINDS, ends_vertex, NULL);
-	unsigned odd = 0, vertices = 0;
-	for (uint32_t i = 0; i < ENDS_SLOTS; i++) {
-		vertices += ends.used[i] ? 1u : 0u;
-		odd += ends.used[i] && (ends.n[i] & 1u) ? 1u : 0u;
+	for (uint8_t cls = 0; cls <= BM_CLASS_MAX; cls++) {
+		memset(&ends, 0, sizeof ends);
+		memset(&ends_walk, 0, sizeof ends_walk);
+		basemap_lines(&everywhere, cls, WATER_KINDS, ends_vertex, NULL);
+		unsigned odd = 0, vertices = 0;
+		for (uint32_t i = 0; i < ENDS_SLOTS; i++) {
+			vertices += ends.used[i] ? 1u : 0u;
+			odd += ends.used[i] && (ends.n[i] & 1u) ? 1u : 0u;
+		}
+		printf("rings to class %u: %u vertices, %u at an odd number of edges\n", cls, vertices, odd);
+		CHECK(ends_walk.full == 0 && vertices > 1000 && odd == 0);
 	}
-	printf("rings: %u vertices, %u at an odd number of edges\n", vertices, odd);
-	CHECK(ends_walk.full == 0 && vertices > 1000 && odd == 0);
 }
 
 static void test_water(void)
