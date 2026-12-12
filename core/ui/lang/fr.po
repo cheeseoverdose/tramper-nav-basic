@@ -1572,6 +1572,11 @@ msgctxt "TITLE_ZONES"
 msgid "Zones"
 msgstr "Zones"
 
+#: core/ui/ui_menus.c core/ui/ui_navigate.c
+msgctxt "NAV_TITLE_NAVIGATION"
+msgid "Navigation"
+msgstr "Navigation"
+
 #: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
 msgid " new"
@@ -3586,11 +3591,6 @@ msgstr "Répéteur SFR"
 msgctxt "TITLE_DIAGNOSTICS"
 msgid "Diagnostics"
 msgstr "Diagnostics"
-
-#: core/ui/ui_menus.c core/ui/ui_navigate.c
-msgctxt "NAV_TITLE_NAVIGATION"
-msgid "Navigation"
-msgstr "Navigation"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"

@@ -95,20 +95,26 @@ void item_num_set(ui_item_t *it, uint16_t n)
 
 // ======================= Hub =======================
 
-// Ballistics (with CONFIG_BALLISTICS) after Settings: the hunter's calculator on the main menu, not under Tools
+// Ballistics (with CONFIG_BALLISTICS) after Settings: the hunter's calculator on the main menu, not under Tools. Then
+// Navigation (with CONFIG_NAVIGATE): the pages a tramper opens most, one key from the menu; Tools keeps its row for
+// them too. Each has its number in every build
 enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS,
-	HUB_BALLISTICS };
+	HUB_BALLISTICS, HUB_NAVIGATION };
 
 static bool hub_has_last(void)
 {
 	return !ui_has_action(ACT_CONTEXT);	// few-key boards: "Last caller" stands in for CONTEXT (7.5)
 }
 
-static uint16_t hub_count(void) { return (hub_has_last() ? 8 : 7) + (CONFIG_BALLISTICS ? 1 : 0); }
+static uint16_t hub_count(void)
+{
+	return (uint16_t)((hub_has_last() ? 8 : 7) + (CONFIG_BALLISTICS ? 1 : 0) + (CONFIG_NAVIGATE ? 1 : 0));
+}
 
 static uint8_t hub_entry(uint16_t i)
 {
-	return (uint8_t)(hub_has_last() ? i : i + 1u);
+	uint8_t e = (uint8_t)(hub_has_last() ? i : i + 1u);
+	return !CONFIG_BALLISTICS && e >= HUB_BALLISTICS ? (uint8_t)(e + 1u) : e;	// without Ballistics: no row 8
 }
 
 static void hub_item(uint16_t i, ui_item_t *it)
@@ -116,7 +122,7 @@ static void hub_item(uint16_t i, ui_item_t *it)
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
 		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings"),
-		TRX(HUB_ROW_BALLISTICS, "Ballistics") };
+		TRX(HUB_ROW_BALLISTICS, "Ballistics"), TRN(NAV_TITLE_NAVIGATION, "Navigation") };
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
 	item_num(it, e);
@@ -157,12 +163,20 @@ static void hub_select(uint16_t i, bool hold)
 		ui_toast(TR(WHY_CHANNELS_NOT_IN_BUILD, "Channels: not in this build"));
 		return;
 	}
+#if CONFIG_NAVIGATE
+	if (e == HUB_NAVIGATION) {
+		ui_push(SCR_NAV, 0);
+		return;
+	}
+#endif
 	ui_push(scr[e], 0);
 }
 
 static const ui_scr_def_t hub_screen = {
 	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
-#if CONFIG_BALLISTICS
+#if CONFIG_NAVIGATE
+	.hint = TRX(HUB_HINT_1_9_OPEN_BACK, "1-9 open  Back"),
+#elif CONFIG_BALLISTICS
 	.hint = TRX(HUB_HINT_1_8_OPEN_BACK, "1-8 open  Back"),
 #else
 	.hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),

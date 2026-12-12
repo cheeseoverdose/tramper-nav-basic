@@ -94,6 +94,17 @@ typedef struct {
 // by their row digits; the simulator with the default scope (the fifth), and with the Eliminator (31 down from it)
 // and the Theos 6-36 MRAD (17 down)
 #define BALL		"ok 8 "
+// Up from the main menu's top, a row for each of these the build has
+#if CONFIG_BALLISTICS
+#define HUB_UP_BALLISTICS	"up "
+#else
+#define HUB_UP_BALLISTICS	""
+#endif
+#if CONFIG_NAVIGATE
+#define HUB_UP_NAVIGATION	"up "
+#else
+#define HUB_UP_NAVIGATION	""
+#endif
 #define BALL_SCOPE(n)	BALL "6 1 " n " ok back 8 "
 #define DOWN13		"down down down down down down down down down down down down down "
 #define DOWN17		"down down down down down down down down down down down down down down down down down "
@@ -170,6 +181,10 @@ static const flow_t flows[] = {
 	  BALL "8 ctx 1 " DOWN14 "ok 2 3 6 1 0 0 ok back 4 4 4 4 8 8 8 8 8 8", "ok wait:800",
 	  "screen=scope toast=Cover:_Engine_block", 1, true },
 #endif
+	// Navigation is on the main menu as well as under Tools: 9, and Back comes back to the menu
+	{ "Nav from the main menu: 9", "", "ok 9", "screen=nav", 2, false },
+	{ "Nav from the main menu: Back to it", "ok 9", "back", "screen=hub", 1, false },
+	{ "Nav under Tools still", "", "ok 6 9", "screen=nav", 3, false },
 	// The main page's rows say what they open; the firearm's type comes first, then its cartridge
 	{ "Ballistics the main page: Firearm first", "", BALL, "screen=ballistics shows=Firearm", 4, false },
 #if !CONFIG_BALLISTICS_SHOTGUN
@@ -2003,7 +2018,9 @@ static const flow_t flows_k[] = {
 	  "talk=3100 pos=4 screen=home", 1, false },
 	{ "N encoder: down a list", "ok", "enc+ enc+", "focus=Recent", 2, false },
 	{ "N encoder: back up a list", "ok enc+ enc+", "enc-", "focus=Messages", 1, false },
-	#if CONFIG_BALLISTICS
+#if CONFIG_NAVIGATE
+	{ "N encoder: wraps up to the last row", "ok", "enc-", "focus=Navigation", 1, false },
+#elif CONFIG_BALLISTICS
 	{ "N encoder: wraps up to the last row", "ok", "enc-", "focus=Ballistics", 1, false },
 #else
 	{ "N encoder: wraps up to the last row", "ok", "enc-", "focus=Settings", 1, false },
@@ -2039,8 +2056,10 @@ static const flow_t flows_f[] = {
 	  "writes=1 toast=Saved_channel_3", 1, true },
 #endif
 	// No programmable keys: the Keys group ends at its three general rows (ui.md 3.1)
-	{ "F no key rows without keys", CONFIG_BALLISTICS ? "ok up up ok up up up up up ok" : "ok up ok up up up up up ok",
-	  "down down down", "focus=Long hides=Key_1", 3, false },
+	// (Settings is the main menu's last row but for Ballistics and Navigation, when the build has them)
+	{ "F no key rows without keys",
+	  "ok up " HUB_UP_BALLISTICS HUB_UP_NAVIGATION "ok up up up up up ok", "down down down", "focus=Long hides=Key_1", 3,
+	  false },
 #if CONFIG_ZONE_EDIT
 	// No CONTEXT: long OK opens a zone's list in Zones and Channel actions in the list (information-architecture 7.5)
 	{ "F 23 move the channel in use down", "", "ok down down down down ok long:ok long:ok down ok",
