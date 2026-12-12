@@ -166,6 +166,18 @@ jobs:
             echo "::endgroup::"
           fi
 
+      # For tuning the hunting areas away from the sources: hunting.geojson gzipped, base64 between HUNTING-BEGIN and
+      # HUNTING-END
+      - name: The hunting areas, base64
+        run: |
+          if [ -s mapdata/hunting.geojson ]; then
+            echo "::group::HUNTING"
+            echo HUNTING-BEGIN
+            gzip -9c mapdata/hunting.geojson | base64 -w 76
+            echo HUNTING-END
+            echo "::endgroup::"
+          fi
+
       # For tuning the bands, the grid and the high points away from the sources (the sandbox that writes this can't
       # reach them, nor download artifacts): the 1 km cells' heights, the high points and the named peaks, base64
       # between MAPDUMP-BEGIN and MAPDUMP-END

@@ -5,10 +5,10 @@
 sources:
 
   hunting.geojson  DOC Recreational Hunting Areas in tools/fetch_basemap_data.py's box: the blocks of public
-                   conservation land and whether recreational hunting is permitted there with a DOC permit, restricted or
-                   prohibited (Crown Copyright: Department of Conservation Te Papa Atawhai, CC BY 4.0), from DOC's open
-                   data feature service, else its map server, else the item of that title in DOC's ArcGIS
-                   organization; in degrees, each kept within 10 m, with its block's name, type and status
+                   conservation land and whether recreational hunting is permitted there with a DOC permit,
+                   restricted or prohibited (Crown Copyright: Department of Conservation Te Papa Atawhai, CC BY 4.0),
+                   from DOC's open data feature service, else its map server, else the item of that title in DOC's
+                   ArcGIS organization; in degrees, each kept within 10 m, with its block's name, type and status
   bridges.geojson  NZ Bridge Centrelines and NZ Walkwire Centrelines (Topo, 1:50k) there (Toitu Te Whenua LINZ, CC BY
                    4.0): kind "bridge" or "walkwire", with the bridge's use. From LINZ's feature services on ArcGIS
                    Online when it has them there, else the LINZ Data Service's WFS, which needs a key: the environment's
