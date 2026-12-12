@@ -911,9 +911,10 @@ def reroute_rivers(m, kept, sx, sy):
 	"""Natural Earth's rivers (m.ne_rivers) through LINZ's stretches of the same rivers near the tracks (kept: (name,
 	[(lon, lat)])): its line, a few hundred meters out, would draw the river twice. LINZ splits a river where another
 	joins it, so its stretches named for a Natural Earth river are joined end to end first. Each run of them along the
-	river's line (RIVER_ALONG_M) takes the place of the part of the line between where the run's ends fall on it,
-	the line running to the run's ends from where it is cut. Returns the stretches that did, by index into kept: each
-	at its river's class"""
+	river's line (RIVER_ALONG_M) takes the place of the part of the line between where the run's ends fall on it, and
+	as far again on each side as the end is from the line: the line runs to the run's ends on a slant, not straight
+	across, so it bends into the run rather than jutting out to it. Between two runs nearer than that, a straight
+	line joins them. Returns the stretches that did, by index into kept: each at its river's class"""
 	from shapely.geometry import LineString, Point
 	from shapely.ops import linemerge, substring
 	rivers = {}
@@ -944,27 +945,35 @@ def reroute_rivers(m, kept, sx, sy):
 					best = (off, i, d0, d1)
 			if best:
 				_, i, d0, d1 = best
-				spans.setdefault(i, []).append((d0, d1, members, run) if d0 <= d1 else (d1, d0, members, run[::-1]))
+				if d0 > d1:
+					d0, d1, run, g = d1, d0, run[::-1], LineString(g.coords[::-1])
+				line = lines[i]
+				spans.setdefault(i, []).append((d0, d1, members, run, line.distance(Point(g.coords[0])),
+								line.distance(Point(g.coords[-1]))))
 	back = lambda g: [(x / sx, y / sy) for x, y in g.coords] if g is not None and g.geom_type == 'LineString' else []
 	done = {}
 	pieces = {}
 	for i, sp in spans.items():
 		line = lines[i]
 		cls = m.ne_rivers[i][1]
-		out, at, lead = [], 0.0, None
-		for d0, d1, members, run in sorted(sp, key=lambda t: (t[0], t[1])):
+		out, lead, taken, resume = [], None, 0.0, 0.0
+		for d0, d1, members, run, off0, off1 in sorted(sp, key=lambda t: (t[0], t[1])):
 			for k in members:
 				done[k] = cls
-			if d0 > at:
-				# the line up to where the run's start falls, then to the run's start
-				pts = ([lead] if lead else []) + back(substring(line, at, d0)) + [run[0]]
-				if len(pts) >= 2:
-					out.append(pts)
-			elif d1 <= at:
+			if d1 <= taken:
 				continue	# within a part already taken
-			# else: the run reaches past the part taken from inside it (a bend's way back): no line to its start
-			lead, at = run[-1], d1
-		pts = ([lead] if lead else []) + (back(substring(line, at, line.length)) if at < line.length else [])
+			cut = max(0.0, d0 - off0)
+			if lead is None or cut > resume:
+				# the line from where the last run left it (or its start) to where it slants to this run's start
+				pts = ([lead] if lead else []) + back(substring(line, resume, cut)) + [run[0]]
+			elif d0 >= taken:
+				pts = [lead, run[0]]	# the last run is nearer than the slants: straight to this one
+			else:
+				pts = []	# the run reaches past the part taken from inside it (a bend's way back)
+			if len(pts) >= 2:
+				out.append(pts)
+			lead, taken, resume = run[-1], d1, min(line.length, d1 + off1)
+		pts = ([lead] if lead else []) + (back(substring(line, resume, line.length)) if resume < line.length else [])
 		if len(pts) >= 2:
 			out.append(pts)
 		pieces[i] = out
