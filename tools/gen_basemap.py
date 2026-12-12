@@ -812,6 +812,86 @@ def add_tracks(m, path, reg, tol, short_km, grades):
 				m.add_line(L_TRACK, cls, part)
 
 
+# Meters a degree of latitude, and of longitude in the middle of the region: near enough for how near a stream is
+M_PER_DEG = 111195.0
+STREAM_LAT = -39.0
+
+
+def add_streams(m, path, reg, tracks_path, tol, near_m, named_m):
+	"""LINZ's 1:50k streams near the walking tracks: each stream's stretches within near_m of a track, a named
+	stream's within named_m, from 2 km in (class 3). Each stream's vertices are tested against the tracks as they
+	are in the source (an index of their lines), a stretch reaching a vertex past the first and the last near one.
+	Returns what the log says of them"""
+	import numpy as np
+	import shapely
+	from shapely.geometry import LineString
+	sx, sy = math.cos(math.radians(STREAM_LAT)) * M_PER_DEG, M_PER_DEG
+	segs = []
+	for props, g in load_geojson(tracks_path):
+		if not g.intersects(reg):
+			continue
+		for line in lines_of(g.intersection(reg)):
+			# pieces of up to 32 vertices: an index of short lines finds the near ones faster than of whole tracks
+			for i in range(0, len(line) - 1, 31):
+				piece = line[i:i + 32]
+				if len(piece) >= 2:
+					segs.append(LineString([(x * sx, y * sy) for x, y in piece]))
+	tree = shapely.STRtree(segs)
+	feats = [(bool((props.get('name') or '').strip()), lines_of(g)) for props, g in load_geojson(path)
+		 if g.intersects(reg)]
+	stats = {'km': 0.0, 'kept_km': 0.0, 'named_km': 0.0, 'stretches': 0}
+	batch, kept = [], []
+
+	def run(batch):
+		pts = np.array([c for _, line in batch for c in line], dtype=float)
+		pm = shapely.points(pts[:, 0] * sx, pts[:, 1] * sy)
+		near = np.zeros(len(pts), bool)
+		far = np.zeros(len(pts), bool)
+		hit = tree.query(pm, predicate='dwithin', distance=near_m)
+		near[np.unique(hit[0])] = True
+		if named_m > near_m:
+			hit = tree.query(pm, predicate='dwithin', distance=named_m)
+			far[np.unique(hit[0])] = True
+		at = 0
+		for named, line in batch:
+			ok = (far if named else near)[at:at + len(line)]
+			at += len(line)
+			i = 0
+			while i < len(line):
+				if not ok[i]:
+					i += 1
+					continue
+				j = i
+				while j + 1 < len(line) and ok[j + 1]:
+					j += 1
+				part = line[max(0, i - 1):min(len(line), j + 2)]
+				if len(part) >= 2:
+					kept.append((named, part))
+				i = j + 1
+
+	for named, lines in feats:
+		for line in lines:
+			if len(line) < 2:
+				continue
+			k = LineString(line).length * M_PER_DEG * 0.9	# near enough for the log
+			stats['km'] += k / 1000.0
+			batch.append((named, line))
+			if len(batch) >= 20000:
+				run(batch)
+				batch = []
+	if batch:
+		run(batch)
+	for named, part in kept:
+		g = LineString(part)
+		stats['kept_km'] += g.length * M_PER_DEG * 0.9 / 1000.0
+		if named:
+			stats['named_km'] += g.length * M_PER_DEG * 0.9 / 1000.0
+		for line in lines_of(g.simplify(tol)):
+			m.add_line(L_RIVER, 3, line)
+			stats['stretches'] += 1
+	return stats
+
+
 def write_c(data, path, sources):
 	lines = []
 	lines.append('// SPDX-License-Identifier: CC-BY-4.0')
@@ -870,6 +950,13 @@ def main():
 	ap.add_argument('--track-short', type=float, default=1.0, help='km: with no grades, shorter tracks only from 2 km in '
 			'(default 1)')
 	ap.add_argument('--track-grades', help='the grades to keep, comma separated (default: all)')
+	ap.add_argument('--streams', help='streams as GeoJSON lines (tools/fetch_streams.py streams.geojson): those near '
+			'the tracks (needs --tracks)')
+	ap.add_argument('--stream-near-m', type=float, default=250.0, help='meters from a track a stream is drawn '
+			'(default 250)')
+	ap.add_argument('--stream-named-m', type=float, default=1000.0, help='meters from a track a named stream is drawn '
+			'(default 1000)')
+	ap.add_argument('--stream-tol', type=float, default=0.0001, help='degrees a stream may move (default 0.0001)')
 	ap.add_argument('--cell-m', type=float, default=1000.0, help='--dump-cells\' cell, meters (default 1000)')
 	ap.add_argument('--coast-tol', type=float, default=0.002, help='degrees the coast may move to save points (default 0.002)')
 	ap.add_argument('--line-tol', type=float, default=0.0025, help='degrees the lakes (0.8 of it), rivers and roads may '
@@ -917,6 +1004,16 @@ def main():
 		add_huts(m, a.huts, reg)
 	if a.tracks:
 		add_tracks(m, a.tracks, reg, a.track_tol, a.track_short, a.track_grades)
+	if a.streams:
+		if not a.tracks:
+			die('--streams needs --tracks')
+		before = len(m.lines)
+		st = add_streams(m, a.streams, reg, a.tracks, a.stream_tol, a.stream_near_m, a.stream_named_m)
+		only = Map(m.olat, m.olon)
+		only.lines = m.lines[before:]
+		print('basemap: streams %.0f km in the region; %.0f km kept (%.0f km named) in %d stretches, %d vertices, '
+		      '%d bytes' % (st['km'], st['kept_km'], st['named_km'], st['stretches'],
+				    sum(len(pts) for _, _, pts in only.lines), len(encode_lines(only)[0])))
 	print('basemap: %d points too near a more important one left out' % generalize(m, a.peaks_max))
 	if summits:
 		add_spots(m, summits, reg, a.spots_max)

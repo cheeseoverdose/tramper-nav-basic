@@ -19,6 +19,7 @@ on:
     paths:
       - tools/fetch_basemap_data.py
       - tools/fetch_lakes.py
+      - tools/fetch_streams.py
       - tools/gen_basemap.py
       - .github/workflows/map-data.yml
   workflow_dispatch:
@@ -47,6 +48,15 @@ on:
       spots_max:
         description: The most spot heights
         default: '3200'
+      stream_near_m:
+        description: Meters from a track a stream is drawn
+        default: '250'
+      stream_named_m:
+        description: Meters from a track a named stream is drawn
+        default: '1000'
+      stream_tol:
+        description: Degrees a stream may move to save points
+        default: '0.0001'
 
 permissions:
   contents: read
@@ -96,6 +106,28 @@ jobs:
         run: |
           python3 tools/fetch_lakes.py mapdata || echo "::warning::no lakes from LINZ, Natural Earth's instead"
 
+      # The streams are many (a few hundred thousand): a cache of their own, kept until their fetch tool changes
+      - name: The streams from the cache
+        id: streams
+        uses: actions/cache/restore@v4
+        with:
+          path: streams
+          key: streams-${{ hashFiles('tools/fetch_streams.py') }}
+
+      - name: Fetch the streams
+        id: fetch_streams
+        if: steps.streams.outputs.cache-hit != 'true'
+        timeout-minutes: 60
+        continue-on-error: true
+        run: python3 tools/fetch_streams.py streams
+
+      - name: Keep the streams
+        if: steps.streams.outputs.cache-hit != 'true' && steps.fetch_streams.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: streams
+          key: streams-${{ hashFiles('tools/fetch_streams.py') }}
+
       # For tuning the lakes away from the sources: lakes.geojson gzipped, base64 between LAKES-BEGIN and LAKES-END
       - name: The lakes, base64
         run: |
@@ -130,6 +162,11 @@ jobs:
           [ -s mapdata/huts.geojson ] && args="$args --huts mapdata/huts.geojson"
           [ -s mapdata/tracks.geojson ] && args="$args --tracks mapdata/tracks.geojson"
           [ -s mapdata/lakes.geojson ] && args="$args --lakes mapdata/lakes.geojson"
+          snear="${{ github.event.inputs.stream_near_m }}"
+          snamed="${{ github.event.inputs.stream_named_m }}"
+          stol="${{ github.event.inputs.stream_tol }}"
+          [ -s streams/streams.geojson ] && args="$args --streams streams/streams.geojson --stream-near-m ${snear:-250}"
+          [ -s streams/streams.geojson ] && args="$args --stream-named-m ${snamed:-1000} --stream-tol ${stol:-0.0001}"
           cell="${{ github.event.inputs.cell_m }}"
           tol="${{ github.event.inputs.coast_tol }}"
           ttol="${{ github.event.inputs.track_tol }}"
@@ -152,6 +189,17 @@ jobs:
           echo "cell $cell m, coast $tol, tracks $ttol ${grades:-all grades}, $peaks peaks, $spots spot heights:" \
             "$(stat -c %s basemap.bin) bytes, sha256 $(sha256sum basemap.bin | cut -d' ' -f1)"
           cat mapdata/sources.txt
+          cat streams/sources.txt 2>/dev/null || echo "no streams"
+
+      - name: Trial (streams branch), the streams' size at other distances
+        if: hashFiles('streams/streams.geojson') != ''
+        run: |
+          args="--ne mapdata/ne --tracks mapdata/tracks.geojson --streams streams/streams.geojson"
+          for nn in "100 500" "250 250" "500 1000" "500 2000"; do
+            set -- $nn
+            echo "near $1 m, named $2 m:"
+            python3 tools/gen_basemap.py $args --stream-near-m "$1" --stream-named-m "$2" | grep "streams" || true
+          done
 
       - name: The blob, base64
         run: |
