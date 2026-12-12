@@ -271,17 +271,22 @@ bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 // The boot screen (ui_splash.c): a poodle in front of a tennis ball, NATE DOG stenciled on a plate under it, board and
 // version and the owner's two boot text lines (empty: left out) small along the top. ui_draw_splash draws it whole; at
 // start-up ui_draw_splash_start draws the first frame of its turn-on (a dot, as an old CRT coming on) and
-// ui_splash_walk(1..UI_SPLASH_STEPS) puts the bullet holes in one at a time, the picture whole first. Before it,
-// ui_draw_static draws a frame of TV static, a new pattern for each frame number. At start-up the splash shows
-// UI_SPLASH_MS: ui_splash_frame(t) draws it as it is t ms in (the turn-on, the ball's spin, the holes walked in over
-// the time, a glitch halfway, the picture breaking up at the end), drawing only what changed since the last frame
-#define UI_SPLASH_STEPS	20
-#define UI_SPLASH_MS	2500u
+// ui_splash_walk(1..UI_SPLASH_STEPS) draws the plate's damage as it is when each step of 125 ms begins (the bullet
+// holes going in from left to right, the T's leak), the picture whole first. Before it, ui_draw_static draws a frame
+// of TV static, a new pattern for each frame number. At start-up the splash shows UI_SPLASH_MS: ui_splash_frame(t)
+// draws it as it is t ms in (the turn-on, the ball's spin, the holes and the leak, a glitch halfway, the picture
+// breaking up at the end), drawing only what changed since the last frame
+#define UI_SPLASH_STEPS	22
+#define UI_SPLASH_MS	2750u
 void ui_draw_static(uint32_t frame);
 void ui_splash_frame(uint32_t t_ms);
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);
 void ui_draw_splash_start(const char *board_name, const char *version, const char *line1, const char *line2);
 void ui_splash_walk(int step);
+// What sets the damage (where in its letter each shot lands, how the paint chips and cracks round it, the time
+// between shots, the leak's path): call before the splash starts with a number that differs from one start to the
+// next; the same number draws the same damage. The holes themselves are all one size
+void ui_splash_seed(uint32_t seed);
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_DUAL_WATCH
 // Home while dual watch runs: both channels, each with its frequency, which one PTT uses (PTT) and which one a call is

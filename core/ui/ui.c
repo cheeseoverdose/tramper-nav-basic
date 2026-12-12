@@ -125,22 +125,28 @@ static void ui_task(void *arg)
 	ui_svc_beep(UI_BEEP_BOOT);	// static noise, then a zip and a ding under the splash (Tone volume 0: none)
 	// TV static while the noise plays, then the splash, the release name when this is one (v26.11), else the commit
 	uint32_t static_t0 = hal_millis();
+	uint32_t splash_seed = hal_micros();
 	for (uint32_t f = 1; have_fb && hal_millis() - static_t0 < BOOT_STATIC_MS; f++) {
 		uint32_t frame_t0 = hal_millis();
 		gfx_frame_begin();
 		ui_draw_static(f);
 		gfx_flush();
+		// The damage on the splash's plate differs from start to start: its seed is each frame's time to the
+		// microsecond, which the other tasks starting up and what comes in from outside (the GPS, the receiver)
+		// all move a little
+		splash_seed = splash_seed * 31u + hal_micros();
 		uint32_t spent = hal_millis() - frame_t0;
 		if (spent < STATIC_FRAME_MS)
 			vTaskDelay(pdMS_TO_TICKS(STATIC_FRAME_MS - spent));
 	}
 	if (have_fb) {
+		ui_splash_seed(splash_seed);
 		gfx_frame_begin();
 		ui_draw_splash_start(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
 		gfx_flush();
 	}
-	// The splash's two and a half seconds: the bullet holes go into the plate one at a time, a glitch halfway, the
-	// picture breaking up at the end (ui_splash.c)
+	// The splash's two and three quarter seconds: the bullet holes go into the plate one at a time, the T leaks, a
+	// glitch halfway, the picture breaking up at the end (ui_splash.c)
 	uint32_t splash_t0 = hal_millis();
 	for (uint32_t t = 0; t < UI_SPLASH_MS; t = hal_millis() - splash_t0) {
 		uint32_t frame_t0 = hal_millis();

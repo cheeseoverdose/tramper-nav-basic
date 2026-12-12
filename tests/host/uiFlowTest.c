@@ -2784,6 +2784,47 @@ static void night_checks(void)
 }
 #endif
 
+// The splash's leak on the tallest display class, where drops fall under the plate into a puddle (ui_splash.c): drawn
+// frame after frame up to a time, it is pixel for pixel the splash drawn at that time at once, so nothing of an earlier
+// frame (the squirt, a bead on its way down, a falling drop) is left behind; and there is no fluid under the plate
+// before the stream can be down, a puddle there later
+static void splash_leak_checks(void)
+{
+	static color_t was[240 * 320];
+	static const uint16_t at[] = { 360, 600, 760, 1000, 1280, 1600, 1920, 2240, 2520 };
+	const sim_geom_t *g = sim_geom_find("240x320i10x5");
+	char err[300], buf[64];
+	for (unsigned seed = 1; seed <= 4; seed++) {
+		for (size_t i = 0; i < sizeof at / sizeof at[0]; i++) {
+			int under = 0, differ = 0, w, h;
+			sim_reset(g, SIM_MAP_K);
+			snprintf(buf, sizeof buf, "splashseed:%u splash:t%u", seed, (unsigned)at[i]);
+			bool ok = sim_run(buf, err, sizeof err);
+			w = gfx_width();
+			h = gfx_height();
+			for (int y = 0; ok && y < h; y++)
+				for (int x = 0; x < w; x++) {
+					was[y * w + x] = gfx_get_pixel(x, y);
+					under += y >= h - 5 && was[y * w + x] == RGB565(178, 62, 32);
+				}
+			sim_reset(g, SIM_MAP_K);
+			snprintf(buf, sizeof buf, "splashseed:%u splash:f%u", seed, (unsigned)at[i]);
+			ok = ok && sim_run(buf, err, sizeof err);
+			for (int y = 0; ok && y < h; y++)
+				for (int x = 0; x < w; x++)
+					differ += was[y * w + x] != gfx_get_pixel(x, y);
+			if (!ok || differ != 0 || (at[i] <= 760 && under != 0) || (at[i] >= 1920 && under < 3)) {
+				printf("FAIL splash leak, seed %u at %u ms: %s%d pixels differ from the frame drawn at once, %d of "
+				       "fluid under the plate\n", seed, (unsigned)at[i], ok ? "" : err, differ, under);
+				fails++;
+			}
+		}
+	}
+	sim_reset(g, SIM_MAP_K);
+	sim_run("splashseed:0", err, sizeof err);
+	sim_reset(&sim_geoms[0], SIM_MAP_K);
+}
+
 // Home's talk target line drops a contact name that only repeats the ID ("TG 201 TG 201" on the DB25-D, 2026-10-17)
 static int check_name_is_id(void)
 {
@@ -2984,6 +3025,7 @@ int main(void)
 #if CONFIG_UI_COLOR
 	night_checks();
 #endif
+	splash_leak_checks();
 
 	crawl(sim_geom_find("160x120i5"), SIM_MAP_K, "K DM-1701");
 	crawl(sim_geom_find("128x64"), SIM_MAP_M, "M GD-77");

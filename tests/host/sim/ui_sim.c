@@ -71,9 +71,10 @@
 //                       every waypoint used / the radio in the North Island (the basemap; put it first). Without it:
 //                       a walk's track, eight waypoints, two courses
 //   static              the boot static before the splash, frame 1 (static:N frame N; last in a script)
-//   splash              draw the boot screen (put it last: nothing redraws over it); splash:N with its trail N;
-//                       splash:tMS as it is MS ms in at start-up (its glitches: t1230 halfway, t2490 at the end)
-//                       stretches walked (of UI_SPLASH_STEPS: the start-up animation's frames), splash:loader the stub's
+//   splash              draw the boot screen (put it last: nothing redraws over it); splash:N as it is N steps
+//                       into its walk (of UI_SPLASH_STEPS); splash:tMS as it is MS ms in at start-up, drawn frame
+//                       after frame (its glitches: t1355 halfway, t2740 at the end); splash:fMS that frame alone
+//   splashseed:N        the seed of the splash's bullet holes and leak (before splash; 0 is the start's)
 //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
 //   shot:<name>         save the screen (sim_set_shot_dir)
 //   expect:<key>=<value>   check (see check()); value "*" = anything; shows=<text> / hides=<text>: a drawn
@@ -4410,6 +4411,10 @@ static bool run_token(char *t, char *err, size_t len)
 		ui_draw_static(arg != NULL ? (uint32_t)strtoul(arg, NULL, 10) : 1u);
 		return true;
 	}
+	if (strcmp(t, "splashseed") == 0 && arg != NULL) {	// the seed of the splash's bullet holes, before splash
+		ui_splash_seed((uint32_t)strtoul(arg, NULL, 10));
+		return true;
+	}
 	if (strcmp(t, "splash") == 0) {		// the boot screen (last in a script: nothing redraws over it)
 		if (arg != NULL && strcmp(arg, "loader") == 0) {	// the stub entry's (stub_entry.c show_banner)
 			ui_draw_splash(board.name, "a1b2c3d4", tr(STUB_ENTRY_LINE1), tr(STUB_ENTRY_LINE2));
@@ -4417,12 +4422,12 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		char l1[17], l2[17];
 		ui_svc_boot_text(l1, l2);
-		if (arg != NULL && arg[0] == 't') {	// splash:tMS: as it is MS in, its frames 40 ms apart as at start-up
-			uint32_t at = (uint32_t)strtoul(arg + 1, NULL, 10);
+		if (arg != NULL && (arg[0] == 't' || arg[0] == 'f')) {	// splash:tMS: as it is MS in, its frames 40 ms apart as at
+			uint32_t at = (uint32_t)strtoul(arg + 1, NULL, 10);	// start-up; splash:fMS: that frame alone, drawn at once
 			ui_draw_splash_start(board.name, "a1b2c3d4", l1, l2);
-			for (uint32_t ms = 0; ms <= at; ms += 40u)
+			for (uint32_t ms = 0; ms <= at && arg[0] == 't'; ms += 40u)
 				ui_splash_frame(ms);
-			if (at % 40u != 0)
+			if (at % 40u != 0 || arg[0] == 'f')
 				ui_splash_frame(at);
 			return true;
 		}

@@ -812,6 +812,82 @@ static int lit_rows(color_t bg, int *top, int *bot)
 	return n;
 }
 
+// The bullet holes and the leak (ui_splash.c): the same seed draws the same damage, another seed another, and until
+// the first shot no seed shows. The holes go in from left to right, one a letter: outside the T's columns (where the
+// leak moves) each step's change is right of the last one's, six times. The T's is the third: no fluid on the plate
+// before it can be in; a little later the stream is on its way down; at the end it is at the plate's bottom.
+static int splash_fluid_low(void)
+{
+	for (int y = 119; y >= 90; y--)	// the plate's rows (it is rows 86 to 118 here)
+		for (int x = 0; x < 160; x++)
+			if (gfx_get_pixel(x, y) == RGB565(178, 62, 32))
+				return y;
+	return -1;
+}
+
+static void test_splash_holes(void)
+{
+	static color_t bare[160 * 120];
+	hal_display_t d = disp;
+	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
+	d.width = 160; d.height = 120; d.bpp = 4;
+	CHECK(gfx_init(&d));
+	ui_layout_init();
+	int diff[3] = { 0, 0, 0 };
+	for (int k = 0; k < 4; k++) {
+		ui_splash_seed(k == 3 ? 1u : (uint32_t)k + 1u);
+		ui_draw_splash("Radio 12345", "v26.12", "Q0TEST", "");
+		shot(k == 0 ? shot_a : shot_b);
+		if (k > 0)
+			diff[k < 3 ? k - 1 : 2] = shots_differ();
+	}
+	CHECK(diff[0] > 20 && diff[1] > 20 && diff[2] == 0);
+	for (uint32_t seed = 7; seed < 12; seed++) {
+		// the first step: no damage yet, whatever the seed
+		ui_splash_seed(seed);
+		ui_draw_splash_start("Radio 12345", "v26.12", "Q0TEST", "");
+		ui_splash_walk(1);
+		shot(shot_a);
+		if (seed == 7)
+			memcpy(bare, shot_a, sizeof bare);
+		CHECK(memcmp(bare, shot_a, sizeof bare) == 0 && splash_fluid_low() < 0);
+		// the walk: a hole a step or every other step, each right of the last; the T's columns are 43 to 64 here
+		int holes = 0, last_x = -1, low3 = 0, low7 = 0, low_end;
+		bool in_order = true;
+		for (int step = 2; step <= 15; step++) {
+			ui_splash_walk(step);
+			shot(shot_b);
+			long sum = 0;
+			int n = 0;
+			for (int i = 0; i < 160 * 120; i++)
+				if (shot_a[i] != shot_b[i] && (i % 160 < 41 || i % 160 > 66)) {
+					sum += i % 160;
+					n++;
+				}
+			if (n > 8) {
+				in_order = in_order && sum / n > last_x;
+				last_x = (int)(sum / n);
+				holes++;
+			}
+			if (step == 3)
+				low3 = splash_fluid_low();
+			if (step == 7)
+				low7 = splash_fluid_low();
+			memcpy(shot_a, shot_b, sizeof shot_a);
+		}
+		ui_splash_walk(UI_SPLASH_STEPS);
+		low_end = splash_fluid_low();
+		if (holes != 6 || !in_order || low3 >= 0 || low7 < 92 || low7 >= low_end || low_end < 114)
+			printf("splash holes, seed %u: %d beside the T, in order %d; the fluid's lowest row %d, %d, %d\n",
+			       (unsigned)seed, holes, in_order, low3, low7, low_end);
+		CHECK(holes == 6 && in_order);
+		CHECK(low3 < 0 && low7 >= 92 && low7 < low_end && low_end >= 114);
+	}
+	ui_splash_seed(0);
+	gfx_init(&disp);
+	ui_layout_init();
+}
+
 static void test_splash_turn_on(void)
 {
 	hal_display_t d = disp;
@@ -1197,6 +1273,7 @@ int main(void)
 	test_splash_footer();
 	test_boot_static();
 	test_splash_crt();
+	test_splash_holes();
 	test_splash_turn_on();
 	test_pass_wait();
 	test_idle_pill_contrast();

@@ -4,11 +4,12 @@
 // The boot splash: an 8-bit red toy poodle facing the viewer, snarling, about to attack, in front of a big blue
 // tennis ball, and NATE DOG stenciled in yellow on a steel plate along the bottom, on an old CRT: a dark raster line
 // every third row, the corners rounded off. At start-up TV static comes first (ui_draw_static) while the radio plays
-// its noise, then the splash for two and a half seconds (ui.c: ui_splash_frame): it comes on as an old CRT does, a
-// dot, a line, the picture opening from the line; the ball spins behind the poodle; the plate takes its bullet holes
-// one at a time, each chipping the paint down to bare metal, while the radio plays a zip and a ding (BEEP_BOOT);
-// halfway the picture glitches for a moment, and at the end it breaks up. Above the poodle, small: board and version,
-// and the owner's two boot text lines when the codeplug has them.
+// its noise, then the splash for two and three quarter seconds (ui.c: ui_splash_frame): it comes on as an old CRT
+// does, a dot, a line, the picture opening from the line; the ball spins behind the poodle; the plate takes its
+// bullet holes one at a time from left to right, each chipping the paint down to bare metal, and the T, hit, leaks
+// hydraulic fluid down the plate, while the radio plays a zip and a ding (BEEP_BOOT); halfway the picture glitches
+// for a moment, and at the end it breaks up. Above the poodle, small: board and version, and the owner's two boot
+// text lines when the codeplug has them.
 //
 // The poodle is an original 64 x 64 picture with its outline, kept as runs of its left half and mirrored, in a teddy
 // bear clip: a short round topknot of curls; long ears set at the eyes, hanging past the chin in wavy locks; the face
@@ -47,40 +48,38 @@ static const color_t BG = RGB565(10, 12, 18);
 // Each row of the left half as runs: color index << 4 | length - 1
 static const uint8_t poodle[] = {
 	0x0F, 0x0F, 0x00, 0x0F, 0x0F, 0x00, 0x0F, 0x0F, 0x00, 0x0F, 0x0F, 0x00, 0x0F, 0x0F, 0x00, 0x0F,
-	0x0E, 0x11, 0x0F, 0x0C, 0x11, 0x41, 0x0F, 0x08, 0x13, 0x43, 0x0F, 0x04, 0x13, 0x47, 0x0F, 0x02,
-	0x11, 0x48, 0x52, 0x0F, 0x01, 0x10, 0x49, 0x53, 0x0F, 0x00, 0x10, 0x44, 0x52, 0x41, 0x54, 0x0E,
-	0x11, 0x44, 0x54, 0x40, 0x54, 0x0D, 0x10, 0x45, 0x5B, 0x0C, 0x10, 0x42, 0x52, 0x40, 0x56, 0x40,
-	0x53, 0x0B, 0x10, 0x42, 0x5B, 0x41, 0x52, 0x0A, 0x10, 0x43, 0x54, 0x40, 0x54, 0x45, 0x0A, 0x10,
-	0x43, 0x54, 0x40, 0x32, 0x50, 0x46, 0x0A, 0x10, 0x44, 0x52, 0x40, 0x34, 0x41, 0x34, 0x09, 0x11,
-	0x42, 0x70, 0x20, 0x42, 0x3C, 0x08, 0x10, 0x20, 0x74, 0x21, 0x40, 0x3D, 0x07, 0x10, 0x20, 0x80,
-	0x75, 0x20, 0x3E, 0x06, 0x10, 0x20, 0x70, 0x83, 0x72, 0x20, 0x3E, 0x06, 0x10, 0x20, 0x84, 0x73,
-	0x3E, 0x05, 0x10, 0x20, 0x70, 0x83, 0x74, 0x20, 0x37, 0x40, 0x34, 0x04, 0x10, 0x20, 0x70, 0x84,
-	0x74, 0x24, 0x10, 0x31, 0x46, 0x04, 0x10, 0x20, 0x70, 0x84, 0x75, 0x20, 0x40, 0x11, 0xE0, 0x11,
-	0x20, 0x45, 0x03, 0x10, 0x20, 0x70, 0x84, 0x76, 0x12, 0xB1, 0x13, 0x24, 0x03, 0x10, 0x20, 0x70,
-	0x84, 0x76, 0x10, 0xE1, 0x13, 0xE0, 0x10, 0x20, 0x40, 0x52, 0x03, 0x10, 0x20, 0x85, 0x76, 0x11,
-	0xE0, 0x13, 0xE1, 0x24, 0x02, 0x10, 0x20, 0x70, 0x85, 0x76, 0x20, 0xB0, 0xE1, 0x11, 0xE0, 0x50,
-	0x20, 0x53, 0x10, 0x02, 0x10, 0x20, 0x85, 0x77, 0x20, 0x10, 0xA0, 0x12, 0x51, 0x11, 0xA1, 0x11,
-	0x02, 0x10, 0x20, 0x85, 0x77, 0x21, 0x42, 0x52, 0x10, 0xA0, 0x13, 0x01, 0x10, 0x20, 0x70, 0x85,
-	0x77, 0x21, 0x40, 0x71, 0x52, 0x15, 0x01, 0x10, 0x20, 0x70, 0x85, 0x77, 0x21, 0x70, 0x51, 0x22,
-	0x50, 0x21, 0x12, 0x01, 0x10, 0x20, 0x70, 0x84, 0x78, 0x20, 0x70, 0x51, 0x19, 0x01, 0x10, 0x20,
-	0x70, 0x84, 0x78, 0x20, 0x70, 0x51, 0x10, 0x92, 0x15, 0x01, 0x10, 0x20, 0x70, 0x84, 0x79, 0x80,
-	0x51, 0x10, 0x98, 0x01, 0x10, 0x20, 0x85, 0x78, 0x82, 0x50, 0x10, 0xD0, 0xB0, 0x11, 0xB0, 0x90,
-	0xB0, 0x90, 0xB0, 0x01, 0x10, 0x20, 0x84, 0x79, 0x82, 0x11, 0xD0, 0xB0, 0x11, 0xB0, 0xD0, 0xB0,
-	0xD0, 0xB0, 0x00, 0x10, 0x20, 0x70, 0x84, 0x79, 0x82, 0x11, 0xD0, 0xB0, 0x11, 0xB0, 0x13, 0x00,
-	0x10, 0x20, 0x70, 0x84, 0x79, 0x82, 0x12, 0xB0, 0x10, 0xB0, 0x14, 0x00, 0x10, 0x20, 0x70, 0x84,
-	0x7A, 0x81, 0x12, 0xB0, 0x10, 0xB0, 0xD0, 0x10, 0xB0, 0xD0, 0xB0, 0x00, 0x10, 0x20, 0x70, 0x83,
-	0x7B, 0x82, 0x11, 0xD0, 0x10, 0xD1, 0x10, 0xD2, 0x00, 0x10, 0x20, 0x70, 0x83, 0x7B, 0x83, 0x18,
-	0x00, 0x10, 0x20, 0x70, 0x83, 0x7B, 0x85, 0x16, 0x00, 0x10, 0x20, 0x70, 0x83, 0x7B, 0x8C, 0x00,
-	0x10, 0x20, 0x70, 0x83, 0x7C, 0x8B, 0x00, 0x10, 0x20, 0x70, 0x83, 0x79, 0x20, 0x71, 0x8B, 0x00,
-	0x10, 0x21, 0x82, 0x7A, 0x20, 0x71, 0x8B, 0x01, 0x10, 0x20, 0x82, 0x7A, 0x20, 0x72, 0x8A, 0x01,
-	0x10, 0x20, 0x70, 0x81, 0x79, 0x21, 0x30, 0x71, 0x8A, 0x01, 0x10, 0x20, 0x71, 0x80, 0x79, 0x21,
-	0x30, 0x75, 0x86, 0x01, 0x10, 0x20, 0x7C, 0x21, 0x31, 0x75, 0x82, 0x70, 0x81, 0x01, 0x10, 0x20,
-	0x7C, 0x24, 0x74, 0x82, 0x70, 0x81, 0x01, 0x10, 0x20, 0x7B, 0x26, 0x74, 0x80, 0x72, 0x80, 0x01,
-	0x10, 0x20, 0x7B, 0x27, 0x70, 0x21, 0x71, 0x20, 0x72, 0x01, 0x10, 0x21, 0x7A, 0x2A, 0x71, 0x20,
-	0x72, 0x02, 0x10, 0x20, 0x79, 0x2B, 0x70, 0x22, 0x70, 0x20, 0x02, 0x10, 0x20, 0x70, 0x21, 0x76,
-	0x2F, 0x70, 0x20, 0x02, 0x10, 0x23, 0x72, 0x21, 0x70, 0x2F, 0x22, 0x02, 0x10, 0x20, 0x11, 0x21,
-	0x71, 0x2F, 0x25, 0x03, 0x10, 0x01, 0x10, 0x20, 0x70, 0x20, 0x11, 0x2F, 0x23, 0x06, 0x10, 0x22,
-	0x11, 0x2F, 0x23, 0x07, 0x10, 0x20, 0x10, 0x01, 0x10, 0x2F, 0x22, 0x08, 0x10, 0x03, 0x1F, 0x12,
+	0x0F, 0x00, 0x0F, 0x0F, 0x00, 0x0F, 0x0F, 0x00, 0x0F, 0x0E, 0x11, 0x0F, 0x0C, 0x11, 0x41, 0x0F,
+	0x08, 0x13, 0x43, 0x0F, 0x04, 0x13, 0x47, 0x0F, 0x01, 0x12, 0x48, 0x52, 0x0E, 0x12, 0x44, 0x52,
+	0x42, 0x53, 0x0D, 0x10, 0x46, 0x54, 0x40, 0x54, 0x0C, 0x10, 0x46, 0x5B, 0x0B, 0x10, 0x43, 0x52,
+	0x40, 0x5B, 0x0A, 0x10, 0x43, 0x55, 0x32, 0x52, 0x40, 0x53, 0x0A, 0x10, 0x43, 0x54, 0x34, 0x50,
+	0x40, 0x34, 0x09, 0x11, 0x42, 0x70, 0x20, 0x52, 0x3C, 0x08, 0x10, 0x20, 0x74, 0x21, 0x50, 0x3D,
+	0x07, 0x10, 0x20, 0x80, 0x75, 0x20, 0x3E, 0x06, 0x10, 0x20, 0x70, 0x83, 0x72, 0x20, 0x3E, 0x06,
+	0x10, 0x20, 0x84, 0x73, 0x3E, 0x05, 0x10, 0x20, 0x70, 0x83, 0x74, 0x20, 0x37, 0x40, 0x34, 0x04,
+	0x10, 0x20, 0x70, 0x84, 0x74, 0x24, 0x10, 0x31, 0x46, 0x04, 0x10, 0x20, 0x70, 0x84, 0x75, 0x20,
+	0x40, 0x11, 0xE0, 0x11, 0x20, 0x45, 0x03, 0x10, 0x20, 0x70, 0x84, 0x76, 0x12, 0xB1, 0x13, 0x24,
+	0x03, 0x10, 0x20, 0x70, 0x84, 0x76, 0x10, 0xE1, 0x13, 0xE0, 0x10, 0x20, 0x40, 0x52, 0x03, 0x10,
+	0x20, 0x85, 0x76, 0x11, 0xE0, 0x13, 0xE1, 0x24, 0x02, 0x10, 0x20, 0x70, 0x85, 0x76, 0x20, 0xB0,
+	0xE1, 0x11, 0xE0, 0x50, 0x20, 0x50, 0x13, 0x02, 0x10, 0x20, 0x85, 0x77, 0x20, 0x10, 0xA0, 0x12,
+	0x52, 0x11, 0xA2, 0x02, 0x10, 0x20, 0x85, 0x77, 0x21, 0x42, 0x53, 0x10, 0xA1, 0x11, 0x01, 0x10,
+	0x20, 0x70, 0x85, 0x77, 0x21, 0x40, 0x71, 0x53, 0x13, 0xA0, 0x01, 0x10, 0x20, 0x70, 0x84, 0x78,
+	0x21, 0x70, 0x51, 0x22, 0x51, 0x13, 0x01, 0x10, 0x20, 0x70, 0x84, 0x78, 0x20, 0x70, 0x51, 0x14,
+	0x50, 0x82, 0x10, 0x01, 0x10, 0x20, 0x70, 0x84, 0x78, 0x20, 0x70, 0x51, 0x10, 0x92, 0x15, 0x01,
+	0x10, 0x20, 0x85, 0x79, 0x80, 0x51, 0x10, 0x98, 0x01, 0x10, 0x20, 0x84, 0x79, 0x82, 0x50, 0x10,
+	0xD0, 0xB0, 0x11, 0xB0, 0x90, 0xB0, 0x90, 0xB0, 0x00, 0x10, 0x20, 0x70, 0x84, 0x79, 0x82, 0x11,
+	0xD0, 0xB0, 0x11, 0xB0, 0xD0, 0xB0, 0xD0, 0xB0, 0x00, 0x10, 0x20, 0x70, 0x84, 0x79, 0x82, 0x11,
+	0xD0, 0xB0, 0x11, 0xB0, 0x13, 0x00, 0x10, 0x20, 0x70, 0x84, 0x79, 0x82, 0x12, 0xB0, 0x10, 0xB0,
+	0x14, 0x00, 0x10, 0x20, 0x70, 0x83, 0x7B, 0x81, 0x12, 0xB0, 0x10, 0xB0, 0xD0, 0x10, 0xB0, 0xD0,
+	0xB0, 0x00, 0x10, 0x20, 0x70, 0x83, 0x7B, 0x82, 0x11, 0xD0, 0x10, 0xD1, 0x10, 0xD2, 0x00, 0x10,
+	0x20, 0x70, 0x83, 0x7B, 0x83, 0x18, 0x00, 0x10, 0x20, 0x70, 0x83, 0x7B, 0x85, 0x16, 0x00, 0x10,
+	0x20, 0x70, 0x83, 0x7B, 0x8C, 0x00, 0x10, 0x21, 0x82, 0x7D, 0x8B, 0x01, 0x10, 0x20, 0x82, 0x79,
+	0x21, 0x71, 0x8B, 0x01, 0x10, 0x20, 0x70, 0x81, 0x79, 0x21, 0x71, 0x8B, 0x01, 0x10, 0x20, 0x71,
+	0x80, 0x79, 0x21, 0x72, 0x8A, 0x01, 0x10, 0x20, 0x7C, 0x21, 0x30, 0x71, 0x8A, 0x01, 0x10, 0x20,
+	0x7B, 0x22, 0x30, 0x75, 0x86, 0x01, 0x10, 0x20, 0x7B, 0x22, 0x31, 0x75, 0x82, 0x70, 0x81, 0x01,
+	0x10, 0x21, 0x7A, 0x25, 0x74, 0x82, 0x70, 0x81, 0x02, 0x10, 0x20, 0x79, 0x27, 0x74, 0x80, 0x72,
+	0x80, 0x02, 0x10, 0x20, 0x70, 0x21, 0x75, 0x29, 0x70, 0x21, 0x71, 0x20, 0x72, 0x02, 0x10, 0x20,
+	0x11, 0x20, 0x72, 0x2F, 0x71, 0x20, 0x72, 0x03, 0x10, 0x01, 0x10, 0x20, 0x70, 0x2F, 0x20, 0x70,
+	0x22, 0x70, 0x20, 0x06, 0x10, 0x2F, 0x26, 0x70, 0x20, 0x07, 0x10, 0x2F, 0x27, 0x08, 0x11, 0x2F,
+	0x25, 0x0A, 0x11, 0x2F, 0x23, 0x0B, 0x10, 0x2F, 0x23, 0x0C, 0x10, 0x2F, 0x22, 0x0D, 0x1F, 0x12,
 };
 
 static uint8_t pic_hash(int a, int b)
@@ -308,9 +307,10 @@ static const uint8_t *const name[] = { g_n, g_a, g_t, g_e, NULL, g_d, g_o, g_g }
 static struct {
 	int16_t x0, y0, k;	// the name's left and top
 	int16_t box[NAME_N][2];	// each letter's left and width (pixels; width 0: the space)
-	int16_t plate_y;	// the plate's top
+	int16_t plate_y, plate_h;	// the plate's top and height
 	int16_t raster_y, raster_n;	// a raster line every raster_n rows, the first at raster_y (with the poodle's pixels)
 	uint8_t holes;		// bullet holes drawn so far
+	uint32_t leak_t;	// the time the leak drawn is for
 	bool shown;		// the plate is on the screen
 } sp;
 // The splash's strings, to draw it again after a glitch, and the glitch on the screen (ui_splash_frame)
@@ -330,7 +330,7 @@ static struct {
 // dithered in the shade. The ball spins about its upright axis, leaned toward the viewer, a turn each BALL_TURN_MS;
 // the seam, the mottle, the fibers and the hair all turn with it.
 #define BALL_SEAM_N	128
-#define BALL_TURN_MS	1250u
+#define BALL_TURN_MS	1800u
 #define BALL_LEAN	14	// the axis's lean toward the viewer, 256ths of a turn
 static const uint8_t bayer4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 // The seam on the unit sphere, x right, y up, z toward the viewer, in 127ths: the curve x = a cos t + b cos 3t,
@@ -749,6 +749,7 @@ static void draw_plate(int w, int y)
 		}
 	}
 	sp.plate_y = (int16_t)y;
+	sp.plate_h = (int16_t)ph;
 	sp.x0 = (int16_t)((w - lx(units)) / 2);
 	sp.y0 = (int16_t)(y + pad);
 	int x = sp.x0;
@@ -767,36 +768,343 @@ static void draw_plate(int w, int y)
 	sp.shown = true;
 }
 
-// A bullet hole in letter i: the paint chipped off in a star showing bare metal, a bright dent, the hole, cracks
+// The damage: seven shots, one a letter from left to right, one or two steps of HOLE_STEP_MS apart. Every hole is the
+// same size (one gun); the damage round it differs from hole to hole and from start to start: where in its letter the
+// shot lands, how far and in what star the paint chipped off, the cracks, the time between shots. A seed
+// (ui_splash_seed) sets all of it, and the same seed draws the same damage, which is how the picture comes back as it
+// was after a glitch frame
+static uint32_t hole_seed;
+
+void ui_splash_seed(uint32_t seed)
+{
+	hole_seed = seed;
+}
+
+// A hash of the seed, hole n and what the number is for
+static uint32_t hole_rand(unsigned n, unsigned what)
+{
+	uint32_t x = (hole_seed ^ 0x9E3779B9u) + n * 0x85EBCA6Bu + what * 0xC2B2AE35u;
+	x ^= x >> 16;
+	x *= 0x7FEB352Du;
+	x ^= x >> 15;
+	x *= 0x846CA68Bu;
+	return x ^ (x >> 16);
+}
+
+#define HOLES		7
+#define HOLE_T		2	// the T's, the third shot: the one that leaks (draw_leak)
+#define HOLE_STEP_MS	125u
+
+// When hole n goes in, ms into the splash
+static uint32_t hole_ms(unsigned n)
+{
+	uint32_t t = HOLE_STEP_MS;
+	for (unsigned i = 1; i <= n; i++)
+		t += HOLE_STEP_MS << (hole_rand(i, 0) & 1u);
+	return t;
+}
+
+// A hole's width in pixels, the same for all of them
+static int hole_d(void)
+{
+	return lx(23) > 3 ? lx(23) : 3;
+}
+
+// The letter hole n is in: the n-th from the left
+static unsigned hole_letter(unsigned n)
+{
+	unsigned l = 0;
+	for (unsigned i = 0; i < NAME_N; i++) {
+		if (name[i] == NULL)
+			continue;
+		l = i;
+		if (n == 0)
+			break;
+		n--;
+	}
+	return l;
+}
+
+// Where hole n is in its letter: clear of the letter's edges (sixteenths of its box across and down). The T's is on
+// its crossbar, so the leak has the plate's height to run down
+static void hole_at(unsigned n, int *cx, int *cy)
+{
+	unsigned l = hole_letter(n), ax = 4 + hole_rand(n, 2) % 9u, ay = 4 + hole_rand(n, 3) % 9u;
+	if (n == HOLE_T) {
+		ax = 3 + hole_rand(n, 2) % 11u;
+		ay = 2 + hole_rand(n, 3) % 2u;
+	}
+	*cx = sp.box[l][0] + sp.box[l][1] * (int)ax / 16;
+	*cy = sp.y0 + lx(120) * (int)ay / 16;
+}
+
+// Rows j0 and on of a disc d pixels across about cx, cy (an even one's center is between pixels, up and left of it)
+static void disc_d(int cx, int cy, int d, int j0, color_t c)
+{
+	for (int j = j0; j < d; j++) {
+		int yy = 2 * j + 1 - d, i = 0;
+		while ((2 * i + 1 - d) * (2 * i + 1 - d) + yy * yy > d * d)
+			i++;
+		gfx_hline(cx - d / 2 + i, cy - d / 2 + j, d - 2 * i, c);
+	}
+}
+
+// Twelve directions round a circle from 3 o'clock by way of 6, hundredths
+static const int8_t dir12[12][2] = { { 100, 0 }, { 87, 50 }, { 50, 87 }, { 0, 100 }, { -50, 87 }, { -87, 50 },
+	{ -100, 0 }, { -87, -50 }, { -50, -87 }, { 0, -100 }, { 50, -87 }, { 87, -50 } };
+
+// How far hole n's paint chipped toward direction i, hundredths of the star's size: long and short by turns
+static int chip_len(unsigned n, unsigned i)
+{
+	return (((i + hole_rand(n, 4)) & 1u) ? 45 : 80) + (int)(hole_rand(n, 10 + i) % 36u);
+}
+
+// A bullet hole: the paint chipped off in a star showing bare metal, a bright dent, the hole, cracks
 static void draw_hole(unsigned n)
 {
-	// letter, where in it (sixteenths across and down), the turn of its chips (twelfths of a circle)
-	static const uint8_t holes[][4] = { { 0, 5, 5, 0 }, { 1, 11, 11, 2 }, { 2, 8, 12, 1 }, { 3, 5, 8, 4 }, { 5, 11, 5, 2 },
-		{ 6, 6, 11, 3 }, { 7, 10, 8, 1 } };
-	static const int8_t dir[12][2] = { { 100, 0 }, { 87, 50 }, { 50, 87 }, { 0, 100 }, { -50, 87 }, { -87, 50 },
-		{ -100, 0 }, { -87, -50 }, { -50, -87 }, { 0, -100 }, { 50, -87 }, { 87, -50 } };
-	static const uint8_t jag[12] = { 100, 55, 85, 50, 110, 60, 80, 50, 95, 55, 75, 50 };
-	if (n >= sizeof holes / sizeof holes[0])
+	int cx, cy, d = hole_d();
+	if (n >= HOLES)
 		return;
-	const uint8_t *h = holes[n];
-	int cx = sp.box[h[0]][0] + sp.box[h[0]][1] * h[1] / 16, cy = sp.y0 + lx(120) * h[2] / 16;
-	int r = lx(24) > 2 ? lx(24) : 2;
+	hole_at(n, &cx, &cy);
 	if (mono) {
-		disc(cx, cy, r / 2, ui_col.bg);
-		disc(cx, cy, r / 3, ui_col.fg);
+		disc_d(cx, cy, d + 2, 0, ui_col.bg);
+		disc_d(cx, cy, d, 0, ui_col.fg);
 		return;
 	}
-	for (int i = 0; i < 12; i++) {
-		int a = r * jag[(i + h[3]) % 12] / 100, b = r * jag[(i + 1 + h[3]) % 12] / 100, j = (i + 1) % 12;
-		fill_tri(cx, cy, cx + a * dir[i][0] / 100, cy + a * dir[i][1] / 100, cx + b * dir[j][0] / 100,
-			 cy + b * dir[j][1] / 100, METAL);
+	// the chips: a star of twelve spikes, each its own length, the star bigger or smaller from hole to hole
+	int r = lx(25 + (int)(hole_rand(n, 5) % 10u));
+	if (r < 2)
+		r = 2;
+	for (unsigned i = 0; i < 12; i++) {
+		unsigned j = (i + 1) % 12u;
+		int a = r * chip_len(n, i) / 100, b = r * chip_len(n, j) / 100;
+		fill_tri(cx, cy, cx + a * dir12[i][0] / 100, cy + a * dir12[i][1] / 100, cx + b * dir12[j][0] / 100,
+			 cy + b * dir12[j][1] / 100, METAL);
 	}
-	disc(cx, cy, r / 2, SHINE);
-	disc(cx, cy, r * 36 / 100, INK);
-	static const uint8_t cracks[3] = { 1, 5, 8 };
-	for (int i = 0; i < 3; i++) {
-		const int8_t *d = dir[(cracks[i] + h[3]) % 12];
-		line(cx + r * d[0] / 200, cy + r * d[1] / 200, cx + r * d[0] * 5 / 400, cy + r * d[1] * 5 / 400, INK);
+	disc_d(cx, cy, d + 2, 0, SHINE);
+	disc_d(cx, cy, d, 0, INK);
+	// two to four cracks out from the hole, each as long as it likes
+	unsigned cracks = 2 + hole_rand(n, 6) % 3u, turn = hole_rand(n, 7) % 12u;
+	for (unsigned i = 0; i < cracks; i++) {
+		const int8_t *v = dir12[(turn + i * 12u / cracks + hole_rand(n, 30 + i) % 2u) % 12u];
+		int from = d / 2 + 1, to = r * (int)(110 + hole_rand(n, 40 + i) % 50u) / 100;
+		line(cx + from * v[0] / 100, cy + from * v[1] / 100, cx + to * v[0] / 100, cy + to * v[1] / 100, INK);
+	}
+}
+
+// The T is a tee in a hydraulic line. Hit, it leaks red fluid: for a moment it squirts out of the hole in streaks,
+// leaving drops on the plate round it; then it wells in the hole and runs down the plate in a stream that wanders a
+// little, a fat bead at its front, light moving down it as it flows; once the front is down, more beads run down the
+// wet path. Two thin drips leave the hole's rim later, slower, and stop part of the way down, each with a bead
+// hanging at its end. At the plate's bottom lip the fluid wets the edge, and under it a drop grows, lets go and falls
+// to the bottom of the screen, where a puddle takes drop after drop and spreads.
+//
+// What moves on the plate is kept between the T's neighbors: every frame the plate there is drawn again (the plate,
+// the T, the holes that reach it), then the leak as it is at that time, so nothing of an earlier frame is left. Under
+// the plate the drop and the puddle are over bare background, cleared each frame. So the leak at a time is the same
+// drawn at once as drawn frame after frame up to it
+#define FLUID		PIC_COLOR[P_FUR2]
+#define FLUID_DARK	PIC_COLOR[P_FUR0]
+#define FLUID_LITE	PIC_COLOR[P_TONGUE]
+#define LEAK_RUN	220	// how fast the front runs down, tenths of a unit a second
+#define LEAK_BEAD	300	// ... the beads after it, on the wet path
+#define LEAK_BEAD_MS	420u	// a bead leaves the hole this often
+#define LEAK_DRIP	110	// ... the two thin drips
+#define LEAK_PUDDLE	34	// how far the puddle under the plate spreads each way, tenths of a unit
+#define LEAK_DROP_MS	480u	// a drop grows and falls in this time
+#define LEAK_BURST_MS	200u	// the squirt at the shot lasts this long
+
+// lx, but not under least
+static int lk(int tenths, int least)
+{
+	int v = lx(tenths);
+	return v > least ? v : least;
+}
+
+// The columns what moves of the leak stays in (draw_leak sets them): between the T's neighbors, a bead's half clear
+static int16_t leak_lo, leak_hi;
+
+// The left column of the run `what`, w wide and from column x, j rows down: it wanders a step left, none or right
+// every few rows, never far
+static int leak_col(int x, int w, unsigned what, int j)
+{
+	int seg = lk(14, 3), off = 0;
+	for (int i = 1; i <= j / seg; i++) {
+		off += (int)(hole_rand(HOLE_T, what + (unsigned)i) % 3u) - 1;
+		off = off < -w - 1 ? -w - 1 : off > w + 1 ? w + 1 : off;
+	}
+	x += off;
+	return x < leak_lo ? leak_lo : x + w > leak_hi ? leak_hi - w : x;
+}
+
+// A bead of fluid d pixels across about x, y: lit on its upper left, dark along its lower right
+static void leak_bead(int x, int y, int d)
+{
+	if (mono) {
+		disc_d(x, y, d, 0, ui_col.fg);
+		return;
+	}
+	for (int j = 0; j < d; j++) {
+		int yy = 2 * j + 1 - d, i = 0;
+		while ((2 * i + 1 - d) * (2 * i + 1 - d) + yy * yy > d * d)
+			i++;
+		int xa = x - d / 2 + i, n = d - 2 * i, ya = y - d / 2 + j;
+		gfx_hline(xa, ya, n, FLUID);
+		if (j > 0 && n > 1)
+			gfx_pixel(xa + n - 1, ya, FLUID_DARK);
+		if (j == d - 1 && n > 2)
+			gfx_hline(xa + 1, ya, n - 1, FLUID_DARK);
+	}
+	if (d >= 4) {
+		gfx_pixel(x - d / 2, y - d / 2 + 1, FLUID_LITE);
+		gfx_pixel(x - d / 2 + 1, y - d / 2 + 1, SHINE);
+	} else if (d == 3) {
+		gfx_pixel(x - 1, y - 1, FLUID_LITE);
+	}
+}
+
+// A run of fluid w wide from x, y0 down len rows along the path `what`; lit pixels move down it with flow (pixels).
+// Returns its left column at its last row
+static int leak_run(int x, int y0, int len, int w, unsigned what, unsigned flow)
+{
+	int xl = x;
+	for (int j = 0; j <= len; j++) {
+		xl = leak_col(x, w, what, j);
+		gfx_fill(xl, y0 + j, w, 1, mono ? ui_col.fg : FLUID);
+		if (mono)
+			continue;
+		if (w >= 2)
+			gfx_pixel(xl + w - 1, y0 + j, FLUID_DARK);
+		if (((unsigned)j + 7u - flow % 7u) % 7u < 2u)
+			gfx_pixel(xl, y0 + j, FLUID_LITE);
+	}
+	return xl;
+}
+
+static bool raster_row(int y)
+{
+	return !mono && ((y - sp.raster_y) % sp.raster_n + sp.raster_n) % sp.raster_n == 0;
+}
+
+// The leak as it is u ms after the shot
+static void draw_leak(uint32_t u)
+{
+	unsigned lt = hole_letter(HOLE_T);
+	int cx, cy, d = hole_d(), w = lk(12, 2), h = gfx_height();
+	int lip = sp.plate_y + sp.plate_h - 2;	// the plate's last row above its edge
+	color_t body = mono ? ui_col.fg : FLUID, dark = mono ? ui_col.fg : FLUID_DARK;
+	color_t plate = mono ? ui_col.bg : PLATE;
+	hole_at(HOLE_T, &cx, &cy);
+	// the plate between the T's neighbors, from the hole down, as it was before the last frame's leak
+	int x0 = sp.box[lt][0] - lx(GAP), x1 = sp.box[lt][0] + sp.box[lt][1] + lx(GAP), fd = lk(23, 4);
+	leak_lo = (int16_t)(x0 + fd / 2);
+	leak_hi = (int16_t)(x1 - fd / 2);
+	gfx_fill(x0, cy - d, x1 - x0, lip - cy + d + 1, plate);
+	glyph(name[lt], sp.box[lt][0], sp.y0, mono ? ui_col.fg : PAINT, plate);
+	for (unsigned n = HOLE_T - 1; n <= HOLE_T + 1 && n < sp.holes; n++)
+		draw_hole(n);
+	// the burst: for a moment the fluid squirts out of the hole in streaks, to the sides and down
+	if (u < LEAK_BURST_MS) {
+		int near = d / 2 + 1, far = near + 1 + (int)(u * (uint32_t)lk(40, 4) / LEAK_BURST_MS);
+		for (unsigned i = 0; i < 7; i++) {
+			const int8_t *a = dir12[i];
+			int reach = far - (int)(hole_rand(HOLE_T, 50 + i) % 3u), x = cx + reach * a[0] / 100;
+			x = x < x0 ? x0 : x >= x1 ? x1 - 1 : x;
+			if (reach <= near)
+				continue;
+			line(cx + near * a[0] / 100, cy + near * a[1] / 100, x, cy + reach * a[1] / 100, body);
+			gfx_pixel(x, cy + reach * a[1] / 100, mono ? body : FLUID_LITE);
+		}
+	}
+	// the spray: the drops it leaves on the plate
+	for (unsigned i = 0; i < 10; i++) {
+		uint32_t v = hole_rand(HOLE_T, 60 + i);
+		const int8_t *a = dir12[v % 7u];
+		int far = d + (int)((v >> 8) % (unsigned)(2 * d));
+		int x = cx + far * a[0] / 100, y = cy + far * a[1] / 100 + (int)((v >> 16) & 3u);
+		if (y >= lip)
+			continue;
+		gfx_pixel(x, y, body);
+		if (v & 0x100000u)
+			gfx_pixel(x, y + 1, dark);
+	}
+	// the fluid welling in the hole's lower half
+	if (!mono)
+		disc_d(cx, cy, d, d / 2, dark);
+	// the two thin drips from the hole's rim, each stopping where its hash says
+	for (unsigned k = 0; k < 2; k++) {
+		uint32_t v = hole_rand(HOLE_T, 70 + k), from = 160u + 260u * k + v % 120u;
+		if (u < from)
+			continue;
+		int len = lk(30, 3) + (int)((v >> 8) % (unsigned)lk(40, 3));
+		int run = (int)((u - from) * (uint32_t)lk(LEAK_DRIP, 1) / 1000u);
+		int bd = lk(12, 2), x = k ? cx + d / 2 - 1 : cx - d / 2, y = cy + 1;
+		if (run > len)
+			run = len;
+		if (y + run > lip - bd)
+			run = lip - bd - y;
+		leak_bead(leak_run(x, y, run, 1, 100 + 20 * k, 0), y + run, bd);
+	}
+	// the stream, from the hole's middle: its front a fat bead until that touches the lip, then beads down the wet
+	// path
+	int ys = cy + d / 2 - 1, way = lip - ys, front = way - (fd - 1 - fd / 2);
+	int run = (int)(u * (uint32_t)lk(LEAK_RUN, 1) / 1000u);
+	bool down = run >= front;
+	int xs = cx - w / 2 - (d % 2 == 0), xe = leak_run(xs, ys, down ? way : run, w, 80, (unsigned)run);
+	if (!down) {
+		leak_bead(xe + w / 2, ys + run, fd);
+		return;
+	}
+	uint32_t ul = u - (uint32_t)front * 1000u / (uint32_t)lk(LEAK_RUN, 1);	// since the front got to the lip
+	for (uint32_t k = ul / LEAK_BEAD_MS, i = 0; i < 2 && k >= i; i++) {
+		int at = (int)((ul - (k - i) * LEAK_BEAD_MS) * (uint32_t)lk(LEAK_BEAD, 1) / 1000u), bd = lk(19, 3);
+		if (at < way - bd / 2)
+			leak_bead(leak_col(xs, w, 80, at) + w / 2, ys + at, bd);
+	}
+	// at the lip: a wet patch on the lowest row the raster leaves, the plate's edge under it wet too
+	int row = lip, yb = lip + 1, room = h - yb - 1, wet = lk(8, 1), xd = xe + (w - 2) / 2;
+	while (raster_row(row))
+		row--;
+	gfx_fill(xe - wet, row, w + 2 * wet, 1, body);
+	gfx_fill(xe - wet + 1, yb, w + 2 * wet - 2, 1, dark);
+	if (!mono) {
+		gfx_pixel(xe + w + wet - 1, row, dark);
+		gfx_pixel(xe - wet + 1, row, FLUID_LITE);
+	}
+	// under it a drop grows, lets go and falls to the bottom of the screen, where a puddle takes it and spreads
+	if (room < 3)
+		return;
+	int floor = h - 1, pmax = lk(LEAK_PUDDLE, 3);
+	while (raster_row(floor))
+		floor--;
+	gfx_fill(xd + 1 - pmax - 1, yb + 1, 2 * pmax + 2, h - yb - 1, mono ? ui_col.bg : BG);
+	// a drop's time: the first half growing under the edge, then falling, faster and faster, a frame each 40 ms
+	uint32_t f = ul % LEAK_DROP_MS, landed = ul / LEAK_DROP_MS;
+	int n = f < LEAK_DROP_MS / 2u ? -1 : (int)((f - LEAK_DROP_MS / 2u) / 40u), y = yb + 2 + n * (n + 1);
+	if (n < 0) {
+		int len = 1 + (int)(f * 3u / (LEAK_DROP_MS / 2u));
+		gfx_fill(xd, yb + 1, 2, len, body);
+		if (!mono) {
+			gfx_fill(xd + 1, yb + 1, 1, len, dark);
+			if (len >= 2)
+				gfx_pixel(xd, yb + len, FLUID_LITE);
+		}
+	} else if (y < floor) {
+		gfx_fill(xd, y, 2, 2, body);
+		if (!mono)
+			gfx_pixel(xd, y, FLUID_LITE);
+	} else {
+		landed++;	// down: the puddle has it
+	}
+	if (landed > 0) {
+		int half = 1 + (int)landed * 2;
+		half = half > pmax ? pmax : half;
+		gfx_fill(xd + 1 - half, floor, 2 * half, 1, body);
+		if (!mono) {
+			gfx_pixel(xd + half, floor, dark);
+			for (int x = xd + 2 - half; x < xd + half - 1; x += 5)
+				gfx_pixel(x, floor, FLUID_LITE);
+		}
 	}
 }
 
@@ -821,6 +1129,26 @@ static void crt(int y0, int y1)
 		gfx_fill(0, h - 1 - dy, run, 1, BG);
 		gfx_fill(w - run, h - 1 - dy, run, 1, BG);
 	}
+}
+
+// The damage as it is t ms into the splash: the holes that have gone in by then, the leak as far as it has run, the
+// raster over them again
+static void damage(uint32_t t)
+{
+	bool drew = false;
+	if (!sp.shown)
+		return;
+	while (sp.holes < HOLES && t >= hole_ms(sp.holes)) {
+		draw_hole(sp.holes++);
+		drew = true;
+	}
+	if (sp.holes > HOLE_T && (drew || t != sp.leak_t)) {
+		draw_leak(t - hole_ms(HOLE_T));
+		sp.leak_t = t;
+		drew = true;
+	}
+	if (drew)
+		crt(sp.plate_y, gfx_height());
 }
 
 static uint32_t xorshift(uint32_t *x)
@@ -1005,7 +1333,7 @@ void ui_splash_frame(uint32_t t)
 		fr.on = ON_DONE;
 		fr.glitch = GLITCH_NONE;
 	}
-	int step = (int)(t * UI_SPLASH_STEPS / UI_SPLASH_MS) + 1, g = glitch_at(t);
+	int g = glitch_at(t);
 	if (g != GLITCH_NONE && g == fr.glitch)
 		return;	// this glitch frame is on the screen already
 	// a clean picture under a glitch frame, but the end's tear on into each other
@@ -1013,7 +1341,8 @@ void ui_splash_frame(uint32_t t)
 		fr.t = t;
 		splash_draw();
 	}
-	ui_splash_walk(step > UI_SPLASH_STEPS ? UI_SPLASH_STEPS : step);
+	if (g == GLITCH_NONE || g < GLITCH_END)
+		damage(t);	// (not under the end's tears: they run on from frame to frame)
 	fr.glitch = (int8_t)g;
 	if (g == GLITCH_NONE) {
 		if (!mono && pv.br > 0 && ball_turn(t) != fr.turn) {	// the ball spins on behind the poodle
@@ -1158,20 +1487,17 @@ void ui_draw_static(uint32_t frame)
 	}
 }
 
-// At start-up the holes go in one at a time, every other step from the first, the raster over them again
+// The damage as it is when the walk's step begins (1..UI_SPLASH_STEPS; the last: as the splash leaves it)
 void ui_splash_walk(int step)
 {
 	if (fr.board != NULL && fr.on != ON_DONE) {	// the turn-on cut short
 		splash_draw();
 		fr.on = ON_DONE;
 	}
-	if (!sp.shown)
-		return;
-	uint8_t had = sp.holes;
-	while (sp.holes < 7 && step >= 1 + 2 * sp.holes)
-		draw_hole(sp.holes++);
-	if (sp.holes != had)
-		crt(sp.plate_y, gfx_height());
+	if (step >= UI_SPLASH_STEPS)
+		damage(UI_SPLASH_MS);
+	else
+		damage(step > 0 ? (uint32_t)(step - 1) * (UI_SPLASH_MS / UI_SPLASH_STEPS) : 0u);
 }
 
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2)
