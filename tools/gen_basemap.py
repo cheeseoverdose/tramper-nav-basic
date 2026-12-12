@@ -23,6 +23,9 @@ Layers, each from public data:
                                         GeoJSON lines
   streams near the tracks               LINZ's NZ River Name Lines (Pilot) (Topo50's streams, with their names; CC BY
                                         4.0) as GeoJSON lines (tools/fetch_streams.py)
+  lakes, ponds and wide rivers near     NZ Lake Polygons under the lakes' smallest and LINZ's NZ River Name Polygons
+  the tracks                            (Pilot) (Topo50's rivers drawn as areas; CC BY 4.0) as GeoJSON polygons
+                                        (tools/fetch_lakes.py water.geojson)
 
 tools/fetch_basemap_data.py fetches them all but the lakes and the streams (tools/fetch_lakes.py,
 tools/fetch_streams.py); the Map data workflow (.github/workflows/map-data.yml) runs them and this.
@@ -31,7 +34,8 @@ Every layer but the coast is optional. The output is the blob (--bin) and the C 
 (--c, core/navigate/basemap_data.c); --c-from turns a blob made elsewhere (the Map data workflow) into the C source.
 
   gen_basemap.py --ne DIR [--dem DEM.tif] [--gaz peaks.csv --gaz towns.csv] [--summits summits.csv]
-                 [--huts huts.geojson] [--tracks tracks.geojson [--streams streams.geojson]] --bin out.bin [--c out.c]
+                 [--huts huts.geojson] [--tracks tracks.geojson [--streams streams.geojson] [--water water.geojson]]
+                 --bin out.bin [--c out.c]
   gen_basemap.py --c-from out.bin --c core/navigate/basemap_data.c
 """
 import argparse
@@ -1202,6 +1206,7 @@ SOURCES = [
 	'DOC Huts (Department of Conservation, CC BY 4.0): huts',
 	'DOC Walking Experiences (Department of Conservation, CC BY 4.0): tramping tracks and routes',
 	'NZ River Name Lines (Pilot) (Toitu Te Whenua LINZ, CC BY 4.0): streams near the tracks',
+	'NZ River Name Polygons (Pilot) (Toitu Te Whenua LINZ, CC BY 4.0): wide rivers near the tracks',
 ]
 
 

@@ -7,8 +7,8 @@
 # lakes and the other inland water, tools/fetch_lakes.py, every run: they are quick and outside the cache; the streams,
 # tools/fetch_streams.py, into a cache of their own), tools/gen_basemap.py builds the blob as asked (Actions > Map data
 # > Run workflow; on a push 1000 m cells, the coast within 0.002 degree, every grade of track within 0.0001, the
-# streams within 250 m of a track and the named ones within 1 km at 0.0002, no smaller lakes or river areas near the
-# tracks, 1200 named peaks and 3200 spot heights). The blob is the artifact
+# streams within 250 m of a track and the named ones within 1 km at 0.0002, the lakes and ponds under 5 ha within 250 m
+# and the wide rivers' areas within 1 km, 1200 named peaks and 3200 spot heights). The blob is the artifact
 # basemap and, base64 between BASEMAP-BEGIN and BASEMAP-END, in the log: turn it into the source the firmware builds
 # with
 #
@@ -61,10 +61,10 @@ on:
         description: Degrees a stream may move to save points
         default: '0.0002'
       water_near_m:
-        description: Meters from a track a lake or pond under 5 ha is drawn (empty, none)
-        default: ''
+        description: Meters from a track a lake or pond under 5 ha is drawn
+        default: '250'
       river_near_m:
-        description: Meters from a track a wide river's area is drawn (with water_near_m)
+        description: Meters from a track a wide river's area is drawn
         default: '1000'
 
 permissions:
@@ -180,8 +180,9 @@ jobs:
           [ -s streams/streams.geojson ] || echo "::warning::no streams from LINZ: the map has none"
           wnear="${{ github.event.inputs.water_near_m }}"
           rnear="${{ github.event.inputs.river_near_m }}"
-          [ -n "$wnear" ] && [ -s mapdata/water.geojson ] &&
-            args="$args --water mapdata/water.geojson --water-near-m $wnear --river-near-m ${rnear:-1000}"
+          [ -s mapdata/water.geojson ] &&
+            args="$args --water mapdata/water.geojson --water-near-m ${wnear:-250} --river-near-m ${rnear:-1000}"
+          [ -s mapdata/water.geojson ] || echo "::warning::no water near the tracks from LINZ: the map has none"
           cell="${{ github.event.inputs.cell_m }}"
           tol="${{ github.event.inputs.coast_tol }}"
           ttol="${{ github.event.inputs.track_tol }}"
