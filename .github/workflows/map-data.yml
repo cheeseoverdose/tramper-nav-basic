@@ -9,8 +9,9 @@
 # streams, tools/fetch_streams.py, into a cache of their own), tools/gen_basemap.py builds the blob as asked (Actions >
 # Map data > Run workflow; on a push 1000 m cells, the coast within 0.002 degree, every grade of track within 0.0001,
 # the streams within 250 m of a track and the named ones within 1 km at 0.0002, the lakes and ponds under 5 ha within
-# 250 m and the wide rivers' areas within 1 km, the permitted hunting areas but the game bird blocks within 0.0005,
-# the bridges and walkwires within 40 m of a track, 1200 named peaks and 3200 spot heights). The blob is the artifact
+# 250 m and the wide rivers' areas within 1 km, the permitted hunting areas but the game bird blocks, their gaps under
+# 100 m closed, from 50 ha, within 0.002, the bridges and walkwires within 40 m of a track, 1200 named peaks and 3200
+# spot heights). The blob is the artifact
 # basemap and, base64 between BASEMAP-BEGIN and BASEMAP-END, in the log: turn it into the source the firmware builds
 # with
 #
@@ -71,7 +72,7 @@ on:
         default: '1000'
       hunt_tol:
         description: Degrees a hunting area's edge may move
-        default: '0.0005'
+        default: '0.002'
       hunt_skip:
         description: Values of any field that leave a hunting area out, comma separated
         default: 'Gamebird'
@@ -214,7 +215,7 @@ jobs:
           [ -s mapdata/water.geojson ] || echo "::warning::no water near the tracks from LINZ: the map has none"
           htol="${{ github.event.inputs.hunt_tol }}"
           hskip="${{ github.event.inputs.hunt_skip }}"
-          [ -s mapdata/hunting.geojson ] && args="$args --hunting mapdata/hunting.geojson --hunt-tol ${htol:-0.0005}"
+          [ -s mapdata/hunting.geojson ] && args="$args --hunting mapdata/hunting.geojson --hunt-tol ${htol:-0.002}"
           [ -s mapdata/hunting.geojson ] && args="$args --hunt-skip ${hskip:-Gamebird}"
           [ -s mapdata/hunting.geojson ] || echo "::warning::no hunting areas from DOC: the map has none"
           [ -s mapdata/bridges.geojson ] && [ -s mapdata/tracks.geojson ] &&

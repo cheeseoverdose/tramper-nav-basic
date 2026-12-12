@@ -1177,12 +1177,13 @@ def reroute_areas(m, rivers, reach, sx, sy):
 HUNT_CLASS = 1
 
 
-def add_hunting(m, path, reg, tol, min_ha, status=('permitted',), skip=()):
+def add_hunting(m, path, reg, tol, min_ha, close_m=0.0, status=('permitted',), skip=()):
 	"""DOC's recreational hunting areas, those of a status asked for (HuntStatus: Permitted, Restricted, Prohibited;
 	without the field, all): joined into one shape (blocks that touch or overlap, the fill counting their rings by
-	parity), cut to the region, the parts and holes under min_ha left out, within tol degrees. skip: values of any
-	field that leave an area out (a BlockType: Gamebird, Roar, RHA, Ordinary). Both without case. Returns what the log
-	says of them"""
+	parity), cut to the region, the gaps and inlets narrower than twice close_m closed (they follow land parcels: a
+	road's width between two blocks costs a ring), the parts and holes under min_ha left out, within tol degrees.
+	skip: values of any field that leave an area out (a BlockType: Gamebird, Roar, RHA, Ordinary). Both without case.
+	Returns what the log says of them"""
 	from shapely.geometry import MultiPolygon, Polygon
 	from shapely.ops import unary_union
 	skip = set(v.strip().lower() for v in skip if v.strip())
@@ -1202,12 +1203,17 @@ def add_hunting(m, path, reg, tol, min_ha, status=('permitted',), skip=()):
 	if not keep:
 		return {'areas': 0}
 	shape_ = unary_union(keep).intersection(reg)
+	if close_m > 0:
+		from shapely.ops import transform
+		sx, sy = math.cos(math.radians(STREAM_LAT)) * M_PER_DEG, M_PER_DEG
+		gm = transform(lambda x, y: (x * sx, y * sy), shape_).buffer(close_m, quad_segs=2).buffer(-close_m, quad_segs=2)
+		shape_ = transform(lambda x, y: (x / sx, y / sy), gm).intersection(reg)
 	ha = lambda g: g.area * 111.2 * 87.0 * 100.0
 	parts = [p for p in (getattr(shape_, 'geoms', [shape_])) if p.geom_type == 'Polygon' and ha(p) >= min_ha]
 	parts = [Polygon(p.exterior, [h for h in p.interiors if ha(Polygon(h)) >= min_ha]) for p in parts]
 	stats = {'areas': len(parts), 'km2': sum(ha(p) for p in parts) / 100.0}
 	whole = MultiPolygon(parts)
-	for t in sorted(set([tol, 0.0003, 0.0005, 0.001])):
+	for t in sorted(set([tol, 0.0015, 0.003])):
 		trial = Map(m.olat, m.olon)
 		for ring in lines_of(whole.simplify(t)):	# as one: the parts' edges kept from crossing each other
 			trial.add_line(L_HUNT, HUNT_CLASS, ring)
@@ -1336,10 +1342,12 @@ def main():
 			'(default 1000)')
 	ap.add_argument('--hunting', help='DOC\'s recreational hunting permit areas as GeoJSON polygons '
 			'(tools/fetch_backcountry.py hunting.geojson)')
-	ap.add_argument('--hunt-tol', type=float, default=0.0005, help='degrees a hunting area\'s edge may move (default '
-			'0.0005)')
-	ap.add_argument('--hunt-min-ha', type=float, default=5.0, help='the smallest hunting area or hole in one kept, '
-			'hectares (default 5)')
+	ap.add_argument('--hunt-tol', type=float, default=0.002, help='degrees a hunting area\'s edge may move (default '
+			'0.002)')
+	ap.add_argument('--hunt-min-ha', type=float, default=50.0, help='the smallest hunting area or hole in one kept, '
+			'hectares (default 50)')
+	ap.add_argument('--hunt-close-m', type=float, default=50.0, help='meters: the gaps and inlets in the hunting '
+			'areas narrower than twice this closed (default 50)')
 	ap.add_argument('--hunt-status', default='Permitted', help='the hunting areas\' statuses kept, comma separated '
 			'(default Permitted; the others Restricted, Prohibited)')
 	ap.add_argument('--hunt-skip', default='Gamebird', help='values of any field that leave a hunting area out, comma '
@@ -1428,7 +1436,8 @@ def main():
 		print('basemap: %d bridges and %d walkwires on the tracks (%d farther off left out)' % (
 			st['bridge'], st['walkwire'], st['far']))
 	if a.hunting:
-		st = add_hunting(m, a.hunting, reg, a.hunt_tol, a.hunt_min_ha, a.hunt_status.split(','), a.hunt_skip.split(','))
+		st = add_hunting(m, a.hunting, reg, a.hunt_tol, a.hunt_min_ha, a.hunt_close_m, a.hunt_status.split(','),
+				 a.hunt_skip.split(','))
 		print('basemap: hunting areas: %d parts, %.0f km2; %s' % (st['areas'], st.get('km2', 0.0), ', '.join(
 			'%s %d' % (k, v) for k, v in sorted(st.items()) if k.startswith(('bytes', 'vertices')))))
 	if summits:
