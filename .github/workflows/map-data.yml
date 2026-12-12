@@ -124,7 +124,11 @@ jobs:
         run: |
           python3 tools/fetch_lakes.py mapdata || echo "::warning::no lakes from LINZ, Natural Earth's instead"
 
+      # The bridges and walkwires come from the LINZ Data Service, whose WFS needs a key: the repository's secret
+      # LINZ_KEY (Settings > Secrets and variables > Actions), a free key from data.linz.govt.nz. Without it, none
       - name: Fetch the hunting areas, bridges and walkwires
+        env:
+          LINZ_KEY: ${{ secrets.LINZ_KEY }}
         run: |
           python3 tools/fetch_backcountry.py mapdata || echo "::warning::no hunting areas, bridges or walkwires"
 
