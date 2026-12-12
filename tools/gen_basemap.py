@@ -852,6 +852,8 @@ def add_streams(m, path, reg, tracks_path, tol, near_m, named_m):
 		if named_m > near_m:
 			hit = tree.query(pm, predicate='dwithin', distance=named_m)
 			far[np.unique(hit[0])] = True
+		else:
+			far = near
 		at = 0
 		for named, line in batch:
 			ok = (far if named else near)[at:at + len(line)]

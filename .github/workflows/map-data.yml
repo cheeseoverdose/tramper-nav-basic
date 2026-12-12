@@ -194,11 +194,23 @@ jobs:
       - name: Trial (streams branch), the streams' size at other distances
         if: hashFiles('streams/streams.geojson') != ''
         run: |
-          args="--ne mapdata/ne --tracks mapdata/tracks.geojson --streams streams/streams.geojson"
-          for nn in "100 500" "250 250" "500 1000" "500 2000"; do
-            set -- $nn
-            echo "near $1 m, named $2 m:"
-            python3 tools/gen_basemap.py $args --stream-near-m "$1" --stream-named-m "$2" | grep "streams" || true
+          args="--ne mapdata/ne --dem mapdata/dem.tif --tracks mapdata/tracks.geojson --streams streams/streams.geojson"
+          [ -s mapdata/land.tif ] && args="$args --land mapdata/land.tif"
+          [ -s mapdata/peaks.csv ] && args="$args --gaz mapdata/peaks.csv"
+          [ -s mapdata/towns.csv ] && args="$args --gaz mapdata/towns.csv"
+          [ -s mapdata/summits.csv ] && args="$args --summits mapdata/summits.csv"
+          [ -s mapdata/huts.geojson ] && args="$args --huts mapdata/huts.geojson"
+          [ -s mapdata/lakes.geojson ] && args="$args --lakes mapdata/lakes.geojson"
+          n=0
+          for t in "250 1000 0.0002" "150 750 0.0002" "100 500 0.0002" "250 250 0.0002"; do
+            set -- $t
+            n=$((n + 1))
+            echo "trial $n: near $1 m, named $2 m, tolerance $3:"
+            python3 tools/gen_basemap.py $args --stream-near-m "$1" --stream-named-m "$2" --stream-tol "$3" \
+              --bin "trial$n.bin" | grep "bytes" || true
+            echo "TRIAL$n-BEGIN"
+            base64 -w 76 "trial$n.bin"
+            echo "TRIAL$n-END"
           done
 
       - name: The blob, base64
