@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The Tramper Nav Basic Authors -->
+<!-- The contour map loader's page. build.py puts the scripts and, with -map, the height map into it: open the file it
+     writes in Chrome or Edge. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contour map loader</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#121411);--ink:light-dark(#1c1f1a,#e9e7df);--dim:light-dark(#5d6158,#a8aa9f);--line:light-dark(#d9d4c7,#34382f);--card:light-dark(#ffffff,#1a1d18);--brown:light-dark(#9a5f22,#d8a060);--green:light-dark(#1f4d3a,#7fc4a0);--on-green:light-dark(#ffffff,#0e1a14);--bad:light-dark(#a3261b,#ff8a7a);--warn:light-dark(#8a5a00,#f0c060);--good:light-dark(#1f6b3f,#8fdcae)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+main{max-width:760px;margin:0 auto;padding:0 18px 48px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 10px;letter-spacing:-.01em}
+h2{font-size:19px;margin:0 0 4px;display:flex;gap:10px;align-items:baseline}
+h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--brown);color:var(--bg);font-size:14px;flex:none}
+p{margin:6px 0}
+button,.file{font:inherit;font-size:16px;border-radius:10px;padding:11px 18px;min-height:44px;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button:focus-visible,.file:focus-within{outline:3px solid var(--brown);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+button.go{background:var(--green);color:var(--on-green);border-color:var(--green);font-weight:600}
+button.link{border:0;background:none;color:var(--brown);text-decoration:underline;padding:11px 4px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.msg{margin-top:12px;padding:10px 14px;border-radius:10px;background:light-dark(#f1eee6,#22261f)}
+.msg.bad{background:light-dark(#fbe9e6,#3a1d19);color:var(--bad)}.msg.warn{background:light-dark(#fbf2dc,#332a14);color:var(--warn)}.msg.good{background:light-dark(#e5f3ea,#16301f);color:var(--good)}
+.msg .raw{color:var(--dim);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:light-dark(#efe9dc,#191c16);border-bottom:1px solid var(--line);margin-bottom:22px}
+header .in{max-width:760px;margin:0 auto;padding:28px 18px 24px;display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:18px;align-items:center}
+header svg{width:100%;height:auto;display:block}
+header p{color:var(--dim);max-width:52ch}
+@media(max-width:560px){header .in{grid-template-columns:minmax(0,1fr)}header svg{display:none}}
+</style>
+<header><div class="in">
+<div>
+<h1>Contour map loader</h1>
+<p>Puts the height map that the radio's contour lines come from into a radio running Tramper Nav Basic, over its programming cable. Nothing is installed: this page talks to the cable through the browser.</p>
+</div>
+<svg viewBox="0 0 200 150" aria-hidden="true" fill="none" stroke-linejoin="round">
+<g stroke="var(--brown)" stroke-width="1.4" opacity=".55">
+<path d="M14 120C30 84 52 64 82 56s70-10 92 8 16 52-6 68-74 16-108 8-64-12-56-20z"/>
+<path d="M30 114c14-28 32-44 56-50s56-8 74 6 12 40-6 52-58 12-86 6-42-8-38-14z"/>
+<path d="M46 106c12-20 26-32 44-36s42-6 56 6 8 28-6 36-42 8-62 4-34-6-32-10z"/>
+<path d="M62 98c10-14 20-22 34-24s28-2 38 6 4 18-6 22-28 6-42 2-26-2-24-6z"/>
+</g>
+<g stroke="var(--brown)" stroke-width="2.2">
+<path d="M78 92c8-8 14-12 22-12s16 2 20 6 0 10-6 12-16 2-24 0-14-2-12-6z"/>
+<path d="M14 120C30 84 52 64 82 56s70-10 92 8"/>
+</g>
+<path d="M6 140C40 126 60 100 98 104s60 16 96 6" stroke="var(--green)" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/>
+<path d="M101 80l5-9 5 9z" fill="var(--ink)"/>
+</svg>
+</div></header>
+<main>
+
+<style>
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px 20px;margin-bottom:16px}
+.big{font-size:18px;font-weight:600;margin:10px 0 0}
+.small{font-size:14px;color:var(--dim)}
+dl{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr);gap:6px 14px;margin:14px 0 0}
+dt{color:var(--dim)}dd{margin:0}
+progress{width:100%;height:14px;accent-color:var(--green)}
+</style>
+
+<section>
+<h2><b>1</b>The map</h2>
+<p class="big" id="map-name">North Island</p>
+<p class="small" id="map-size"></p>
+<div class="row"><label class="file">Use another map file…<input type="file" id="map-file" accept=".topo"></label></div>
+<div id="map-msg" class="msg" hidden></div>
+</section>
+
+<section>
+<h2><b>2</b>The radio</h2>
+<p>Turn the radio on and plug in its programming cable. Close any other program that uses the cable (the radio's programming software, the web installer).</p>
+<div class="row">
+<button class="go" id="connect">Connect to the radio</button>
+<button class="link" id="connect-any">My cable isn't listed</button>
+</div>
+<dl>
+<dt>Radio</dt><dd id="radio-board">Not connected</dd>
+</dl>
+<dl id="radio-state" hidden>
+<dt>Height map</dt><dd id="radio-map">—</dd>
+<dt>Callsign database</dt><dd id="radio-db">—</dd>
+</dl>
+<div id="radio-msg" class="msg" hidden></div>
+</section>
+
+<section>
+<h2><b>3</b>Load it</h2>
+<p id="db-warn" class="msg warn" hidden>The radio's DMR ID database is too big to keep beside the map: while the map is there the radio shows no names for DMR IDs. One of up to about 17,000 callsigns fits beside the map; a larger one written later takes the map's place.</p>
+<div class="row">
+<button class="go" id="load" disabled>Load the map</button>
+<button id="stop" hidden>Stop</button>
+</div>
+<div id="progress" hidden>
+<p class="row"><progress id="bar"></progress></p>
+<p id="progress-line" class="small"></p>
+<p class="small">Keep this tab open until it finishes; the screen stays on while it writes. If it stops part way, press the button again: it goes on from the blocks already there.</p>
+</div>
+<div id="load-msg" class="msg" hidden></div>
+</section>
+
+<style>
+footer{border-top:1px solid var(--line);padding-top:14px;margin-top:26px}
+details{margin:8px 0}
+summary{cursor:pointer;color:var(--dim);padding:8px 0}
+pre{overflow-x:auto;font-size:12px;background:light-dark(#f1eee6,#22261f);padding:10px;border-radius:8px;max-height:300px}
+#erase-ask{margin-top:10px}
+</style>
+<footer>
+<div class="row">
+<button id="erase" disabled>Remove the map from the radio…</button>
+</div>
+<div id="erase-ask" class="msg warn" hidden>
+<p>The contour lines go away until the map is loaded again. Remove it?</p>
+<div class="row"><button id="erase-yes">Remove the map</button><button id="erase-no">Keep it</button></div>
+</div>
+<details id="details"><summary>Details for a problem report</summary>
+<pre id="log"></pre>
+<button id="copy-log">Copy</button>
+</details>
+<p class="small">Heights: Toitū Te Whenua LINZ, New Zealand Contour-Interpolated 8m DEM, CC BY 4.0. Page: Tramper Nav Basic and RadioFoundry, MIT licensed.<!-- BUILD --></p>
+</footer>
+</main>
+<!-- MAP -->
+<!-- SCRIPT -->
+</body>
+</html>

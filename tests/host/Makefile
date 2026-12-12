@@ -1586,6 +1586,22 @@ else
 endif
 .PHONY: run-topowrite
 
+# The contour map loader page's logic (tools/topo_loader/loader.js) against cpsSimTopo too, with Node's test runner,
+# and the page built (tools/topo_loader/build.py: its modules joined into one script)
+NODE    ?= $(shell command -v node)
+run: run-topoloader
+run-topoloader: cpsSimTopo
+ifneq ($(NODE),)
+	$(NODE) --test topoLoaderTest.mjs
+else
+	@echo "# topoLoaderTest skipped (no node)"
+endif
+ifneq ($(PYTHON),)
+	@mkdir -p out
+	$(PYTHON) -B $(ROOT)/tools/topo_loader/build.py --out out/topo-loader.html
+endif
+.PHONY: run-topoloader
+
 # The hunter's calculator's solver (core/ballistics, docs/spec/ballistics.md) against a double-precision reference of
 # the same model and a published trajectory table. libm only for the reference
 TESTS   += ballisticsTest

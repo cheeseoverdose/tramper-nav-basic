@@ -19,8 +19,8 @@ peaks and huts under it. With a height file in the data flash (`CONFIG_NAV_TOPO`
 | Screens | `core/ui/ui_navigate.c`, through `ui_svc_nav_*` (`core/ui/ui_svc_nav.c`) |
 | New Zealand's clock and map grid (`CONFIG_NAV_NZ`, [section 8](#8-new-zealands-clock-and-grid)) | `core/navigate/nav_nz.c`, `nav_nz.h` |
 | Basemap: reader, data, generator | `core/navigate/basemap.c`, `basemap.h`, `basemap_data.c` (generated); `tools/gen_basemap.py`, `tools/fetch_basemap_data.py`, the Map data workflow |
-| Contour lines (`CONFIG_NAV_TOPO`, [section 9](#9-contour-lines)): the height file's reader, the code both ends share, the encoder and the tools | `core/navigate/topo.c`, `topo.h`, `topo_code.h`; `tests/host/topo_enc.c`, `topoTool.c`; `tools/gen_topo.py`, `tools/topo_write.py` |
-| Tests | `tests/host/navigateTest.c`, `tests/host/basemapTest.c`, `tests/host/topoTest.c`, `tests/host/topoWriteClientTest.py`, the `Nav` flows of `tests/host/uiFlowTest.c` |
+| Contour lines (`CONFIG_NAV_TOPO`, [section 9](#9-contour-lines)): the height file's reader, the code both ends share, the encoder and the tools | `core/navigate/topo.c`, `topo.h`, `topo_code.h`; `tests/host/topo_enc.c`, `topoTool.c`; `tools/gen_topo.py`, `tools/topo_write.py`, `tools/topo_loader/` (the loader as a web page) |
+| Tests | `tests/host/navigateTest.c`, `tests/host/basemapTest.c`, `tests/host/topoTest.c`, `tests/host/topoWriteClientTest.py`, `tests/host/topoLoaderTest.mjs`, the `Nav` flows of `tests/host/uiFlowTest.c` |
 
 ## 1. Geometry
 
@@ -497,8 +497,8 @@ use it.
 
 `CONFIG_NAV_TOPO` (off unless a board's config.mk turns it on; needs `CONFIG_NAV_NZ`). The map draws contour lines
 from heights kept as a file in the data flash. The firmware image holds none of it: the file is made on a computer
-(`tools/gen_topo.py`) and loaded over the codeplug protocol (`tools/topo_write.py`), and it stays through firmware
-updates. Without a file the map is as it was.
+(`tools/gen_topo.py`) and loaded over the codeplug protocol (`tools/topo_write.py`, or the loader page of
+`tools/topo_loader` in a browser), and it stays through firmware updates. Without a file the map is as it was.
 
 The file made here is the North Island of New Zealand, on the NZTM2000 grid (8.2):
 
@@ -684,6 +684,7 @@ The settings' Contour lines (2.4 byte 101, section 5) turns them off.
 make -C tests/host topoTool
 python3 tools/gen_topo.py --out north-island.topo [--radius 2000] [--work DIR]
 python3 tools/topo_write.py north-island.topo [--port PORT]
+python3 tools/topo_loader/build.py --out topo-loader.html [--map north-island.topo --label "North Island"]
 ```
 
 `gen_topo.py` fetches the sheets (192 for the North Island, about a second each; `--work` keeps them), makes each
@@ -699,7 +700,18 @@ session cut short so leaves no file, never part of one. It skips blocks the radi
 blocks back by CRC-32 at the end. `--check` compares and writes nothing. `--erase` takes a file off the radio (the
 header's block is erased), for a DMR ID database that needs the room.
 
+`tools/topo_loader/build.py` makes the same loader as one HTML page for Chrome or Edge on a computer, which open it
+from the disk: Web Serial works from a file there, where ES modules loaded by path don't. `page.html`, `page.js` and
+`loader.js` go in with the site's modules they import (`codeplug/fastlink.js`, `flasher/link.js`, `codeplug/iddb.js`),
+each a function of its own scope in one script, and with `--map` a height map too, so the page needs nothing beside
+it. It writes as `topo_write.py` does and checks every block after. Before it writes it reads the DMR ID database's
+header and says when the database needs the room the file takes. A write stopped or cut short goes on from the blocks
+already there; a session a closed page left open is ended first. Its waits end when the radio's bytes come, not at a
+timer's turn: a browser holds the timers of a tab out of sight to once a second or less, which would stretch the write
+into hours.
+
 Tests: `topoTest` (tiles of six kinds of ground through the code and back on both grids, edges shared, the file's
 tables, the header's checks, damage, the DMR ID database's room), `topoWriteClientTest.py` (the loader against
-`cpsSimTopo`, a simulated radio built with the switch), and the `Nav contour lines` flows of `uiFlowTest` with the
+`cpsSimTopo`, a simulated radio built with the switch), `topoLoaderTest.mjs` (the page's logic against the same,
+with `node --test`), and the `Nav contour lines` flows of `uiFlowTest` with the
 small file of `tests/data/topo`.

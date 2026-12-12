@@ -187,6 +187,7 @@ jobs:
           ./topoTest | tail -1
           ./topoTool check ../data/topo/whakapapa.topo  # the test file, by the radio's own reader
           python3 -B topoWriteClientTest.py  # the loader, against a simulated radio
+          node --test topoLoaderTest.mjs  # the loader page's logic, against the same simulated radio
           ./ballisticsTest | tail -1
           ./dstarTest | tail -1
           ./basemapTest
@@ -206,6 +207,8 @@ jobs:
             [ -f "$bin" ] || bin=$(ls build/ci/$b-default/rfoundry_*.bin | head -1)
             cp "$bin" "out/rfoundry_$b.bin"
           done
+          # the contour map loader, a page for Chrome or Edge; it asks for the height map file
+          python3 tools/topo_loader/build.py --out out/topo-loader.html
           ls -l out
 
       - name: The images, base64
@@ -222,7 +225,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: tramper-nav-basic-firmware
-          path: out/rfoundry_*.bin
+          path: |
+            out/rfoundry_*.bin
+            out/topo-loader.html
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,5 @@
+{
+  "_about": "Lets Node load the loader's modules as ES modules (tests/host/topoLoaderTest.mjs), as site/package.json does the site's. No packages: build.py joins the page without a bundler.",
+  "private": true,
+  "type": "module"
+}

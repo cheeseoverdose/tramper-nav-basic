@@ -107,14 +107,19 @@ heights.
 **Contour lines** in the navigation settings turns them off and on. It reads **Not loaded** when the radio has no
 height map.
 
-To load the height map, connect the radio to a computer as for programming and run
-`python3 tools/topo_write.py north-island.topo` from the firmware's source folder (Python 3 with pyserial; `--port` names
-the serial port when it isn't found). The file is 6.5 MB: over a programming cable that takes about 20 minutes. The
-tool checks what it wrote. If it is interrupted, run it again: it goes on from the blocks already there.
+To load the height map you need a computer with Chrome or Edge, and the radio's programming cable. Open the contour
+map loader, `topo-loader.html`, in the browser (a build's artifact has it: it asks for the map file,
+`north-island.topo`; a copy with the map built in needs nothing else). Turn the radio on, plug in the cable, press
+**Connect to the radio** and choose the cable's port, then **Load the map**. The file is 6.5 MB: over a programming
+cable that takes about 20 minutes, and the tab stays open until it finishes. The page checks every block it wrote. If
+it stops part way, press the button again: it goes on from the blocks already there.
+
+`python3 tools/topo_write.py north-island.topo` from the firmware's source folder does the same (Python 3 with
+pyserial; `--port` names the serial port when it isn't found).
 
 The height map takes the room of the DMR ID database beyond its first 256 KB. A callsign database of about 17,000
 entries still fits; load a larger one and the contour lines are gone until you load the height map again.
-`tools/topo_write.py --erase` removes the height map.
+**Remove the map from the radio** on the page, or `tools/topo_write.py --erase`, removes the height map.
 
 The heights are Toitū Te Whenua LINZ's (the New Zealand Contour-Interpolated 8m DEM, CC BY 4.0), made from the
 Topo50 maps' 20 m contours. Near the tracks the lines are within about 10 m of that DEM's own nearly everywhere; they

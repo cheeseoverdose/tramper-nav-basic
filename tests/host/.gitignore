@@ -11,5 +11,6 @@
 !/data/
 !/*.sh
 !/*.py
+!/*.mjs
 !/*.awk
 !/watchdog_stub/
