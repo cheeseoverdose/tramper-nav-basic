@@ -21,14 +21,17 @@ Layers, each from public data:
   huts                                  DOC Huts (Department of Conservation, CC BY 4.0) as GeoJSON
   tracks                                DOC's walking and tramping tracks (Department of Conservation, CC BY 4.0) as
                                         GeoJSON lines
+  streams near the tracks               LINZ's NZ River Name Lines (Pilot) (Topo50's streams, with their names; CC BY
+                                        4.0) as GeoJSON lines (tools/fetch_streams.py)
 
-tools/fetch_basemap_data.py fetches them all (the Map data workflow, .github/workflows/map-data.yml, runs both).
+tools/fetch_basemap_data.py fetches them all but the lakes and the streams (tools/fetch_lakes.py,
+tools/fetch_streams.py); the Map data workflow (.github/workflows/map-data.yml) runs them and this.
 
 Every layer but the coast is optional. The output is the blob (--bin) and the C source the firmware builds from it
 (--c, core/navigate/basemap_data.c); --c-from turns a blob made elsewhere (the Map data workflow) into the C source.
 
   gen_basemap.py --ne DIR [--dem DEM.tif] [--gaz peaks.csv --gaz towns.csv] [--summits summits.csv]
-                 [--huts huts.geojson] [--tracks tracks.geojson] --bin out.bin [--c out.c]
+                 [--huts huts.geojson] [--tracks tracks.geojson [--streams streams.geojson]] --bin out.bin [--c out.c]
   gen_basemap.py --c-from out.bin --c core/navigate/basemap_data.c
 """
 import argparse
@@ -56,7 +59,8 @@ SOUTH_CORNER = [(172.0, -40.25), (174.47, -40.60), (174.47, -42.0), (172.0, -42.
 # Kinds of line and point (docs/spec/navigate.md 7.2): their numbers are the format's
 L_COAST, L_LAKE, L_RIVER, L_ROAD_MAJOR, L_ROAD, L_TRACK, L_EDGE = 0, 1, 2, 3, 4, 5, 6
 P_TOWN, P_PEAK, P_HUT, P_SPOT = 0, 1, 2, 3
-# Classes: the closest zoom a feature needs. 0 always; 1 at 20 km and closer (the scale bar); 2 at 5 km; 3 at 1 km
+# Classes: the scale a feature is drawn from (docs/spec/navigate.md 7.3). A line's: 0 always; 1 from 50 km (the scale
+# bar); 2 from 10 km; 3 from 2 km
 CHUNK = 255			# vertices a chunk at most
 BAND_CLASS_MAX = 3		# the closest class
 
@@ -114,6 +118,7 @@ class Map:
 		self.lines = []		# (kind, cls, [(lat, lon) steps])
 		self.points = []	# (kind, cls, lat, lon, height, name, priority)
 		self.spots = []		# (cls, lat, lon, height): heights with no name
+		self.ne_rivers = []	# (name, cls, [(lon, lat)]): Natural Earth's rivers, added last (add_ne_rivers)
 
 	def steps(self, lon, lat):
 		return (int(round((lat - self.olat) * 1e7 / UNIT_E7)), int(round((lon - self.olon) * 1e7 / UNIT_E7)))
@@ -424,7 +429,7 @@ def add_natural_earth(m, ne, reg, tol, coast=True, land=None, lakes=True):
 			if len(line) >= 2:
 				from shapely.geometry import LineString
 				for part in lines_of(LineString(line).simplify(tol['river'])):
-					m.add_line(L_RIVER, cls, part)
+					m.ne_rivers.append((props.get('name') or '', cls, part))
 	roads = {}
 	for props, g in load_geojson(path('ne_10m_roads')):
 		if not g.intersects(reg):
@@ -812,6 +817,171 @@ def add_tracks(m, path, reg, tol, short_km, grades):
 				m.add_line(L_TRACK, cls, part)
 
 
+# Meters a degree of latitude, and of longitude in the middle of the region: near enough for how near a stream is
+M_PER_DEG = 111195.0
+STREAM_LAT = -39.0
+# A run of LINZ's stretches named for a Natural Earth river ("Patea River" for "Patea") is that river when it goes along
+# its line: this near it on average, its ends falling on the line at least half the run's length apart
+RIVER_ALONG_M = 1500.0
+
+
+def add_streams(m, path, reg, tracks_path, tol, near_m, named_m):
+	"""LINZ's 1:50k streams near the walking tracks: each stream's stretches within near_m of a track, a named
+	stream's within named_m, from 2 km in (class 3). Each stream's vertices are tested against the tracks as they
+	are in the source (an index of their lines), a stretch reaching a vertex past the first and the last near one.
+	A stretch of a Natural Earth river takes the place of that part of its line (reroute_rivers), at its class.
+	Returns what the log says of them"""
+	import numpy as np
+	import shapely
+	from shapely.geometry import LineString
+	sx, sy = math.cos(math.radians(STREAM_LAT)) * M_PER_DEG, M_PER_DEG
+	segs = []
+	for props, g in load_geojson(tracks_path):
+		if not g.intersects(reg):
+			continue
+		for line in lines_of(g.intersection(reg)):
+			# pieces of up to 32 vertices: an index of short lines finds the near ones faster than of whole tracks
+			for i in range(0, len(line) - 1, 31):
+				piece = line[i:i + 32]
+				if len(piece) >= 2:
+					segs.append(LineString([(x * sx, y * sy) for x, y in piece]))
+	tree = shapely.STRtree(segs)
+	feats = [((props.get('name') or '').strip(), lines_of(g)) for props, g in load_geojson(path) if g.intersects(reg)]
+	stats = {'km': 0.0, 'kept_km': 0.0, 'named_km': 0.0, 'stretches': 0, 'rerouted': 0, 'rerouted_km': 0.0}
+	batch, kept = [], []
+
+	def run(batch):
+		pts = np.array([c for _, line in batch for c in line], dtype=float)
+		pm = shapely.points(pts[:, 0] * sx, pts[:, 1] * sy)
+		near = np.zeros(len(pts), bool)
+		far = np.zeros(len(pts), bool)
+		hit = tree.query(pm, predicate='dwithin', distance=near_m)
+		near[np.unique(hit[0])] = True
+		if named_m > near_m:
+			hit = tree.query(pm, predicate='dwithin', distance=named_m)
+			far[np.unique(hit[0])] = True
+		else:
+			far = near
+		at = 0
+		for name, line in batch:
+			ok = (far if name else near)[at:at + len(line)]
+			at += len(line)
+			i = 0
+			while i < len(line):
+				if not ok[i]:
+					i += 1
+					continue
+				j = i
+				while j + 1 < len(line) and ok[j + 1]:
+					j += 1
+				part = line[max(0, i - 1):min(len(line), j + 2)]
+				if len(part) >= 2:
+					kept.append((name, part))
+				i = j + 1
+
+	for name, lines in feats:
+		for line in lines:
+			if len(line) < 2:
+				continue
+			k = LineString(line).length * M_PER_DEG * 0.9	# near enough for the log
+			stats['km'] += k / 1000.0
+			batch.append((name, line))
+			if len(batch) >= 20000:
+				run(batch)
+				batch = []
+	if batch:
+		run(batch)
+	rerouted = reroute_rivers(m, kept, sx, sy)
+	for k, (name, part) in enumerate(kept):
+		g = LineString(part)
+		km = g.length * M_PER_DEG * 0.9 / 1000.0
+		stats['kept_km'] += km
+		if name:
+			stats['named_km'] += km
+		if k in rerouted:
+			stats['rerouted'] += 1
+			stats['rerouted_km'] += km
+		for line in lines_of(g.simplify(tol)):
+			m.add_line(L_RIVER, rerouted.get(k, 3), line)
+			stats['stretches'] += 1
+	return stats
+
+
+def reroute_rivers(m, kept, sx, sy):
+	"""Natural Earth's rivers (m.ne_rivers) through LINZ's stretches of the same rivers near the tracks (kept: (name,
+	[(lon, lat)])): its line, a few hundred meters out, would draw the river twice. LINZ splits a river where another
+	joins it, so its stretches named for a Natural Earth river are joined end to end first. Each run of them along the
+	river's line (RIVER_ALONG_M) takes the place of the part of the line between where the run's ends fall on it,
+	the line running to the run's ends from where it is cut. Returns the stretches that did, by index into kept: each
+	at its river's class"""
+	from shapely.geometry import LineString, Point
+	from shapely.ops import linemerge, substring
+	rivers = {}
+	for i, (name, cls, coords) in enumerate(m.ne_rivers):
+		if name:
+			rivers.setdefault(ascii_name(name, 64).lower() + ' river', []).append(i)
+	meters = lambda coords: LineString([(x * sx, y * sy) for x, y in coords])
+	named = {}
+	for k, (name, part) in enumerate(kept):
+		key = ascii_name(name, 64).lower() if name else ''
+		if key in rivers:
+			named.setdefault(key, []).append(k)
+	lines = {}
+	spans = {}	# a river's line by index: (from, to, the run's stretches, the run the line's way)
+	for key, ks in sorted(named.items()):
+		for run in lines_of(linemerge([LineString(kept[k][1]) for k in ks])):
+			on = LineString(run)
+			members = [k for k in ks if on.distance(Point(kept[k][1][len(kept[k][1]) // 2])) < 1e-9]
+			g = meters(run)
+			best = None
+			for i in rivers[key]:
+				if i not in lines:
+					lines[i] = meters(m.ne_rivers[i][2])
+				line = lines[i]
+				d0, d1 = line.project(Point(g.coords[0])), line.project(Point(g.coords[-1]))
+				off = sum(line.distance(Point(c)) for c in g.coords) / len(g.coords)
+				if off <= RIVER_ALONG_M and abs(d1 - d0) >= 0.5 * g.length and (best is None or off < best[0]):
+					best = (off, i, d0, d1)
+			if best:
+				_, i, d0, d1 = best
+				spans.setdefault(i, []).append((d0, d1, members, run) if d0 <= d1 else (d1, d0, members, run[::-1]))
+	back = lambda g: [(x / sx, y / sy) for x, y in g.coords] if g is not None and g.geom_type == 'LineString' else []
+	done = {}
+	pieces = {}
+	for i, sp in spans.items():
+		line = lines[i]
+		cls = m.ne_rivers[i][1]
+		out, at, lead = [], 0.0, None
+		for d0, d1, members, run in sorted(sp, key=lambda t: (t[0], t[1])):
+			for k in members:
+				done[k] = cls
+			if d0 > at:
+				# the line up to where the run's start falls, then to the run's start
+				pts = ([lead] if lead else []) + back(substring(line, at, d0)) + [run[0]]
+				if len(pts) >= 2:
+					out.append(pts)
+			elif d1 <= at:
+				continue	# within a part already taken
+			# else: the run reaches past the part taken from inside it (a bend's way back): no line to its start
+			lead, at = run[-1], d1
+		pts = ([lead] if lead else []) + (back(substring(line, at, line.length)) if at < line.length else [])
+		if len(pts) >= 2:
+			out.append(pts)
+		pieces[i] = out
+	rivers_now = []
+	for i, (name, cls, coords) in enumerate(m.ne_rivers):
+		rivers_now += [(name, cls, p) for p in pieces[i]] if i in pieces else [(name, cls, coords)]
+	m.ne_rivers = rivers_now
+	return done
+
+
+def add_ne_rivers(m):
+	"""Natural Earth's rivers, last: the streams near the tracks may run through them (reroute_rivers)"""
+	for name, cls, coords in m.ne_rivers:
+		m.add_line(L_RIVER, cls, coords)
+	m.ne_rivers = []
+
+
 def write_c(data, path, sources):
 	lines = []
 	lines.append('// SPDX-License-Identifier: CC-BY-4.0')
@@ -843,6 +1013,7 @@ SOURCES = [
 	'New Zealand Gazetteer (Toitu Te Whenua LINZ, CC BY 4.0): peaks, towns',
 	'DOC Huts (Department of Conservation, CC BY 4.0): huts',
 	'DOC Walking Experiences (Department of Conservation, CC BY 4.0): tramping tracks and routes',
+	'NZ River Name Lines (Pilot) (Toitu Te Whenua LINZ, CC BY 4.0): streams near the tracks',
 ]
 
 
@@ -870,6 +1041,14 @@ def main():
 	ap.add_argument('--track-short', type=float, default=1.0, help='km: with no grades, shorter tracks only from 2 km in '
 			'(default 1)')
 	ap.add_argument('--track-grades', help='the grades to keep, comma separated (default: all)')
+	ap.add_argument('--streams', help='streams as GeoJSON lines (tools/fetch_streams.py streams.geojson): those near '
+			'the tracks (needs --tracks)')
+	ap.add_argument('--stream-near-m', type=float, default=250.0, help='meters from a track a stream is drawn '
+			'(default 250)')
+	ap.add_argument('--stream-named-m', type=float, default=1000.0, help='meters from a track a named stream is drawn '
+			'(default 1000)')
+	ap.add_argument('--stream-tol', type=float, default=0.0002, help='degrees a stream may move (default 0.0002, the '
+			'blob\'s step)')
 	ap.add_argument('--cell-m', type=float, default=1000.0, help='--dump-cells\' cell, meters (default 1000)')
 	ap.add_argument('--coast-tol', type=float, default=0.002, help='degrees the coast may move to save points (default 0.002)')
 	ap.add_argument('--line-tol', type=float, default=0.0025, help='degrees the lakes (0.8 of it), rivers and roads may '
@@ -917,6 +1096,19 @@ def main():
 		add_huts(m, a.huts, reg)
 	if a.tracks:
 		add_tracks(m, a.tracks, reg, a.track_tol, a.track_short, a.track_grades)
+	if a.streams:
+		if not a.tracks:
+			die('--streams needs --tracks')
+		before = len(m.lines)
+		st = add_streams(m, a.streams, reg, a.tracks, a.stream_tol, a.stream_near_m, a.stream_named_m)
+		only = Map(m.olat, m.olon)
+		only.lines = m.lines[before:]
+		print('basemap: streams %.0f km in the region; %.0f km kept (%.0f km named) in %d stretches, %d vertices, '
+		      '%d bytes; %d stretches, %.0f km, in Natural Earth\'s rivers\' place' % (
+			      st['km'], st['kept_km'], st['named_km'], st['stretches'],
+			      sum(len(pts) for _, _, pts in only.lines), len(encode_lines(only)[0]), st['rerouted'],
+			      st['rerouted_km']))
+	add_ne_rivers(m)
 	print('basemap: %d points too near a more important one left out' % generalize(m, a.peaks_max))
 	if summits:
 		add_spots(m, summits, reg, a.spots_max)
