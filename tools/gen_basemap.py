@@ -26,8 +26,8 @@ Layers, each from public data:
   lakes, ponds and wide rivers near     NZ Lake Polygons under the lakes' smallest and LINZ's NZ River Name Polygons
   the tracks                            (Pilot) (Topo50's rivers drawn as areas; CC BY 4.0) as GeoJSON polygons
                                         (tools/fetch_lakes.py water.geojson)
-  hunting areas                         DOC Recreational Hunting Permit Areas (Department of Conservation, CC BY 4.0)
-                                        as GeoJSON polygons (tools/fetch_backcountry.py hunting.geojson)
+  hunting areas                         DOC Recreational Hunting Areas (Department of Conservation, CC BY 4.0) as
+                                        GeoJSON polygons (tools/fetch_backcountry.py hunting.geojson)
   bridges and walkwires on the tracks   NZ Bridge and Walkwire Centrelines (Topo, 1:50k) (Toitu Te Whenua LINZ, CC BY
                                         4.0) as GeoJSON lines (tools/fetch_backcountry.py bridges.geojson)
 
@@ -1177,16 +1177,22 @@ def reroute_areas(m, rivers, reach, sx, sy):
 HUNT_CLASS = 1
 
 
-def add_hunting(m, path, reg, tol, min_ha, skip=()):
-	"""DOC's recreational hunting permit areas: joined into one shape (blocks that touch or overlap, the fill
-	counting their rings by parity), cut to the region, the parts and holes under min_ha left out, within tol degrees.
-	skip: values of any field that leave an area out, without case. Returns what the log says of them"""
+def add_hunting(m, path, reg, tol, min_ha, status=('permitted',), skip=()):
+	"""DOC's recreational hunting areas, those of a status asked for (HuntStatus: Permitted, Restricted, Prohibited;
+	without the field, all): joined into one shape (blocks that touch or overlap, the fill counting their rings by
+	parity), cut to the region, the parts and holes under min_ha left out, within tol degrees. skip: values of any
+	field that leave an area out (a BlockType: Gamebird, Roar, RHA, Ordinary). Both without case. Returns what the log
+	says of them"""
 	from shapely.geometry import MultiPolygon, Polygon
 	from shapely.ops import unary_union
 	skip = set(v.strip().lower() for v in skip if v.strip())
+	status = set(v.strip().lower() for v in status if v.strip())
 	keep = []
 	for props, g in load_geojson(path):
 		if g.geom_type not in ('Polygon', 'MultiPolygon'):
+			continue
+		st = next((v for k, v in props.items() if k.lower() == 'huntstatus' and isinstance(v, str)), None)
+		if st is not None and status and st.strip().lower() not in status:
 			continue
 		if skip and any(isinstance(v, str) and v.strip().lower() in skip for v in props.values()):
 			continue
@@ -1284,7 +1290,7 @@ SOURCES = [
 	'DOC Walking Experiences (Department of Conservation, CC BY 4.0): tramping tracks and routes',
 	'NZ River Name Lines (Pilot) (Toitu Te Whenua LINZ, CC BY 4.0): streams near the tracks',
 	'NZ River Name Polygons (Pilot) (Toitu Te Whenua LINZ, CC BY 4.0): wide rivers near the tracks',
-	'DOC Recreational Hunting Permit Areas (Department of Conservation, CC BY 4.0): hunting areas',
+	'DOC Recreational Hunting Areas (Department of Conservation, CC BY 4.0): hunting areas',
 	'NZ Bridge and Walkwire Centrelines (Topo, 1:50k) (Toitu Te Whenua LINZ, CC BY 4.0): bridges and walkwires',
 ]
 
@@ -1334,8 +1340,10 @@ def main():
 			'0.0005)')
 	ap.add_argument('--hunt-min-ha', type=float, default=5.0, help='the smallest hunting area or hole in one kept, '
 			'hectares (default 5)')
-	ap.add_argument('--hunt-skip', default='', help='values of any field that leave a hunting area out, comma '
-			'separated (default: none)')
+	ap.add_argument('--hunt-status', default='Permitted', help='the hunting areas\' statuses kept, comma separated '
+			'(default Permitted; the others Restricted, Prohibited)')
+	ap.add_argument('--hunt-skip', default='Gamebird', help='values of any field that leave a hunting area out, comma '
+			'separated (default Gamebird: the game bird blocks)')
 	ap.add_argument('--bridges', help='bridges and walkwires as GeoJSON lines (tools/fetch_backcountry.py '
 			'bridges.geojson): those on the tracks (needs --tracks)')
 	ap.add_argument('--bridge-near-m', type=float, default=40.0, help='meters from a track a bridge or walkwire is '
@@ -1420,7 +1428,7 @@ def main():
 		print('basemap: %d bridges and %d walkwires on the tracks (%d farther off left out)' % (
 			st['bridge'], st['walkwire'], st['far']))
 	if a.hunting:
-		st = add_hunting(m, a.hunting, reg, a.hunt_tol, a.hunt_min_ha, a.hunt_skip.split(','))
+		st = add_hunting(m, a.hunting, reg, a.hunt_tol, a.hunt_min_ha, a.hunt_status.split(','), a.hunt_skip.split(','))
 		print('basemap: hunting areas: %d parts, %.0f km2; %s' % (st['areas'], st.get('km2', 0.0), ', '.join(
 			'%s %d' % (k, v) for k, v in sorted(st.items()) if k.startswith(('bytes', 'vertices')))))
 	if summits:

@@ -4,11 +4,11 @@
 """Fetches the backcountry layers tools/gen_basemap.py draws (docs/spec/navigate.md 7.1) into the folder of the other
 sources:
 
-  hunting.geojson  DOC Recreational Hunting Permit Areas in tools/fetch_basemap_data.py's box: the parts of public
-                   conservation land where recreational hunting may take place with a DOC permit (Crown Copyright:
-                   Department of Conservation Te Papa Atawhai, CC BY 4.0), from DOC's open data feature service, else
-                   its map server, else the item of that title in DOC's ArcGIS organization; in degrees, each kept
-                   within 10 m, with its block's name, type and status
+  hunting.geojson  DOC Recreational Hunting Areas in tools/fetch_basemap_data.py's box: the blocks of public
+                   conservation land and whether recreational hunting is permitted there with a DOC permit, restricted or
+                   prohibited (Crown Copyright: Department of Conservation Te Papa Atawhai, CC BY 4.0), from DOC's open
+                   data feature service, else its map server, else the item of that title in DOC's ArcGIS
+                   organization; in degrees, each kept within 10 m, with its block's name, type and status
   bridges.geojson  NZ Bridge Centrelines and NZ Walkwire Centrelines (Topo, 1:50k) there (Toitu Te Whenua LINZ, CC BY
                    4.0): kind "bridge" or "walkwire", with the bridge's use. From LINZ's feature services on ArcGIS
                    Online when it has them there, else the LINZ Data Service's WFS, which needs a key: the environment's
@@ -32,11 +32,10 @@ import xml.etree.ElementTree as ET
 from fetch_basemap_data import ARCGIS, BOX, DOC_HUTS_ITEM, get, log
 
 HUNTING_LAYERS = [
-	'https://services1.arcgis.com/3JjYDyG3oajxU6HO/ArcGIS/rest/services/DOC_Recreational_Hunting_Permit_Areas/'
-	'FeatureServer/0',
+	'https://services1.arcgis.com/3JjYDyG3oajxU6HO/ArcGIS/rest/services/DOC_Recreational_Hunting_Areas/FeatureServer/0',
 	'https://mapserver.doc.govt.nz/arcgis/rest/services/DTO/RecHunting/MapServer/0',
 ]
-HUNTING_TITLE = 'DOC Recreational Hunting Permit Areas'
+HUNTING_TITLE = 'DOC Recreational Hunting Areas'
 LINZ = 'https://services.arcgis.com/xdsHIIxuCWByZiCB/ArcGIS/rest/services'
 # Topo50's bridges and walkwires among LINZ's services (NZ_Bridge_Centrelines_Topo_1_50k and the like): the shortest
 # name that matches
