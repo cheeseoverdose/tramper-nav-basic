@@ -1886,6 +1886,27 @@ static const flow_t topo_color_flows[] = {
 	{ "Nav contour lines: every mark keeps its color beside them", "nav:nz nav:course " TOPO_FILE "ok 6 9 ctx 0 7 back",
 	  "down down down", "screen=nav ink=E070F0 ink=4090F0 ink=30C8A0 ink=F08050 " TOPO_INK, 3, false },
 };
+// The APRS stations' callsigns among the contour lines and the basemap's lines (its tracks, rivers and roads): each
+// drawn on a plate of the background, after every line, so no line runs through a name (clear: the plate holds the
+// background and the callsign's ink alone), up close and zoomed out, on the dark and the Light theme
+#define APRS_ON	"ok 6 9 ctx 0 7 back"
+static const flow_t aprs_plate_flows[] = {
+	{ "Nav APRS callsigns clear of the lines: 1 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down",
+	  "screen=nav " TOPO_INK " clear=ZL1HIKE-7 clear=ZL2TRMP-9", 1, false },
+	{ "Nav APRS callsigns clear of the lines: 2 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down down",
+	  "screen=nav " TOPO_INK " clear=ZL1HIKE-7 clear=ZL2TRMP-9", 2, false },
+	{ "Nav APRS callsigns clear of the lines: 5 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down down down",
+	  "screen=nav " TOPO_INK " clear=ZL1HIKE-7 clear=ZL2TRMP-9", 3, false },
+	{ "Nav APRS callsigns clear of the lines: the Light theme", "theme:light nav:nz nav:course " TOPO_FILE APRS_ON,
+	  "down", "screen=nav ink=D8B890 clear=ZL1HIKE-7 clear=ZL2TRMP-9", 1, false },
+	{ "Nav APRS callsigns clear of the lines: the old station's too", "nav:nz nav:course " TOPO_FILE
+	  "ok 6 9 ctx 0 7 0 back", "down", "screen=nav " TOPO_INK " clear=ZL3OLD-1 clear=ZL1HIKE-7", 1, false },
+};
+// ... and on a small panel, where the stations are in view from 5 km out
+static const flow_t aprs_plate_small_flows[] = {
+	{ "Nav APRS callsigns clear of the lines: 5 km, a small panel", "nav:nz nav:course " TOPO_FILE APRS_ON,
+	  "down down down", "screen=nav ink=70481E clear=ZL1HIKE-7 clear=ZL2TRMP-9", 3, false },
+};
 #endif
 
 #if CONFIG_SATELLITE_TLE
@@ -3133,6 +3154,10 @@ int main(void)
 	}
 	for (size_t i = 0; i < sizeof topo_color_flows / sizeof topo_color_flows[0]; i++)
 		run_flow(&topo_color_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
+	for (size_t i = 0; i < sizeof aprs_plate_flows / sizeof aprs_plate_flows[0]; i++)
+		run_flow(&aprs_plate_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
+	for (size_t i = 0; i < sizeof aprs_plate_small_flows / sizeof aprs_plate_small_flows[0]; i++)
+		run_flow(&aprs_plate_small_flows[i], sim_geom_find("160x128"), SIM_MAP_K, "K 160x128");
 #endif
 #if CONFIG_SATELLITE_TLE
 	const sim_geom_t *satellite_geom = sim_geom_find("240x320");

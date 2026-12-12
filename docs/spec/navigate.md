@@ -714,4 +714,6 @@ Tests: `topoTest` (tiles of six kinds of ground through the code and back on bot
 tables, the header's checks, damage, the DMR ID database's room), `topoWriteClientTest.py` (the loader against
 `cpsSimTopo`, a simulated radio built with the switch), `topoLoaderTest.mjs` (the page's logic against the same,
 with `node --test`), and the `Nav contour lines` flows of `uiFlowTest` with the
-small file of `tests/data/topo`.
+small file of `tests/data/topo`. Its `Nav APRS callsigns clear of the lines` flows draw the stations among the contour
+lines and the basemap's lines at 1 km to 5 km and on the Light theme, and check each callsign's plate pixel for pixel
+against the callsign drawn alone on the background (the flows' `clear=` check): a line through a name fails them.

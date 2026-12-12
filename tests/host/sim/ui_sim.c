@@ -150,6 +150,16 @@ static bool full_channels;	// channels:full: every channel number used, but ever
 #define LIVE_MAX	160
 static struct { int x0, y0, x1, y1; char s[40]; } live[LIVE_MAX];
 static int live_n;
+
+// A display color's red, green or blue (0, 1, 2), 0 to 255 (the "clear" check)
+static int clear_ch(color_t c, int ch)
+{
+	int v = ch == 0 ? (c >> 11) & 31 : ch == 1 ? (c >> 5) & 63 : c & 31;
+	return ch == 1 ? v * 255 / 63 : v * 255 / 31;
+}
+
+#define CLEAR_MAX	(64 * 40 * 4)	// the most pixels of a name's plate the "clear" check takes
+static bool trace_off;		// the "clear" check drawing a name again: not a text of the screen's
 static char issues[SIM_LAYOUT_MAX][160];
 static int issue_n;
 
@@ -218,6 +228,8 @@ bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h)
 
 void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int clip[4], const char *s)
 {
+	if (trace_off)
+		return;
 	int vw = gfx_width(), vh = gfx_height();
 	if (kind == GFX_TRACE_CLEAR) {
 		layout_reset();
@@ -3808,6 +3820,56 @@ static bool check(const char *kv, char *err, size_t len)
 		for (int i = 0; i < live_n; i++)
 			if (strstr(live[i].s, want) != NULL)
 				snprintf(got, sizeof got, "shown in \"%s\"", live[i].s);
+	}
+	else if (strcmp(key, "clear") == 0) {
+		// The text that contains the value is drawn on a plate of the background a pixel wider each side, with
+		// nothing else in it: the plate drawn again, the same text in the same place and ink on the background
+		// alone, is the same pixel for pixel (a glyph's anti-aliased edge included). A line under the name or over
+		// it differs (the map's names over its lines). The ink: the plate's color farthest from its background; the
+		// font: the layout's one of the text's size
+		snprintf(got, sizeof got, "not shown");
+		for (int i = 0; i < live_n; i++) {
+			if (strstr(live[i].s, want) == NULL || live[i].s[0] == 0)
+				continue;
+			int bx0 = live[i].x0 - 1, by0 = live[i].y0, bw = live[i].x1 - live[i].x0 + 2, bh = live[i].y1 - by0;
+			const font_t *fonts[] = { ui_layout.tiny, ui_layout.small, ui_layout.medium, ui_layout.large }, *f = NULL;
+			for (size_t k = 0; k < 4 && f == NULL; k++)
+				if (fonts[k] != NULL && fonts[k]->h == bh && gfx_text_width(fonts[k], live[i].s) == bw - 2)
+					f = fonts[k];
+			if (bx0 < 0 || bx0 + bw > gfx_width() || f == NULL || bw * bh > CLEAR_MAX) {
+				snprintf(got, sizeof got, "can't be checked");
+				break;
+			}
+			static color_t was[CLEAR_MAX];
+			color_t bg = gfx_get_pixel(bx0, by0), ink = bg;
+			int far = 0;
+			for (int k = 0; k < bw * bh; k++) {
+				color_t c = was[k] = gfx_get_pixel(bx0 + k % bw, by0 + k / bw);
+				int d = abs(clear_ch(c, 0) - clear_ch(bg, 0)) + abs(clear_ch(c, 1) - clear_ch(bg, 1)) +
+					abs(clear_ch(c, 2) - clear_ch(bg, 2));
+				if (d > far) {
+					far = d;
+					ink = c;
+				}
+			}
+			trace_off = true;	// not a text of the screen's
+			gfx_fill(bx0, by0, bw, bh, bg);
+			gfx_text(f, live[i].x0, by0, live[i].s, ink);
+			unsigned long bad = 0;
+			color_t first = bg;
+			for (int k = 0; k < bw * bh; k++) {
+				if (gfx_get_pixel(bx0 + k % bw, by0 + k / bw) != was[k] && bad++ == 0)
+					first = was[k];
+				gfx_pixel(bx0 + k % bw, by0 + k / bw, was[k]);	// the screen as it was
+			}
+			trace_off = false;
+			if (bad == 0)
+				snprintf(got, sizeof got, "%s", want);
+			else
+				snprintf(got, sizeof got, "%lu px not the name's (%06X)", bad & 0xFFFFul,
+					 (unsigned)((clear_ch(first, 0) << 16) | (clear_ch(first, 1) << 8) | clear_ch(first, 2)) & 0xFFFFFFu);
+			break;
+		}
 	}
 	else if (strcmp(key, "ink") == 0 || strcmp(key, "noink") == 0) {
 		// A color (RRGGBB, as the display holds it) is on the screen / on none of its pixels: what is drawn as
