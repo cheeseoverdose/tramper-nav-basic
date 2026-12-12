@@ -317,7 +317,7 @@ oldest sector's points, so the alert says the oldest track is next to go; markin
 | Track | (track sectors - 1) x 255 points always held: a 1 MB area holds 55 080, about 275 km at 5 m apart, 825 km at 15 m and 2 750 km at 50 m |
 | APRS log | (log sectors - 1) x 170 positions always held: 5 100 in a 1 MB area |
 | RAM | the state with a course's request (about 350 bytes), the followed course's points (600 bytes), the waypoint list's 50 slots and distances (300 bytes), the course list (120 bytes) and the course open with its waypoints' slots (220 bytes); the APRS stations told apart while the map or the page is drawn (about 350 bytes) |
-| Basemap | program flash: the blob (`nav_basemap_size`, 119 KB as built: 80 KB of lines, 46 KB of them tracks and 12 KB lakes, 26 KB of points, 13 KB of spot heights) and about 4 KB of code |
+| Basemap | program flash: the blob (`nav_basemap_size`, 198 KB as built: 159 KB of lines, 79 KB of them streams, 46 KB tracks and 12 KB lakes, 26 KB of points, 13 KB of spot heights) and about 4 KB of code |
 
 ## 7. Basemap
 
@@ -332,15 +332,16 @@ over the sea, so the map's water goes on past the capes.
 | Layer | Source | License |
 |---|---|---|
 | Lakes from 5 ha (cut to the coast's land) | NZ Lake Polygons (Topo, 1:50k), LDS layer 50293 (Toitū Te Whenua LINZ), through LINZ's ArcGIS feature service at 0.0001° (about 10 m) | CC BY 4.0 |
-| Rivers, roads (highways and others), the larger towns | Natural Earth 10 m | public domain |
+| Rivers, roads (highways and others), the larger towns | Natural Earth 10 m; a river near a track goes through LINZ's line of it (the streams below) | public domain |
 | The coast | the land of the New Zealand Contour-Interpolated 8m DEM (Toitū Te Whenua LINZ), at about 80 m | CC BY 4.0 |
 | Peak heights, spot heights | the same DEM: a named peak's height at 8 m (the highest within 150 m of the named point); the spot heights from its summits that stand 30 m or more above their cols at 0.0025°, each placed and measured again at 8 m | CC BY 4.0 |
 | Peaks, hills, mountains and volcanoes from 200 m; towns, cities and villages | the New Zealand Gazetteer (Toitū Te Whenua LINZ) | CC BY 4.0 |
 | Huts and bivvies (the list has no open or closed: all of them, each name once) | DOC Huts (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
 | Tracks: walks (DOC's grades Easiest and Easy), tramping tracks and routes (Intermediate, Advanced, Expert), 5,100 km in the region | DOC Walking Experiences, its routes layer (Crown Copyright: Department of Conservation Te Papa Atawhai 2026) | CC BY 4.0 |
+| Streams near the tracks: every river, stream, canal and drain within 250 m of a track, a named one within 1 km | NZ River Name Lines (Pilot), LDS layer 103632 (Toitū Te Whenua LINZ): Topo50's river, canal and drain centerlines with the map's names, through LINZ's ArcGIS feature service at 0.0001° | CC BY 4.0 |
 
-`tools/fetch_basemap_data.py` fetches them (`tools/fetch_lakes.py` the lakes) and `tools/gen_basemap.py` builds the
-blob; the Map data workflow (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which
+`tools/fetch_basemap_data.py` fetches them (`tools/fetch_lakes.py` the lakes, `tools/fetch_streams.py` the streams)
+and `tools/gen_basemap.py` builds the blob; the Map data workflow (`.github/workflows/map-data.yml`) runs both and leaves the blob in its log, which
 `gen_basemap.py --c-from` turns into `basemap_data.c`. Names lose their macrons (the fonts are Latin-1) and run to 24
 characters; "Mount", "Mt" and "Maunga" before a peak's name and a hut's "Hut" go. Peak and spot heights are the DEM's:
 interpolated from 20 m contours, they can be up to about 20 m under the summit. The About page credits the sources.
@@ -401,7 +402,7 @@ chunk or point of a finer class than asked for, and a class's spot heights at th
 | 0 | all scales | all scales | coast of islands from 50 km²; lakes from 300 km² | the larger towns |
 | 1 | 50 km and in | 20 km and in | the other islands from 1 km²; lakes from 5 km²; the main rivers and the highways | towns; peaks from 1500 m or 600 m of prominence |
 | 2 | 10 km and in | 5 km and in | lakes from 0.3 km²; the other rivers and roads; tramping tracks and routes | smaller towns and cities; peaks from 900 m or 250 m of prominence; huts; spot heights from 200 m of prominence |
-| 3 | 2 km and in | 2 km and in | the other lakes, from 5 ha; walks (Easiest, Easy) | villages; the other peaks, from 200 m; bivvies; the other spot heights |
+| 3 | 2 km and in | 2 km and in | the other lakes, from 5 ha; walks (Easiest, Easy); the streams near the tracks | villages; the other peaks, from 200 m; bivvies; the other spot heights |
 
 A lake's shore may move a sixth of the lake's size (the side of a square of its area), from 30 m to 180 m; its islands
 from 5 ha stay. That is 438 lakes in 12 KB (the fetch has about 1 000, from 2 ha: twice the bytes).
@@ -409,6 +410,18 @@ from 5 ha stay. That is 438 lakes in 12 KB (the fetch has about 1 000, from 2 ha
 A track may move 0.0001° (about 10 m) from DOC's line, and its vertices then fall on the blob's coordinate step
 (0.0002°: 17 m east to west, 22 m north to south): 1 542 lines with 37 000 vertices in 46 KB. Close in, their bends and
 zigzags show as far as that step lets them.
+
+A stream is kept where it is within 250 m of a track's line as DOC draws it, and a named river or stream within 1 km:
+from the vertex before the first near one to the one after the last. It may move 0.0002° (the blob's step). That is
+5 800 km of the region's 252 000 km, 12 000 stretches with 48 000 vertices, in 79 KB. A stream ends where it leaves the
+tracks' reach. Topo50 draws the wider rivers as areas, which the layer leaves out.
+
+A Natural Earth river is drawn through LINZ's line of it by a track, at its own class, so the river is drawn once, where
+the Topo50 map has it. LINZ splits a river where another joins it, so its stretches named for the river ("Patea River"
+for "Patea") are joined end to end first. A run of them that goes along the river's line (within 1.5 km of it on
+average, its ends at least half its length apart on it) takes the place of that part of the line. The cut reaches as
+far again past each end as the end is from the line, so the line slants into the run. 71 stretches, 28 km, are drawn
+so.
 
 A peak's prominence is that of the DEM's summit within 400 m of it, how far it stands above its col. Within a kind,
 the more important point first (a town by its size, a peak by its height and twice its prominence), a point nearer
