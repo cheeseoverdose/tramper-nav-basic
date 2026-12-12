@@ -14,6 +14,7 @@ calculator with a riflescope range simulator (Tools > Ballistics). Everything Ra
 <p>
 <img src="docs/ux/screens/240x320i10x5/boot.png" width="200" alt="Boot screen: a snarling red toy poodle in front of a tennis ball, NATE DOG stenciled on a bullet-holed plate">
 <img src="docs/ux/screens/240x320i10x5/nav_map.png" width="200" alt="Map page: the track, waypoints and the radio">
+<img src="docs/ux/screens/240x320i10x5/nav_map_contours.png" width="200" alt="Map page with contour lines, a line every 20 m, below Whakapapa on Ruapehu">
 <img src="docs/ux/screens/240x320i10x5/nav_pointer.png" width="200" alt="Pointer page: the way to a waypoint">
 <img src="docs/ux/screens/240x320i10x5/nav_trip.png" width="200" alt="Trip computer">
 </p>
@@ -23,6 +24,7 @@ calculator with a riflescope range simulator (Tools > Ballistics). Everything Ra
 | Build | GitHub Actions builds it for the DM-32UV on every push (**Actions > Build firmware**). Download the artifact `tramper-nav-basic-firmware` and unzip it: `rfoundry_dm32.bin` is the firmware. Locally: `make BOARD=dm32` ([building](docs/dev/building.md)) |
 | Install | The RadioFoundry [web installer](https://radiofoundry.org/flash/index.html): in its Build step open **Build it yourself** and pick `rfoundry_dm32.bin` under **Firmware file**. The radio's own update mode (hold PTT and SK1 while switching on) stays as a way back |
 | Storage | The 1 MB of data flash at 0xE00000, which RadioFoundry gave to the DMR ID database: the database has 1 MB less room |
+| Contour lines | The map draws them from a height map of the North Island, a file of its own (6.5 MB) loaded once over the programming cable: `python3 tools/topo_write.py north-island.topo` (about 20 minutes; `tools/gen_topo.py` makes the file from LINZ's elevation data, CC BY 4.0). It stays through firmware updates. It lies in the data flash from 0x7B0000, where the DMR ID database's second area and the voice prompts' data were ([spec](docs/spec/navigate.md#9-contour-lines)) |
 | Status | Tested in the host simulator and unit tests, not yet on a radio |
 
 ### Limitations
@@ -30,11 +32,11 @@ calculator with a riflescope range simulator (Tools > Ballistics). Everything Ra
 | Area | Limit |
 |---|---|
 | Language | **English only.** Spanish was taken out to make room for the North Island map; RadioFoundry's Italian, French and Chinese are off on this radio's build already |
-| Navigation | Not yet run on a radio. One GPS position a second, fixed: the radio can't send the GPS module commands. No compass, so the pointer needs you to be moving. The map is an overview of the North Island only (coast, lakes, rivers, roads, towns, peaks, DOC huts and tracks), not a topographic map |
+| Navigation | Not yet run on a radio. One GPS position a second, fixed: the radio can't send the GPS module commands. No compass, so the pointer needs you to be moving. The map is the North Island only: an overview (coast, lakes, rivers, roads, towns, peaks, DOC huts and tracks) and, once the height map is loaded, contour lines to the 5 km scale, from a height every 32 m within 2 km of DOC's tracks and huts and every 160 m elsewhere. It is no topographic map: carry one |
 | GPS | RadioFoundry has seen the module's data on a DM-32UV, but not yet a fix outdoors |
 | DMR voice | Needs the voice codec from Baofeng's own firmware file (`DM32.01.01.049.bin`), which the installer takes from it: the codec isn't part of this firmware |
 | DMR, not yet checked on this radio | Emergency, basic privacy, talker alias, text and data messages, roaming, scan, trunking, MMDVM single frequency repeating, the network services over PPP and control station mode. They are built in and host tested only. A DMR receive fault after hours of uptime was seen once (cause unknown). As a split duplex repeater, the transmit half of a pair hasn't been tried |
-| DMR ID database | 1 MB less room: navigation uses that flash (above) |
+| DMR ID database | 1 MB less room: navigation uses that flash (above). With the height map loaded it has 256 KB, about 17,000 callsigns: a larger database written from the Codeplug Editor takes the contour lines away until the height map is loaded again |
 | FM | Transmit deviation at 12.5 kHz is still low. No VOX: reading the microphone level isn't written for this radio. Air band AM receive doesn't work on the newer RF section (diagnostics line ending `rf B`) |
 | Connections | No USB on this radio: the programming cable's serial port carries the hotspot, the debug link and the network (PPP). No USB network mode, and no USRP network voice (the cable is too slow) |
 

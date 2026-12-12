@@ -41,6 +41,7 @@ needle at the top right points north. **Up** zooms in and **Down** zooms out, fr
 | **Map up** | **North up**, or **Track up**: the map turns so the way you walk is up |
 | **Auto zoom** | The map picks the closest scale that shows where you are going. **Up** or **Down** switch it off |
 | **Hunt marks** | **Shown** (the default) or **Hidden**: the targets and shots marked from **Ballistics** |
+| **Contour lines** | **On** (the default) or **Off**: the ground's contour lines ([Contour lines](#contour-lines)). **Not loaded** while the radio has no height map |
 
 Move the map with **2** (north), **4** (west), **6** (east) and **8** (south). **7** and **9** make each press move
 less or more: ten panning speeds, from an eighth of the scale bar to four bars. It starts at 4, half the scale bar
@@ -82,6 +83,43 @@ aren't on it. Huts and tracks are DOC's lists when the firmware was built, open 
 count on one. Carry a map and compass in the hills. Its sources are on the
 About page: Natural Earth, Toitū Te Whenua LINZ (elevation and the New Zealand Gazetteer) and the Department of
 Conservation (huts and tracks), under CC BY 4.0 except Natural Earth (public domain).
+
+### Contour lines
+
+Firmware built with contour lines (`CONFIG_NAV_TOPO`) draws the shape of the ground under the map, in brown, once a
+height map is loaded into the radio. The height map is a file of its own, not part of the firmware: load it once
+and it stays through firmware updates. The one made for this firmware covers the North Island of New Zealand.
+
+| Scale | A line every | The brighter lines |
+|---|---|---|
+| 20 m to 500 m | 20 m | every 100 m |
+| 1 km | 50 m | every 250 m |
+| 2 km | 100 m | every 500 m |
+| 5 km | 200 m | every 1000 m |
+
+From 10 km out the map has no contour lines.
+
+Within about 2 km of a DOC track or hut the lines come from a height every 32 m, as close as the 1:50,000 map's
+contours let them be. Farther from the tracks they come from a height every 160 m: the shape of the hills and
+valleys, with the small spurs and gullies smoothed away. At the 2 km and 5 km scales the whole map uses the coarser
+heights.
+
+**Contour lines** in the navigation settings turns them off and on. It reads **Not loaded** when the radio has no
+height map.
+
+To load the height map, connect the radio to a computer as for programming and run
+`python3 tools/topo_write.py north-island.topo` from the firmware's source folder (Python 3 with pyserial; `--port` names
+the serial port when it isn't found). The file is 6.5 MB: over a programming cable that takes about 20 minutes. The
+tool checks what it wrote. If it is interrupted, run it again: it goes on from the blocks already there.
+
+The height map takes the room of the DMR ID database beyond its first 256 KB. A callsign database of about 17,000
+entries still fits; load a larger one and the contour lines are gone until you load the height map again.
+`tools/topo_write.py --erase` removes the height map.
+
+The heights are Toitū Te Whenua LINZ's (the New Zealand Contour-Interpolated 8m DEM, CC BY 4.0), made from the
+Topo50 maps' 20 m contours. Near the tracks the lines are within about 10 m of that DEM's own nearly everywhere; they
+are no more right than the map they come from, cliffs and gorges are smoothed, and a summit shows a little lower
+than it is. Carry a map and compass in the hills.
 
 ## Go to a waypoint
 

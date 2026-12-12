@@ -8,7 +8,8 @@ the waypoints, courses through them and the way to a target, a trip computer wit
 elevation profile. `CONFIG_NAVIGATE` ([build configuration](../build-config.md)), on by default with `CONFIG_GPS`.
 Which radios have it: [feature matrix](../feature-matrix.md). The plot is blank unless the image carries a basemap
 (`CONFIG_NAV_BASEMAP`, [section 7](#7-basemap)): one region's sea and lakes, rivers, roads, tramping tracks, towns,
-peaks and huts under it.
+peaks and huts under it. With a height file in the data flash (`CONFIG_NAV_TOPO`, [section
+9](#9-contour-lines)) it also has the ground's contour lines.
 
 | Part | Files |
 |---|---|
@@ -135,6 +136,7 @@ and written a few bytes at a time, never as one 128-byte buffer: the UI reads th
 | 98 | 1 | APRS heard: 1 Simplex (0, or `0xFF` from before it: All) |
 | 99 | 1 | Old APRS tracks: 1 on (0, or `0xFF` from before it: off) |
 | 100 | 1 | Hunt marks: 1 hidden (0, or `0xFF` from before it: shown) |
+| 101 | 1 | Contour lines: 1 off (0, or `0xFF` from before it: on) |
 | 124 | 4 | CRC-32 of bytes 0 to 123 |
 
 A sector header is `TTRK`, the sequence number and its complement. The newest sector has the highest sequence. When the
@@ -233,7 +235,7 @@ Queued for the housekeeping task as the other requests are, each false without t
 | `nav-course` | Follow, Follow in reverse, Add waypoint, Rename, Delete, then its waypoints in order with the way from the one before | digits or OK; OK on a waypoint: its actions |
 | `nav-course-pt` | Move up, Move down, Take out of the course, Go to | digits or OK |
 | `nav-pick` | The waypoints, nearest first, to add one to the course | OK: add it at the end |
-| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone (`Not set` at first; `NZ time` in a `CONFIG_NAV_NZ` build, section 8), Track spacing, APRS stations (on, off; dimmed in an area with no room for the log), APRS heard (All, Simplex), APRS range (10 to 100 km in steps of 10; 10 at first), Old APRS tracks (off: the last day's; on: every position logged). The last three are dimmed, and refused with "APRS stations off", while APRS stations is off. With the hunter's calculator, Hunt marks (shown, hidden) | OK: change; on the variation, the time zone, the spacing and the range Up / Down change and OK ends |
+| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone (`Not set` at first; `NZ time` in a `CONFIG_NAV_NZ` build, section 8), Track spacing, APRS stations (on, off; dimmed in an area with no room for the log), APRS heard (All, Simplex), APRS range (10 to 100 km in steps of 10; 10 at first), Old APRS tracks (off: the last day's; on: every position logged). The last three are dimmed, and refused with "APRS stations off", while APRS stations is off. With the hunter's calculator, Hunt marks (shown, hidden). With `CONFIG_NAV_TOPO`, Contour lines (on, off; `Not loaded`, dimmed and refused with "No height map in this radio", while the flash holds no height file) | OK: change; on the variation, the time zone, the spacing and the range Up / Down change and OK ends |
 | `nav-memory` | Settings > My radio > Memory: what is free (waypoints and courses left, the track's free share and about how far it logs at its spacing), and the APRS log's free share; then Delete waypoints (the courses go too), Delete courses, Delete track, Delete APRS tracks | digits or OK: each asks first |
 | `nav-full` | The alert when nearly full: the track log or the APRS log at 99% of what it holds, or 495 of the 500 waypoints. Do not delete (first), a dim line under it with what that leaves (the track writes over its oldest points; marking stops at 500), Delete old track (`navigate_track_trim`), Delete old waypoints (`navigate_wpt_trim`), Delete old APRS (`navigate_aprs_trim`), Delete all (asks first; the APRS log too) | digits or OK; Back: do not delete |
 | `nav-confirm` | Yes / No for Clear track, Reset trip, Delete, and Memory's and the alert's deletes; No is first | |
@@ -245,7 +247,8 @@ Down leave it for a scale of their own. It draws the newest 2048 track points fr
 as squares with their names (right, left, above or below the square; a name is left out where it would cover another
 text, the radio or the crosshair), a course's points joined, a dashed line to the point gone to, and the radio as an
 arrow along its course (a dot and ring standing still). With a basemap, its layers are under all of that ([section
-7.4](#74-drawing)). 2 4 6 8 move the map north, west, east and south a step of the panning speed, north up, with a
+7.4](#74-drawing)), and with a height file the contour lines are between its water and its lines ([section
+9.4](#94-drawing)). 2 4 6 8 move the map north, west, east and south a step of the panning speed, north up, with a
 crosshair at its center. 7 and 9 set the speed, one of ten: 1, 2, 3, 4, 6, 8, 12, 16, 24 or 32 eighths of the scale bar
 (4, half the bar, at first: 250 m at the 500 m scale), shown a moment with the step at the scale drawn ("Pan speed 5/10,
 375 m") and kept with the settings (2.4). The header gives the crosshair's distance and bearing from the radio (`--`

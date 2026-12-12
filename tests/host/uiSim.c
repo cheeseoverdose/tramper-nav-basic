@@ -37,6 +37,10 @@
 #define LONG_SMS "Your_Special_Configuration_is:_Active_SMS:_LONG_SMS_Delay:_2.5_s_Retries:_3_Language:_English_" \
 	"Time_zone:_UTC_Units:_metric_Echo:_off_Thanks."
 
+// The height grids the map screens draw their contour lines from: a small file of the country about the simulator's
+// place in New Zealand (tests/data/topo/README.md). The gallery is made from tests/host
+#define TOPO_FILE	"topo:../data/topo/whakapapa.topo"
+
 // Tools' Satellite: 0 where navigation has the 9 (ui_menus.c)
 #if CONFIG_NAVIGATE
 #define TOOLS_SAT	"ok 6 0"
@@ -201,6 +205,19 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "nav_map_basemap_5km", "nav:nz ok 6 2 ok down down down" },
 	{ "nav_map_basemap_20km", "nav:nz ok 6 2 ok down down down down down" },
 	{ "nav_map_basemap_100km", "nav:nz ok 6 2 ok down down down down down down down" },
+#endif
+#if CONFIG_NAV_TOPO
+	// the contour lines, from the height grids about that place (tests/data/topo): a line every 20 m at 200 m and
+	// 500 m, every 50 m at 1 km, the coarse grid's every 100 m at 2 km and every 200 m at 5 km; hidden in the
+	// settings, and the settings' row on a radio with no height file
+	{ "nav_map_contours", "nav:nz " TOPO_FILE " ok 6 2 ok" },
+	{ "nav_map_contours_200m", "nav:nz " TOPO_FILE " ok 6 2 ok up" },
+	{ "nav_map_contours_1km", "nav:nz " TOPO_FILE " ok 6 2 ok down" },
+	{ "nav_map_contours_2km", "nav:nz " TOPO_FILE " ok 6 2 ok down down" },
+	{ "nav_map_contours_5km", "nav:nz " TOPO_FILE " ok 6 2 ok down down down" },
+	{ "nav_map_contours_track_up", "nav:nz nav:course " TOPO_FILE " ok 6 2 ok ctx 0 3 back" },
+	{ "nav_settings_contours", "nav:nz " TOPO_FILE " ok 6 2 ok ctx 0 up" },
+	{ "nav_settings_contours_none", "nav:nz ok 6 2 ok ctx 0 up" },
 #endif
 	{ "nav_pointer_course", "nav:course ok 6 2 ok enc+" },
 	{ "nav_pointer_tracback", "nav:tracback ok 6 2 ok enc+" },

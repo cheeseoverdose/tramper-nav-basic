@@ -1552,7 +1552,8 @@ static bool aprs_range_ok(uint8_t r)
 // 38 moving s, 42 stopped s, 46 max km/h, 48 max and 50 min height, 52 the track's start sequence, 56 UTC offset,
 // 57 course leg, 58 target height, 60 ascent, 64 descent, 68 TracBack's point (sequence, 72 slot), 74 the way on,
 // 78 the course's name, 90 the track log's spacing (0xFF in a record from before it: the default), 91 the panning
-// speed, 92 the APRS log's start sequence, 96 APRS stations, 97 APRS range, 98 APRS heard, 99 Old APRS tracks; 124 CRC
+// speed, 92 the APRS log's start sequence, 96 APRS stations, 97 APRS range, 98 APRS heard, 99 Old APRS tracks, 100
+// the hunt marks hidden, 101 the contour lines hidden; 124 CRC
 static void state_encode(uint8_t *r)
 {
 	memset(r, 0xFF, STATE_SIZE);
@@ -1592,6 +1593,7 @@ static void state_encode(uint8_t *r)
 	r[98] = nv.set.aprs_simplex ? 1u : 0u;
 	r[99] = nv.set.aprs_old ? 1u : 0u;
 	r[100] = nv.set.hunt_hidden ? 1u : 0u;
+	r[101] = nv.set.topo_hidden ? 1u : 0u;
 	UNLOCK();
 	put32(&r[52], st.start_seq);
 	put32(&r[92], st.a_start_seq);
@@ -1616,6 +1618,7 @@ static bool state_decode(const uint8_t *r)
 	nv.set.aprs_simplex = r[98] == 1u;	// 0xFF from before it: All
 	nv.set.aprs_old = r[99] == 1u;		// and the last day's
 	nv.set.hunt_hidden = r[100] == 1u;	// 0xFF from before it: shown
+	nv.set.topo_hidden = r[101] == 1u;	// the same
 	st.a_start_seq = get32(&r[92]) == 0xFFFFFFFFu ? 0u : get32(&r[92]);
 	memset(&nv.target, 0, sizeof nv.target);
 	nv.target.kind = r[10] <= NAV_TARGET_TRACBACK ? r[10] : NAV_TARGET_NONE;

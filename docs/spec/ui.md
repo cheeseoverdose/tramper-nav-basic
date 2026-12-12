@@ -654,6 +654,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | `CONFIG_UI_COLOR` | y (n on a board with a monochrome panel) | Settings > Display has no Theme, Highlight color or Filled status bar row and the screen keeps the dark theme's colors (about 600 B). For radios whose only screen is monochrome |
 | `CONFIG_HOME_PANEL` | n (a board's config.mk turns it on) | night2 keeps the Home of section 1 (2.6). Needs `CONFIG_UI_COLOR`; unsupported on a panel under 220 px wide |
 | `CONFIG_HOME_INFO` | n (a board's config.mk turns it on) | Home has no rows for someone outdoors (2.7). Needs `CONFIG_NAVIGATE` |
+| `CONFIG_NAV_TOPO` | n (a board's config.mk turns it on) | The map has no contour lines and the navigation settings no Contour lines row (navigate.md 9). Needs `CONFIG_NAV_NZ` |
 
 Screens for features that are off (`CONFIG_DMR`, `CONFIG_HOTSPOT`, `CONFIG_VFO_FM`, `CONFIG_VFO_DMR`, `CONFIG_SCAN`, data features) are
 left out or dimmed with the feature. Some radios' default images have only a few KB free (`docs/feature-matrix.md`); the UI was about 50 KB when last measured (`gfx` + fonts about 11 KB, screens and behavior the rest). The frame buffer (40 KB by default) bounds the display: 240x320 at

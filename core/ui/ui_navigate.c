@@ -26,6 +26,9 @@
 #if CONFIG_NAV_BASEMAP
 #include "navigate/basemap.h"
 #endif
+#if CONFIG_NAV_TOPO
+#include "navigate/topo.h"
+#endif
 
 enum { PG_MAP, PG_POINTER, PG_TRIP, PG_ELEV, PG_APRS, PG_COUNT };	// APRS with its setting on
 static const tr_id_t page_names[PG_COUNT] = { TRN(NAV_TITLE_MAP, "Map"), TRN(NAV_TITLE_POINTER, "Pointer"),
@@ -420,6 +423,18 @@ static color_t wpt_color(void)
 // The plot (inclusive), for the line clipping; gfx_clip holds the pixels to it too
 static int32_t clip_x0, clip_y0, clip_x1, clip_y1;
 
+// Under a name on the map (a waypoint's, a peak's, a hut's, a spot height): with contour lines drawn under the map,
+// a plate of the background a pixel wider each side, as the APRS stations' callsigns always have: the lines would
+// run through its letters. The name is drawn by its caller, not from here: a text's call chain is the UI task's
+// deepest, and this would be one more frame on it
+static bool name_plates;
+
+static void map_plate(const font_t *f, int x, int y, int w)
+{
+	if (name_plates)
+		gfx_fill(x - 1, y, w + 2, f->h, ui_col.bg);
+}
+
 static int outcode(int32_t x, int32_t y)
 {
 	return (x < clip_x0 ? 1 : x > clip_x1 ? 2 : 0) | (y < clip_y0 ? 4 : y > clip_y1 ? 8 : 0);
@@ -752,6 +767,7 @@ static void hunt_lines(const proj_t *pj)
 			int lx = k == 0 ? mx + 4 : k == 1 ? mx - 4 - dw : mx - dw / 2;
 			int ly = k < 2 ? my - f->h / 2 : k == 2 ? my - f->h - 3 : my + 3;
 			if (take(lx, ly, dw, f->h)) {
+				map_plate(f, lx, ly, dw);
 				gfx_text(f, lx, ly, d, hunt_color());
 				break;
 			}
@@ -799,6 +815,7 @@ static bool wpt_draw(const nav_wpt_t *w, void *ctx)
 		int lx = k == 0 ? cx + s + 3 : k == 1 ? cx - s - 3 - tw : cx - tw / 2;
 		int ly = k < 2 ? cy - f->h / 2 : k == 2 ? cy - s - 2 - f->h : cy + s + 2;
 		if (take(lx, ly, tw, f->h)) {
+			map_plate(f, lx, ly, tw);
 			gfx_text(f, lx, ly, w->name, ui_col.fg);
 			break;
 		}
@@ -1253,8 +1270,9 @@ static bool bm_point(const bm_point_t *p, void *ctx)
 			int lx = i == 0 ? x + 3 : i == 1 ? x - 3 - tw : x - tw / 2;
 			int ly = i < 2 ? y - f->h / 2 : i == 2 ? y - 3 - f->h : y + 3;
 			if (take(lx - 1, ly - 1, tw + 2, f->h + 2)) {
-				gfx_fill(x - 1, y - 1, 2, 2, ui_col.dim);
+				map_plate(f, lx, ly, tw);
 				gfx_text(f, lx, ly, t, ui_col.dim);
+				gfx_fill(x - 1, y - 1, 2, 2, ui_col.dim);
 				break;
 			}
 		}
@@ -1286,6 +1304,7 @@ static bool bm_point(const bm_point_t *p, void *ctx)
 		int lx = i == 0 ? x + 6 : i == 1 ? x - 6 - tw : x - tw / 2;
 		int ly = i < 2 ? y - f->h / 2 : i == 2 ? y - 5 - f->h : y + 5;
 		if (take(lx - 1, ly - 1, tw + 2, f->h + 2)) {
+			map_plate(f, lx, ly, tw);
 			gfx_text(f, lx, ly, t, p->kind == BM_PEAK ? ui_col.dim : ui_col.fg);
 			break;
 		}
@@ -1414,6 +1433,215 @@ static bool map_center(const nav_view_t *v, int32_t *lat, int32_t *lon)
 	return true;
 }
 
+#if CONFIG_NAV_TOPO
+// --- Contour lines from the height grids in the data flash (docs/spec/navigate.md 9.4) ---
+
+// The tile being drawn. Only the UI task draws, so there is one, and not on its stack. Places on the grid are in
+// units of a 256th of a fine square, east and south of the plot's center; a unit east or south is so many pixels
+// right and down (x 2^20): the grid's turn against the plot's north, the plot's turn (Track up) and its scale are all
+// in those four numbers
+static struct {
+	int32_t xe, xs, ye, ys;
+	int32_t ue0, us0;	// the grid's first base sample from the center, units
+	int32_t ue, us;		// the tile's first sample (its north-west corner)
+	int32_t pitch;		// from a sample to the next: 256 on the fine grid, 256 * TOPO_RATIO on the base one
+	int16_t cx, cy;		// the plot's center on the screen
+	uint16_t every;		// a line every so many half steps of height
+	uint16_t skip;		// the base tile: the fine tiles drawn in its place (the file's mask)
+	bool base;
+	uint8_t dash;		// the lines' dashes on a plain display (0: solid); every fifth is solid there too
+	color_t c, cb;		// the lines, and every fifth
+} td;
+#define TOPO_UNITS	256			// ... in a fine square
+#define TOPO_SCALE_MAX	5000u			// no lines zoomed out past this scale
+
+// The lines' browns: dark under the map on the dark themes, pale on Light, every fifth line the stronger
+static color_t topo_color(bool fifth)
+{
+	if (plain())
+		return ui_col.dim;
+	if (light_bg())
+		return fifth ? RGB565(0xA8, 0x70, 0x30) : RGB565(0xD8, 0xB8, 0x90);
+	return fifth ? RGB565(0xB0, 0x76, 0x34) : RGB565(0x70, 0x48, 0x1E);
+}
+
+// A place on the grid, on the screen
+static void topo_px(int32_t ue, int32_t us, int32_t *x, int32_t *y)
+{
+	*x = td.cx + (int32_t)(((int64_t)td.xe * ue + (int64_t)td.xs * us) >> 20);
+	*y = td.cy + (int32_t)(((int64_t)td.ye * ue + (int64_t)td.ys * us) >> 20);
+}
+
+// A square of the grid (its north-west corner and its side) reaches the plot
+static bool topo_seen(int32_t ue, int32_t us, int32_t side)
+{
+	int32_t x, y, x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
+	for (int i = 0; i < 4; i++) {
+		topo_px(ue + (i & 1 ? side : 0), us + (i & 2 ? side : 0), &x, &y);
+		x0 = x < x0 ? x : x0;
+		x1 = x > x1 ? x : x1;
+		y0 = y < y0 ? y : y0;
+		y1 = y > y1 ? y : y1;
+	}
+	return x1 >= clip_x0 && x0 <= clip_x1 && y1 >= clip_y0 && y0 <= clip_y1;
+}
+
+// A tile's row and the row north of it: the squares between them, and through each the lines whose height lies
+// between its corners' (marching squares). A sample of s steps stands for the middle of its step, 2 s + 1 half
+// steps, and the lines are at even counts, so no corner is ever on a line
+static bool topo_row(void *ctx, int y, const uint16_t *up, const uint16_t *row)
+{
+	// a line's two sides for each set of corners above it (8 north-west, 4 north-east, 2 south-east, 1 south-west):
+	// a side in each half, 0 north, 1 east, 2 south, 3 west; 0xFF none (the two saddles are told apart below)
+	static const uint8_t sides[16] = { 0xFF, 0x32, 0x21, 0x31, 0x01, 0xFF, 0x02, 0x03, 0x03, 0x02, 0xFF, 0x01, 0x31, 0x21,
+					   0x32, 0xFF };
+	(void)ctx;
+	if (up == NULL)
+		return true;
+	const int squares = td.base ? TOPO_BASE : TOPO_FINE, every = td.every;
+	const int32_t us = td.us + (y - 1) * td.pitch;
+	for (int x = 0; x < squares; x++) {
+		int a = 2 * up[x] + 1, b = 2 * up[x + 1] + 1, c = 2 * row[x] + 1, e = 2 * row[x + 1] + 1;
+		int lo = a < b ? a : b, hi = a > b ? a : b;
+		lo = c < lo ? c : lo;
+		lo = e < lo ? e : lo;
+		hi = c > hi ? c : hi;
+		hi = e > hi ? e : hi;
+		int level = (lo / every + 1) * every;
+		// no line here, or a base square a fine tile draws
+		if (level >= hi || (td.base && ((td.skip >> ((y - 1) / (TOPO_BASE / TOPO_SUB) * TOPO_SUB +
+								     x / (TOPO_BASE / TOPO_SUB))) & 1u) != 0))
+			continue;
+		const int32_t ue = td.ue + x * td.pitch;
+		for (; level < hi; level += every) {
+			int set = (a > level ? 8 : 0) | (b > level ? 4 : 0) | (e > level ? 2 : 0) | (c > level ? 1 : 0);
+			uint8_t pair[2] = { sides[set], 0xFF };
+			if (set == 5 || set == 10) {
+				// a saddle: its middle says which two corners the lines part
+				bool mid = a + b + c + e > 4 * level;
+				pair[0] = (set == 5) == mid ? 0x03 : 0x01;
+				pair[1] = (set == 5) == mid ? 0x21 : 0x32;
+			}
+			bool fifth = level % (5 * every) == 0;
+			for (int k = 0; k < 2 && pair[k] != 0xFF; k++) {
+				int32_t px[2], py[2];
+				for (int end = 0; end < 2; end++) {
+					// where the line meets that side: between its two samples, by their heights
+					int side = (pair[k] >> (4 * end)) & 3;
+					int va = side == 2 ? c : side == 1 ? b : a, vb = side == 0 ? b : side == 3 ? c : e;
+					int32_t along = td.pitch * (level - va) / (vb - va);
+					topo_px(ue + (side == 1 ? td.pitch : (side & 1) == 0 ? along : 0),
+						us + (side == 2 ? td.pitch : (side & 1) != 0 ? along : 0), &px[end], &py[end]);
+				}
+				seg(px[0], py[0], px[1], py[1], fifth ? td.cb : td.c, fifth ? 0 : td.dash);
+			}
+		}
+	}
+	return true;
+}
+
+// The plot as the grid sees it: where the grid's first base sample is from the plot's center, and what a step
+// east and a step south on the grid are on the screen. False where the grid has no place for the center
+static bool __attribute__((noinline)) topo_view(const proj_t *pj, const topo_info_t *ti)
+{
+	int64_t e0, n0, e1, n1, e2, n2;
+	int32_t la, lo, pe1, pn1, pe2, pn2;
+	if (!nav_nztm_mm(pj->lat, pj->lon, &e0, &n0))
+		return false;
+	// A kilometer north and a kilometer east of the center, on the plot (tenths of a meter) and on the grid
+	// (millimeters): between them the grid's turn and scale against the plot's
+	nav_move(pj->lat, pj->lon, 0, 10000, &la, &lo);
+	nav_offset_dm(pj->lat, pj->lon, la, lo, &pe1, &pn1);
+	if (!nav_nztm_mm(la, lo, &e1, &n1))
+		return false;
+	nav_move(pj->lat, pj->lon, 10000, 0, &la, &lo);
+	nav_offset_dm(pj->lat, pj->lon, la, lo, &pe2, &pn2);
+	if (!nav_nztm_mm(la, lo, &e2, &n2))
+		return false;
+	e1 -= e0;
+	n1 -= n0;
+	e2 -= e0;
+	n2 -= n0;
+	const int64_t det = e1 * n2 - e2 * n1;
+	if (det == 0)
+		return false;
+	// The plot's east and north (x det) for a millimeter east on the grid, and for one north
+	const int64_t ee = pe1 * n2 - pe2 * n1, ne = pn1 * n2 - pn2 * n1, en = pe2 * e1 - pe1 * e2, nn = pn2 * e1 - pn1 * e2;
+	// ... turned as the plot is and in pixels (BAR_PX to the bar's meters) a unit, x 2^20: the turn is x 16384, so
+	// 64 remains; a unit is so many micrometers (125,000 on a 160 m base grid), a tenth of a meter 100,000
+	const int32_t unit_um = (int32_t)((int64_t)ti->cell_m * 1000000 / (TOPO_RATIO * TOPO_UNITS));
+	const int64_t scale = (int64_t)BAR_PX * 64, per = (int64_t)pj->bar_m * 10000;
+	td.xe = (int32_t)((ee * pj->rc - ne * pj->rs) * scale / det * unit_um / per);
+	td.ye = (int32_t)(-(ee * pj->rs + ne * pj->rc) * scale / det * unit_um / per);
+	td.xs = (int32_t)(-(en * pj->rc - nn * pj->rs) * scale / det * unit_um / per);
+	td.ys = (int32_t)((en * pj->rs + nn * pj->rc) * scale / det * unit_um / per);
+	td.cx = (int16_t)pj->cx;
+	td.cy = (int16_t)pj->cy;
+	td.ue0 = (int32_t)(((int64_t)ti->west_m * 1000 - e0) * 1000 / unit_um);
+	td.us0 = (int32_t)((n0 - (int64_t)ti->north_m * 1000) * 1000 / unit_um);
+	return true;
+}
+
+// The lines under the map: every block the plot reaches, its fine tiles where it has them and the scale shows them,
+// its base tile for the rest. Nothing (false) without a file, off the file's grid, or zoomed out past TOPO_SCALE_MAX
+static bool __attribute__((noinline)) topo_lines(const proj_t *pj, uint32_t bar_m)
+{
+	topo_info_t ti;
+	bool any = false;
+	if (bar_m > TOPO_SCALE_MAX || !topo_open(&ti) || ti.grid != TOPO_GRID_NZTM2000 || !topo_view(pj, &ti))
+		return false;
+	// A line every 20 m to the 500 m scale, every 50 m at 1 km, every 100 m at 2 km (or the nearest whole steps)
+	uint32_t gap_m = bar_m <= 500u ? 20u : bar_m <= 1000u ? 50u : bar_m <= 2000u ? 100u : 200u, gap = (gap_m + ti.step_m / 2u) / ti.step_m;
+	td.every = (uint16_t)(2u * (gap != 0 ? gap : 1u));
+	td.c = topo_color(false);
+	td.cb = topo_color(true);
+	td.dash = plain() ? 1 : 0;
+	const bool fine = bar_m <= 1000u;	// zoomed out further a fine square is a pixel: the base grid's lines do
+	// The blocks the plot may reach: within half its diagonal of its center (and a fiftieth, for the grid's own
+	// scale), then each by its corners on the screen
+	const int32_t block = TOPO_UNITS * TOPO_RATIO * TOPO_BASE, tile = block / TOPO_SUB;
+	const int32_t w = clip_x1 - clip_x0 + 1, h = clip_y1 - clip_y0 + 1;
+	const int32_t reach = (int32_t)((int64_t)nav_isqrt64((uint64_t)((int64_t)w * w + (int64_t)h * h)) * pj->bar_m * 51 /
+					(BAR_PX * 100) * (TOPO_UNITS * TOPO_RATIO) / ti.cell_m) + 1;	// units
+	const int32_t east = -td.ue0, south = -td.us0;	// the center from the grid's first sample, units east and south
+	if (east + reach < 0 || south + reach < 0)
+		return false;	// west or north of the grid
+	const int32_t bx0 = east > reach ? (east - reach) / block : 0, by0 = south > reach ? (south - reach) / block : 0;
+	int32_t bx1 = (east + reach) / block, by1 = (south + reach) / block;
+	bx1 = bx1 >= ti.blocks_x ? ti.blocks_x - 1 : bx1;
+	by1 = by1 >= ti.blocks_y ? ti.blocks_y - 1 : by1;
+	for (int32_t by = by0; by <= by1; by++) {
+		for (int32_t bx = bx0; bx <= bx1; bx++) {
+			const int32_t ue = td.ue0 + bx * block, us = td.us0 + by * block;
+			uint16_t mask;
+			bool base;
+			if (!topo_seen(ue, us, block) || !topo_block((uint16_t)bx, (uint16_t)by, &mask, &base))
+				continue;
+			any = true;
+			if (!fine)
+				mask = 0;
+			if (base && mask != (1u << (TOPO_SUB * TOPO_SUB)) - 1u) {
+				td.base = true;
+				td.skip = mask;
+				td.pitch = TOPO_UNITS * TOPO_RATIO;
+				td.ue = ue;
+				td.us = us;
+				(void)topo_tile(-1, topo_row, NULL);
+			}
+			td.base = false;
+			td.pitch = TOPO_UNITS;
+			for (int k = 0; k < TOPO_SUB * TOPO_SUB; k++) {
+				td.ue = ue + k % TOPO_SUB * tile;
+				td.us = us + k / TOPO_SUB * tile;
+				if (((mask >> k) & 1u) != 0 && topo_seen(td.ue, td.us, tile))
+					(void)topo_tile(k, topo_row, NULL);
+			}
+		}
+	}
+	return any;
+}
+#endif
+
 static void draw_map(const nav_view_t *v, int y)
 {
 	int w = gfx_width(), bottom = ui_layout.hint_y - 1;
@@ -1462,11 +1690,18 @@ static void draw_map(const nav_view_t *v, int y)
 	n_taken = 0;
 	(void)take(nx - 7, ny - 1, 15, nh + 3 + f->h);
 	(void)take(sx, sy - f->h, bar + 4 + sw, f->h + 3);
+	name_plates = false;
 #if CONFIG_NAV_BASEMAP
 	// The basemap under the rest: the water filled, then its lines, the roads and the tracks
 	bm_box_t bmb;
 	bm_box(&pj, (w + bottom - y) * 3 / 4, &bmb);
 	bm_fill(&pj, bm_class(bar_m, false), w, y, bottom);
+#endif
+#if CONFIG_NAV_TOPO
+	// The ground's shape over the water and under everything else
+	name_plates = !v->set.topo_hidden && topo_lines(&pj, bar_m);
+#endif
+#if CONFIG_NAV_BASEMAP
 	bm_lines(&pj, &bmb, bm_class(bar_m, false));
 #endif
 	// The track, newest first
@@ -2321,11 +2556,38 @@ static __attribute__((noinline)) void draw_aprs(const nav_view_t *v, int y)
 		gfx_text(f, 0, a.y + 2, TR(NAV_EMPTY_APRS_RANGE, "No stations in range yet"), ui_col.dim);
 }
 
+// The map's own colors, in the palette before any text (a 16-color panel: gfx_reserve): the header's anti-aliased
+// edges then take the entries left and not those the marks drawn last need. Only what this frame may draw: the
+// hunt marks when the last frame found some, the contour lines at the scale the last frame had
+static void map_reserve(const nav_view_t *v)
+{
+	gfx_reserve(track_color());
+	gfx_reserve(wpt_color());
+#if CONFIG_NAV_BASEMAP
+	gfx_reserve(bm_water_fill());
+	gfx_reserve(bm_water());
+#endif
+	if (v->set.aprs && v->aprs_capacity != 0)
+		gfx_reserve(aprs_color());
+#if CONFIG_BALLISTICS
+	if (hunt_n != 0 && !v->set.hunt_hidden)
+		gfx_reserve(hunt_color());
+#endif
+#if CONFIG_NAV_TOPO
+	if (!v->set.topo_hidden && zoom_m[zoom_shown] <= TOPO_SCALE_MAX && topo_open(NULL)) {
+		gfx_reserve(topo_color(false));
+		gfx_reserve(topo_color(true));
+	}
+#endif
+}
+
 static void nav_draw(void)
 {
 	nav_view_t v;
 	ui_svc_nav_view(&v);
 	gfx_clear(ui_col.bg);
+	if (v.ready && (page == PG_MAP || (page == PG_APRS && !v.set.aprs)))
+		map_reserve(&v);
 	int y = ui_draw_top(ui_view(), &ui_st, TR(NAV_TITLE_PREFIX, "Nav"), tr(page_names[page])) + 2;
 	if (!v.ready) {
 		gfx_text(ui_layout.small, 0, y, TR(NAV_WHY_NO_STORAGE, "No navigation storage"), ui_col.warn);
@@ -3347,7 +3609,7 @@ const ui_scr_def_t ui_nav_course_pt_screen = {
 // spacing, and other stations heard on APRS: on the map or not, which, how far from the radio, how long ago ---
 
 enum { ST_NORTH, ST_VARIATION, ST_MAP, ST_AUTO_ZOOM, ST_ZONE, ST_LOG, ST_APRS, ST_APRS_HEARD, ST_APRS_RANGE,
-	ST_APRS_OLD, ST_HUNT, ST_COUNT };	// ST_HUNT: with the hunter's calculator
+	ST_APRS_OLD, ST_HUNT, ST_TOPO, ST_COUNT };	// ST_HUNT: with the hunter's calculator; ST_TOPO: with the height grids
 static int8_t st_edit = -1;	// the row Up / Down change now (-1: none)
 
 // APRS stations on (and room for their log): APRS heard, APRS range and Old APRS tracks are theirs
@@ -3358,7 +3620,13 @@ static bool aprs_on(const nav_view_t *v)
 
 static uint16_t st_count(void)
 {
-	return CONFIG_BALLISTICS ? ST_COUNT : ST_HUNT;
+	return ST_COUNT - (CONFIG_NAV_TOPO ? 0 : 1) - (CONFIG_BALLISTICS ? 0 : 1);
+}
+
+// The row at a place in the list: the rows of what the build leaves out are passed over
+static uint16_t st_row(uint16_t i)
+{
+	return !CONFIG_BALLISTICS && i >= ST_HUNT ? (uint16_t)(i + 1u) : i;
 }
 
 static void st_item(uint16_t i, ui_item_t *it)
@@ -3369,13 +3637,15 @@ static void st_item(uint16_t i, ui_item_t *it)
 		TRN(NAV_ROW_TRACK_SPACING, "Track spacing"), TRN(NAV_ROW_APRS_STATIONS, "APRS stations"),
 		TRN(NAV_ROW_APRS_HEARD, "APRS heard"), TRN(NAV_ROW_APRS_RANGE, "APRS range"),
 		TRN(NAV_ROW_OLD_APRS, "Old APRS tracks"), TRX(NAV_ROW_HUNT_MARKS, "Hunt marks"),
+		TRN(NAV_ROW_CONTOURS, "Contour lines"),
 	};
+	item_num_set(it, (uint16_t)(i + 1u));
+	i = st_row(i);
 	if (i >= ST_COUNT)
 		return;
 	nav_view_t v;
 	ui_svc_nav_view(&v);
 	str_copy(it->label, sizeof it->label, tr(names[i]));
-	item_num_set(it, (uint16_t)(i + 1u));
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	switch (i) {
@@ -3427,6 +3697,17 @@ static void st_item(uint16_t i, ui_item_t *it)
 	case ST_HUNT:
 		sb_str(&b, v.set.hunt_hidden ? tr(TRX(NAV_VALUE_HIDDEN, "Hidden")) : tr(TRX(NAV_VALUE_SHOWN, "Shown")));
 		break;
+#if CONFIG_NAV_TOPO
+	case ST_TOPO:
+		// the lines come from a file loaded into the radio: without it there are none to show
+		if (!topo_open(NULL)) {
+			sb_str(&b, TR(NAV_VALUE_NOT_LOADED, "Not loaded"));
+			it->flags |= UI_ITEM_DIM;
+		} else {
+			sb_str(&b, v.set.topo_hidden ? TR(VALUE_OFF, "Off") : TR(VALUE_ON, "On"));
+		}
+		break;
+#endif
 	default:
 		if (v.set.utc_q == NAV_UTC_NONE) {
 			// a build with a clock of its own (nav_zone_q): that country's, which changes its hour itself
@@ -3449,6 +3730,7 @@ static void st_item(uint16_t i, ui_item_t *it)
 static void st_select(uint16_t i, bool hold)
 {
 	(void)hold;
+	i = st_row(i);
 	nav_view_t v;
 	ui_svc_nav_view(&v);
 	nav_settings_t s = v.set;
@@ -3488,6 +3770,15 @@ static void st_select(uint16_t i, bool hold)
 		ui_toast(s.aprs ? TR(NAV_TOAST_APRS_ON, "APRS stations on the map") :
 			 TR(NAV_TOAST_APRS_OFF, "APRS stations off"));
 		break;
+#if CONFIG_NAV_TOPO
+	case ST_TOPO:
+		if (!topo_open(NULL)) {
+			ui_toast(TR(NAV_WHY_NO_CONTOURS, "No height map in this radio"));
+			return;
+		}
+		s.topo_hidden = !s.topo_hidden;
+		break;
+#endif
 	case ST_HUNT:
 		s.hunt_hidden = !s.hunt_hidden;
 		ui_toast(s.hunt_hidden ? tr(TRX(NAV_TOAST_HUNT_HIDDEN, "Hunt marks hidden")) :

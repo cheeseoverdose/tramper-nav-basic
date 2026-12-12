@@ -72,6 +72,8 @@
 //                       a walk's track, eight waypoints, two courses
 //   nav:at:LAT,LON,ALT  the same walk about another place (1e-7 degree, meters; put it first)
 //   nav:notime          no fix since the radio was switched on: no clock yet (with gps:search)
+//   topo:<file>         the map's height grids (CONFIG_NAV_TOPO): a data flash that holds this file (tools/gen_topo.py
+//                       makes one; tests/data/topo has a small one), until the next reset
 //   static              the boot static before the splash, frame 1 (static:N frame N; last in a script)
 //   splash              draw the boot screen (put it last: nothing redraws over it); splash:N as it is N steps
 //                       into its walk (of UI_SPLASH_STEPS); splash:tMS as it is MS ms in at start-up, drawn frame
@@ -82,6 +84,7 @@
 //   expect:<key>=<value>   check (see check()); value "*" = anything; shows=<text> / hides=<text>: a drawn
 //                          text contains it / none does; markafter=<text> / nomarkafter=<text>: a mark is drawn just right of it / none is;
 //                          centered=<text>: a text that contains it is centered on the screen, to a character cell
+//                          ink=<RRGGBB> / noink=<RRGGBB>: a pixel of the screen has that color / none has
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1095,6 +1098,45 @@ bool codeplug_delete_channel(uint16_t number)
 }
 void storage_lock(void) { }
 void storage_unlock(void) { }
+#if CONFIG_NAV_TOPO
+// The map's height grids (core/navigate/topo.c) read a file from the data flash: one that holds only that file
+// ("topo:<file>"), the open-firmware flash image at its start
+#include <zlib.h>
+#include "navigate/topo.h"
+static uint8_t *topo_data;
+static bool topo_read(uint32_t addr, void *buf, uint32_t len)
+{
+	if (topo_data == NULL || addr > 0x700000u || len > 0x700000u - addr)
+		return false;
+	memcpy(buf, topo_data + addr, len);
+	return true;
+}
+static const hal_flash_map_t topo_map = { .openfw_flash = 0, .openfw_end = 0x700000u };
+static hal_flash_t topo_fl = { .size = 0x700000u, .erase_size = 4096, .read = topo_read, .map = &topo_map };
+uint32_t storage_crc32(uint32_t crc, const void *buf, uint32_t len) { return (uint32_t)crc32(crc, buf, len); }
+
+static void topo_unload(void)
+{
+	free(topo_data);
+	topo_data = NULL;
+	board.flash = NULL;
+	topo_reset();
+}
+
+static bool topo_load(const char *path)
+{
+	FILE *f = fopen(path, "rb");
+	topo_unload();
+	if (f == NULL)
+		return false;
+	topo_data = malloc(topo_fl.size);
+	memset(topo_data, 0xFF, topo_fl.size);
+	size_t n = fread(topo_data + TOPO_IMAGE_AT, 1, topo_fl.size - TOPO_IMAGE_AT, f);
+	fclose(f);
+	board.flash = &topo_fl;
+	return n != 0 && topo_open(NULL);
+}
+#endif
 
 static radio_view_t view;
 static void load_channel(void);
@@ -3338,6 +3380,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_NAVIGATE
 	sim_nav_reset();
 #endif
+#if CONFIG_NAV_TOPO
+	topo_unload();
+#endif
 #if CONFIG_BALLISTICS
 	ball_len = 0;		// a fresh radio: the calculator's defaults
 #endif
@@ -3649,6 +3694,7 @@ static bool check(const char *kv, char *err, size_t len)
 		sim_nav.set.aprs_range * (NAV_APRS_RANGE_STEP_M / 1000u));
 	else if (strcmp(key, "navaprsold") == 0) snprintf(got, sizeof got, "%u", sim_nav.set.aprs_old);
 	else if (strcmp(key, "navhunt") == 0) snprintf(got, sizeof got, "%s", sim_nav.set.hunt_hidden ? "hidden" : "shown");
+	else if (strcmp(key, "navtopo") == 0) snprintf(got, sizeof got, "%s", sim_nav.set.topo_hidden ? "off" : "on");
 	else if (strcmp(key, "navaprspts") == 0) snprintf(got, sizeof got, "%u",
 		sim_nav.aprs_cleared ? 0u : sim_nav.aprs_full ? 30u * 170u - 20u : 7u);
 #endif
@@ -3762,6 +3808,20 @@ static bool check(const char *kv, char *err, size_t len)
 		for (int i = 0; i < live_n; i++)
 			if (strstr(live[i].s, want) != NULL)
 				snprintf(got, sizeof got, "shown in \"%s\"", live[i].s);
+	}
+	else if (strcmp(key, "ink") == 0 || strcmp(key, "noink") == 0) {
+		// A color (RRGGBB, as the display holds it) is on the screen / on none of its pixels: what is drawn as
+		// lines and marks, which no text tells
+		unsigned long rgb = strtoul(want, NULL, 16);
+		color_t c = RGB565((rgb >> 16) & 0xFFu, (rgb >> 8) & 0xFFu, rgb & 0xFFu);
+		unsigned long n = 0;
+		for (int y = 0; y < gfx_height(); y++)
+			for (int x = 0; x < gfx_width(); x++)
+				n += gfx_get_pixel(x, y) == c;
+		if ((n != 0) == (key[0] == 'i'))
+			snprintf(got, sizeof got, "%s", want);
+		else
+			snprintf(got, sizeof got, "on %lu pixels", n);
 	}
 	else if (strcmp(key, "volbar_at") == 0) snprintf(got, sizeof got, "%s", s.volbar_top ? "top" : "bottom");
 	else if (strcmp(key, "volbar") == 0) snprintf(got, sizeof got, "%d", s.volbar);	// the knob's bar, -1 = none
@@ -4632,6 +4692,17 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+#if CONFIG_NAV_TOPO
+	if (strcmp(t, "topo") == 0 && arg != NULL) {	// the height grids' file
+		if (!topo_load(arg)) {
+			snprintf(err, len, "topo: no height grids in %s", arg);
+			return false;
+		}
+		changed();
+		advance(200);
+		return true;
+	}
+#endif
 #if CONFIG_NAVIGATE
 	if (strcmp(t, "nav") == 0 && arg != NULL) {	// nav:empty|target|course|tracback|still|off|full|nz (above)
 		if (strcmp(arg, "empty") == 0) {

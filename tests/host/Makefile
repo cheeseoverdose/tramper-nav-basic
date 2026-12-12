@@ -754,7 +754,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 # (ui_svc_stub.c) give way to the simulator's.
 UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
            $(CORE)/ui/ui_navigate.c $(CORE)/navigate/nav_geo.c $(CORE)/navigate/nav_nz.c $(CORE)/navigate/basemap.c \
-           $(CORE)/navigate/basemap_data.c \
+           $(CORE)/navigate/basemap_data.c $(CORE)/navigate/topo.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c $(CORE)/ui/ui_ballistics.c $(CORE)/ui/ui_scope.c \
@@ -769,9 +769,10 @@ UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS
 # The calculator's range simulator and shotgun: in the UI builds but uiFlowTestCalc's (the calculator alone, as the
 # DM-32UV ships it)
 BALLSIM := -DCONFIG_BALLISTICS_SIM=1 -DCONFIG_BALLISTICS_SHOTGUN=1
-# New Zealand's clock and grid, and Home's rows for someone outdoors (CONFIG_NAV_NZ, CONFIG_HOME_INFO): in the UI builds
-# but uiFlowTestNoColor's, which builds and runs the flows with both off
-OUTDOOR := -DCONFIG_NAV_NZ=1 -DCONFIG_HOME_INFO=1
+# New Zealand's clock and grid, the map's contour lines and Home's rows for someone outdoors (CONFIG_NAV_NZ,
+# CONFIG_NAV_TOPO, CONFIG_HOME_INFO): in the UI builds but uiFlowTestNoColor's, which builds and runs the flows with
+# all three off
+OUTDOOR := -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_TOPO=1 -DCONFIG_HOME_INFO=1
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/navigate/*.h $(CORE)/ballistics/*.h \
 	$(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiFlowTestCalc uiSim

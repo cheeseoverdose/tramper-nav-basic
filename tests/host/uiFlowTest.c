@@ -1844,6 +1844,50 @@ static const flow_t basemap_flows[] = {
 };
 #endif
 
+#if CONFIG_NAV_TOPO
+// The map's contour lines (docs/spec/navigate.md 9.4), from the height grids about the simulator's place in New
+// Zealand (tests/data/topo; the tests run from tests/host). Lines are no text, so the checks are the lines' two
+// browns on the screen (ink, noink)
+#define TOPO_FILE	"topo:../data/topo/whakapapa.topo "
+#define TOPO_INK	"ink=70481E ink=B07634"
+#define TOPO_NO_INK	"noink=70481E noink=B07634"
+static const flow_t topo_flows[] = {
+	{ "Nav contour lines: on the map where the height file has the ground", "nav:nz " TOPO_FILE "ok 6 2 ok", "",
+	  "screen=nav " TOPO_INK, 0, false },
+	{ "Nav contour lines: none without a height file", "nav:nz ok 6 2 ok", "", "screen=nav " TOPO_NO_INK, 0, false },
+	{ "Nav contour lines: none at Boston, off the file's grid", TOPO_FILE "ok 6 2 ok", "", "screen=nav " TOPO_NO_INK, 0,
+	  false },
+	// zoomed in and out: lines to the 5 km scale, none at 10 km
+	{ "Nav contour lines: at 100 m", "nav:nz " TOPO_FILE "ok 6 2 ok", "up up", "screen=nav ink=70481E", 2, false },
+	{ "Nav contour lines: at 5 km", "nav:nz " TOPO_FILE "ok 6 2 ok", "down down down", "screen=nav " TOPO_INK, 3, false },
+	{ "Nav contour lines: none at 10 km", "nav:nz " TOPO_FILE "ok 6 2 ok", "down down down down",
+	  "screen=nav " TOPO_NO_INK, 4, false },
+	// with the map turned and moved
+	{ "Nav contour lines: Track up turns them with the map", "nav:nz nav:course " TOPO_FILE "ok 6 2 ok ctx 0 3", "back",
+	  "screen=nav " TOPO_INK, 1, false },
+	{ "Nav contour lines: the map moved", "nav:nz " TOPO_FILE "ok 6 2 ok", "6 6 8 8", "screen=nav " TOPO_INK, 4, false },
+	// the Light theme's browns
+	{ "Nav contour lines: on the Light theme", "theme:light nav:nz " TOPO_FILE "ok 6 2 ok", "",
+	  "screen=nav ink=D8B890 ink=A87030 noink=70481E", 0, false },
+	// the settings' row: the lines off and on again; on a radio with no file it says so
+	{ "Nav contour lines: off in the settings", "nav:nz " TOPO_FILE "ok 6 2 ok ctx 0", "up ok",
+	  "screen=nav-settings navtopo=off shows=Contour_lines shows=Off", 2, false },
+	{ "Nav contour lines: off leaves the map without them", "nav:nz " TOPO_FILE "ok 6 2 ok ctx 0 up ok", "back",
+	  "screen=nav " TOPO_NO_INK, 1, false },
+	{ "Nav contour lines: on again", "nav:nz " TOPO_FILE "ok 6 2 ok ctx 0 up ok ok", "back",
+	  "screen=nav navtopo=on " TOPO_INK, 1, false },
+	{ "Nav contour lines: the settings tell when none are loaded", "nav:nz ok 6 2 ok ctx 0", "up ok",
+	  "screen=nav-settings navtopo=on shows=Not_loaded toast=No_height_map_in_this_radio", 2, false },
+};
+// A 16-color panel (the 240 x 320 class) has the map's own colors in its palette before the header's text takes its
+// shades (map_reserve): with the lake, the course and the APRS stations on the map too, each keeps its color (the
+// stations', the water's, the track's, the waypoints') beside the lines' two
+static const flow_t topo_color_flows[] = {
+	{ "Nav contour lines: every mark keeps its color beside them", "nav:nz nav:course " TOPO_FILE "ok 6 9 ctx 0 7 back",
+	  "down down down", "screen=nav ink=E070F0 ink=4090F0 ink=30C8A0 ink=F08050 " TOPO_INK, 3, false },
+};
+#endif
+
 #if CONFIG_SATELLITE_TLE
 static const flow_t satellite_detail_flows[] = {
 	{ "Satellite detail rounds AOS and LOS timers up", "satfuturepass",
@@ -3081,6 +3125,14 @@ int main(void)
 #if CONFIG_NAV_BASEMAP
 	for (size_t i = 0; i < sizeof basemap_flows / sizeof basemap_flows[0]; i++)
 		run_flow(&basemap_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
+#endif
+#if CONFIG_NAV_TOPO
+	for (size_t i = 0; i < sizeof topo_flows / sizeof topo_flows[0]; i++) {
+		run_flow(&topo_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
+		run_flow(&topo_flows[i], sim_geom_find("160x128"), SIM_MAP_K, "K 160x128");
+	}
+	for (size_t i = 0; i < sizeof topo_color_flows / sizeof topo_color_flows[0]; i++)
+		run_flow(&topo_color_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
 #endif
 #if CONFIG_SATELLITE_TLE
 	const sim_geom_t *satellite_geom = sim_geom_find("240x320");

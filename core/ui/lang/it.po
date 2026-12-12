@@ -5213,6 +5213,11 @@ msgid "Old APRS tracks"
 msgstr "Tracce APRS vecchie"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_CONTOURS"
+msgid "Contour lines"
+msgstr "Curve di livello"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_VALUE_MAGNETIC"
 msgid "Magnetic"
 msgstr "Magnetico"
@@ -5231,6 +5236,11 @@ msgstr "Simplex"
 msgctxt "NAV_VALUE_APRS_ALL"
 msgid "All"
 msgstr "Tutte"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_VALUE_NOT_LOADED"
+msgid "Not loaded"
+msgstr "Non caricato"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_VALUE_ZONE_NZ"
@@ -5256,6 +5266,11 @@ msgstr "Stazioni APRS sulla mappa"
 msgctxt "NAV_TOAST_APRS_OFF"
 msgid "APRS stations off"
 msgstr "Stazioni APRS spente"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_WHY_NO_CONTOURS"
+msgid "No height map in this radio"
+msgstr "Nessuna mappa delle altitudini in questa radio"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_OLD_APRS_ON"
