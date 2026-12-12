@@ -828,20 +828,18 @@ static void test_splash_turn_on(void)
 	CHECK(lit > 0 && dot == 0);		// the dot, only in the middle
 	ui_splash_frame(40);
 	lit = lit_rows(bg, &top, &bot);
-	CHECK(lit > 0 && top >= 58 && bot <= 63 && gfx_get_pixel(80, 60) != bg && gfx_get_pixel(0, 60) == bg);	// a line
+	CHECK(lit > 0 && top >= 58 && bot <= 63 && gfx_get_pixel(0, 60) != bg && gfx_get_pixel(159, 61) != bg);	// a line
 	ui_splash_frame(80);
-	CHECK(gfx_get_pixel(0, 60) != bg && gfx_get_pixel(159, 61) != bg);	// across
-	ui_splash_frame(120);
 	lit = lit_rows(bg, &top, &bot);
-	CHECK(lit > 4 && top >= 60 - 60 * 43 / 256 - 1 && bot <= 60 + 60 * 43 / 256 + 1);	// the squashed picture
-	ui_splash_frame(200);
+	CHECK(lit > 4 && top >= 60 - 60 * 48 / 256 - 1 && bot <= 60 + 60 * 48 / 256 + 1);	// the squashed picture
+	ui_splash_frame(120);
 	int band = lit_rows(bg, &top, &bot);
-	CHECK(band > lit && top < 60 - 60 * 102 / 256);	// opening up
-	ui_splash_frame(240);
+	CHECK(band > lit && top < 60 - 60 * 100 / 256);	// opening up
+	ui_splash_frame(160);
 	lit = lit_rows(bg, &top, &bot);
 	CHECK(lit > band && top < 10 && bot > 110);	// whole
 	shot(shot_a);
-	for (uint32_t t = 280; t <= 600; t += 40u)
+	for (uint32_t t = 200; t <= 520; t += 40u)
 		ui_splash_frame(t);
 	shot(shot_b);
 	int moved = shots_differ();

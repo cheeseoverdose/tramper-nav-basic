@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 The Tramper Nav Basic Authors
-// The boot splash: an 8-bit red toy poodle facing the viewer, snarling, about to attack, in front of a big lime green
+// The boot splash: an 8-bit red toy poodle facing the viewer, snarling, about to attack, in front of a big blue
 // tennis ball, and NATE DOG stenciled in yellow on a steel plate along the bottom, on an old CRT: a dark raster line
 // every third row, the corners rounded off. At start-up TV static comes first (ui_draw_static) while the radio plays
 // its noise, then the splash for two and a half seconds (ui.c: ui_splash_frame): it comes on as an old CRT does, a
@@ -29,14 +29,14 @@
 
 // The colors by index: the picture's (clear, outline, the curls from darkest to lightest, the ears' locks, the snout's
 // locks, the gums, the nose's shine and the teeth and glints in gray, the eyes in the paint's yellow), then the
-// plate's gray, bare metal (also the teeth's shade), the paint and the tennis ball's two greens. The outline is the
-// background's color, so the two take one palette entry and the second green has its own
+// plate's gray, bare metal (also the teeth's shade), the paint and the tennis ball's two blues. The outline is the
+// background's color, so the two take one palette entry and the second blue has its own
 enum { P_CLEAR, P_K, P_FUR0, P_FUR1, P_FUR2, P_FUR3, P_FUR4, P_FACE_SH, P_FACE, P_TONGUE, P_GRAY, P_PALE, P_PLATE,
 	P_METAL, P_PAINT, P_BALL, P_BALL2, P_COLORS };
 static const color_t PIC_COLOR[P_COLORS] = { 0, RGB565(10, 12, 18), RGB565(78, 22, 14), RGB565(128, 38, 22),
 	RGB565(178, 62, 32), RGB565(214, 98, 52), RGB565(244, 150, 96), RGB565(150, 52, 30), RGB565(196, 84, 50),
 	RGB565(236, 112, 128), RGB565(100, 106, 124), RGB565(222, 224, 232), RGB565(52, 56, 72), RGB565(160, 166, 182),
-	RGB565(255, 184, 28), RGB565(158, 212, 44), RGB565(94, 146, 28) };
+	RGB565(255, 184, 28), RGB565(60, 134, 232), RGB565(30, 76, 160) };
 static const color_t BG = RGB565(10, 12, 18);
 #define PAINT		PIC_COLOR[P_PAINT]
 #define PLATE		PIC_COLOR[P_PLATE]
@@ -322,13 +322,13 @@ static struct {
 	uint32_t t;		// the time the frame drawn is for
 } fr;
 
-// The tennis ball behind the head (pv.bx, pv.by, radius pv.br), turned for the time drawn (fr.t): a lime green felt
-// ball, as a dog's toy is, lit from the upper left and a little in front. The felt's color is sixteenths of shade, from
-// the light green to the dark one (8) to the background (16), in an ordered 4 x 4 dither: the light (Lambert), a
-// mottle (value noise on an 8 pixel grid) and fibers (a hash of each pixel, darker or lighter). Its rim is hairy, the
-// felt reaching out a hash's length in each direction around it. The seam is a white band along the curve where the
-// felt's two pieces meet, narrower toward the rim, its edges ragged, darker and dithered in the shade. The ball spins
-// about its upright axis, leaned toward the viewer, a turn each BALL_TURN_MS.
+// The tennis ball behind the head (pv.bx, pv.by, radius pv.br), turned for the time drawn (fr.t): a blue felt ball, as
+// a dog's toy can be, lit from the upper left and a little in front. The felt's color is sixteenths of shade, from the
+// light blue to the dark one (8) to the background (16), in an ordered 4 x 4 dither: the light (Lambert), a mottle
+// and fibers. Its rim is hairy, the felt reaching out a hash's length in each direction around it. The seam is a white
+// band along the curve where the felt's two pieces meet, narrower toward the rim, its edges ragged, darker and
+// dithered in the shade. The ball spins about its upright axis, leaned toward the viewer, a turn each BALL_TURN_MS;
+// the seam, the mottle, the fibers and the hair all turn with it.
 #define BALL_SEAM_N	128
 #define BALL_TURN_MS	1250u
 #define BALL_LEAN	14	// the axis's lean toward the viewer, 256ths of a turn
@@ -501,19 +501,29 @@ static int ball_light(int dx, int dy)
 	return (-563 * dx - 635 * dy + 573 * (d2 < r2 ? isqrt(r2 - d2) : 0)) / r;
 }
 
-// The felt along a row: what stays the same on it, the mottle's cell last taken and the last pixel's height
+// The ball's turn as a matrix from the view to the felt (x right, y up, z toward the viewer; 16384ths): the spin
+// undone, so the felt's mottle, fibers and hair turn with the seam
+static int bm[3][3];
+
+static void ball_matrix(void)
+{
+	int th = ball_turn(fr.t), ct = sin256(th + 64), st = sin256(th), cl = sin256(BALL_LEAN + 64), sl = sin256(BALL_LEAN);
+	for (int j = 0; j < 3; j++) {	// each axis: the lean taken back, the turn undone, leaned again
+		int vx = j == 0 ? 16384 : 0, vy = j == 1 ? 16384 : 0, vz = j == 2 ? 16384 : 0;
+		int b = (vy * cl + vz * sl) / 16384, d = (vz * cl - vy * sl) / 16384;
+		int d2 = (vx * st + d * ct) / 16384;
+		bm[0][j] = (vx * ct - d * st) / 16384;
+		bm[1][j] = (b * cl - d2 * sl) / 16384;
+		bm[2][j] = (b * sl + d2 * cl) / 16384;
+	}
+}
+
+// The felt along a row: what stays the same on it, and the last pixel's height
 static struct {
 	int y, rr, inv, lit_y;	// rr: r^2 - dy^2; inv: 2^20 / r; lit_y: the light's part from dy
-	int fy, gy, gx, m0, m1;	// the mottle: the row in its cell and the cells' row, the cell's column and its two
-				// sides' corners blended down to the row
+	int b[3];		// the felt's point from dy, 16384ths of a pixel
 	int z;			// the root of rr - dx^2, the surface's height over the rim's plane
 } fw;
-
-static int mottle_side(int gx)
-{
-	int g0 = pic_hash(gx + 911, fw.gy + 377) % 7 - 3, g1 = pic_hash(gx + 911, fw.gy + 378) % 7 - 3;
-	return g0 * (8 - fw.fy) + g1 * fw.fy;
-}
 
 static void felt_row(int y)
 {
@@ -522,14 +532,20 @@ static void felt_row(int y)
 	fw.rr = pv.br * pv.br - dy * dy;
 	fw.inv = (1 << 20) / pv.br;
 	fw.lit_y = -635 * dy;
-	fw.fy = y & 7;
-	fw.gy = y >> 3;
-	fw.gx = -32768;
+	for (int i = 0; i < 3; i++)
+		fw.b[i] = -dy * bm[i][1];
 	fw.z = 0;
 }
 
-// The felt's color at x on the row felt_row took: the light (none in its brightest, 13 on the far rim), the mottle
-// (-3..3 at the corners of an 8 pixel grid, blended), fibers
+// A triangle wave of u, period 64: -16..16
+static int tri64(int u)
+{
+	int v = (u & 63) - 32;
+	return (v < 0 ? -v : v) - 16;
+}
+
+// The felt's color at x on the row felt_row took: the light (none in its brightest, 14 on the far rim), a mottle of
+// three triangle waves across the felt (-4..4) and fibers, both at the felt's own point so they turn with it
 static color_t felt(int x)
 {
 	int dx = x - pv.bx, v = fw.rr - dx * dx;
@@ -539,16 +555,12 @@ static color_t felt(int x)
 		fw.z--;
 	while ((fw.z + 1) * (fw.z + 1) <= v)
 		fw.z++;
-	int lv = (450 - ((-563 * dx + fw.lit_y + 573 * fw.z) * fw.inv >> 20)) * 662 >> 16;
-	int gx = x >> 3, fx = x & 7;
-	if (gx != fw.gx) {
-		fw.gx = gx;
-		fw.m0 = mottle_side(gx);
-		fw.m1 = mottle_side(gx + 1);
-	}
-	lv += (fw.m0 * (8 - fx) + fw.m1 * fx) / 64;
-	int h = pic_hash(x + 7, fw.y + 3);
-	lv += h < 18 ? 4 : h < 30 ? -4 : 0;
+	int lv = (1300 - ((-563 * dx + fw.lit_y + 573 * fw.z) * fw.inv >> 20)) * 410 >> 16;
+	int bx = (fw.b[0] + dx * bm[0][0] + fw.z * bm[0][2]) >> 14, by = (fw.b[1] + dx * bm[1][0] + fw.z * bm[1][2]) >> 14;
+	int bz = (fw.b[2] + dx * bm[2][0] + fw.z * bm[2][2]) >> 14;
+	lv += (tri64(3 * bx + 2 * by) + tri64(3 * by - 2 * bz + 21) + tri64(3 * bz + 2 * bx + 43)) / 16;
+	int h = pic_hash(bx + 977 * bz, by);
+	lv += h < 14 ? 4 : h < 24 ? -4 : 0;	// fibers
 	lv = lv < 0 ? 0 : lv > 15 ? 15 : lv;
 	int b = bayer4[(fw.y & 3) * 4 + (x & 3)];
 	if (lv <= 8)
@@ -556,16 +568,18 @@ static color_t felt(int x)
 	return b < 2 * (lv - 8) ? BG : PIC_COLOR[P_BALL2];
 }
 
-// Whether the felt covers dx, dy from the ball's center: inside the fuzz, or within the hair's reach in that
-// direction, a hash of a diamond angle (512 to a turn)
+// Whether the felt covers dx, dy from the ball's center: inside the fuzz, or within the reach of the hair in that
+// direction, a hash of the felt's point on the rim there (on a diamond about the center, two pixels to a cell), so
+// the hair turns with the ball
 static bool ball_on(int dx, int dy)
 {
 	int fz = pv.bf, d2 = dx * dx + dy * dy, in = pv.br - fz;
 	if (d2 <= in * in)
 		return true;
-	int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, s = ax + ay;
-	int a = dy >= 0 ? (dx >= 0 ? dy * 128 / s : 128 + ax * 128 / s) : (dx < 0 ? 256 + ay * 128 / s : 384 + ax * 128 / s);
-	int e = in + pic_hash(a + 1301, 59) % (2 * fz + 1);
+	int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, s = ax + ay, vx = dx * pv.br / s, vy = -dy * pv.br / s;
+	int bx = (vx * bm[0][0] + vy * bm[0][1]) >> 15, by = (vx * bm[1][0] + vy * bm[1][1]) >> 15;
+	int bz = (vx * bm[2][0] + vy * bm[2][1]) >> 15;
+	int e = in + pic_hash(bx + 1301 + 977 * bz, by + 59) % (2 * fz + 1);
 	return d2 <= e * e;
 }
 
@@ -591,8 +605,9 @@ static void ball_felt(bool ring)
 			color_t run_c = 0;
 			bool run_on = false;
 			for (int x = x0; x <= x1 + 1; x++) {
-				bool on = x <= x1 && ball_on(x - pv.bx, dy);
-				color_t c = on ? felt(x) : 0;
+				// in a frame of the spin the hair that turned away leaves the background behind
+				bool in = x <= x1, on = in && (ball_on(x - pv.bx, dy) || ring);
+				color_t c = !on ? 0 : ring && !ball_on(x - pv.bx, dy) ? BG : felt(x);
 				if (run_on && (!on || c != run_c)) {
 					gfx_hline(run_x, y, x - run_x, run_c);
 					run_on = false;
@@ -670,6 +685,7 @@ static void ball_seam(bool ring)
 
 static void draw_ball(bool ring)
 {
+	ball_matrix();
 	ball_felt(ring);
 	ball_seam(ring);
 	fr.turn = (uint8_t)ball_turn(fr.t);
@@ -908,9 +924,9 @@ static void splash_tint(void);
 // The turn-on, as an old CRT comes on (its switching off backward): a dot in the middle, a line growing out from it
 // to the sides, then the picture opening up and down from the line, squashed toward it; a frame each ON_FRAME_MS
 #define ON_FRAME_MS	40u
-#define ON_FRAMES	6
+#define ON_FRAMES	4
 #define ON_DONE		ON_FRAMES
-static const uint8_t on_q8[3] = { 43, 102, 192 };	// the squashed frames' heights, 256ths of the screen's
+static const uint8_t on_q8[2] = { 48, 140 };	// the squashed frames' heights, 256ths of the screen's
 
 // Row src over row dst (src off the screen: dark)
 static void copy_row(int dst, int src)
@@ -932,7 +948,7 @@ static void turn_on(int k)
 	splash_tint();
 	mono = gfx_bpp() == 1;
 	color_t dark = mono ? ui_col.bg : BG, bright = mono ? ui_col.fg : SHINE;
-	if (k < 3) {
+	if (k < 2) {
 		gfx_clear(dark);
 		if (k == 0) {
 			int r = w / 60 > 1 ? w / 60 : 1;
@@ -940,19 +956,18 @@ static void turn_on(int k)
 				disc(w / 2, cy, r + 2, PIC_COLOR[P_GRAY]);
 			disc(w / 2, cy, r, bright);
 		} else {
-			int half = k == 1 ? w * 2 / 9 : w / 2;
 			if (!mono) {
-				gfx_hline(w / 2 - half, cy - 1, 2 * half, METAL);
-				gfx_hline(w / 2 - half, cy + 2, 2 * half, METAL);
+				gfx_hline(0, cy - 1, w, METAL);
+				gfx_hline(0, cy + 2, w, METAL);
 			}
-			gfx_fill(w / 2 - half, cy, 2 * half, 2, bright);
+			gfx_fill(0, cy, w, 2, bright);
 		}
 		return;
 	}
 	// The picture in a band about the middle row: each of its rows takes the picture's row as far again out as the
 	// squash. Only those rows are drawn, then moved in from the middle outward (each source is further out than every
 	// row moved so far), the rest cleared
-	int q = on_q8[k - 3], top = cy - cy * q / 256, bot = cy + (h - cy) * q / 256;
+	int q = on_q8[k - 2], top = cy - cy * q / 256, bot = cy + (h - cy) * q / 256;
 	memset(pv.need, 0, sizeof pv.need);
 	for (int y = top; y < bot; y++) {
 		int src = cy + (y - cy) * 256 / q;
@@ -1081,7 +1096,7 @@ static void splash_draw(void)
 		pv.bx = (int16_t)(w / 2);	// the tennis ball behind the head
 		pv.by = (int16_t)(wy + 35 * size / 64);
 		pv.br = (int16_t)(38 * size / 64);
-		pv.bf = (int16_t)(pv.br >= 40 ? pv.br / 36 : pv.br >= 16 ? 1 : 0);
+		pv.bf = (int16_t)(pv.br >= 40 ? pv.br / 48 : pv.br >= 16 ? 1 : 0);
 		pv.top = (int16_t)y;
 		pv.end = (int16_t)plate_y;
 		if (!mono)
