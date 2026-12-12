@@ -3,9 +3,10 @@
 # Copyright (c) 2026 The Tramper Nav Basic Authors
 """Fetches the streams tools/gen_basemap.py draws near the tracks (docs/spec/navigate.md 7.1) into a folder:
 
-  streams.geojson  NZ River Centrelines (Topo, 1:50k) in tools/fetch_basemap_data.py's box: Toitu Te Whenua LINZ's
-                   own feature service of the LINZ Data Service layer 50327 (CC BY 4.0), in degrees, each kept within
-                   10 m, with its name where it has one
+  streams.geojson  the named rivers and streams in tools/fetch_basemap_data.py's box: Toitu Te Whenua LINZ's NZ River
+                   Name Lines (Pilot) from its own feature service (CC BY 4.0), in degrees, each kept within 10 m, with
+                   its name. LINZ's service has no layer of every stream (NZ River Centrelines (Topo, 1:50k), LDS layer
+                   50327, is in the LINZ Data Service alone, behind a key): the layer is taken when it is there
 
 A tool of its own, beside fetch_basemap_data.py and fetch_lakes.py: the layer is large (the North Island has a few
 hundred thousand of them), so the Map data workflow keeps it in a cache of its own, keyed by this file.
@@ -22,9 +23,11 @@ import urllib.parse
 from fetch_basemap_data import BOX, get, log
 
 ORG = 'https://services.arcgis.com/xdsHIIxuCWByZiCB/ArcGIS/rest/services'
-WANT = re.compile(r'river.*centre?line.*50', re.I)	# NZ_River_Centrelines_Topo_1_50k, as the lakes' name runs
+# The layers taken, the first there: every stream (as the lakes' layer's name runs), else the named ones
+WANT = [re.compile(r'river.*centre?line.*50', re.I), re.compile(r'river_name_lines', re.I)]
 LDS = 'https://data.linz.govt.nz/layer/50327-nz-river-centrelines-topo-150k/'
 PAGE = 2000
+LAYER_NAME = ['']	# the service taken, for the sources
 
 
 def layer():
@@ -32,10 +35,15 @@ def layer():
 	services = json.loads(get(ORG + '?f=json')).get('services', [])
 	rivers = [s['name'] for s in services if re.search(r'river|stream', s.get('name', ''), re.I)]
 	log('streams: LINZ services about rivers: %s' % ', '.join(rivers))
-	names = [s['name'] for s in services if WANT.search(s.get('name', '')) and s.get('type') == 'FeatureServer']
+	names = []
+	for want in WANT:
+		names = [s['name'] for s in services if want.search(s.get('name', '')) and s.get('type') == 'FeatureServer']
+		if names:
+			break
 	if not names:
-		raise RuntimeError('no river centreline layer among LINZ\'s services')
-	url = '%s/%s/FeatureServer/0' % (ORG, sorted(names, key=len)[0])
+		raise RuntimeError('no river line layer among LINZ\'s services')
+	LAYER_NAME[0] = sorted(names, key=len)[0]
+	url = '%s/%s/FeatureServer/0' % (ORG, LAYER_NAME[0])
 	info = json.loads(get(url + '?f=json'))
 	fields = [f['name'] for f in info.get('fields', [])]
 	log('streams: %s, fields %s, %s a page' % (url, ', '.join(fields), info.get('maxRecordCount')))
@@ -90,7 +98,7 @@ def streams(out):
 				log('streams: %d so far' % offset)
 		f.write('\n]}\n')
 	log('streams: %d lines, %.0f km; %d named, %.0f km' % (n, total, named, named_km))
-	return 'streams.geojson: NZ River Centrelines (Topo, 1:50k) (Toitu Te Whenua LINZ, CC BY 4.0), ' + LDS
+	return 'streams.geojson: %s (Toitu Te Whenua LINZ, CC BY 4.0), %s' % (LAYER_NAME[0], url.split('/FeatureServer')[0])
 
 
 def main():
