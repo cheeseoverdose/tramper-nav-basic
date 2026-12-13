@@ -137,6 +137,7 @@ and written a few bytes at a time, never as one 128-byte buffer: the UI reads th
 | 99 | 1 | Old APRS tracks: 1 on (0, or `0xFF` from before it: off) |
 | 100 | 1 | Hunt marks: 1 hidden (0, or `0xFF` from before it: shown) |
 | 101 | 1 | Contour lines: 1 off (0, or `0xFF` from before it: on) |
+| 102 | 1 | Map names: 1 off (0, or `0xFF` from before it: on) |
 | 124 | 4 | CRC-32 of bytes 0 to 123 |
 
 A sector header is `TTRK`, the sequence number and its complement. The newest sector has the highest sequence. When the
@@ -235,7 +236,7 @@ Queued for the housekeeping task as the other requests are, each false without t
 | `nav-course` | Follow, Follow in reverse, Add waypoint, Rename, Delete, then its waypoints in order with the way from the one before | digits or OK; OK on a waypoint: its actions |
 | `nav-course-pt` | Move up, Move down, Take out of the course, Go to | digits or OK |
 | `nav-pick` | The waypoints, nearest first, to add one to the course | OK: add it at the end |
-| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone (`Not set` at first; `NZ time` in a `CONFIG_NAV_NZ` build, section 8), Track spacing, APRS stations (on, off; dimmed in an area with no room for the log), APRS heard (All, Simplex), APRS range (10 to 100 km in steps of 10; 10 at first), Old APRS tracks (off: the last day's; on: every position logged). The last three are dimmed, and refused with "APRS stations off", while APRS stations is off. With the hunter's calculator, Hunt marks (shown, hidden). With `CONFIG_NAV_TOPO`, Contour lines (on, off; `Not loaded`, dimmed and refused with "No height map in this radio", while the flash holds no height file) | OK: change; on the variation, the time zone, the spacing and the range Up / Down change and OK ends |
+| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone (`Not set` at first; `NZ time` in a `CONFIG_NAV_NZ` build, section 8), Track spacing, APRS stations (on, off; dimmed in an area with no room for the log), APRS heard (All, Simplex), APRS range (10 to 100 km in steps of 10; 10 at first), Old APRS tracks (off: the last day's; on: every position logged). The last three are dimmed, and refused with "APRS stations off", while APRS stations is off. With the hunter's calculator, Hunt marks (shown, hidden). With `CONFIG_NAV_BASEMAP`, Map names (on, off: the basemap's towns', peaks' and huts' names, 7.4). With `CONFIG_NAV_TOPO`, Contour lines (on, off; `Not loaded`, dimmed and refused with "No height map in this radio", while the flash holds no height file), the last row | OK: change; on the variation, the time zone, the spacing and the range Up / Down change and OK ends |
 | `nav-memory` | Settings > My radio > Memory: what is free (waypoints and courses left, the track's free share and about how far it logs at its spacing), and the APRS log's free share; then Delete waypoints (the courses go too), Delete courses, Delete track, Delete APRS tracks | digits or OK: each asks first |
 | `nav-full` | The alert when nearly full: the track log or the APRS log at 99% of what it holds, or 495 of the 500 waypoints. Do not delete (first), a dim line under it with what that leaves (the track writes over its oldest points; marking stops at 500), Delete old track (`navigate_track_trim`), Delete old waypoints (`navigate_wpt_trim`), Delete old APRS (`navigate_aprs_trim`), Delete all (asks first; the APRS log too) | digits or OK; Back: do not delete |
 | `nav-confirm` | Yes / No for Clear track, Reset trip, Delete, and Memory's and the alert's deletes; No is first | |
@@ -450,7 +451,9 @@ peak or spot height of its class or coarser.
 
 Under the track, in this order: the water, then the lines, then the points' symbols (a town a ring, a peak a triangle, a
 hut a house), then the waypoints, then the points' names where they fit (the waypoints' names and the APRS callsigns
-first) and the spot heights, each a dot and its height in meters, dim, where the height fits beside the dot.
+first) and the spot heights, each a dot and its height in meters, dim, where the height fits beside the dot. With the
+settings' Map names off (2.4 byte 102) the towns', peaks' and huts' names are left out and a peak shows its height
+alone, as a spot height does; the symbols, the spot heights, the waypoints' names and the APRS callsigns stay.
 
 The water is the sea, the lakes and the wide rivers near the tracks: a dark blue on the dark themes (Dark, High contrast, Night2), under the names and
 the track, which stay brighter; a pale blue on Light; on a plain display (monochrome, Night) the dim color in a sparse
@@ -462,7 +465,7 @@ buffer (pixel 0 for one left of the plot), and a walk along each row fills from 
 (the top of the South Island, beyond the box) nothing is filled: the map has no data there.
 
 Water's lines are blue over it (the foreground on plain displays), roads are dim, highways solid and other roads
-dashed (4 pixels on, 4 off), tracks in the foreground in short dashes (2 and 2), as a topographic map draws them. On
+dashed (4 pixels on, 4 off), tracks in the foreground in short dashes (2 and 2) two pixels wide, as a topographic map draws them. On
 a plain display water and highways are dashed too, so the track log is the one solid line. A peak's name has its
 height.
 
@@ -703,6 +706,12 @@ a pixel wider each side, as the APRS callsigns always are: the waypoints' names,
 basemap's names and spot heights. Without the plate the lines run through the letters.
 
 The settings' Contour lines (2.4 byte 101, section 5) turns them off.
+
+While a key moves the map (2, 4, 6 or 8 panning it, Up or Down zooming it) it is drawn at once without the lines, and
+they come back 300 ms (`TOPO_SETTLE_MS`) after the last such key: `ui_navigate_tick` draws the map again then. Reading
+and decoding the file's tiles is most of a redraw's time (a 1 km view decodes about 18 000 samples), so a held key or
+a run of presses moves the map at the basemap's speed, and the lines are decoded once where it stops. A map moved
+for any other reason (the radio moving, Auto zoom) draws its lines with it.
 
 ### 9.5 Making and loading a file
 

@@ -347,10 +347,30 @@ static bool aprs_nearly_full(const nav_view_t *v)
 	return v->ready && v->aprs_capacity > 0 && (uint64_t)v->aprs_points * 100u >= (uint64_t)v->aprs_capacity * 99u;
 }
 
+// The contour lines wait while the map is moved (docs/spec/navigate.md 9.4): a key that pans or zooms it has it drawn
+// at once without them, and they come back TOPO_SETTLE_MS after the last such key. Reading the height file is most of
+// a redraw's time, so a run of presses or a held key isn't slowed by it, and the lines are drawn once where it stops
+#if CONFIG_NAV_TOPO
+#define TOPO_SETTLE_MS	300u
+static bool topo_waiting;	// a key moved the map: the lines wait
+static uint32_t topo_moved_ms;	// ... the last such key
+#endif
+
+static void map_moved(void)
+{
+#if CONFIG_NAV_TOPO
+	topo_waiting = true;
+	topo_moved_ms = ui_st.now_ms;
+#endif
+}
+
 void ui_navigate_reset(void)
 {
 	told_track = told_wpts = told_aprs = false;
 	map_was_on = panning = false;
+#if CONFIG_NAV_TOPO
+	topo_waiting = false;
+#endif
 }
 
 bool ui_navigate_tick(void)
@@ -373,7 +393,14 @@ bool ui_navigate_tick(void)
 	if (v.fix && v.moving && v.pos.course != NAV_COURSE_NONE)
 		heading_last = (int16_t)v.pos.course;
 	// Back on a map that was left moved: a moment's reminder that it isn't on the radio
-	bool on_map = ui_frame()->scr == SCR_NAV && page == PG_MAP;
+	bool on_map = ui_frame()->scr == SCR_NAV && page == PG_MAP, redraw = false;
+#if CONFIG_NAV_TOPO
+	// the map has stood still since a key moved it: drawn again, with its contour lines
+	if (topo_waiting && ui_st.now_ms - topo_moved_ms >= TOPO_SETTLE_MS) {
+		topo_waiting = false;
+		redraw = on_map;
+	}
+#endif
 	if (on_map && !map_was_on && panning)
 		ui_toast(TR(NAV_TOAST_RECENTER, "5 to recenter"));
 	map_was_on = on_map;
@@ -391,10 +418,10 @@ bool ui_navigate_tick(void)
 		return true;
 	}
 	if (v.serial == serial_seen)
-		return false;
+		return redraw;
 	serial_seen = v.serial;
 	uint8_t s = ui_frame()->scr;
-	return s >= SCR_NAV && s <= SCR_NAV_CONFIRM;
+	return redraw || (s >= SCR_NAV && s <= SCR_NAV_CONFIRM);
 }
 
 // --- Drawing ---
@@ -477,17 +504,22 @@ static bool clip_seg(int32_t *x0, int32_t *y0, int32_t *x1, int32_t *y1)
 	return false;
 }
 
-// A line, clipped to the plot: solid (dash 0), or dashes and gaps of dash pixels (2 or 4)
-static void seg(int32_t x0, int32_t y0, int32_t x1, int32_t y1, color_t c, uint8_t dash)
+// A line, clipped to the plot: solid (dash 0), or dashes and gaps of dash pixels (2 or 4); bold, two pixels wide
+// (the pixel beside each, below it on a line more across than up and down, else right of it)
+static void seg_w(int32_t x0, int32_t y0, int32_t x1, int32_t y1, color_t c, uint8_t dash, bool bold)
 {
 	if (!clip_seg(&x0, &y0, &x1, &y1))
 		return;
 	int32_t dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
 	int32_t dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1;
 	int32_t err = dx + dy;
+	const int bx = bold && dx < -dy ? 1 : 0, by = bold && dx >= -dy ? 1 : 0;
 	for (uint32_t n = 0;; n++) {
-		if (dash == 0 || (n & dash) == 0)
+		if (dash == 0 || (n & dash) == 0) {
 			gfx_pixel((int)x0, (int)y0, c);
+			if (bold && x0 + bx <= clip_x1 && y0 + by <= clip_y1)
+				gfx_pixel((int)x0 + bx, (int)y0 + by, c);
+		}
 		if (x0 == x1 && y0 == y1)
 			break;
 		int32_t e2 = 2 * err;
@@ -500,6 +532,11 @@ static void seg(int32_t x0, int32_t y0, int32_t x1, int32_t y1, color_t c, uint8
 			y0 += sy;
 		}
 	}
+}
+
+static void seg(int32_t x0, int32_t y0, int32_t x1, int32_t y1, color_t c, uint8_t dash)
+{
+	seg_w(x0, y0, x1, y1, c, dash, false);
 }
 
 static int edge_x(int xa, int ya, int xb, int yb, int y)
@@ -1198,7 +1235,7 @@ typedef struct {
 } bm_lines_t;
 
 // Water in its color, roads dim (other roads dashed), walking tracks in the foreground in short dashes, the way a topo
-// map draws them
+// map draws them, and bold: two pixels wide, so they stand out from the contours and the roads
 static bool bm_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void *ctx)
 {
 	bm_lines_t *l = ctx;
@@ -1206,7 +1243,8 @@ static bool bm_vertex(uint8_t kind, bool first, int32_t lat, int32_t lon, void *
 	project(l->pj, lat, lon, &x, &y);
 	if (!first && l->have) {
 		uint8_t dash = kind == BM_TRACK ? 2 : kind == BM_ROAD || l->plain ? 4 : 0;
-		seg(l->x, l->y, x, y, kind <= BM_RIVER ? l->water : kind == BM_TRACK ? ui_col.fg : l->road, dash);
+		seg_w(l->x, l->y, x, y, kind <= BM_RIVER ? l->water : kind == BM_TRACK ? ui_col.fg : l->road, dash,
+		      kind == BM_TRACK);
 	}
 	l->have = true;
 	l->x = x;
@@ -1236,13 +1274,14 @@ static void __attribute__((noinline)) bm_lines(const proj_t *pj, const bm_box_t 
 typedef struct {
 	const proj_t *pj;
 	bool labels;	// the second pass: names, where there is room
+	bool names;	// the towns', peaks' and huts' names (the settings' Map names); a peak keeps its height without
 	uint8_t kept;	// the places kept clear before any name (the scale, north, the radio, the crosshair)
 	uint8_t marks;	// the finest class of peak and hut
 } bm_points_t;
 
 // A town is a ring, a peak a triangle, a hut a house; then, in a second pass after the waypoints' names, their names
 // and the spot heights (a dot and its height). A symbol's name is left out with it, and so is one that would cover the
-// scale, north, the radio or the crosshair
+// scale, north, the radio or the crosshair. With Map names off a peak shows its height alone, as a spot height does
 static bool bm_point(const bm_point_t *p, void *ctx)
 {
 	const bm_points_t *d = ctx;
@@ -1289,12 +1328,16 @@ static bool bm_point(const bm_point_t *p, void *ctx)
 		}
 		return true;
 	}
+	if (!d->names && (p->kind != BM_PEAK || p->height == 0))
+		return true;
 	char t[32];	// a name of up to 24 characters and a peak's height
 	sbuf_t b;
 	sb_init(&b, t, sizeof t);
-	sb_str(&b, p->name);
+	if (d->names)
+		sb_str(&b, p->name);
 	if (p->kind == BM_PEAK && p->height != 0) {
-		sb_chr(&b, ' ');
+		if (d->names)
+			sb_chr(&b, ' ');
 		sb_u32(&b, p->height, 1);
 	}
 	// to the right, the left, above or below, the first place a pixel clear of any other name all round
@@ -1313,9 +1356,9 @@ static bool bm_point(const bm_point_t *p, void *ctx)
 }
 
 static void __attribute__((noinline)) bm_points(const proj_t *pj, const bm_box_t *box, uint32_t bar_m, bool labels,
-						 uint8_t kept)
+						 bool names, uint8_t kept)
 {
-	bm_points_t d = { pj, labels, kept, bm_class(bar_m, true) };
+	bm_points_t d = { pj, labels, names, kept, bm_class(bar_m, true) };
 	basemap_points(box, bm_class(bar_m, false), bm_point, &d);
 }
 #endif
@@ -1699,7 +1742,7 @@ static void draw_map(const nav_view_t *v, int y)
 #endif
 #if CONFIG_NAV_TOPO
 	// The ground's shape over the water and under everything else
-	name_plates = !v->set.topo_hidden && topo_lines(&pj, bar_m);
+	name_plates = !v->set.topo_hidden && !topo_waiting && topo_lines(&pj, bar_m);
 #endif
 #if CONFIG_NAV_BASEMAP
 	bm_lines(&pj, &bmb, bm_class(bar_m, false));
@@ -1740,7 +1783,7 @@ static void draw_map(const nav_view_t *v, int y)
 		keep_clear(pj.cx - 8, pj.cy - 8, 17, 17);
 #if CONFIG_NAV_BASEMAP
 	uint8_t kept = n_taken;
-	bm_points(&pj, &bmb, bar_m, false, kept);	// the basemap's places under the waypoints, their names after
+	bm_points(&pj, &bmb, bar_m, false, true, kept);	// the basemap's places under the waypoints, their names after
 #endif
 	if (v->set.aprs)
 		aprs_overlay(v, &pj, rot, false);	// other stations' tracks under the waypoints
@@ -1761,7 +1804,7 @@ static void draw_map(const nav_view_t *v, int y)
 	if (v->set.aprs && !aprs_first)
 		aprs_overlay(v, &pj, rot, true);
 #if CONFIG_NAV_BASEMAP
-	bm_points(&pj, &bmb, bar_m, true, kept);
+	bm_points(&pj, &bmb, bar_m, true, !v->set.names_hidden, kept);
 #endif
 	if (v->fix)
 		marker((int)rx, (int)ry, v, rot);
@@ -2617,8 +2660,10 @@ static void nav_draw(void)
 static void zoom_step(int dir)
 {
 	int z = zoom_shown + dir;
-	if (z >= 0 && z < NAV_ZOOM_COUNT)
+	if (z >= 0 && z < NAV_ZOOM_COUNT) {
 		ui_svc_nav_set_zoom((uint8_t)z);
+		map_moved();
+	}
 	ui_dirty();
 }
 
@@ -2682,6 +2727,7 @@ static bool pan_key(const input_event_t *ev)
 		ui_svc_nav_view(&v);
 		int32_t step_dm = (int32_t)pan_step_dm(v.set.pan);
 		nav_move(pan_lat, pan_lon, dx * step_dm, dy * step_dm, &pan_lat, &pan_lon);
+		map_moved();
 		ui_dirty();
 		return true;
 	}
@@ -3606,10 +3652,12 @@ const ui_scr_def_t ui_nav_course_pt_screen = {
 };
 
 // --- Settings: north, the map's way up, Auto zoom, the time zone (sunrise and sunset on the clock), the track log's
-// spacing, and other stations heard on APRS: on the map or not, which, how far from the radio, how long ago ---
+// spacing, other stations heard on APRS (on the map or not, which, how far from the radio, how long ago), and what
+// the map shows ---
 
+// ST_HUNT: with the hunter's calculator; ST_NAMES: with the basemap; ST_TOPO: with the height grids, the last row
 enum { ST_NORTH, ST_VARIATION, ST_MAP, ST_AUTO_ZOOM, ST_ZONE, ST_LOG, ST_APRS, ST_APRS_HEARD, ST_APRS_RANGE,
-	ST_APRS_OLD, ST_HUNT, ST_TOPO, ST_COUNT };	// ST_HUNT: with the hunter's calculator; ST_TOPO: with the height grids
+	ST_APRS_OLD, ST_HUNT, ST_NAMES, ST_TOPO, ST_COUNT };
 static int8_t st_edit = -1;	// the row Up / Down change now (-1: none)
 
 // APRS stations on (and room for their log): APRS heard, APRS range and Old APRS tracks are theirs
@@ -3618,15 +3666,28 @@ static bool aprs_on(const nav_view_t *v)
 	return v->set.aprs && v->aprs_capacity != 0;
 }
 
+// A row the build has
+static bool st_there(uint16_t r)
+{
+	return (r != ST_HUNT || CONFIG_BALLISTICS) && (r != ST_NAMES || CONFIG_NAV_BASEMAP) &&
+	       (r != ST_TOPO || CONFIG_NAV_TOPO);
+}
+
 static uint16_t st_count(void)
 {
-	return ST_COUNT - (CONFIG_NAV_TOPO ? 0 : 1) - (CONFIG_BALLISTICS ? 0 : 1);
+	uint16_t n = 0;
+	for (uint16_t r = 0; r < ST_COUNT; r++)
+		n += st_there(r) ? 1u : 0u;
+	return n;
 }
 
 // The row at a place in the list: the rows of what the build leaves out are passed over
 static uint16_t st_row(uint16_t i)
 {
-	return !CONFIG_BALLISTICS && i >= ST_HUNT ? (uint16_t)(i + 1u) : i;
+	for (uint16_t r = 0; r < ST_COUNT; r++)
+		if (st_there(r) && i-- == 0)
+			return r;
+	return ST_COUNT;
 }
 
 static void st_item(uint16_t i, ui_item_t *it)
@@ -3637,7 +3698,7 @@ static void st_item(uint16_t i, ui_item_t *it)
 		TRN(NAV_ROW_TRACK_SPACING, "Track spacing"), TRN(NAV_ROW_APRS_STATIONS, "APRS stations"),
 		TRN(NAV_ROW_APRS_HEARD, "APRS heard"), TRN(NAV_ROW_APRS_RANGE, "APRS range"),
 		TRN(NAV_ROW_OLD_APRS, "Old APRS tracks"), TRX(NAV_ROW_HUNT_MARKS, "Hunt marks"),
-		TRN(NAV_ROW_CONTOURS, "Contour lines"),
+		TRN(NAV_ROW_MAP_NAMES, "Map names"), TRN(NAV_ROW_CONTOURS, "Contour lines"),
 	};
 	item_num_set(it, (uint16_t)(i + 1u));
 	i = st_row(i);
@@ -3696,6 +3757,9 @@ static void st_item(uint16_t i, ui_item_t *it)
 		break;
 	case ST_HUNT:
 		sb_str(&b, v.set.hunt_hidden ? tr(TRX(NAV_VALUE_HIDDEN, "Hidden")) : tr(TRX(NAV_VALUE_SHOWN, "Shown")));
+		break;
+	case ST_NAMES:
+		sb_str(&b, v.set.names_hidden ? TR(VALUE_OFF, "Off") : TR(VALUE_ON, "On"));
 		break;
 #if CONFIG_NAV_TOPO
 	case ST_TOPO:
@@ -3783,6 +3847,11 @@ static void st_select(uint16_t i, bool hold)
 		s.hunt_hidden = !s.hunt_hidden;
 		ui_toast(s.hunt_hidden ? tr(TRX(NAV_TOAST_HUNT_HIDDEN, "Hunt marks hidden")) :
 			 tr(TRX(NAV_TOAST_HUNT_SHOWN, "Hunt marks on the map")));
+		break;
+	case ST_NAMES:
+		s.names_hidden = !s.names_hidden;	// the towns', peaks' and huts' names; the symbols and heights stay
+		ui_toast(s.names_hidden ? TR(NAV_TOAST_NAMES_OFF, "Map names off") :
+			 TR(NAV_TOAST_NAMES_ON, "Map names on"));
 		break;
 	case ST_APRS_HEARD:
 	case ST_APRS_RANGE:

@@ -5213,6 +5213,11 @@ msgid "Old APRS tracks"
 msgstr "Tracce APRS vecchie"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_MAP_NAMES"
+msgid "Map names"
+msgstr "Nomi sulla mappa"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_CONTOURS"
 msgid "Contour lines"
 msgstr "Curve di livello"
@@ -5271,6 +5276,16 @@ msgstr "Stazioni APRS spente"
 msgctxt "NAV_WHY_NO_CONTOURS"
 msgid "No height map in this radio"
 msgstr "Nessuna mappa delle altitudini in questa radio"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_NAMES_OFF"
+msgid "Map names off"
+msgstr "Nomi della mappa spenti"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_NAMES_ON"
+msgid "Map names on"
+msgstr "Nomi della mappa accesi"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_OLD_APRS_ON"

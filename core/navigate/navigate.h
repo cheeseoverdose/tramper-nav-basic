@@ -125,6 +125,7 @@ typedef struct {
 	bool aprs_old;		// Old APRS tracks: every position logged shown, not only NAV_APRS_SHOW_S of them
 	bool hunt_hidden;	// the hunter's calculator's targets and shots left off the map
 	bool topo_hidden;	// the contour lines left off the map
+	bool names_hidden;	// the basemap's names (towns, peaks, huts) left off the map
 } nav_settings_t;
 
 #define NAV_APRS_RANGE_STEP_M	10000u	// nav_settings_t.aprs_range: 10 to 100 km in steps of 10,

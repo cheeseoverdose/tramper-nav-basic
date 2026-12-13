@@ -5215,6 +5215,11 @@ msgid "Old APRS tracks"
 msgstr "旧 APRS 路线"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_MAP_NAMES"
+msgid "Map names"
+msgstr "地名"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_CONTOURS"
 msgid "Contour lines"
 msgstr "等高线"
@@ -5273,6 +5278,16 @@ msgstr "APRS 电台已关闭"
 msgctxt "NAV_WHY_NO_CONTOURS"
 msgid "No height map in this radio"
 msgstr "电台未加载等高线数据"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_NAMES_OFF"
+msgid "Map names off"
+msgstr "地名已关闭"
+
+#: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_NAMES_ON"
+msgid "Map names on"
+msgstr "地名已开启"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_OLD_APRS_ON"

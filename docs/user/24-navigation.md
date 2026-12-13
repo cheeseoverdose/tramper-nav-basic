@@ -41,6 +41,7 @@ needle at the top right points north. **Up** zooms in and **Down** zooms out, fr
 | **Map up** | **North up**, or **Track up**: the map turns so the way you walk is up |
 | **Auto zoom** | The map picks the closest scale that shows where you are going. **Up** or **Down** switch it off |
 | **Hunt marks** | **Shown** (the default) or **Hidden**: the targets and shots marked from **Ballistics** |
+| **Map names** | **On** (the default) or **Off**: the names of towns, peaks and huts on the map ([Basemap](#basemap)). Off, a peak shows its height alone; your waypoints' names and APRS callsigns stay |
 | **Contour lines** | **On** (the default) or **Off**: the ground's contour lines ([Contour lines](#contour-lines)). **Not loaded** while the radio has no height map |
 
 Move the map with **2** (north), **4** (west), **6** (east) and **8** (south). **7** and **9** make each press move
@@ -76,7 +77,7 @@ river ends where it leaves them. Where a river from the overview runs by a track
 | Blue line | River or stream |
 | Solid gray line | Highway |
 | Dashed gray line | Other road |
-| Short dashes, white (black on Light) | Track: a walk, tramping track or route |
+| Short bold dashes, white (black on Light) | Track: a walk, tramping track or route |
 | Ring | Town |
 | Triangle | Peak, with its height in meters |
 | Dot and a number | Spot height: a summit's height in meters, to 10 m |
@@ -111,6 +112,9 @@ heights.
 
 **Contour lines** in the navigation settings turns them off and on. It reads **Not loaded** when the radio has no
 height map.
+
+While you pan or zoom, the contour lines leave the map and come back a moment after you stop. The map moves much
+quicker without them.
 
 To load the height map you need a computer with Chrome or Edge, and the radio's programming cable. Open the contour
 map loader, `topo-loader.html`, in the browser (a build's artifact has it: it asks for the map file,

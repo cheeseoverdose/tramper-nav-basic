@@ -211,10 +211,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	// 500 m, every 50 m at 1 km, the coarse grid's every 100 m at 2 km and every 200 m at 5 km; hidden in the
 	// settings, and the settings' row on a radio with no height file
 	{ "nav_map_contours", "nav:nz " TOPO_FILE " ok 6 2 ok" },
-	{ "nav_map_contours_200m", "nav:nz " TOPO_FILE " ok 6 2 ok up" },
-	{ "nav_map_contours_1km", "nav:nz " TOPO_FILE " ok 6 2 ok down" },
-	{ "nav_map_contours_2km", "nav:nz " TOPO_FILE " ok 6 2 ok down down" },
-	{ "nav_map_contours_5km", "nav:nz " TOPO_FILE " ok 6 2 ok down down down" },
+	{ "nav_map_contours_200m", "nav:nz " TOPO_FILE " ok 6 2 ok up wait:400" },
+	{ "nav_map_contours_1km", "nav:nz " TOPO_FILE " ok 6 2 ok down wait:400" },
+	{ "nav_map_contours_2km", "nav:nz " TOPO_FILE " ok 6 2 ok down down wait:400" },
+	{ "nav_map_contours_5km", "nav:nz " TOPO_FILE " ok 6 2 ok down down down wait:400" },
 	{ "nav_map_contours_track_up", "nav:nz nav:course " TOPO_FILE " ok 6 2 ok ctx 0 3 back" },
 	{ "nav_settings_contours", "nav:nz " TOPO_FILE " ok 6 2 ok ctx 0 up" },
 	{ "nav_settings_contours_none", "nav:nz ok 6 2 ok ctx 0 up" },

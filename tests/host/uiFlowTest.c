@@ -1835,6 +1835,14 @@ static const flow_t nav_page_flows_lr[] = { NAV_PAGE_FLOWS("right", "left") };
 static const flow_t nav_page_flows_knob[] = { NAV_PAGE_FLOWS("enc+", "enc-") };
 #endif
 
+// Up from the navigation settings' top to Map names: the last row but Contour lines
+#if CONFIG_NAV_TOPO
+#define UP_NAMES	"up up "
+#define UP_NAMES_N	2
+#else
+#define UP_NAMES	"up "
+#define UP_NAMES_N	1
+#endif
 // The basemap under the track (docs/spec/navigate.md 7) on a 240x320 panel with a bezel: the walk below Whakapapa, a
 // hut from 5 km, Ruapehu from 20 km (and the hut no longer), Taupo from 50 km. Names are left out where they don't fit,
 // so one display, the gallery's
@@ -1847,6 +1855,18 @@ static const flow_t basemap_flows[] = {
 	  "screen=nav shows=Taupo", 6, false },
 	{ "Nav the basemap: none at Boston", "ok 6 2 ok", "down down down down down down",
 	  "screen=nav hides=Taupo hides=Ruapehu_2797", 6, false },
+	// Map names off (the settings' row before Contour lines, the last when the build has them): the towns', peaks'
+	// and huts' names go, a peak keeps its height
+	{ "Nav Map names: off in the settings", "nav:nz ok 6 2 ok ctx 0", UP_NAMES "ok",
+	  "screen=nav-settings navnames=off shows=Map_names toast=Map_names_off", UP_NAMES_N + 1, false },
+	{ "Nav Map names off: no hut's name at 5 km", "nav:nz ok 6 2 ok ctx 0 " UP_NAMES "ok back", "down down down",
+	  "screen=nav hides=Whakapapaiti", 3, false },
+	{ "Nav Map names off: a peak's height without its name", "nav:nz ok 6 2 ok ctx 0 " UP_NAMES "ok back",
+	  "down down down down down", "screen=nav shows=2797 hides=Ruapehu_2797", 5, false },
+	{ "Nav Map names off: no town's name", "nav:nz ok 6 2 ok ctx 0 " UP_NAMES "ok back",
+	  "down down down down down down", "screen=nav hides=Taupo", 6, false },
+	{ "Nav Map names: on again", "nav:nz ok 6 2 ok ctx 0 " UP_NAMES "ok ok back", "down down down down down down",
+	  "screen=nav navnames=on shows=Taupo", 6, false },
 };
 #endif
 
@@ -1864,14 +1884,28 @@ static const flow_t topo_flows[] = {
 	{ "Nav contour lines: none at Boston, off the file's grid", TOPO_FILE "ok 6 2 ok", "", "screen=nav " TOPO_NO_INK, 0,
 	  false },
 	// zoomed in and out: lines to the 5 km scale, none at 10 km
-	{ "Nav contour lines: at 100 m", "nav:nz " TOPO_FILE "ok 6 2 ok", "up up", "screen=nav ink=70481E", 2, false },
-	{ "Nav contour lines: at 5 km", "nav:nz " TOPO_FILE "ok 6 2 ok", "down down down", "screen=nav " TOPO_INK, 3, false },
+	{ "Nav contour lines: at 100 m", "nav:nz " TOPO_FILE "ok 6 2 ok", "up up wait:400", "screen=nav ink=70481E", 2,
+	  false },
+	{ "Nav contour lines: at 5 km", "nav:nz " TOPO_FILE "ok 6 2 ok", "down down down wait:400", "screen=nav " TOPO_INK, 3,
+	  false },
 	{ "Nav contour lines: none at 10 km", "nav:nz " TOPO_FILE "ok 6 2 ok", "down down down down",
 	  "screen=nav " TOPO_NO_INK, 4, false },
 	// with the map turned and moved
 	{ "Nav contour lines: Track up turns them with the map", "nav:nz nav:course " TOPO_FILE "ok 6 2 ok ctx 0 3", "back",
 	  "screen=nav " TOPO_INK, 1, false },
-	{ "Nav contour lines: the map moved", "nav:nz " TOPO_FILE "ok 6 2 ok", "6 6 8 8", "screen=nav " TOPO_INK, 4, false },
+	{ "Nav contour lines: the map moved", "nav:nz " TOPO_FILE "ok 6 2 ok", "6 6 8 8 wait:400", "screen=nav " TOPO_INK, 4,
+	  false },
+	// while a key moves the map they wait, and come back once it has stood still for 300 ms
+	{ "Nav contour lines: none while the map zooms", "nav:nz " TOPO_FILE "ok 6 2 ok", "down", "screen=nav " TOPO_NO_INK, 1,
+	  false },
+	{ "Nav contour lines: back once the zoom stops", "nav:nz " TOPO_FILE "ok 6 2 ok", "down wait:400",
+	  "screen=nav " TOPO_INK, 1, false },
+	{ "Nav contour lines: none while the map pans", "nav:nz " TOPO_FILE "ok 6 2 ok", "6 6", "screen=nav " TOPO_NO_INK, 2,
+	  false },
+	{ "Nav contour lines: not back between presses 200 ms apart", "nav:nz " TOPO_FILE "ok 6 2 ok", "6 6 6",
+	  "screen=nav " TOPO_NO_INK, 3, false },
+	{ "Nav contour lines: back once the panning stops", "nav:nz " TOPO_FILE "ok 6 2 ok", "6 6 wait:400",
+	  "screen=nav " TOPO_INK, 2, false },
 	// the Light theme's browns
 	{ "Nav contour lines: on the Light theme", "theme:light nav:nz " TOPO_FILE "ok 6 2 ok", "",
 	  "screen=nav ink=D8B890 ink=A87030 noink=70481E", 0, false },
@@ -1890,28 +1924,28 @@ static const flow_t topo_flows[] = {
 // stations', the water's, the track's, the waypoints') beside the lines' two
 static const flow_t topo_color_flows[] = {
 	{ "Nav contour lines: every mark keeps its color beside them", "nav:nz nav:course " TOPO_FILE "ok 6 9 ctx 0 7 back",
-	  "down down down", "screen=nav ink=E070F0 ink=4090F0 ink=30C8A0 ink=F08050 " TOPO_INK, 3, false },
+	  "down down down wait:400", "screen=nav ink=E070F0 ink=4090F0 ink=30C8A0 ink=F08050 " TOPO_INK, 3, false },
 };
 // The APRS stations' callsigns among the contour lines and the basemap's lines (its tracks, rivers and roads): each
 // drawn on a plate of the background, after every line, so no line runs through a name (clear: the plate holds the
 // background and the callsign's ink alone), up close and zoomed out, on the dark and the Light theme
 #define APRS_ON	"ok 6 9 ctx 0 7 back"
 static const flow_t aprs_plate_flows[] = {
-	{ "Nav APRS callsigns clear of the lines: 1 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down",
+	{ "Nav APRS callsigns clear of the lines: 1 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down wait:400",
 	  "screen=nav " TOPO_INK " clear=ZL1HIKE-7 clear=ZL2TRMP-9", 1, false },
-	{ "Nav APRS callsigns clear of the lines: 2 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down down",
+	{ "Nav APRS callsigns clear of the lines: 2 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down down wait:400",
 	  "screen=nav " TOPO_INK " clear=ZL1HIKE-7 clear=ZL2TRMP-9", 2, false },
-	{ "Nav APRS callsigns clear of the lines: 5 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down down down",
+	{ "Nav APRS callsigns clear of the lines: 5 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down down down wait:400",
 	  "screen=nav " TOPO_INK " clear=ZL1HIKE-7 clear=ZL2TRMP-9", 3, false },
 	{ "Nav APRS callsigns clear of the lines: the Light theme", "theme:light nav:nz nav:course " TOPO_FILE APRS_ON,
-	  "down", "screen=nav ink=D8B890 clear=ZL1HIKE-7 clear=ZL2TRMP-9", 1, false },
+	  "down wait:400", "screen=nav ink=D8B890 clear=ZL1HIKE-7 clear=ZL2TRMP-9", 1, false },
 	{ "Nav APRS callsigns clear of the lines: the old station's too", "nav:nz nav:course " TOPO_FILE
-	  "ok 6 9 ctx 0 7 0 back", "down", "screen=nav " TOPO_INK " clear=ZL3OLD-1 clear=ZL1HIKE-7", 1, false },
+	  "ok 6 9 ctx 0 7 0 back", "down wait:400", "screen=nav " TOPO_INK " clear=ZL3OLD-1 clear=ZL1HIKE-7", 1, false },
 };
 // ... and on a small panel, where the stations are in view from 5 km out
 static const flow_t aprs_plate_small_flows[] = {
 	{ "Nav APRS callsigns clear of the lines: 5 km, a small panel", "nav:nz nav:course " TOPO_FILE APRS_ON,
-	  "down down down", "screen=nav ink=70481E clear=ZL1HIKE-7 clear=ZL2TRMP-9", 3, false },
+	  "down down down wait:400", "screen=nav ink=70481E clear=ZL1HIKE-7 clear=ZL2TRMP-9", 3, false },
 };
 #endif
 
