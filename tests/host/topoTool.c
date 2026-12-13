@@ -190,6 +190,7 @@ typedef struct {
 	uint32_t rows;
 	int side;	// the samples in a row of the tile being read
 	uint16_t high;
+	uint32_t crc;	// of every sample read, in order: two readers that agree on it read the file alike
 } seen_t;
 
 static bool see(void *ctx, int y, const uint16_t *up, const uint16_t *row)
@@ -197,8 +198,11 @@ static bool see(void *ctx, int y, const uint16_t *up, const uint16_t *row)
 	seen_t *s = ctx;
 	(void)up;
 	(void)y;
-	for (int x = 0; x < s->side; x++)
+	for (int x = 0; x < s->side; x++) {
+		uint8_t le[2] = { (uint8_t)row[x], (uint8_t)(row[x] >> 8) };
 		s->high = row[x] > s->high ? row[x] : s->high;
+		s->crc = storage_crc32(s->crc, le, 2);
+	}
 	s->rows++;
 	return true;
 }
@@ -227,7 +231,7 @@ static int check(const char *path)
 		return 1;
 	}
 	uint32_t blocks = 0, base = 0, fine = 0, bad = 0;
-	seen_t s = { 0, 0, 0 };
+	seen_t s = { 0, 0, 0, 0 };
 	for (uint16_t by = 0; by < ti.blocks_y; by++) {
 		for (uint16_t bx = 0; bx < ti.blocks_x; bx++) {
 			uint16_t mask;
@@ -250,8 +254,8 @@ static int check(const char *path)
 			}
 		}
 	}
-	printf("%s: the radio's reader has %u blocks, %u base tiles and %u fine tiles; the highest sample %u m\n", path, blocks, base,
-	       fine, s.high * ti.step_m);
+	printf("%s: the radio's reader has %u blocks, %u base tiles and %u fine tiles; the highest sample %u m; the samples' "
+	       "CRC-32 %08X\n", path, blocks, base, fine, s.high * ti.step_m, (unsigned)s.crc);
 	free(flash);
 	return bad != 0;
 }
