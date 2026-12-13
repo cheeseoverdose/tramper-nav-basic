@@ -317,46 +317,116 @@ static void draw_plate(int w, int y)
 
 static void splash_tint(void);
 
-// The sign's letters: solid blocks on the stencil letters' grid (a C open to the right, an A, an L), drawn stretched
-// to twice as wide as high, as a sign's are
-static const uint8_t c_c[] = { 100, 2, OCTAGON, CUT | RECT, 30, 30, 100 + GAP, 90 };	// open past its edge and shadow
-static const uint8_t c_a[] = { 100, 4, 4, 34, 0, 66, 0, 30, 120, 0, 120, 4, 34, 0, 66, 0, 100, 120, 70, 120, RECT, 20,
-	70, 80, 94, CUT | 3, 50, 34, 62, 70, 38, 70 };
-static const uint8_t c_l[] = { 80, 2, RECT, 0, 0, 30, 120, RECT, 0, 90, 80, 120 };
-static const uint8_t *const call[] = { c_c, c_a, c_l, c_l };
-#define CALL_N		(sizeof call / sizeof call[0])
+// The sign's letters, a heavy sans drawn smooth. On a grid of thousandths of their height (x across from a letter's
+// left, y down from its top), each letter gives its spans along a line of samples; a pixel takes 4 x 4 samples and
+// blends from the face to the ink by how many fall inside
+#define CL_H		1000
+#define CL_SV		270	// a stem's width
+#define CL_SH		225	// a bar's height
+#define CL_C_W		1100	// the C: a ring, a superellipse (cubes: squarer than an ellipse), open to the right
+#define CL_C_OPEN	200	// its opening's half-height: the ends cut level
+#define CL_A_W		1200	// the A: a flat apex, its legs to the corners, a bar across
+#define CL_A_TOP	440	// the legs' start at the top, in from the corners
+#define CL_A_LEG	295	// a leg across (a stem's width, square to its slant)
+#define CL_A_BAR0	590	// the bar's top and bottom
+#define CL_A_BAR1	790
+#define CL_L_W		850
+#define CALL_SPANS	12	// spans x 2 along a line: the C's 2, the A's 2 and an L's 1 each
 
-// A glyph at x, y, kx / 256 pixels a tenth of a unit across and ky down
-static void glyph_xy(const uint8_t *g, int x, int y, int kx, int ky, color_t paint, color_t plate)
+// The widest x >= 0 from a superellipse's middle at dy from it (|x/a|^3 + |dy/b|^3 <= 1); -1 above or below it
+static int squircle_half(int a, int b, int dy)
 {
-	const uint8_t *p = g + 2;
-	for (unsigned i = 0; i < g[1]; i++) {
-		uint8_t op = *p++, n = op & 0x0Fu;
-		color_t c = (op & CUT) ? plate : paint;
-		if (n == 0) {
-			int ax = x + p[0] * kx / 256, ay = y + p[1] * ky / 256;
-			gfx_fill(ax, ay, x + p[2] * kx / 256 - ax, y + p[3] * ky / 256 - ay, c);
-			p += 4;
-			continue;
+	int64_t a3 = (int64_t)a * a * a, b3 = (int64_t)b * b * b, d = dy < 0 ? -dy : dy;
+	int64_t room = a3 * b3 - d * d * d * a3;
+	if (room < 0)
+		return -1;
+	int lo = 0, hi = a;
+	while (lo < hi) {
+		int m = (lo + hi + 1) / 2;
+		if ((int64_t)m * m * m * b3 <= room)
+			lo = m;
+		else
+			hi = m - 1;
+	}
+	return lo;
+}
+
+// CALL's spans along the line y, from the C's left; gaps between letters fitted to their shapes
+#define CALL_GAP_CA	90
+#define CALL_GAP_AL	100
+#define CALL_GAP_LL	80
+#define CALL_UNITS	(CL_C_W + CALL_GAP_CA + CL_A_W + CALL_GAP_AL + 2 * CL_L_W + CALL_GAP_LL)
+static int call_spans(int y, int16_t *s)
+{
+	int n = 0;
+	if (y < 0 || y > CL_H)
+		return 0;
+	// C
+	int a = CL_C_W / 2, b = CL_H / 2, dy = y - b;
+	int xo = squircle_half(a, b, dy), xi = squircle_half(a - CL_SV, b - CL_SH, dy);
+	if (xi < 0) {
+		s[n++] = (int16_t)(a - xo);
+		s[n++] = (int16_t)(a + xo + 1);
+	} else {
+		s[n++] = (int16_t)(a - xo);
+		s[n++] = (int16_t)(a - xi);
+		if (dy <= -CL_C_OPEN || dy >= CL_C_OPEN) {
+			s[n++] = (int16_t)(a + xi + 1);
+			s[n++] = (int16_t)(a + xo + 1);
 		}
-		for (unsigned j = 1; j + 1 < n; j++)
-			fill_tri(x + p[0] * kx / 256, y + p[1] * ky / 256, x + p[2 * j] * kx / 256, y + p[2 * j + 1] * ky / 256,
-				 x + p[2 * j + 2] * kx / 256, y + p[2 * j + 3] * ky / 256, c);
-		p += 2 * n;
+	}
+	// A
+	int ox = CL_C_W + CALL_GAP_CA, xl = CL_A_TOP * (CL_H - y) / CL_H, xr = CL_A_W - xl;
+	if ((y >= CL_A_BAR0 && y <= CL_A_BAR1) || xl + CL_A_LEG >= xr - CL_A_LEG) {
+		s[n++] = (int16_t)(ox + xl);
+		s[n++] = (int16_t)(ox + xr);
+	} else {
+		s[n++] = (int16_t)(ox + xl);
+		s[n++] = (int16_t)(ox + xl + CL_A_LEG);
+		s[n++] = (int16_t)(ox + xr - CL_A_LEG);
+		s[n++] = (int16_t)(ox + xr);
+	}
+	// L, L
+	ox += CL_A_W + CALL_GAP_AL;
+	for (int i = 0; i < 2; i++, ox += CL_L_W + CALL_GAP_LL) {
+		s[n++] = (int16_t)ox;
+		s[n++] = (int16_t)(ox + (y >= CL_H - CL_SH ? CL_L_W : CL_SV));
+	}
+	return n;
+}
+
+// CALL with its top left at x0, y0, lh pixels high: ink blended over the face by how much of each pixel it covers
+static void call_letters(int x0, int y0, int lh, color_t ink, color_t face)
+{
+	int lw = CALL_UNITS * lh / CL_H;
+	int16_t spans[4][CALL_SPANS];
+	int ns[4];
+	for (int py = 0; py < lh; py++) {
+		for (int j = 0; j < 4; j++)
+			ns[j] = call_spans((py * 8 + 2 * j + 1) * CL_H / (8 * lh), spans[j]);
+		for (int px = 0; px <= lw; px++) {
+			int cov = 0;
+			for (int i = 0; i < 4; i++) {
+				int x = (px * 8 + 2 * i + 1) * CL_H / (8 * lh);
+				for (int j = 0; j < 4; j++)
+					for (int k = 0; k < ns[j]; k += 2)
+						cov += x >= spans[j][k] && x < spans[j][k + 1];
+			}
+			if (cov != 0)
+				gfx_pixel(x0 + px, y0 + py, mono ? (cov >= 8 ? ink : face) : gfx_mix(ink, face, (unsigned)cov * 16u));
+		}
 	}
 }
 
 // The sign's colors: its edge, a lighter band along its top, the face, a darker band along its bottom, the letters
-// and their shadow
 #define CALL_EDGE	RGB565(96, 0, 0)
 #define CALL_SHINE	RGB565(255, 96, 80)
 #define CALL_FACE	RGB565(214, 24, 20)
 #define CALL_SHADE	RGB565(150, 10, 10)
 #define CALL_INK	RGB565(12, 0, 0)
-#define CALL_DROP	RGB565(110, 0, 0)
 
 // The ring's screen: black, with the sign in its middle when call: a red rectangle 72% of the width, a quarter as high,
-// CALL across it in black block letters. The letters keep to the face's flat middle, so a letter's cut takes its color
+// CALL across it in black letters, on the face's flat middle
 void ui_draw_ring(bool call_on)
 {
 	int w = gfx_width(), h = gfx_height();
@@ -366,12 +436,7 @@ void ui_draw_ring(bool call_on)
 	if (!call_on)
 		return;
 	int sw = w * 72 / 100, sh = sw / 4, x0 = (w - sw) / 2, y0 = (h - sh) / 2, e = w >= 200 ? 2 : 1;
-	int units = 0;
-	for (unsigned i = 0; i < CALL_N; i++)
-		units += call[i][0] + (i + 1 < CALL_N ? GAP : 0);
-	int lw = sw * 80 / 100, lh = sh * 60 / 100;
-	int kx = lw * 256 / units, ky = lh * 256 / 120;
-	lw = units * kx / 256;
+	int lh = sh * 66 / 100, lw = CALL_UNITS * lh / CL_H;
 	int lx0 = (w - lw) / 2, ly0 = (h - lh) / 2;
 	color_t face = mono ? ui_col.fg : CALL_FACE, ink = mono ? ui_col.bg : CALL_INK;
 	if (mono) {
@@ -383,13 +448,7 @@ void ui_draw_ring(bool call_on)
 		gfx_fill(x0 + e, y0 + e, sw - 2 * e, band, CALL_SHINE);
 		gfx_fill(x0 + e, y0 + sh - e - band, sw - 2 * e, band, CALL_SHADE);
 	}
-	for (int pass = mono ? 1 : 0; pass < 2; pass++) {	// the shadow, down and right, then the letters
-		int x = lx0 + (pass == 0 ? e : 0), y = ly0 + (pass == 0 ? e : 0);
-		for (unsigned i = 0; i < CALL_N; i++) {
-			glyph_xy(call[i], x, y, kx, ky, pass == 0 ? CALL_DROP : ink, face);
-			x += (call[i][0] + GAP) * kx / 256;
-		}
-	}
+	call_letters(lx0, ly0, lh, ink, face);
 }
 
 // The ring's bursts, ms from its start (BEEP_RING: 8 strikes from 0 and from 414 ms, the last ringing on to 280 and
