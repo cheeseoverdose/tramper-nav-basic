@@ -49,7 +49,7 @@ static const bp_def_t defs[BP_COUNT] = {
 	[BP_TWHAND] = { TRX(BALL_ROW_TWIST_HAND, "Twist"), 0, 1, 0, 1, 0, K_ENUM, "" },
 	[BP_BLEN] = { TRX(BALL_ROW_BULLET_LEN, "Bullet length"), 0, 800, 0, 1, 1, K_NUM, " mm" },
 	[BP_BDIA] = { TRX(BALL_ROW_BULLET_DIA, "Bullet diameter"), 170, 510, 264, 1, 3, K_NUM, " in" },
-	[BP_RANGE] = { TRX(BALL_ROW_RANGE, "Range"), 10, 3000, 300, 25, 0, K_NUM, " m" },
+	[BP_RANGE] = { TRX(BALL_ROW_RANGE, "Range"), 10, 3000, 300, 20, 0, K_NUM, " m" },
 	[BP_TEMP] = { TRX(BALL_ROW_TEMP, "Temperature"), -40, 60, 15, 1, 0, K_NUM, DEG "C" },
 	[BP_PSRC] = { TRX(BALL_ROW_PRESS_FROM, "Pressure from"), 0, 1, 0, 1, 0, K_ENUM, "" },
 	[BP_ALT] = { TRX(BALL_ROW_ALT, "Altitude"), -400, 6000, 0, 50, 0, K_NUM, " m" },
@@ -1386,7 +1386,8 @@ static void rows_select(uint16_t i, bool hold)
 	}
 }
 
-// Changing a number: digits type it in from the right, Up and Down step it, * its sign, OK keeps it, Back drops it
+// Changing a number: digits type it in from the right, Up and Down step it to the next multiple of its step, * its
+// sign, OK keeps it, Back drops it
 static bool rows_key(const input_event_t *ev)
 {
 	if (ed_id == 0xFF)
@@ -1421,7 +1422,11 @@ static bool rows_key(const input_event_t *ev)
 	else if (press && (ev->action == ACT_NAV_DOWN || ev->action == ACT_NAV_LEFT))
 		step = -1;
 	if (step != 0) {
-		ed_v += step * d->step;
+		// to the next multiple of the step that way: a typed 315 m goes up to 320 and down to 300, not 335 and 295
+		int32_t s = d->step, q = ed_v / s;
+		if (ed_v % s != 0 && ed_v < 0)
+			q--;	// floored: the multiple at or under it
+		ed_v = step > 0 ? (q + 1) * s : q * s == ed_v ? (q - 1) * s : q * s;
 		if (ed_id == BP_BEAR)
 			ed_v = (ed_v % 360 + 360) % 360;
 		ed_v = clamp16(ed_v, d->lo, d->hi);

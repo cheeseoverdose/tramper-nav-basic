@@ -10,7 +10,7 @@ simulator also let you practice in a simulated riflescope (Go shoot). The full d
 
 | Row | What it holds |
 |---|---|
-| Range | the target's distance, m |
+| Range | the target's distance, m: Up and Down move it 20 m, or type it exactly |
 | Firearm | its type first (pistol, rifle or shotgun), then the cartridge and the load (from the list, or your own BC, drag model, velocity in fps, weight), sight height, zero, powder temperature change, spin drift |
 | Weather | temperature, pressure or altitude (the GPS's when it has a fix), humidity |
 | Wind | up to three zones along the way, each a speed and the clock direction it comes from |
@@ -23,7 +23,8 @@ simulator also let you practice in a simulated riflescope (Go shoot). The full d
 
 The main page says what to dial for the range: "Up 1.4 mil = 14 clicks" and the wind the same way ("Left 0.3 mil =
 3 clicks", or "No wind to dial"), then the speed (fps) and energy (ft-lb) at the target. Past the turret's travel it
-says how far to hold over instead. To change a number, select it, type the digits, and press OK; Back cancels.
+says how far to hold over instead. To change a number, select it, type the digits or step it with Up and Down, and
+press OK; Back cancels. Up and Down go to the next whole step, so a typed 315 m goes up to 320 m and down to 300 m.
 
 ## The simulator
 

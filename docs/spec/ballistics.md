@@ -222,7 +222,8 @@ zero, sight height and range to suit when they were the other type's: a pistol's
 .45 ACP, .22 LR, .22 WMR; a rifle's: the rest but 9 mm and .45 ACP), and picking a calibre opens its loads. A type
 brings its own sights: a pistol's (5.2.1), the shotgun's bead (5.2.2), or for a rifle that had either, the default
 scope. Numbers are typed in
-place: digits from the right, Up and Down step, `*` the sign, OK sets, Back cancels.
+place: digits from the right, Up and Down step to the next multiple of the row's step (the range's is 20 m: a typed
+315 m goes up to 320 and down to 300), `*` the sign, OK sets, Back cancels.
 
 Map targets (with `CONFIG_NAVIGATE`): Mark target saves a target waypoint where the range and bearing put it, then a
 shot waypoint where the radio is; Range from map takes the range and bearing from the radio to the last target. The

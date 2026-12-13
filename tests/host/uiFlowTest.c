@@ -191,6 +191,12 @@ static const flow_t flows[] = {
 	{ "Ballistics the firearm's type: pistol or rifle", BALL "2", "1",
 	  "screen=ball-pick shows=Pistol shows=Rifle hides=Shotgun_12_ga", 1, false },
 #endif
+	// The range steps 20 m, to the next multiple of 20 from a typed range
+	{ "Ballistics Up steps the range 20 m", BALL "1", "up up ok", "screen=ballistics shows=340_m", 3, false },
+	{ "Ballistics Up from a typed range: the next 20 m", BALL "1 3 1 5", "up ok", "screen=ballistics shows=320_m", 2,
+	  false },
+	{ "Ballistics Down from a typed range: the 20 m under it", BALL "1 3 1 5", "down ok",
+	  "screen=ballistics shows=300_m", 2, false },
 	// Coriolis and the bearing it is worked out for: a page of their own
 	{ "Ballistics Coriolis has its page", BALL, BALL_CORI, "screen=ball-coriolis shows=Bearing", 1, false },
 #if CONFIG_BALLISTICS_SHOTGUN
