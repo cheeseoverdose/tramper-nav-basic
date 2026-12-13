@@ -792,8 +792,7 @@ static void test_splash_crt(void)
 	ui_layout_init();
 }
 
-// The splash's turn-on (an old CRT coming on): a dot in the middle, a line across, then the picture squashed into a
-// band about the middle row; and the tennis ball spinning behind the poodle, the poodle the same in every frame
+// The rows of a 160 x 120 screen with anything but the background on them: how many, the first and the last
 static int lit_rows(color_t bg, int *top, int *bot)
 {
 	int n = 0;
@@ -812,19 +811,9 @@ static int lit_rows(color_t bg, int *top, int *bot)
 	return n;
 }
 
-// The bullet holes and the leak (ui_splash.c): the same seed draws the same damage, another seed another, and until
-// the first shot no seed shows. The holes go in from left to right, one a letter: outside the T's columns (where the
-// leak moves) each step's change is right of the last one's, six times. The T's is the third: no fluid on the plate
-// before it can be in; a little later the stream is on its way down; at the end it is at the plate's bottom.
-static int splash_fluid_low(void)
-{
-	for (int y = 119; y >= 90; y--)	// the plate's rows (it is rows 86 to 118 here)
-		for (int x = 0; x < 160; x++)
-			if (gfx_get_pixel(x, y) == RGB565(178, 62, 32))
-				return y;
-	return -1;
-}
-
+// The bullet holes (ui_splash.c): the same seed draws the same damage, another seed another, and until the first shot
+// no seed shows. The holes go in from left to right, one a letter: each step's change is right of the last one's,
+// seven times
 static void test_splash_holes(void)
 {
 	static color_t bare[160 * 120];
@@ -850,9 +839,9 @@ static void test_splash_holes(void)
 		shot(shot_a);
 		if (seed == 7)
 			memcpy(bare, shot_a, sizeof bare);
-		CHECK(memcmp(bare, shot_a, sizeof bare) == 0 && splash_fluid_low() < 0);
-		// the walk: a hole a step or every other step, each right of the last; the T's columns are 43 to 64 here
-		int holes = 0, last_x = -1, low3 = 0, low7 = 0, low_end;
+		CHECK(memcmp(bare, shot_a, sizeof bare) == 0);
+		// the walk: a hole a step or every other step, each right of the last
+		int holes = 0, last_x = -1;
 		bool in_order = true;
 		for (int step = 2; step <= 15; step++) {
 			ui_splash_walk(step);
@@ -860,7 +849,7 @@ static void test_splash_holes(void)
 			long sum = 0;
 			int n = 0;
 			for (int i = 0; i < 160 * 120; i++)
-				if (shot_a[i] != shot_b[i] && (i % 160 < 41 || i % 160 > 66)) {
+				if (shot_a[i] != shot_b[i]) {
 					sum += i % 160;
 					n++;
 				}
@@ -869,63 +858,48 @@ static void test_splash_holes(void)
 				last_x = (int)(sum / n);
 				holes++;
 			}
-			if (step == 3)
-				low3 = splash_fluid_low();
-			if (step == 7)
-				low7 = splash_fluid_low();
 			memcpy(shot_a, shot_b, sizeof shot_a);
 		}
-		ui_splash_walk(UI_SPLASH_STEPS);
-		low_end = splash_fluid_low();
-		if (holes != 6 || !in_order || low3 >= 0 || low7 < 92 || low7 >= low_end || low_end < 114)
-			printf("splash holes, seed %u: %d beside the T, in order %d; the fluid's lowest row %d, %d, %d\n",
-			       (unsigned)seed, holes, in_order, low3, low7, low_end);
-		CHECK(holes == 6 && in_order);
-		CHECK(low3 < 0 && low7 >= 92 && low7 < low_end && low_end >= 114);
+		if (holes != 7 || !in_order)
+			printf("splash holes, seed %u: %d, in order %d\n", (unsigned)seed, holes, in_order);
+		CHECK(holes == 7 && in_order);
 	}
 	ui_splash_seed(0);
 	gfx_init(&disp);
 	ui_layout_init();
 }
 
-static void test_splash_turn_on(void)
+// The splash is whole from its first frame (no turn-on), and the frames after it change the plate's holes alone: the
+// wolf stands still
+static void test_splash_whole(void)
 {
 	hal_display_t d = disp;
 	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
 	d.width = 160; d.height = 120; d.bpp = 4;
 	CHECK(gfx_init(&d));
 	ui_layout_init();
+	ui_splash_seed(3);
 	ui_draw_splash_start("Radio 12345", "v26.12", "Q0TEST", "");
-	color_t bg = gfx_get_pixel(0, 0);
-	int top, bot, lit = lit_rows(bg, &top, &bot), dot = 0;
-	for (int y = 0; y < 120; y++)
-		for (int x = 0; x < 160; x++)
-			dot += gfx_get_pixel(x, y) != bg && (x - 80) * (x - 80) + (y - 60) * (y - 60) > 25;
-	CHECK(lit > 0 && dot == 0);		// the dot, only in the middle
-	ui_splash_frame(40);
-	lit = lit_rows(bg, &top, &bot);
-	CHECK(lit > 0 && top >= 58 && bot <= 63 && gfx_get_pixel(0, 60) != bg && gfx_get_pixel(159, 61) != bg);	// a line
-	ui_splash_frame(80);
-	lit = lit_rows(bg, &top, &bot);
-	CHECK(lit > 4 && top >= 60 - 60 * 48 / 256 - 1 && bot <= 60 + 60 * 48 / 256 + 1);	// the squashed picture
-	ui_splash_frame(120);
-	int band = lit_rows(bg, &top, &bot);
-	CHECK(band > lit && top < 60 - 60 * 100 / 256);	// opening up
-	ui_splash_frame(160);
-	lit = lit_rows(bg, &top, &bot);
-	CHECK(lit > band && top < 10 && bot > 110);	// whole
+	color_t bg = gfx_get_pixel(0, 0);	// (a corner rounded off by the CRT)
+	int top, bot, lit = lit_rows(bg, &top, &bot);
+	CHECK(lit > 60 && top < 10 && bot > 110);	// the whole picture at once (every third row a dark raster line)
 	shot(shot_a);
-	for (uint32_t t = 200; t <= 520; t += 40u)
+	for (uint32_t t = 40; t <= 1200; t += 40u)
 		ui_splash_frame(t);
 	shot(shot_b);
-	int moved = shots_differ();
-	// the poodle's face (the middle of the picture) as it was, the ball's seam moved on
-	bool face = true;
-	for (int y = 40; y < 70; y++)
-		for (int x = 70; x < 90; x++)
-			face = face && shot_a[y * 160 + x] == shot_b[y * 160 + x];
-	printf("splash turn-on: a band of %d rows opening, the ball's spin moves %d pixels in 400 ms\n", band, moved);
-	CHECK(moved > 20 && face);
+	bool wolf = true;
+	int plate = 0;
+	for (int y = 0; y < 120; y++)
+		for (int x = 0; x < 160; x++) {
+			bool same = shot_a[y * 160 + x] == shot_b[y * 160 + x];
+			if (y < 80)
+				wolf = wolf && same;
+			else
+				plate += !same;
+		}
+	printf("splash: whole from the first frame, the plate %d pixels changed by 1.2 s, the wolf still %d\n", plate, wolf);
+	CHECK(wolf && plate > 20);
+	ui_splash_seed(0);
 	gfx_init(&disp);
 	ui_layout_init();
 }
@@ -1274,7 +1248,7 @@ int main(void)
 	test_boot_static();
 	test_splash_crt();
 	test_splash_holes();
-	test_splash_turn_on();
+	test_splash_whole();
 	test_pass_wait();
 	test_idle_pill_contrast();
 	test_big_text();
