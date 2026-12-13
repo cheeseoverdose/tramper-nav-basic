@@ -36,7 +36,7 @@ quick changes therefore never reads back a value from before its own last change
 | `scan_beep` | off | a short beep when the scan stops on a signal |
 | `dual_delay_ms` | 1000 | dual watch on one receiver: its wait after a signal ends, in place of `scan_delay_ms` (0-10000; section 2.1) |
 | `beep_level` | 50 | 0 (silent) to 100: the loudest a beep gets (section 4) |
-| `key_beep` | on | `radio_req_beep(BEEP_KEY)` sounds |
+| `key_beep` | on | `radio_req_beep(BEEP_KEY)` sounds, and `BEEP_MENU` and `BEEP_BACK` |
 | `talk_permit` | on | DMR: the talk permit tone when the voice goes on air, or just before on boards with `CAP_BEEP_NOT_ON_AIR` (4) (stored as `SETTINGS_RS_NO_TALK_PERMIT` in `rs_flags`, 0 = on) |
 | `sig_dmr[3]`, `sig_fm[3]` | default | signaling tones (4.3): where the start of transmission, end of transmission and reception end tones sound, in DMR and in FM: default, off, speaker, on air, speaker + air |
 | `sig_hz[3][10]`, `sig_ms[3][10]` | none | signaling tones: each event's chain of ten steps, a frequency in Hz (a multiple of 10) and a length in 10 ms (a step of length 0 ends the chain; no step = the event's standard sound) |
@@ -438,7 +438,9 @@ None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) 
 
 | Beep | Sound | When |
 |---|---|---|
-| key | a 98 ms buzz at 258 Hz (near middle C): 26 narrow pulses, the first twice as loud | `radio_req_beep(BEEP_KEY)` from the UI on a key press, a long press and each step of the knob (a new one restarts it), if `key_beep` |
+| key | a 98 ms buzz at 258 Hz (near middle C): 26 narrow pulses, the first twice as loud | `radio_req_beep(BEEP_KEY)` from the UI on a key press, a long press and each step of the knob, if `key_beep`. The radio holds it back 20 ms (`KEY_TONE_WAIT_MS`): any sound that starts first, asked for by the key's work or the radio's own (a refusal), takes its place. A knob step while one waits shares it; a later step restarts it |
+| menu | a bright buzzing blip of narrow pulses (`BEEP_HZ_PULSE`): G6 (1568 Hz) swelling in over 14 ms and held to 35 ms, sliding up a fifth to D7 (2349 Hz) over 80 ms as it falls 12 dB, its tail falling 4 dB each 20 ms, all tied (`BEEP_MS_TIE`) (0.2 s) | a key takes the UI a level deeper (a menu, a list, a page opens): the UI asks for it once the key has done its work (`ui_app_key`), and the radio sounds it in place of the key tone still waiting; with none waiting (another sound took its place, or the key tone already sounded) it is dropped. If `key_beep` |
+| back | a light click (10 ms of noise through a low-pass falling from 3.6 to 1.5 kHz, 4 dB down), 12 ms later a sharper one (18 ms, 3.9 to 1.2 kHz), 10 ms later 70 ms of white noise, 8 then 4 dB down, cut off: a switch thrown (0.12 s) | a key takes the UI back out (Back, Home, a choice that closes its screen), the same way, if `key_beep`. A key that changes something without leaving its screen plays the key tone alone |
 | error | 400 Hz 150 ms | UI errors |
 | TX permit | 1600 Hz 50 ms twice | DMR: the channel is granted (unless the codeplug channel has "no beep", or `talk_permit` is off: Settings > Sound > Talk permit tone) |
 | TX permit, before keying | 1600 Hz 80 ms | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while DMR transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, at most 400 ms (`DMR_CALL_PERMIT_MAX_MS`). The same conditions as the TX permit |
@@ -453,7 +455,8 @@ None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) 
 | message | 1000, 1300, 1700 Hz rising, 60-90 ms each | a text message arrived: the UI asks for it (`radio_req_beep(BEEP_MESSAGE)`) when Settings > Sound > Message tone is on |
 | system back | 1000 Hz, 1400 Hz, 60 ms each | a trunked system found again from its fallback channel ([dmr-trunking.md](dmr-trunking.md) 12.5) |
 | call alert | 1400 / 1100 Hz trill, 40 ms steps, twice with 200 ms between (680 ms) | DMR: a call alert received: the UI asks for the ring (`radio_req_beep(BEEP_CALL_ALERT)`) with the banner; also every 2 s while a Tier III individual call rings this radio ([dmr-trunking.md](dmr-trunking.md)). No setting of its own: only Tone volume 0 (or a volume of 0, where beeps follow the volume) silences the ring, so a setting meant for messages never hides a page |
-| boot | the radio coming on: 750 ms of white noise (static), 250 ms of silence, a slide from 1000 to 3100 Hz in 150 ms, evenly in pitch, then a 1175 Hz ding (D6) with its 2nd and 3rd overtones that rings out over 600 ms (1.75 s) | power-up: the UI asks for it as it starts the TV static, which lasts as long as the noise (ui.c), then draws the splash (`radio_req_beep(BEEP_BOOT)`). No setting of its own: Tone volume 0 silences it |
+| ring | an old telephone's ring: its clapper striking two gongs by turns (`BEEP_HZ_BELL`: a pitch and its octave, ringing out as a ding does), 1175 Hz and 1480 Hz (4 dB softer), 32 and 26 ms each with 6 ms rests, 8 strikes to a burst; bursts at 0 and 414 ms, the last strike of each ringing on (1.46 s) | power-up, first: the UI asks for it with a black screen, which shows a red CALL sign while each burst sounds (`ui_ring_call`: 40 to 320 and 454 to 734 ms), and asks for the boot's static at 1 s (`UI_RING_MS`), which cuts the ring's tail short. No setting of its own: Tone volume 0 silences it |
+| boot | the radio coming on: 750 ms of white noise (static), 250 ms of silence, a slide from 1000 to 3100 Hz in 150 ms, evenly in pitch, then a 1175 Hz ding (D6) with its 2nd and 3rd overtones that rings out over 600 ms (1.75 s) | power-up, after the ring: the UI asks for it as it starts the TV static, which lasts as long as the noise (ui.c: 800 ms), then draws the splash (`radio_req_beep(BEEP_BOOT)`). No setting of its own: Tone volume 0 silences it |
 | shot | 300 ms of noise through a low-pass whose corner falls from 3.8 kHz to nothing as the level fades | the scope simulator fires ([ballistics.md](ballistics.md) 6): one shot, nothing else |
 | gong | a 6 ms clank of noise, then a plate's four partials at 620 Hz times 1, 1.59, 2.23 and 2.92, each ringing out at its own rate (1.8 s) | the simulator's 12 inch gong is hit: played after the bullet's flight and the sound's way back, quieter with distance (`radio_req_beep_gain`) |
 | big gong | the same at 330 Hz, ringing longer (2.6 s) | the simulator's silhouette plate is hit, the same way |
@@ -477,7 +480,12 @@ its 1st, 2nd and 3rd overtones (gains 0.33, 0.30, 0.62), falling to 1/e in 65 ms
 the level high, about a tone's loudness (the first twice that), less the train's mean, with no fades: a pulse falls between two samples split by
 how near it is to each, so a pitch of 8000 / n Hz keeps each on one sample, the brightest (the key's 258 Hz, 31
 samples). A pulse past full scale (the first at the default Tone volume, every one at a high one) gives the rest to
-the next sample: as loud, a little wider. A custom pattern's steps can't use them. Beeps follow the radio's volume up to `beep_level`. A radio with an analog
+the next sample: as loud, a little wider. A step whose ms has `BEEP_MS_DOWN(n)` in bits 12 to 14 sounds n steps of
+4 dB under the pattern's level (an echo, a tail; n up to 7); with `BEEP_MS_TIE` (bit 15) it runs into the next step
+without its 2 ms fade out, and the next takes up from its level over 2 ms instead of fading in (pulses go on as they
+were, no new first pulse): one sound whose pitch and level move. The length is the low twelve bits. A step with
+`BEEP_HZ_DING` and `BEEP_HZ_BURST` both set is a bell (`BEEP_HZ_BELL`): a ding of its pitch and the octave over it
+(gains 0.40 and 0.58), no third. A custom pattern's steps can't use any of these. Beeps follow the radio's volume up to `beep_level`. A radio with an analog
 knob (no `hal_radio_t.volume`) and one whose volume hook also scales the PCM path (`volume_pcm`: an HR_C6000
 board's RX gain, an HR_C7000 board's line out gain) play the beep at `beep_level`, and the volume acts on it in the
 speaker path. Beeps stop getting louder above volume step 7 (`RADIO_BEEP_VOLUME_STEP`) on a `volume_pcm` board that

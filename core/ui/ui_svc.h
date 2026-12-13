@@ -198,7 +198,7 @@ bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len);
 
 // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---
 typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT, UI_BEEP_BOOT,
-	UI_BEEP_SHOT, UI_BEEP_GONG, UI_BEEP_GONG_BIG, UI_BEEP_SPRAY } ui_beep_t;
+	UI_BEEP_SHOT, UI_BEEP_GONG, UI_BEEP_GONG_BIG, UI_BEEP_SPRAY, UI_BEEP_MENU, UI_BEEP_BACK, UI_BEEP_RING } ui_beep_t;
 void ui_svc_beep(uint8_t beep);
 // The same at gain percent (1..100) of the level, delay_ms from now (0: now): a sound heard from afar
 void ui_svc_beep_gain(uint8_t beep, uint8_t gain, uint32_t delay_ms);

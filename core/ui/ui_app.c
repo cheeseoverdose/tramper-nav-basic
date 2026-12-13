@@ -2176,7 +2176,21 @@ static void call_back_key(void)
 	ui_toast(TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
 }
 
+static void app_key(const input_event_t *ev);
+
+// A key that takes the UI a level deeper (a menu, a list, a page opened) asks for the menu sound, one that takes it
+// back out (Back, Home, a choice that closes its screen) the back sound, once the key has done its work. The radio
+// holds the key tone back a moment and sounds either in its place, or neither where the work made a sound of its own
+// (radio_sm.c beep_request); both follow Key tones. A key that changes something where it is: the key tone
 void ui_app_key(const input_event_t *ev)
+{
+	uint8_t depth = sp;
+	app_key(ev);
+	if (sp != depth)
+		ui_svc_beep(sp > depth ? UI_BEEP_MENU : UI_BEEP_BACK);
+}
+
+static void app_key(const input_event_t *ev)
 {
 #if CONFIG_DUAL_WATCH
 	// The UI task refreshes the radio's view before a key, in place: where the last tick left the view on it (the

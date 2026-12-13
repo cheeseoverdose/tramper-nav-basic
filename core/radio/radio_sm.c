@@ -270,6 +270,16 @@ static bool beep_shared_now(void)
 }
 #endif
 
+#if CONFIG_BEEP
+// A sound starting now, asked for or the radio's own, takes the place of a key tone still held back (beep_request)
+static void key_tone_taken(radio_sm_t *sm)
+{
+	if (sm->beep_due == BEEP_KEY) {
+		sm->beep_due = BEEP_NONE;
+	}
+}
+#endif
+
 // A beep at the settings' level: mixed into the voice stream when one runs, else on its own stream
 // gain: percent of the level (100: as set)
 static void beep_gain(radio_sm_t *sm, uint8_t b, uint8_t gain)
@@ -278,6 +288,7 @@ static void beep_gain(radio_sm_t *sm, uint8_t b, uint8_t gain)
 	if (radio_tone_off(sm->set.tones_off, b)) {
 		return;		// Settings > Sound turned it off (the codeplug's settings area)
 	}
+	key_tone_taken(sm);
 	beep_play_gain((beep_t)b, beep_level_now(sm), gain, beep_shared_now());
 #else
 	(void)sm;
@@ -321,6 +332,7 @@ static void sig_local(radio_sm_t *sm, sig_event_t ev)
 #if CONFIG_BEEP && CONFIG_SIG_TONES
 	beep_seg_t seg[SIG_STEPS];
 	uint8_t n = sig_chain(sm->set.sig_hz[ev], sm->set.sig_ms[ev], ev, seg);
+	key_tone_taken(sm);
 	beep_play_custom(seg, n, beep_level_now(sm), beep_shared_now());
 #else
 	(void)sm;
@@ -9351,15 +9363,33 @@ static void reload_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 	}
 }
 
+// How long a key tone is held back: the UI asks for it as a key comes in, and the key's work may then ask for a sound
+// of its own (a shot, the menu sound) or make the radio sound one (a refusal). Short of what a hand notices
+#define KEY_TONE_WAIT_MS	20u
+
 static void beep_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
-	if (req->arg == BEEP_KEY && !sm->set.key_beep) {
+	// the key tone, and the menu and back sounds that take its place when a key opens a menu or leaves one
+	if ((req->arg == BEEP_KEY || req->arg == BEEP_MENU || req->arg == BEEP_BACK) && !sm->set.key_beep) {
 		return;
 	}
 	uint32_t delay = req->arg2 & 0xFFFFFFu;
 	uint8_t gain = (uint8_t)(req->arg2 >> 24);
 	gain = gain == 0 || gain > 100 ? 100u : gain;
 #if CONFIG_BEEP
+	// The key tone waits KEY_TONE_WAIT_MS, and any sound starting before then takes its place (key_tone_taken). The
+	// menu and back sounds come only so, in place of a key tone still waiting: after another sound, the key's work's
+	// own, they would cut it off
+	if (req->arg == BEEP_MENU || req->arg == BEEP_BACK) {
+		if (sm->beep_due != BEEP_KEY) {
+			return;
+		}
+	} else if (req->arg == BEEP_KEY && delay == 0) {
+		if (sm->beep_due == BEEP_KEY) {
+			return;		// a fast turn's next step: the tone waiting sounds for it too
+		}
+		delay = KEY_TONE_WAIT_MS;
+	}
 	if (delay != 0) {	// later (a speaker test on a radio whose cable mutes the speaker): one at a time
 		sm->beep_due = (uint8_t)req->arg;
 		sm->beep_due_ms = now_ms + delay;

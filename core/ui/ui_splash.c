@@ -3,7 +3,8 @@
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The boot splash: an 8-bit gray wolf facing the viewer, snarling, over a dark red disc, and NATE DOG stenciled in yellow
 // on a steel plate along the bottom, on an old CRT: a dark raster line every third row, the corners rounded off. At
-// start-up TV static comes first (ui_draw_static) while the radio plays its noise, then the splash for two and three
+// start-up a phone's ring comes first, on a black screen that flashes up a red CALL sign with each burst
+// (ui_draw_ring), then TV static (ui_draw_static) while the radio plays its noise, then the splash for two and three
 // quarter seconds (ui.c: ui_splash_frame), whole from its first frame: the plate takes its bullet holes one at a time
 // from left to right, each chipping the paint down to bare metal, while the radio plays a zip and a ding (BEEP_BOOT);
 // halfway the picture glitches for a moment, and at the end it breaks up. Between those only the new holes are drawn,
@@ -310,6 +311,93 @@ static void draw_plate(int w, int y)
 		x += lx(name[i][0]) + (i + 1 < NAME_N && name[i + 1] != NULL ? lx(GAP) : 0);
 	}
 	sp.shown = true;
+}
+
+// --- Before the static: the ring on a black screen, a red CALL sign flashing up with each burst of it ---
+
+static void splash_tint(void);
+
+// The sign's letters: solid blocks on the stencil letters' grid (a C open to the right, an A, an L), drawn stretched
+// to twice as wide as high, as a sign's are
+static const uint8_t c_c[] = { 100, 2, OCTAGON, CUT | RECT, 30, 30, 100 + GAP, 90 };	// open past its edge and shadow
+static const uint8_t c_a[] = { 100, 4, 4, 34, 0, 66, 0, 30, 120, 0, 120, 4, 34, 0, 66, 0, 100, 120, 70, 120, RECT, 20,
+	70, 80, 94, CUT | 3, 50, 34, 62, 70, 38, 70 };
+static const uint8_t c_l[] = { 80, 2, RECT, 0, 0, 30, 120, RECT, 0, 90, 80, 120 };
+static const uint8_t *const call[] = { c_c, c_a, c_l, c_l };
+#define CALL_N		(sizeof call / sizeof call[0])
+
+// A glyph at x, y, kx / 256 pixels a tenth of a unit across and ky down
+static void glyph_xy(const uint8_t *g, int x, int y, int kx, int ky, color_t paint, color_t plate)
+{
+	const uint8_t *p = g + 2;
+	for (unsigned i = 0; i < g[1]; i++) {
+		uint8_t op = *p++, n = op & 0x0Fu;
+		color_t c = (op & CUT) ? plate : paint;
+		if (n == 0) {
+			int ax = x + p[0] * kx / 256, ay = y + p[1] * ky / 256;
+			gfx_fill(ax, ay, x + p[2] * kx / 256 - ax, y + p[3] * ky / 256 - ay, c);
+			p += 4;
+			continue;
+		}
+		for (unsigned j = 1; j + 1 < n; j++)
+			fill_tri(x + p[0] * kx / 256, y + p[1] * ky / 256, x + p[2 * j] * kx / 256, y + p[2 * j + 1] * ky / 256,
+				 x + p[2 * j + 2] * kx / 256, y + p[2 * j + 3] * ky / 256, c);
+		p += 2 * n;
+	}
+}
+
+// The sign's colors: its edge, a lighter band along its top, the face, a darker band along its bottom, the letters
+// and their shadow
+#define CALL_EDGE	RGB565(96, 0, 0)
+#define CALL_SHINE	RGB565(255, 96, 80)
+#define CALL_FACE	RGB565(214, 24, 20)
+#define CALL_SHADE	RGB565(150, 10, 10)
+#define CALL_INK	RGB565(12, 0, 0)
+#define CALL_DROP	RGB565(110, 0, 0)
+
+// The ring's screen: black, with the sign in its middle when call: a red rectangle 72% of the width, a quarter as high,
+// CALL across it in black block letters. The letters keep to the face's flat middle, so a letter's cut takes its color
+void ui_draw_ring(bool call_on)
+{
+	int w = gfx_width(), h = gfx_height();
+	splash_tint();
+	mono = gfx_bpp() == 1;
+	gfx_clear(mono ? ui_col.bg : RGB565(0, 0, 0));
+	if (!call_on)
+		return;
+	int sw = w * 72 / 100, sh = sw / 4, x0 = (w - sw) / 2, y0 = (h - sh) / 2, e = w >= 200 ? 2 : 1;
+	int units = 0;
+	for (unsigned i = 0; i < CALL_N; i++)
+		units += call[i][0] + (i + 1 < CALL_N ? GAP : 0);
+	int lw = sw * 80 / 100, lh = sh * 60 / 100;
+	int kx = lw * 256 / units, ky = lh * 256 / 120;
+	lw = units * kx / 256;
+	int lx0 = (w - lw) / 2, ly0 = (h - lh) / 2;
+	color_t face = mono ? ui_col.fg : CALL_FACE, ink = mono ? ui_col.bg : CALL_INK;
+	if (mono) {
+		gfx_fill(x0, y0, sw, sh, ui_col.fg);
+	} else {
+		gfx_fill(x0, y0, sw, sh, CALL_EDGE);
+		gfx_fill(x0 + e, y0 + e, sw - 2 * e, sh - 2 * e, CALL_FACE);
+		int band = (ly0 - y0 - e) * 2 / 3;
+		gfx_fill(x0 + e, y0 + e, sw - 2 * e, band, CALL_SHINE);
+		gfx_fill(x0 + e, y0 + sh - e - band, sw - 2 * e, band, CALL_SHADE);
+	}
+	for (int pass = mono ? 1 : 0; pass < 2; pass++) {	// the shadow, down and right, then the letters
+		int x = lx0 + (pass == 0 ? e : 0), y = ly0 + (pass == 0 ? e : 0);
+		for (unsigned i = 0; i < CALL_N; i++) {
+			glyph_xy(call[i], x, y, kx, ky, pass == 0 ? CALL_DROP : ink, face);
+			x += (call[i][0] + GAP) * kx / 256;
+		}
+	}
+}
+
+// The ring's bursts, ms from its start (BEEP_RING: 8 strikes from 0 and from 414 ms, the last ringing on to 280 and
+// 694), later by the blocks the sound takes to reach the speaker
+#define RING_LEAD_MS	40u
+bool ui_ring_call(uint32_t t)
+{
+	return (t >= RING_LEAD_MS && t < RING_LEAD_MS + 280u) || (t >= RING_LEAD_MS + 414u && t < RING_LEAD_MS + 694u);
 }
 
 // The damage: seven shots, one a letter from left to right, one or two steps of HOLE_STEP_MS apart. Every hole is the

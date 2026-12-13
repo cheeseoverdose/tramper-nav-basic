@@ -36,7 +36,7 @@
 #define UI_TASK_STACK_WORDS	516
 
 // The static before the splash, as long as the boot sound's noise (BEEP_BOOT: 750 ms) and the few blocks it takes to
-// reach the speaker; a frame of it or of the splash at most every STATIC_FRAME_MS
+// reach the speaker; a frame of it, of the ring before it or of the splash at most every STATIC_FRAME_MS
 #define BOOT_STATIC_MS		800
 #define STATIC_FRAME_MS		40
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
@@ -117,15 +117,35 @@ static void ui_task(void *arg)
 		ui_layout_init();
 		ui_svc_boot_text(line1, line2);
 		gfx_frame_begin();
-		ui_draw_static(0);
+		ui_draw_ring(false);
 		gfx_flush();
 	}
 	ui_app_init();
 	set_backlight(ui_app_brightness());
+	// First an old phone's ring on a black screen, a red CALL sign flashing up with each of its two bursts (drawn only
+	// when it comes or goes). Without a display, none: the boot sound alone
+	if (have_fb)
+		ui_svc_beep(UI_BEEP_RING);
+	uint32_t ring_t0 = hal_millis();
+	uint32_t splash_seed = hal_micros();
+	bool call_shown = false;
+	for (uint32_t t = 0; have_fb && t < UI_RING_MS; t = hal_millis() - ring_t0) {
+		uint32_t frame_t0 = hal_millis();
+		bool call = ui_ring_call(t);
+		if (call != call_shown) {
+			gfx_frame_begin();
+			ui_draw_ring(call);
+			gfx_flush();
+			call_shown = call;
+		}
+		splash_seed = splash_seed * 31u + hal_micros();
+		uint32_t spent = hal_millis() - frame_t0;
+		if (spent < STATIC_FRAME_MS)
+			vTaskDelay(pdMS_TO_TICKS(STATIC_FRAME_MS - spent));
+	}
 	ui_svc_beep(UI_BEEP_BOOT);	// static noise, then a zip and a ding under the splash (Tone volume 0: none)
 	// TV static while the noise plays, then the splash, the release name when this is one (v26.11), else the commit
 	uint32_t static_t0 = hal_millis();
-	uint32_t splash_seed = hal_micros();
 	for (uint32_t f = 1; have_fb && hal_millis() - static_t0 < BOOT_STATIC_MS; f++) {
 		uint32_t frame_t0 = hal_millis();
 		gfx_frame_begin();

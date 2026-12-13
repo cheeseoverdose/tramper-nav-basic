@@ -9,7 +9,8 @@ click. The [Radio reference](23-radios.md) says where the switch is on each radi
 screen shows for nearly three seconds, then the radio opens the Home screen. Keys pressed during the boot screen are
 ignored.
 
-The radio comes on with a moment of TV static on the screen and radio static from the speaker. Then the boot screen
+The radio comes on with an old phone ringing twice on a black screen, a red CALL sign flashing up with each ring.
+Then comes a moment of TV static on the screen and radio static from the speaker, and the boot screen
 shows a snarling gray wolf over a red disc, with NATE DOG stenciled on a steel plate along the bottom, on an old CRT
 monitor. Bullet holes go into the plate one after another from left to right, the damage round them never the same
 twice. The radio plays a quick zip up into a ding (Tone volume 0 keeps it quiet). Halfway the picture glitches for a moment, and at the end it breaks up into the Home screen.

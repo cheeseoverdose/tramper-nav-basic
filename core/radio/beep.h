@@ -39,6 +39,9 @@ typedef enum {
 	BEEP_GONG,		// a small steel plate struck: a clank, then the plate rings (the simulator's gong)
 	BEEP_GONG_BIG,		// a big steel plate: lower, and it rings longer (the simulator's silhouette)
 	BEEP_SPRAY,		// a spray can's hiss (the simulator repaints a plate)
+	BEEP_MENU,		// a key opened a menu, a list or a page: a bright blip sliding up a fifth (the UI asks for it)
+	BEEP_BACK,		// a key went back out of one: a click, a sharper click and a short rush, like a switch (the UI)
+	BEEP_RING,		// power-up, before the static: an old phone's bells, two bursts (the UI flashes CALL with them)
 	BEEP_COUNT
 } beep_t;
 
@@ -70,7 +73,18 @@ typedef struct {
 // and 2.92 times its hz (a plate's modes are not harmonics), each ringing out at its own rate. The lower the hz, the
 // bigger the plate and the longer it rings
 #define BEEP_HZ_GONG		(BEEP_HZ_DING | BEEP_HZ_PULSE)
+// A step with both of these bits is a phone bell's gong struck: its pitch and the octave over it (the octave the
+// stronger, as a bell's is), ringing out as a ding does. Steps of two of them by turns are an old phone's ring
+#define BEEP_HZ_BELL		(BEEP_HZ_DING | BEEP_HZ_BURST)
 #define BEEP_HZ_FLAGS		(BEEP_HZ_GLIDE | BEEP_HZ_DING | BEEP_HZ_PULSE | BEEP_HZ_BURST)
+
+// A step's ms with this many 4 dB steps (1 to 7) in bits 12 to 14 sounds that much under the pattern's level: an echo,
+// a tail. With BEEP_MS_TIE (bit 15) the step runs into the next without fading out, and the next takes up from its
+// level in place of fading in: one sound whose pitch and level move. The length is the low twelve bits (BEEP_MS_LEN),
+// 4095 ms at most
+#define BEEP_MS_DOWN(steps)	((uint16_t)((steps) << 12))
+#define BEEP_MS_TIE		0x8000u
+#define BEEP_MS_LEN		0x0FFFu
 
 // A segment with this hz is a linear sweep from BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ over its length, phase continuous
 #define BEEP_HZ_SWEEP		1u
@@ -88,7 +102,7 @@ typedef struct {
 	uint8_t last;		// the last pattern asked for (beep_t), played or dropped
 } beep_stats_t;
 
-#define BEEP_SEGS_MAX	13	// steps of a fixed pattern (the call alert ring is the longest)
+#define BEEP_SEGS_MAX	32	// steps of a fixed pattern (the ring is the longest)
 #define BEEP_CUSTOM_MAX	10	// steps of a custom pattern (SIG_STEPS)
 
 // audio NULL: beeps are counted as dropped
@@ -102,6 +116,9 @@ typedef struct {
 	uint32_t len;		// samples in the step
 	uint32_t phase, step, dstep;
 	int32_t amp;		// Q15 of full scale
+	int32_t step_amp;	// ... the step's: amp, less the step's echo (BEEP_MS_DOWN)
+	int32_t amp_from;	// the step before's, when it ran into this one (BEEP_MS_TIE)
+	bool tie_in, tie_out;	// this step takes up from the one before / runs into the next
 	uint8_t voice;		// the step's sound: a sine, noise, a ding or pulses
 	int32_t glide;		// a slide's growth of the step each sample, Q24 (0: none)
 	uint32_t noise;		// the noise's xorshift

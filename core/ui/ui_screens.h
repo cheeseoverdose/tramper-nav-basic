@@ -275,6 +275,11 @@ bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 // Before it, ui_draw_static draws a frame of TV static, a new pattern for each frame number. At start-up the splash
 // shows UI_SPLASH_MS: ui_splash_frame(t) draws it as it is t ms in (the holes, a glitch halfway, the picture breaking
 // up at the end), drawing only what changed since the last frame
+// Before the static: the ring (BEEP_RING) on a black screen for UI_RING_MS; ui_draw_ring draws the screen, with a red CALL
+// sign in its middle while ui_ring_call(t) says a burst of the ring sounds, t ms in
+#define UI_RING_MS	1000u
+void ui_draw_ring(bool call);
+bool ui_ring_call(uint32_t t_ms);
 #define UI_SPLASH_STEPS	22
 #define UI_SPLASH_MS	2750u
 void ui_draw_static(uint32_t frame);

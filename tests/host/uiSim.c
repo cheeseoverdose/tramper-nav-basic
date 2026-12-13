@@ -50,6 +50,7 @@
 
 // Screens for the gallery: a name and the script that reaches it from Home (zone 0, channel 3, a DMR channel)
 static const struct { const char *name, *script; } gallery[] = {
+	{ "boot_ring", "ring" },	// before the static: the ring, a red CALL sign flashing up with each burst
 	{ "boot_static", "static" },	// the static before it, while the radio plays its noise
 	{ "boot", "splash" },
 	{ "boot_glitch", "splash:t1355" },	// the glitch halfway

@@ -792,6 +792,44 @@ static void test_splash_crt(void)
 	ui_layout_init();
 }
 
+// The ring's screen before the static (ui_splash.c): black; with the sign, a red rectangle in the middle (72% of the
+// width, a quarter as high), CALL across it in dark letters; the sign shows while the ring's bursts sound
+static void test_ring_screen(void)
+{
+	hal_display_t d = disp;
+	d.width = 160; d.height = 120; d.bpp = 16;
+	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
+	CHECK(gfx_init(&d));
+	ui_layout_init();
+	ui_draw_ring(false);
+	bool black = true;
+	for (int y = 0; y < 120; y++)
+		for (int x = 0; x < 160; x++)
+			black = black && gfx_get_pixel(x, y) == RGB565(0, 0, 0);
+	CHECK(black);
+	ui_draw_ring(true);
+	int x0 = 160, x1 = -1, y0 = 120, y1 = -1, red = 0, dark = 0;
+	for (int y = 0; y < 120; y++)
+		for (int x = 0; x < 160; x++) {
+			color_t c = gfx_get_pixel(x, y);
+			if (c == RGB565(0, 0, 0))
+				continue;
+			x0 = x < x0 ? x : x0;
+			x1 = x > x1 ? x : x1;
+			y0 = y < y0 ? y : y0;
+			y1 = y > y1 ? y : y1;
+			red += c == RGB565(214, 24, 20);
+			dark += c == RGB565(12, 0, 0);
+		}
+	printf("ring: the CALL sign %d..%d x %d..%d, %d red, %d of the letters\n", x0, x1, y0, y1, red, dark);
+	CHECK(x1 - x0 + 1 == 160 * 72 / 100 && x0 + x1 >= 158 && x0 + x1 <= 160);	// centered across
+	CHECK(y1 - y0 + 1 == 160 * 72 / 100 / 4 && y0 + y1 >= 118 && y0 + y1 <= 120);	// and down
+	CHECK(red > 600 && dark > 150);
+	CHECK(!ui_ring_call(0) && ui_ring_call(100) && !ui_ring_call(380) && ui_ring_call(500) && !ui_ring_call(800));
+	gfx_init(&disp);
+	ui_layout_init();
+}
+
 // The rows of a 160 x 120 screen with anything but the background on them: how many, the first and the last
 static int lit_rows(color_t bg, int *top, int *bot)
 {
@@ -1249,6 +1287,7 @@ int main(void)
 	test_splash_crt();
 	test_splash_holes();
 	test_splash_whole();
+	test_ring_screen();
 	test_pass_wait();
 	test_idle_pill_contrast();
 	test_big_text();

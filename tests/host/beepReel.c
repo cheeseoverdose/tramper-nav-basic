@@ -27,9 +27,9 @@
 //   DIR/beeps/<name>.wav   each beep played on its own
 //
 // Exits with 1 if beep_names.h is missing a beep, a beep never stops or makes no sound, two beeps are less than 1 s
-// apart (key beeps in a run of presses may be closer), there are more than EVENTS_MAX beeps, a beep has no scene (the
-// speaker test's sweep needs none), or a scene uses a beep that beep.h doesn't have. With --lenient, which is for
-// building against another commit's beep.h, the last two are only warnings.
+// apart (a run of presses' key tones and menu and back sounds may be closer), there are more than EVENTS_MAX beeps, a
+// beep has no scene (the speaker test's sweep needs none), or a scene uses a beep that beep.h doesn't have. With
+// --lenient, which is for building against another commit's beep.h, the last two are only warnings.
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,6 +63,7 @@ static const char *const ui_beeps[] = {
 	[UI_BEEP_KEY] = "KEY", [UI_BEEP_ERROR] = "ERROR", [UI_BEEP_MESSAGE] = "MESSAGE",
 	[UI_BEEP_BATTERY_LOW] = "BATTERY_LOW", [UI_BEEP_CALL_ALERT] = "CALL_ALERT", [UI_BEEP_BOOT] = "BOOT",
 	[UI_BEEP_SHOT] = "SHOT", [UI_BEEP_GONG] = "GONG", [UI_BEEP_GONG_BIG] = "GONG_BIG", [UI_BEEP_SPRAY] = "SPRAY",
+	[UI_BEEP_MENU] = "MENU", [UI_BEEP_BACK] = "BACK", [UI_BEEP_RING] = "RING",
 };
 
 // One step of a scene. A step waits out the gap unless it's quiet, plays its radio core beep if it has one, runs its
@@ -83,7 +84,8 @@ typedef struct {
 // matching step here. The calls are in dmr_follow() (TX_PERMIT, TX_PERMIT_SHORT, CALL_END), tx_timer() (TOT_WARN), deny() (TX_DENY),
 // battery_poll() (BATTERY_CRIT), scan_service() (SCAN_HOLD), emergency_tick() (EMERGENCY) and t3_tick() (SYSTEM_BACK).
 static const step_t steps[] = {
-	{ "Browse the menu", "ok down down back", NULL, true, false, 0 },
+	{ "Browse the menu: the menu sound into it, the key tone in it, the back sound out", "ok down down back", NULL, true,
+	  false, 0 },
 	{ "Group call heard", "rx:9991234,91,g,Q1AAA_Joe", NULL, false, true, 700 },
 	{ NULL, "rxend", "CALL_END", false, false, 0 },
 	{ "Reply, held past the time-out (shortened)", "pttdown", "TX_PERMIT", false, false, 0 },
@@ -114,6 +116,7 @@ static const step_t steps[] = {
 	{ NULL, NULL, "GONG", false, false, 300 },
 	{ NULL, NULL, "GONG_BIG", false, false, 300 },
 	{ NULL, NULL, "SPRAY", false, false, 300 },
+	{ "Power-up: the ring, CALL flashing up twice", "ring", "RING", false, false, 1000 },
 	{ "Power-up: static, then the splash, a zip and a ding", "static", "BOOT", false, false, 800 },
 	{ NULL, "splash", NULL, false, true, 3700 },	// last: nothing redraws over the splash
 };
@@ -305,10 +308,26 @@ static void sound(const char *name, uint32_t now)
 	event_n++;
 }
 
+// A key's own sound: the key tone, or the menu or back sound in its place
+static bool key_sound(int i)
+{
+	return strcmp(beeps[i].name, "KEY") == 0 || strcmp(beeps[i].name, "MENU") == 0 ||
+	       strcmp(beeps[i].name, "BACK") == 0;
+}
+
+// As the radio core does (radio_sm.c beep_request): it holds a key tone back a moment, a sound the same key's work asks
+// for takes its place, and the menu and back sounds come only so
 static void on_ui_beep(uint8_t b, uint32_t now)
 {
-	if (recording && b < sizeof ui_beeps / sizeof ui_beeps[0] && ui_beeps[b] != NULL)
-		sound(ui_beeps[b], now);
+	if (!recording || b >= sizeof ui_beeps / sizeof ui_beeps[0] || ui_beeps[b] == NULL)
+		return;
+	bool key_waits = event_n > 0 && events[event_n - 1].at == now &&
+			 strcmp(beeps[events[event_n - 1].beep].name, "KEY") == 0;
+	if ((strcmp(ui_beeps[b], "MENU") == 0 || strcmp(ui_beeps[b], "BACK") == 0) && !key_waits)
+		return;
+	if (key_waits && strcmp(ui_beeps[b], "KEY") != 0)
+		event_n--;	// it never sounded: this one plays in its place, before any of it is pumped
+	sound(ui_beeps[b], now);
 }
 
 static void save_frame(void)
@@ -561,8 +580,7 @@ int main(int argc, char **argv)
 		end[e] = (b + 1 + SAMPLES_PER_MS - 1) / SAMPLES_PER_MS;
 		printf("%6u ms  %-14s %4u ms\n", (unsigned)start[e], beeps[events[e].beep].name, (unsigned)(end[e] - start[e]));
 		if (e > 0 && start[e] < end[e - 1] + GAP_MS) {
-			bool keys = strcmp(beeps[events[e].beep].name, "KEY") == 0 &&
-				    strcmp(beeps[events[e - 1].beep].name, "KEY") == 0;
+			bool keys = key_sound(events[e].beep) && key_sound(events[e - 1].beep);
 			if (!keys)
 				fail(true, "BEEP_%s only %u ms after BEEP_%s", beeps[events[e].beep].name,
 				     (unsigned)(start[e] - end[e - 1]), beeps[events[e - 1].beep].name);

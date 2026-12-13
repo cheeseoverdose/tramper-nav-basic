@@ -44,8 +44,8 @@ static const beep_seg_t p_system_back[] = { { 1000, 60 }, { 0, 60 }, { 1400, 60 
 static const beep_seg_t p_call_alert[] = { { 1400, 40 }, { 1100, 40 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
 					   { 1100, 40 }, { 0, 200 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
 					   { 1100, 40 }, { 1400, 40 }, { 1100, 40 } };
-// Power-up: the radio coming on. Static (the screen shows it too, ui.c), a pause, then a quick zip up from 1 to 3.1 kHz
-// into a bright D6 ding that rings out (1.75 s)
+// Power-up, after the ring (p_ring): the radio coming on. Static (the screen shows it too, ui.c), a pause, then a quick
+// zip up from 1 to 3.1 kHz into a bright D6 ding that rings out (1.25 s)
 static const beep_seg_t p_boot[] = { { BEEP_HZ_NOISE, 750 }, { 0, 250 }, { 1000 | BEEP_HZ_GLIDE, 150 }, { 3100, 0 },
 				     { 1175 | BEEP_HZ_DING, 600 } };
 // The scope simulator (core/ui/ui_scope.c): a rifle shot, the noise's brightness falling from 3.8 kHz as it fades
@@ -54,6 +54,40 @@ static const beep_seg_t p_shot[] = { { 3800 | BEEP_HZ_BURST, 300 }, { 0, 0 } };
 static const beep_seg_t p_gong[] = { { 620 | BEEP_HZ_GONG, 1800 } };
 static const beep_seg_t p_gong_big[] = { { 330 | BEEP_HZ_GONG, 2600 } };
 static const beep_seg_t p_spray[] = { { 3900 | BEEP_HZ_BURST, 650 }, { 3300, 0 } };
+// A key opened a menu, a list or a page: a bright buzzing blip (narrow pulses, their overtones folding back down the
+// band as a small game's sound does), G6 swelling in over 14 ms and held, then sliding up a fifth to D7 in 80 ms as it
+// fades, its tail falling 4 dB each 20 ms, all one tied sound (0.2 s)
+#define TIE	BEEP_MS_TIE
+#define DOWN	BEEP_MS_DOWN
+#define P	BEEP_HZ_PULSE
+#define PG	(BEEP_HZ_PULSE | BEEP_HZ_GLIDE)
+static const beep_seg_t p_menu[] = {
+	{ 1568 | P, 6 | DOWN(4) | TIE }, { 1568 | P, 8 | DOWN(2) | TIE }, { 1568 | P, 21 | TIE },
+	{ 1568 | PG, 45 | DOWN(1) | TIE }, { 1960 | PG, 35 | DOWN(3) | TIE },
+	{ 2349 | P, 20 | DOWN(4) | TIE }, { 2349 | P, 20 | DOWN(5) | TIE }, { 2349 | P, 20 | DOWN(6) | TIE },
+	{ 2349 | P, 20 | DOWN(7) },
+};
+#undef P
+#undef PG
+// A key went back out of a menu: a light click, a sharper one 20 ms later, then a short rush of noise cut off, like a
+// switch thrown (0.12 s)
+static const beep_seg_t p_back[] = { { 3600 | BEEP_HZ_BURST, 10 | DOWN(1) }, { 1500, 0 }, { 0, 12 },
+				     { 3900 | BEEP_HZ_BURST, 18 }, { 1200, 0 }, { 0, 10 }, { BEEP_HZ_NOISE, 25 | DOWN(2) },
+				     { BEEP_HZ_NOISE, 45 | DOWN(1) } };
+// Power-up, before the static: an old telephone's ring, its clapper striking two gongs by turns, D6 and a third over it
+// (the second a little softer), each strike a 6 ms rest before the next, 28 a second: a burst of 8 strikes (to 280 ms),
+// the last bell ringing on, another burst from 414 ms, then the bells ringing out (1.46 s; the static cuts it short at
+// 1 s). The UI flashes CALL with each burst (ui_ring_call)
+#define RING_A	{ 1175 | BEEP_HZ_BELL, 32 }, { 0, 6 }
+#define RING_B	{ 1480 | BEEP_HZ_BELL, 26 | DOWN(1) }, { 0, 6 }
+static const beep_seg_t p_ring[] = { RING_A, RING_B, RING_A, RING_B, RING_A, RING_B, RING_A,
+				     { 1480 | BEEP_HZ_BELL, 166 | DOWN(1) },
+				     RING_A, RING_B, RING_A, RING_B, RING_A, RING_B, RING_A,
+				     { 1480 | BEEP_HZ_BELL, 800 | DOWN(1) } };
+#undef RING_A
+#undef RING_B
+#undef TIE
+#undef DOWN
 // The speaker test (tests/hil/test_speaker.py): silence with the route up (a pop or a click there is the route's, not
 // the sweep's), the sweep, a short tail
 static const beep_seg_t p_sweep[] = { { 0, 400 }, { BEEP_HZ_SWEEP, 4000 }, { 0, 200 } };
@@ -83,6 +117,9 @@ static const struct {
 	[BEEP_GONG] = PAT(p_gong),
 	[BEEP_GONG_BIG] = PAT(p_gong_big),
 	[BEEP_SPRAY] = PAT(p_spray),
+	[BEEP_MENU] = PAT(p_menu),
+	[BEEP_BACK] = PAT(p_back),
+	[BEEP_RING] = PAT(p_ring),
 };
 
 // One period of a sine, Q15
@@ -259,6 +296,7 @@ void beep_play_custom(const beep_seg_t *segs, uint8_t n, uint8_t level, bool sha
 		if (cust[slot][i].hz <= BEEP_HZ_NOISE || (cust[slot][i].hz & BEEP_HZ_FLAGS) != 0) {
 			cust[slot][i].hz = 0;	// the sweep, noise, slides and dings are fixed patterns'
 		}
+		cust[slot][i].ms &= BEEP_MS_LEN;	// and so are echoes
 	}
 	cust_n[slot] = n;
 	req_slot = slot;
@@ -311,14 +349,18 @@ void beep_service(bool shared, uint32_t now_ms)
 	}
 }
 
-// The voices: a sine, white noise (BEEP_HZ_NOISE), a ding (BEEP_HZ_DING) and pulses (BEEP_HZ_PULSE)
-enum { VOICE_SINE, VOICE_NOISE, VOICE_DING, VOICE_PULSE, VOICE_BURST, VOICE_GONG };
+// The voices: a sine, white noise (BEEP_HZ_NOISE), a ding (BEEP_HZ_DING), pulses (BEEP_HZ_PULSE), a burst, a plate
+// and a bell (BEEP_HZ_BELL: a ding of other overtones)
+enum { VOICE_SINE, VOICE_NOISE, VOICE_DING, VOICE_PULSE, VOICE_BURST, VOICE_GONG, VOICE_BELL };
 #define PULSE_Q15	131072		// a pulse's height: 4 times the level, about a tone's loudness (a narrow pulse is
 					// quiet for its peak)
 #define NOISE_Q15	24576		// 0.75 of the level: a little under a tone's loudness, as noise sounds louder
 // The ding: its 1st, 2nd and 3rd overtones' gains (Q15, the sum's peak at about full scale), its two parts' starts
 // (Q24, 0.93 and 0.07) and their fall each sample (Q24: to 1/e in 65 ms and in 300 ms)
 static const int16_t ding_gain[3] = { 10813, 9830, 20316 };
+// The bell's: its pitch and the octave over it, the octave the stronger; no third (under the band's edge as far as
+// 2 kHz)
+static const int16_t bell_gain[3] = { 13000, 19000, 0 };
 #define DING_FAST	15602811
 #define DING_SLOW	1174405
 #define DING_FAST_FALL	16744983
@@ -330,6 +372,9 @@ static const int16_t gong_gain[4] = { 12000, 9000, 6200, 4000 };
 static const uint16_t gong_ring_ms[4] = { 700, 480, 300, 170 };
 #define GONG_CLANK	48	// samples
 #define BURST_ALPHA_Q2	103	// 2 pi / 8000 Hz in Q15, times 4: a one-pole low-pass's alpha is f * 103 / 4
+
+// A step's echo (BEEP_MS_DOWN): 0 to 7 steps of 4 dB under the pattern's level, Q15
+static const uint16_t down_q15[8] = { 32767, 20675, 13045, 8231, 5193, 3277, 2067, 1305 };
 
 // log2(x) for x > 0, Q16: the bit length, then the mantissa's by a cubic (within 0.0013)
 static int32_t log2_q16(uint32_t x)
@@ -345,7 +390,11 @@ static void gen_load(beep_gen_t *g)
 {
 	const beep_seg_t *s = &g->seg[g->i];
 	uint32_t hz = s->hz & ~BEEP_HZ_FLAGS;
-	g->len = g->left = (uint32_t)s->ms * (AUDIO_RATE_HZ / 1000);
+	g->len = g->left = (uint32_t)(s->ms & BEEP_MS_LEN) * (AUDIO_RATE_HZ / 1000);
+	g->tie_in = g->tie_out && g->i != 0;	// the step before ran into this one: from its level, no fade in
+	g->amp_from = g->step_amp;
+	g->tie_out = (s->ms & BEEP_MS_TIE) != 0 && g->i + 1u < g->n;
+	g->step_amp = (int32_t)(((int64_t)g->amp * down_q15[(s->ms >> 12) & 7u]) >> 15);
 	// Phase step: hz / rate of a 2^32 turn
 	g->step = (uint32_t)(((uint64_t)hz << 32) / AUDIO_RATE_HZ);
 	g->dstep = 0;
@@ -356,6 +405,10 @@ static void gen_load(beep_gen_t *g)
 		g->dstep = (uint32_t)((((uint64_t)(BEEP_SWEEP_HI_HZ - BEEP_SWEEP_LO_HZ) << 32) / AUDIO_RATE_HZ) / g->len);
 	} else if (s->hz == BEEP_HZ_NOISE) {
 		g->voice = VOICE_NOISE;
+	} else if ((s->hz & BEEP_HZ_BELL) == BEEP_HZ_BELL) {
+		g->voice = VOICE_BELL;
+		g->ring[0] = DING_FAST;
+		g->ring[1] = DING_SLOW;
 	} else if ((s->hz & BEEP_HZ_BURST) != 0 && hz != 0) {
 		// the low-pass corner, Hz in Q16, sliding to the next step's (or to nothing) evenly over the step
 		g->voice = VOICE_BURST;
@@ -381,9 +434,11 @@ static void gen_load(beep_gen_t *g)
 		g->ring[1] = DING_SLOW;
 	} else if ((s->hz & BEEP_HZ_PULSE) != 0 && hz != 0) {
 		g->voice = VOICE_PULSE;
-		g->phase = 0;
-		g->ring[0] = 2 * PULSE_Q15;	// the first pulse at the step's first sample, twice as high
-		g->ring[1] = 0;
+		if (!g->tie_in) {
+			g->phase = 0;
+			g->ring[0] = 2 * PULSE_Q15;	// the first pulse at the step's first sample, twice as high
+			g->ring[1] = 0;
+		}	// (tied on from pulses: the train goes on as it was)
 	}
 	if ((s->hz & BEEP_HZ_GLIDE) != 0 && hz != 0 && g->len != 0 && g->i + 1u < g->n) {
 		// the step times r each sample, r^len the pitches' ratio: r - 1 = ln(ratio) / len, near enough for a slide
@@ -438,9 +493,14 @@ static bool beep_gen_next(beep_gen_t *g, int32_t *v)
 	if (g->step != 0 || g->voice == VOICE_NOISE || g->voice == VOICE_BURST) {
 		uint32_t done = g->len - g->left;
 		uint32_t edge = done < g->left ? done : g->left - 1;
-		int32_t amp = g->amp;
+		int32_t amp = g->step_amp;
 		if (edge < RAMP_SAMPLES && g->voice != VOICE_PULSE) {
-			amp = amp * (int32_t)edge / RAMP_SAMPLES;
+			bool start = done < g->left;
+			if (start && g->tie_in) {
+				amp = g->amp_from + (amp - g->amp_from) * (int32_t)edge / RAMP_SAMPLES;	// from the step before's
+			} else if (start || !g->tie_out) {
+				amp = amp * (int32_t)edge / RAMP_SAMPLES;
+			}
 		}
 		if (g->voice == VOICE_BURST && g->len != 0) {
 			amp = (int32_t)(((int64_t)amp * g->left) / g->len);	// fading to nothing over the step
@@ -483,11 +543,12 @@ static bool beep_gen_next(beep_gen_t *g, int32_t *v)
 				g->ring[0] = (int32_t)(((int64_t)g->ring[0] * 15938355) >> 24);	// 0.95 a sample
 			}
 			w = w > 32767 ? 32767 : w < -32767 ? -32767 : w;
-		} else if (g->voice == VOICE_DING) {
+		} else if (g->voice == VOICE_DING || g->voice == VOICE_BELL) {
 			// the overtones at 1, 2 and 3 times the phase (their turns wrap with it), then the two falling parts
+			const int16_t *gain = g->voice == VOICE_BELL ? bell_gain : ding_gain;
 			w = 0;
 			for (uint32_t k = 0; k < 3u; k++)
-				w += (sine_at(g->phase * (k + 1u)) * ding_gain[k]) >> 15;
+				w += (sine_at(g->phase * (k + 1u)) * gain[k]) >> 15;
 			w = w > 32767 ? 32767 : w < -32767 ? -32767 : w;
 			w = (int32_t)(((int64_t)w * (g->ring[0] + g->ring[1])) >> 24);
 			g->ring[0] = (int32_t)(((int64_t)g->ring[0] * DING_FAST_FALL) >> 24);

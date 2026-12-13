@@ -184,6 +184,14 @@ static const flow_t flows[] = {
 	// Navigation is on the main menu as well as under Tools: 9, and Back comes back to the menu
 	{ "Nav from the main menu: 9", "", "ok 9", "screen=nav", 2, false },
 	{ "Nav from the main menu: Back to it", "ok 9", "back", "screen=hub", 1, false },
+	// a key that opens a menu sounds the menu sound (UI_BEEP_MENU, 10), one that leaves it the back sound (11), one
+	// that changes something where it is the key tone alone (0)
+	{ "Menu sound: a key opens the main menu", "", "ok", "screen=hub beep=10", 1, false },
+	{ "Menu sound: a key opens a page", "ok", "9", "screen=nav beep=10", 1, false },
+	{ "Back sound: Back leaves the menu", "ok", "back", "screen=home beep=11", 1, false },
+	{ "Back sound: long Back goes Home from deep", "ok 6 2 ok ctx 0", "long:back", "screen=home beep=11", 1, false },
+	{ "Key tone alone: a change inside a menu", "ok 6 2 ok ctx 0", "3", "screen=nav-settings beep=0", 1, false },
+	{ "Key tone alone: moving down a menu", "ok", "down", "screen=hub beep=0", 1, false },
 	{ "Nav under Tools still", "", "ok 6 9", "screen=nav", 3, false },
 	// The main page's rows say what they open; the firearm's type comes first, then its cartridge
 	{ "Ballistics the main page: Firearm first", "", BALL, "screen=ballistics shows=Firearm", 4, false },
@@ -1995,8 +2003,8 @@ static const flow_t flows_mono[] = {
 static const flow_t flows_k[] = {
 	LONG_MESSAGE_FLOWS
 	// The knob's clicks sound the key tone (ui_beep_t 0), one a step, as the keys do: in a menu (beeps counts the OK
-	// that opened it too) and on Home
-	{ "11 the knob clicks with the key tone, a step each", "ok", "enc+ enc+ enc-", "beeps=4 beep=0 screen=hub", 3, false },
+	// that opened it too: its key tone, then the menu sound the radio sounds in its place) and on Home
+	{ "11 the knob clicks with the key tone, a step each", "ok", "enc+ enc+ enc-", "beeps=5 beep=0 screen=hub", 3, false },
 	{ "11 the knob clicks on Home too", "", "enc+", "beeps=1 beep=0 screen=home", 1, false },
 	// Dual watch on the side keys: SK2 is A/B pressed, Dual watch held; P1 / P2 (zones) and the knob act on the
 	// selected channel

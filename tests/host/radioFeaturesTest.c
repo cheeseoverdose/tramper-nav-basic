@@ -5,6 +5,7 @@
 // battery saving and the DMR beeps through radio_sm.c, against a fake board whose receiver hears signals per frequency
 #include <stdio.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 // The caps change at run time here (a radio without a battery): defined writable, the core sees it const
 #define board board_as_declared
@@ -797,6 +798,79 @@ static int crossings_of(const int16_t *p, int n)
 		c += (p[i - 1] < 0) != (p[i] < 0);
 	}
 	return c;
+}
+
+// The sum of squares of samples a to b ms in (for a level in dB: two sums' ratio)
+static uint64_t sq_sum(const int16_t *pcm, unsigned a_ms, unsigned b_ms)
+{
+	uint64_t s = 0;
+	for (unsigned i = a_ms * 8u; i < b_ms * 8u; i++)
+		s += (uint64_t)((int32_t)pcm[i] * pcm[i]);
+	return s;
+}
+
+// A pattern rendered by the generator at level 16384: its samples, how many
+static unsigned render(beep_t b, const beep_seg_t *own, uint8_t own_n, int16_t *pcm, unsigned max)
+{
+	const beep_seg_t *segs = own;
+	uint8_t n = own_n;
+	if (own == NULL)
+		n = beep_pattern(b, &segs);
+	beep_gen_t g;
+	beep_gen_start(&g, segs, n, 16384);
+	unsigned len = 0;
+	memset(pcm, 0, max * sizeof pcm[0]);
+	while (len + 160 <= max && beep_gen_block(&g, pcm + len, 160))
+		len += 160;
+	return len + 160 <= max ? len + 160 : len;
+}
+
+// Tails and ties (BEEP_MS_DOWN, BEEP_MS_TIE): a tied step runs into the next with no dip, at the next's level; the menu
+// sound one blip with no rest in it, falling away to silence; the back sound's and the ring's steps keep their lengths
+// (the top bits are not milliseconds)
+static void test_beep_echo(void)
+{
+	static int16_t pcm[8000 * 2];
+	// a 1 kHz tone tied into itself 8 dB down: no fade between, the level 8 dB less after
+	const beep_seg_t tied[] = { { 1000, 20 | BEEP_MS_TIE }, { 1000, 20 | BEEP_MS_DOWN(2) } };
+	render(BEEP_NONE, tied, 2, pcm, 8000);
+	int dip = 32767;
+	for (unsigned i = 150; i < 170; i += 8) {	// the peak of each 1 kHz cycle about the step's edge (160)
+		int peak = 0;
+		for (unsigned k = i; k < i + 8; k++)
+			peak = abs(pcm[k]) > peak ? abs(pcm[k]) : peak;
+		dip = peak < dip ? peak : dip;
+	}
+	uint64_t before = sq_sum(pcm, 5, 18), after = sq_sum(pcm, 23, 36);
+	CHECK(dip > 4000);	// (untied: both fades meet at the edge, down to nothing)
+	CHECK(after * 100 > before * 12 && after * 100 < before * 20);	// 8 dB: 0.158 of the power
+	const beep_seg_t *segs;
+	uint8_t n = beep_pattern(BEEP_MENU, &segs);
+	uint32_t ms = 0;
+	for (uint8_t i = 0; i < n; i++)
+		ms += segs[i].ms & BEEP_MS_LEN;
+	CHECK(n <= BEEP_SEGS_MAX && ms == 195);
+	unsigned len = render(BEEP_MENU, NULL, 0, pcm, 8000);
+	uint64_t head = sq_sum(pcm, 0, 35), tail = sq_sum(pcm, 175, 195);
+	bool rest = false;	// a 5 ms stretch with nothing in it, inside the blip
+	for (unsigned t = 0; t + 5 <= 190; t += 5)
+		rest = rest || sq_sum(pcm, t, t + 5) == 0;
+	CHECK(len >= 1560 && len <= 1760 && !rest);
+	CHECK(tail * 100 < head);	// its last 20 ms over 20 dB under its first 35
+	n = beep_pattern(BEEP_BACK, &segs);
+	ms = 0;
+	for (uint8_t i = 0; i < n; i++)
+		ms += segs[i].ms & BEEP_MS_LEN;
+	CHECK(n <= BEEP_SEGS_MAX && ms == 120);
+	n = beep_pattern(BEEP_RING, &segs);
+	ms = 0;
+	uint32_t second = 0;
+	for (uint8_t i = 0; i < n; i++) {
+		if (i == 15)
+			second = ms;	// the second burst's first strike
+		ms += segs[i].ms & BEEP_MS_LEN;
+	}
+	CHECK(n == 30 && n <= BEEP_SEGS_MAX && second == 414 && ms == 1462);
 }
 
 static void test_beep_custom(void)
@@ -4971,12 +5045,81 @@ static void test_host_audio(void)
 	run(500);
 }
 
+// The key tone waits a moment (radio_sm.c KEY_TONE_WAIT_MS). A menu or back sound asked for meanwhile, by a key that
+// opened a menu or left one, sounds in its place; a sound of the key's work (asked for, or the radio's own: a refusal)
+// takes its place too, and a menu sound after that is dropped rather than cut it off; with no key tone waiting the
+// menu sound is dropped; a fast turn's steps share one tone
+static void test_key_tone_wait(void)
+{
+	start();
+	run(500);
+	beep_stats_t b0, b1;
+	// on its own: nothing at once, then the key tone
+	beep_get_stats(&b0);
+	req(RREQ_BEEP, BEEP_KEY);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played);
+	run(30);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_KEY);
+	run(500);
+	// a key that opens a menu: the menu sound at once, in the key tone's place, and no key tone after it
+	beep_get_stats(&b0);
+	req(RREQ_BEEP, BEEP_KEY);
+	req(RREQ_BEEP, BEEP_MENU);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_MENU);
+	run(500);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_MENU);
+	// and one that leaves it: the back sound
+	req(RREQ_BEEP, BEEP_KEY);
+	req(RREQ_BEEP, BEEP_BACK);
+	run(500);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 2 && b1.last == BEEP_BACK);
+	// no key tone waiting: no menu sound
+	beep_get_stats(&b0);
+	req(RREQ_BEEP, BEEP_MENU);
+	run(500);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played);
+	// a fast turn: a step 10 ms after the last shares its tone
+	req(RREQ_BEEP, BEEP_KEY);
+	run(10);
+	req(RREQ_BEEP, BEEP_KEY);
+	run(500);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_KEY);
+	// the key's work asks for a sound (a shot): that one, and no menu sound over it
+	beep_get_stats(&b0);
+	req(RREQ_BEEP, BEEP_KEY);
+	req(RREQ_BEEP, BEEP_SHOT);
+	req(RREQ_BEEP, BEEP_MENU);
+	run(500);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_SHOT);
+	// the radio's own sound (the transmission refused: TX inhibit) keeps its place too
+	settings(set_inhibit);
+	beep_get_stats(&b0);
+	req(RREQ_BEEP, BEEP_KEY);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_INHIBIT);
+	req(RREQ_BEEP, BEEP_BACK);
+	run(50);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_TX_DENY);
+	req(RREQ_PTT, 0);
+	run(500);
+}
+
 int main(void)
 {
 	test_scan_engine();
 	test_battery_module();
 	test_beep_module();
 	test_beep_sweep();
+	test_beep_echo();
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
@@ -5003,6 +5146,7 @@ int main(void)
 	test_bcl_inhibit();
 	test_dmr_busy_quiet();
 	test_rx_open();
+	test_key_tone_wait();
 	test_tx_limit();
 	test_roger_burst();
 	test_burst_key();

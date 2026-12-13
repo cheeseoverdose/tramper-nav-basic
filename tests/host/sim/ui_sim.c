@@ -4533,6 +4533,10 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+	if (strcmp(t, "ring") == 0) {		// the ring's screen before the static: ring the CALL sign, ring:off black
+		ui_draw_ring(arg == NULL || strcmp(arg, "off") != 0);
+		return true;
+	}
 	if (strcmp(t, "static") == 0) {		// the boot static before the splash; static:N its frame N (last in a script)
 		ui_draw_static(arg != NULL ? (uint32_t)strtoul(arg, NULL, 10) : 1u);
 		return true;
