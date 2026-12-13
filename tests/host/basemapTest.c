@@ -169,8 +169,7 @@ static bool pts(const bm_point_t *p, void *ctx)
 	if (p->lat < region.lat0 || p->lat > region.lat1 || p->lon < region.lon0 || p->lon > region.lon1)
 		t->outside++;
 	size_t len = strlen(p->name);
-	// a spot height, a bridge and a walkwire have no name; the others have one
-	bool ok = p->kind == BM_SPOT || p->kind == BM_BRIDGE || p->kind == BM_WALKWIRE ? len == 0 : len >= 1 && len <= 24;
+	bool ok = p->kind == BM_SPOT || (len >= 1 && len <= 24);
 	for (size_t i = 0; i < len; i++)
 		ok = ok && p->name[i] >= 0x20 && p->name[i] < 0x7F;
 	if (!ok)

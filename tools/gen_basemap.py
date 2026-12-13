@@ -26,19 +26,16 @@ Layers, each from public data:
   lakes, ponds and wide rivers near     NZ Lake Polygons under the lakes' smallest and LINZ's NZ River Name Polygons
   the tracks                            (Pilot) (Topo50's rivers drawn as areas; CC BY 4.0) as GeoJSON polygons
                                         (tools/fetch_lakes.py water.geojson)
-  bridges and walkwires on the tracks   NZ Bridge and Walkwire Centrelines (Topo, 1:50k) (Toitu Te Whenua LINZ, CC BY
-                                        4.0) as GeoJSON lines (tools/fetch_backcountry.py bridges.geojson)
 
-tools/fetch_basemap_data.py fetches them all but the lakes, the streams and the bridges (tools/fetch_lakes.py,
-tools/fetch_streams.py, tools/fetch_backcountry.py); the Map data workflow (.github/workflows/map-data.yml) runs them
-and this.
+tools/fetch_basemap_data.py fetches them all but the lakes and the streams (tools/fetch_lakes.py,
+tools/fetch_streams.py); the Map data workflow (.github/workflows/map-data.yml) runs them and this.
 
 Every layer but the coast is optional. The output is the blob (--bin) and the C source the firmware builds from it
 (--c, core/navigate/basemap_data.c); --c-from turns a blob made elsewhere (the Map data workflow) into the C source.
 
   gen_basemap.py --ne DIR [--dem DEM.tif] [--gaz peaks.csv --gaz towns.csv] [--summits summits.csv]
-                 [--huts huts.geojson] [--tracks tracks.geojson [--streams streams.geojson] [--water water.geojson]
-                 [--bridges bridges.geojson]] --bin out.bin [--c out.c]
+                 [--huts huts.geojson] [--tracks tracks.geojson [--streams streams.geojson] [--water water.geojson]]
+                 --bin out.bin [--c out.c]
   gen_basemap.py --c-from out.bin --c core/navigate/basemap_data.c
 """
 import argparse
@@ -65,7 +62,7 @@ SOUTH_CORNER = [(172.0, -40.25), (174.47, -40.60), (174.47, -42.0), (172.0, -42.
 
 # Kinds of line and point (docs/spec/navigate.md 7.2): their numbers are the format's
 L_COAST, L_LAKE, L_RIVER, L_ROAD_MAJOR, L_ROAD, L_TRACK, L_EDGE = 0, 1, 2, 3, 4, 5, 6
-P_TOWN, P_PEAK, P_HUT, P_SPOT, P_BRIDGE, P_WALKWIRE = 0, 1, 2, 3, 4, 5	# P_SPOT: the reader's, for a spot height
+P_TOWN, P_PEAK, P_HUT, P_SPOT = 0, 1, 2, 3
 # Classes: the scale a feature is drawn from (docs/spec/navigate.md 7.3). A line's: 0 always; 1 from 50 km (the scale
 # bar); 2 from 10 km; 3 from 2 km
 CHUNK = 255			# vertices a chunk at most
@@ -1170,38 +1167,6 @@ def reroute_areas(m, rivers, reach, sx, sy):
 	return matched
 
 
-# A bridge or walkwire is a track's when it comes this near one; two of a kind nearer than BRIDGE_APART_M are one
-BRIDGE_APART_M = 20.0
-
-
-def add_bridges(m, path, reg, tracks_path, near_m):
-	"""Topo50's bridges and walkwires on the walking tracks: each within near_m of a track as DOC draws it, a mark at
-	its middle, from 2 km in (class 3). After generalize, which keeps towns, peaks and huts alone. Returns what the
-	log says of them"""
-	from shapely.geometry import Point
-	from shapely.ops import transform
-	sx, sy = math.cos(math.radians(STREAM_LAT)) * M_PER_DEG, M_PER_DEG
-	tree, _ = track_index(tracks_path, reg, sx, sy)
-	to_m = lambda g: transform(lambda x, y: (x * sx, y * sy), g)
-	placed = {P_BRIDGE: [], P_WALKWIRE: []}
-	stats = {'bridge': 0, 'walkwire': 0, 'far': 0}
-	for props, g in load_geojson(path):
-		kind = P_WALKWIRE if props.get('kind') == 'walkwire' else P_BRIDGE
-		if g.is_empty or not g.intersects(reg):
-			continue
-		gm = to_m(g)
-		if not len(tree.query(gm, predicate='dwithin', distance=near_m)):
-			stats['far'] += 1
-			continue
-		mid = gm.interpolate(0.5, normalized=True) if gm.geom_type == 'LineString' else gm.centroid
-		if any(mid.distance(q) < BRIDGE_APART_M for q in placed[kind]):
-			continue
-		placed[kind].append(mid)
-		m.add_point(kind, 3, mid.x / sx, mid.y / sy, '')
-		stats['walkwire' if kind == P_WALKWIRE else 'bridge'] += 1
-	return stats
-
-
 def add_ne_rivers(m):
 	"""Natural Earth's rivers, last: the streams near the tracks may run through them (reroute_rivers)"""
 	for name, cls, coords in m.ne_rivers:
@@ -1209,22 +1174,7 @@ def add_ne_rivers(m):
 	m.ne_rivers = []
 
 
-def point_kinds(data):
-	"""The kinds of the blob's named points (its points section)"""
-	po, pl = struct.unpack_from('<II', data, 36)
-	kinds, p = set(), po
-	while p + 5 <= po + pl:
-		kind = data[p] & 0x0F
-		kinds.add(kind)
-		p += 5 + (2 if kind == P_PEAK else 0)
-		p = data.index(b'\0', p) + 1
-	return kinds
-
-
 def write_c(data, path, sources):
-	# a layer the blob turned out without (the bridges, when the build had no LINZ Data Service key) isn't credited
-	if not point_kinds(data) & {P_BRIDGE, P_WALKWIRE}:
-		sources = [src for src in sources if not src.startswith('NZ Bridge and Walkwire')]
 	lines = []
 	lines.append('// SPDX-License-Identifier: CC-BY-4.0')
 	lines.append('// Copyright (c) Toitu Te Whenua Land Information New Zealand; Crown Copyright: Department of '
@@ -1257,7 +1207,6 @@ SOURCES = [
 	'DOC Walking Experiences (Department of Conservation, CC BY 4.0): tramping tracks and routes',
 	'NZ River Name Lines (Pilot) (Toitu Te Whenua LINZ, CC BY 4.0): streams near the tracks',
 	'NZ River Name Polygons (Pilot) (Toitu Te Whenua LINZ, CC BY 4.0): wide rivers near the tracks',
-	'NZ Bridge and Walkwire Centrelines (Topo, 1:50k) (Toitu Te Whenua LINZ, CC BY 4.0): bridges and walkwires',
 ]
 
 
@@ -1300,10 +1249,6 @@ def main():
 			'--lake-min-ha is drawn (default 250)')
 	ap.add_argument('--river-near-m', type=float, default=1000.0, help='meters from a track a river area is drawn '
 			'(default 1000)')
-	ap.add_argument('--bridges', help='bridges and walkwires as GeoJSON lines (tools/fetch_backcountry.py '
-			'bridges.geojson): those on the tracks (needs --tracks)')
-	ap.add_argument('--bridge-near-m', type=float, default=40.0, help='meters from a track a bridge or walkwire is '
-			'its (default 40)')
 	ap.add_argument('--cell-m', type=float, default=1000.0, help='--dump-cells\' cell, meters (default 1000)')
 	ap.add_argument('--coast-tol', type=float, default=0.002, help='degrees the coast may move to save points (default 0.002)')
 	ap.add_argument('--line-tol', type=float, default=0.0025, help='degrees the lakes (0.8 of it), rivers and roads may '
@@ -1377,12 +1322,6 @@ def main():
 			      st['rerouted_km']))
 	add_ne_rivers(m)
 	print('basemap: %d points too near a more important one left out' % generalize(m, a.peaks_max))
-	if a.bridges:
-		if not a.tracks:
-			die('--bridges needs --tracks')
-		st = add_bridges(m, a.bridges, reg, a.tracks, a.bridge_near_m)
-		print('basemap: %d bridges and %d walkwires on the tracks (%d farther off left out)' % (
-			st['bridge'], st['walkwire'], st['far']))
 	if summits:
 		add_spots(m, summits, reg, a.spots_max)
 	data, sizes = blob(m)
