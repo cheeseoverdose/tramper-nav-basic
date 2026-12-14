@@ -2377,12 +2377,12 @@ msgctxt "CHAN_LABEL_TALKAROUND"
 msgid "Talkaround"
 msgstr "Diretto"
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_navigate.c
 msgctxt "VALUE_YES"
 msgid "Yes"
 msgstr "Sì"
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_navigate.c
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "No"
@@ -4978,9 +4978,9 @@ msgid "Stop navigation"
 msgstr "Ferma navigazione"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_ROW_TRACK_LOG"
-msgid "Track log"
-msgstr "Registra traccia"
+msgctxt "NAV_ROW_RECORD_TRACKS"
+msgid "Record tracks"
+msgstr "Registra tracce"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_CLEAR_TRACK"
@@ -5023,14 +5023,14 @@ msgid "Navigation stopped"
 msgstr "Navigazione fermata"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_TOAST_LOG_ON"
-msgid "Track log on"
-msgstr "Registrazione attiva"
+msgctxt "NAV_TOAST_RECORDING"
+msgid "Recording tracks"
+msgstr "Tracce in registrazione"
 
 #: core/ui/ui_navigate.c
-msgctxt "NAV_TOAST_LOG_OFF"
-msgid "Track log off"
-msgstr "Registrazione spenta"
+msgctxt "NAV_TOAST_NOT_RECORDING"
+msgid "Not recording tracks"
+msgstr "Tracce non registrate"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_GOING_TO"

@@ -111,7 +111,7 @@ and written a few bytes at a time, never as one 128-byte buffer: the UI reads th
 |---|---|---|
 | 0 | 4 | `TNS2` |
 | 4 | 4 | Sequence |
-| 8 | 1 | Flags: bit 0 track log on, 1 magnetic north, 2 Track up, 3 course reversed, 4 the end reached |
+| 8 | 1 | Flags: bit 0 written 0 and not read (the track log is off at every start; an older build wrote it on), 1 magnetic north, 2 Track up, 3 course reversed, 4 the end reached |
 | 9 | 1 | Map scale, 0 to 11, 12 Auto zoom |
 | 10 | 1 | Target kind: none, waypoint, point, course, TracBack |
 | 11 | 1 | Magnetic variation, degrees east (west negative) |
@@ -178,7 +178,8 @@ A fix is used when it is new (its UTC time moved) and no older than 5 s.
 
 | Rule | Value |
 |---|---|
-| A point is logged | the spacing set (Track spacing: 5 to 50 m in steps of 5, 15 by default) or more from the last one, and 2 s or more after it. Under the GPS's wander (a few meters) a close spacing also logs points standing still |
+| Recording | off at every start (`navigate_init`). `navigate_set_log` turns it on or off and saves nothing: no flash write |
+| A point is logged | while recording, the spacing set (Track spacing: 5 to 50 m in steps of 5, 15 by default) or more from the last one, and 2 s or more after it. Under the GPS's wander (a few meters) a close spacing also logs points standing still |
 | New segment | the first point after start-up or after 60 s without a fix |
 | Moving | the GPS speed is 1 km/h or more |
 | Odometer | advances in steps of 3 m while moving and 10 m standing, so GPS wander adds nothing |
@@ -229,7 +230,7 @@ Queued for the housekeeping task as the other requests are, each false without t
 | Screen | Content | Keys |
 |---|---|---|
 | `nav` | Pages Map, Pointer, Trip, Elevation, and APRS with APRS stations on | Left / Right or the knob: page; Up / Down: zoom on the map, else page; OK: mark; long OK: name, then mark; #: menu; on the map 2 4 6 8: move it, 5: back on the radio, 7 / 9: the panning speed down / up |
-| `nav-menu` | Waypoints, Courses, Mark waypoint, TracBack, Back to start, Stop navigation, Track log on/off, Clear track, Reset trip, Settings, Satellites (no digit) | digits or OK |
+| `nav-menu` | Waypoints, Courses, Mark waypoint, TracBack, Back to start, Stop navigation, Record tracks (Yes, No; No at every start), Clear track, Reset trip, Settings, Satellites (no digit) | digits or OK |
 | `nav-wpts` | The 50 nearest waypoints (newest first without a fix) with distance and bearing | OK: go to; #: the waypoint's page |
 | `nav-wpt` | Go to, Rename, Delete, and its distance, latitude, longitude, altitude | digits or OK |
 | `nav-courses` | New course, then the courses by number with their waypoint counts | OK: follow; #: the course's page |

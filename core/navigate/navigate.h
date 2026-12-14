@@ -240,7 +240,7 @@ void navigate_goto_point(int32_t lat, int32_t lon, const char *name);
 void navigate_stop(void);
 void navigate_track_clear(void);
 void navigate_trip_reset(void);
-void navigate_set_log(bool on);
+void navigate_set_log(bool on);	// the track log records (off at every start; not saved)
 void navigate_set_zoom(uint8_t zoom);
 void navigate_set_settings(const nav_settings_t *s);
 // Follow a course, point by point, from its start (or its end, reverse); false when it has no waypoint left

@@ -2475,7 +2475,7 @@ static void sim_nav_wpt(const char *name, int32_t east_m, int32_t north_m, int16
 static void sim_nav_reset(void)
 {
 	memset(&sim_nav, 0, sizeof sim_nav);
-	sim_nav.ready = sim_nav.log_on = true;
+	sim_nav.ready = true;	// the track log off, as at every start (navigate.c)
 	sim_nav.zoom = NAV_ZOOM_DEFAULT;
 	sim_nav.next_number = 1;
 	sim_nav.trip = (nav_trip_t){ 5230u, 4520u, 1260u, 7u, 61, 12, 182u, 31u };

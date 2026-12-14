@@ -146,11 +146,20 @@ static void test_geo(void)
 	CHECK(nav_cos_q14(60) == 8192 && nav_sin_q14(30) == 8192 && nav_cos_q14(180) == -16384);
 }
 
+// A start: the track log is off at every one (Record tracks), and on again here for the tests that walk
+static bool restart(void)
+{
+	bool ok = navigate_init(now);
+	ok = ok && !view().log_on;
+	navigate_set_log(true);
+	return ok;
+}
+
 static void fresh(void)
 {
 	sim_flash_create(FLASH_SIZE, &map);
 	CHECK(storage_init());
-	CHECK(navigate_init(now));
+	CHECK(restart());
 }
 
 static void test_track(void)
@@ -203,7 +212,7 @@ static void test_track(void)
 	CHECK(k->n == 1 && k->pts[0].seg_start);
 	// A restart finds the same track
 	uint32_t total = view().points;
-	CHECK(navigate_init(now));
+	CHECK(restart());
 	CHECK(view().points == total && points() == total);
 	// Clear: nothing shown, and a restart doesn't bring it back; the next point is the new track's first
 	navigate_track_clear();
@@ -211,7 +220,7 @@ static void test_track(void)
 	CHECK(view().points == 0 && points() == 0);
 	CHECK(!navigate_track_oldest(&first));
 	navigate_flush(now);
-	CHECK(navigate_init(now));
+	CHECK(restart());
 	CHECK(view().points == 0 && points() == 0);
 	for (int32_t s = 0; s < 60; s++) {
 		f = fix_at(500 + s, 0, 4, 90);
@@ -239,7 +248,7 @@ static void test_track(void)
 	}
 	CHECK(ordered);
 	CHECK(navigate_track_oldest(&first) && first.lon == k->pts[k->n - 1].lon);
-	CHECK(navigate_init(now) && view().points == v.points);
+	CHECK(restart() && view().points == v.points);
 	CHECK(sim_flash_violations() == 0);
 	free(k);
 }
@@ -255,6 +264,23 @@ static bool keep_num(const nav_wpt_t *w, void *ctx)
 	if (k->n < 600)
 		k->numbers[k->n++] = w->number;
 	return true;
+}
+
+// Record tracks at No: a walk adds no point and writes nothing to the flash, and turning it on and off writes nothing
+static void test_log_off(void)
+{
+	fresh();
+	navigate_set_log(false);
+	uint32_t units = sim_flash_units();
+	for (int32_t s = 0; s < 300; s++) {
+		nav_fix_t f = fix_at(s, 0, 4, 90);
+		feed(&f);
+	}
+	navigate_set_log(true);
+	navigate_set_log(false);
+	now += 5000u;
+	navigate_poll(now);
+	CHECK(view().points == 0 && !view().log_on && sim_flash_units() == units);
 }
 
 static void test_waypoints(void)
@@ -291,10 +317,10 @@ static void test_waypoints(void)
 	v = view();
 	CHECK(v.wpt_count == 2 && !navigate_wpt_find(2, &w) && v.target.kind == NAV_TARGET_NONE);
 	CHECK(!navigate_goto_wpt(2) && view().last_error == NAV_ERR_NOT_FOUND);
-	// The target and the settings survive a restart
+	// The target and the settings survive a restart; the track log, on before it, is off after it
 	CHECK(navigate_goto_wpt(3));
 	navigate_set_zoom(7);
-	navigate_set_log(false);
+	CHECK(view().log_on);
 	navigate_poll(now);
 	now += 3000u;
 	navigate_poll(now);	// saved SAVE_SOON_MS after the change
@@ -330,7 +356,7 @@ static void test_waypoints(void)
 		for (int j = i + 1; j < k->n; j++)
 			unique = unique && k->numbers[i] != k->numbers[j];
 	CHECK(unique);
-	CHECK(navigate_init(now) && view().wpt_count == NAV_WPT_MAX);
+	CHECK(restart() && view().wpt_count == NAV_WPT_MAX);
 	CHECK(sim_flash_violations() == 0);
 	free(k);
 }
@@ -350,7 +376,7 @@ static void test_cuts(void)
 		navigate_poll(now);
 		sim_flash_power_on();
 		CHECK(storage_init());
-		CHECK(navigate_init(now));
+		CHECK(restart());
 		uint16_t n = view().wpt_count;
 		nav_wpt_t w;
 		CHECK((n == 1 || n == 2) && navigate_wpt_find(1, &w) && strcmp(w.name, "001") == 0);
@@ -377,7 +403,7 @@ static void test_cuts(void)
 		}
 		sim_flash_power_on();
 		CHECK(storage_init());
-		CHECK(navigate_init(now));
+		CHECK(restart());
 		// a point torn by the cut takes its slot but doesn't read: the count may be one over
 		uint32_t after = view().points, readable = points();
 		CHECK(after + 255u >= before && after <= before + 20u);
@@ -461,7 +487,7 @@ static void test_courses(void)
 	CHECK(view().course_count == NAV_COURSE_MAX - 1 && !navigate_course_find(5, &got));
 	CHECK(course_of("AGAIN", pts, 3, 0) == 5);
 	// A restart finds them all
-	CHECK(navigate_init(now) && view().course_count == NAV_COURSE_MAX);
+	CHECK(restart() && view().course_count == NAV_COURSE_MAX);
 	CHECK(navigate_course_find(n1, &got) && strcmp(got.name, "SHORT") == 0);
 	nav_course_brief_t br;
 	CHECK(navigate_course_brief_at(got.slot, &br) && br.number == n1 && br.count == 2 && strcmp(br.name, "SHORT") == 0);
@@ -470,7 +496,7 @@ static void test_courses(void)
 	navigate_poll(now);
 	CHECK(navigate_course_find(n1, &got) && got.count == 1 && got.points[0] == a);
 	CHECK(navigate_course_find(2, &got) && got.count == 2 && got.points[0] == a && got.points[1] == b);
-	CHECK(navigate_init(now));	// (the lowest free number is worked out again: c's)
+	CHECK(restart());	// (the lowest free number is worked out again: c's)
 	CHECK(wpt_at(70, 70, "NEW") == c);
 	CHECK(navigate_course_find(2, &got) && got.count == 2 && view().course_count == NAV_COURSE_MAX);
 	CHECK(sim_flash_violations() == 0);
@@ -491,7 +517,7 @@ static void test_courses(void)
 		navigate_poll(now);
 		sim_flash_power_on();
 		CHECK(storage_init());
-		CHECK(navigate_init(now));
+		CHECK(restart());
 		CHECK(navigate_course_find(num, &got) &&
 		      ((strcmp(got.name, "OLD") == 0 && got.count == 2) || (strcmp(got.name, "NEW") == 0 && got.count == 1)));
 		CHECK(course_of("MORE", two2, 2, 0) != 0 && view().course_count >= 2);
@@ -547,7 +573,7 @@ static void test_follow(void)
 	CHECK(strcmp(view().target.name, "B") == 0);
 	now += 3000u;
 	navigate_poll(now);
-	CHECK(navigate_init(now));
+	CHECK(restart());
 	navigate_poll(now);
 	v = view();
 	CHECK(v.target.kind == NAV_TARGET_COURSE && v.target.leg == 1 && strcmp(v.target.name, "B") == 0 && v.target.reverse);
@@ -634,7 +660,7 @@ static void test_climb_and_settings(void)
 	now += 3000u;
 	navigate_poll(now);
 	uint32_t asc = view().trip.ascent_m;
-	CHECK(navigate_init(now));
+	CHECK(restart());
 	v = view();
 	CHECK(v.set.magnetic && v.set.variation == 23 && v.set.utc_q == 52 && v.set.track_up && v.zoom == NAV_ZOOM_AUTO);
 	CHECK(v.set.log_m == 40 && v.set.pan == 7);
@@ -780,7 +806,7 @@ static void test_clear_and_trim(void)
 	navigate_poll(now);
 	CHECK(view().wpt_count == 0 && view().course_count == 0 && view().target.kind == NAV_TARGET_NONE);
 	CHECK(wpt_at(0, 0, NULL) == 1);
-	CHECK(navigate_init(now) && view().wpt_count == 1 && view().course_count == 0);
+	CHECK(restart() && view().wpt_count == 1 && view().course_count == 0);
 	// The track round the ring: 3 full sectors and the one filling, so a quarter is one sector, the oldest
 	for (int32_t s2 = 0; s2 < 1000; s2++) {
 		nav_fix_t f = fix_at(5000 + s2 * 20, 0, 72, 90);
@@ -795,7 +821,7 @@ static void test_clear_and_trim(void)
 	CHECK(view().points == before - 255u && points() == view().points);
 	CHECK(navigate_track_oldest(&after) && after.lon > oldest.lon);	// further east: newer
 	navigate_flush(now);
-	CHECK(navigate_init(now) && view().points == before - 255u);
+	CHECK(restart() && view().points == before - 255u);
 	// Nothing to trim on an empty track
 	navigate_track_clear();
 	navigate_poll(now);
@@ -840,7 +866,7 @@ static void test_aprs_log(void)
 {
 	sim_flash_create(NAV_ADDR + NAV_SECTORS_APRS * 4096u, &map_aprs);
 	CHECK(storage_init());
-	CHECK(navigate_init(now));
+	CHECK(restart());
 	nav_view_t v = view();
 	CHECK(v.aprs_capacity == 3u * 170u && v.aprs_points == 0 && v.capacity == 27u * 255u && !v.set.aprs);
 	// Off by default; on, nothing without a clock (no fix since start-up)
@@ -882,7 +908,7 @@ static void test_aprs_log(void)
 	CHECK(view().aprs_points == 360 && a.n == 360 && a.first_lat == LAT0 + 699 * 100);
 	// A restart keeps them; they read back once a fix gives the clock again
 	navigate_flush(now);
-	CHECK(navigate_init(now) && view().aprs_points == 360 && view().set.aprs);
+	CHECK(restart() && view().aprs_points == 360 && view().set.aprs);
 	CHECK(aprs_seen().n == 0);
 	f = fix_at(0, 0, 0, 0);
 	feed(&f);
@@ -914,7 +940,7 @@ static void test_aprs_log(void)
 	navigate_poll(now);
 	CHECK(view().aprs_points == 0 && aprs_seen().n == 0 && view().wpt_count == 1 && view().points == track);
 	navigate_flush(now);
-	CHECK(navigate_init(now) && view().aprs_points == 0);
+	CHECK(restart() && view().aprs_points == 0);
 	navigate_aprs_heard("ZL1ABC", LAT0, LON0, NAV_COURSE_NONE, true, now);
 	navigate_poll(now);
 	CHECK(view().aprs_points == 0);	// no clock since the restart
@@ -940,7 +966,7 @@ static void test_aprs_ways(void)
 {
 	sim_flash_create(NAV_ADDR + NAV_SECTORS_APRS * 4096u, &map_aprs);
 	CHECK(storage_init());
-	CHECK(navigate_init(now));
+	CHECK(restart());
 	nav_settings_t set = view().set;
 	CHECK(set.aprs_range == NAV_APRS_RANGE_DEFAULT && !set.aprs_simplex && !set.aprs_old);
 	set.aprs = true;
@@ -980,7 +1006,7 @@ static void test_aprs_ways(void)
 	CHECK(a.n == 4 && strcmp(a.first_call, "ZL3FAR-1") == 0 && a.direct == 1);
 	// Both kinds read back after a restart, with how they came
 	navigate_flush(now);
-	CHECK(navigate_init(now));
+	CHECK(restart());
 	f = fix_at(0, 100000, 0, 0);
 	feed(&f);
 	a = aprs_seen();
@@ -1146,6 +1172,7 @@ int main(void)
 {
 	test_geo();
 	test_track();
+	test_log_off();
 	test_waypoints();
 	test_cuts();
 	test_courses();

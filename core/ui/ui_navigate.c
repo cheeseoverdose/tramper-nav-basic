@@ -2829,7 +2829,7 @@ static void menu_item(uint16_t i, ui_item_t *it)
 	static const tr_id_t names[M_COUNT] = {
 		TRN(NAV_ROW_WAYPOINTS, "Waypoints"), TRN(NAV_ROW_COURSES, "Courses"), TRN(NAV_ROW_MARK, "Mark waypoint"),
 		TRN(NAV_ROW_TRACBACK, "TracBack"), TRN(NAV_ROW_BACK_TO_START, "Back to start"),
-		TRN(NAV_ROW_STOP, "Stop navigation"), TRN(NAV_ROW_TRACK_LOG, "Track log"),
+		TRN(NAV_ROW_STOP, "Stop navigation"), TRN(NAV_ROW_RECORD_TRACKS, "Record tracks"),
 		TRN(NAV_ROW_CLEAR_TRACK, "Clear track"), TRN(NAV_ROW_RESET_TRIP, "Reset trip"),
 		TRN(TITLE_SETTINGS, "Settings"), TRN(NAV_ROW_SATELLITES, "Satellites"),
 	};
@@ -2866,7 +2866,7 @@ static void menu_item(uint16_t i, ui_item_t *it)
 			sb_target(&b, &v);
 		break;
 	case M_LOG:
-		sb_str(&b, v.log_on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		sb_str(&b, v.log_on ? TR(VALUE_YES, "Yes") : TR(VALUE_NO, "No"));
 		break;
 	case M_CLEAR:
 		sb_u32(&b, v.points, 1);
@@ -2928,7 +2928,8 @@ static void menu_select(uint16_t i, bool hold)
 		break;
 	case M_LOG:
 		ui_svc_nav_set_log(!v.log_on);
-		ui_toast(!v.log_on ? TR(NAV_TOAST_LOG_ON, "Track log on") : TR(NAV_TOAST_LOG_OFF, "Track log off"));
+		ui_toast(!v.log_on ? TR(NAV_TOAST_RECORDING, "Recording tracks") :
+				     TR(NAV_TOAST_NOT_RECORDING, "Not recording tracks"));
 		break;
 	case M_CLEAR:
 		replace(SCR_NAV_CONFIRM, CONFIRM_CLEAR);

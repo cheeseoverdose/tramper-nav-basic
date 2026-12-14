@@ -278,7 +278,11 @@ static const flow_t flows[] = {
 	{ "Nav back to the start", "ok 6 2 ok ctx", "5", "screen=nav depth=3 navtarget=Start toast=Going_back", 1, false },
 	{ "Nav stop navigation", "nav:target ok 6 2 ok ctx", "6", "screen=nav-menu navtarget=none toast=Navigation_stopped",
 	  1, false },
-	{ "Nav the track log off", "ok 6 2 ok ctx", "7", "screen=nav-menu navlog=0 toast=Track_log_off", 1, false },
+	// Record tracks: No at first (every start), 7 makes it Yes, again No
+	{ "Nav: Record tracks starts at No", "ok 6 2 ok", "ctx", "screen=nav-menu navlog=0", 1, false },
+	{ "Nav: Record tracks to Yes", "ok 6 2 ok ctx", "7", "screen=nav-menu navlog=1 toast=Recording_tracks", 1, false },
+	{ "Nav: Record tracks back to No", "ok 6 2 ok ctx 7", "7", "screen=nav-menu navlog=0 toast=Not_recording_tracks",
+	  1, false },
 	{ "Nav clear the track asks first", "ok 6 2 ok ctx", "8", "screen=nav-confirm focus=No navpoints=320", 1, false },
 	{ "Nav clear the track: back on the map", "ok 6 2 ok ctx 8", "down ok",
 	  "screen=nav depth=3 navpoints=0 toast=Track_cleared", 2, false },

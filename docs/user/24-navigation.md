@@ -3,10 +3,10 @@
 
 # Navigation
 
-On a radio with a GPS receiver, the radio keeps a track log of where you have been, stores waypoints and courses
-through them, points the way to a waypoint or back along your track, and shows your trip, the day's sunrise and
-sunset and an elevation profile. The map page is a plot of your track and waypoints, over the North Island of New
-Zealand when the firmware carries its basemap (see [Basemap](#basemap)).
+On a radio with a GPS receiver, the radio keeps a track log of where you have been (once you turn **Record tracks** on),
+stores waypoints and courses through them, points the way to a waypoint or back along your track, and shows your trip,
+the day's sunrise and sunset and an elevation profile. The map page is a plot of your track and waypoints, over the
+North Island of New Zealand when the firmware carries its basemap (see [Basemap](#basemap)).
 
 ## Open the navigation pages
 
@@ -173,9 +173,10 @@ latitude, longitude and elevation.
 
 ## Track log
 
-The radio adds a point each time you have moved the **Track spacing** from the last one (15 m unless you change it),
-while it has a fix, and keeps the newest points when its space is full (about 55 000 points: about 275 km of track at
-5 m, 825 km at 15 m, 2 750 km at 50 m). A gap of a minute without a fix starts a new line.
+While **Record tracks** is **Yes**, the radio adds a point each time you have moved the **Track spacing** from the last
+one (15 m unless you change it), while it has a fix, and keeps the newest points when its space is full (about 55 000
+points: about 275 km of track at 5 m, 825 km at 15 m, 2 750 km at 50 m). A gap of a minute without a fix starts a new
+line.
 
 | Setting (**#**, **0 Settings**) | Does |
 |---|---|
@@ -183,7 +184,7 @@ while it has a fix, and keeps the newest points when its space is full (about 55
 
 | Menu item | Does |
 |---|---|
-| **Track log** | Turns logging on or off |
+| **Record tracks** | **Yes**: the radio records your track. **No**: it records nothing, and the track it has stays (the map, TracBack and **Back to start** still use it). It is **No** each time the radio switches on, so turn it on for each trip you want recorded |
 | **Clear track** | Deletes the track (asks first). Waypoints and courses stay |
 
 ## Memory

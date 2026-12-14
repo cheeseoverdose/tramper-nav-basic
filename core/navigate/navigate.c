@@ -1560,7 +1560,8 @@ static void state_encode(uint8_t *r)
 	put32(&r[0], STATE_MAGIC);
 	put32(&r[4], st.state_seq);
 	LOCK();
-	r[8] = (uint8_t)(0xE0u | (nv.log_on ? 1u : 0u) | (nv.set.magnetic ? 2u : 0u) | (nv.set.track_up ? 4u : 0u) |
+	// bit 0 (the track log on) stays 0: the log is off at every start, so the record keeps nothing of it
+	r[8] = (uint8_t)(0xE0u | (nv.set.magnetic ? 2u : 0u) | (nv.set.track_up ? 4u : 0u) |
 			 (nv.target.reverse ? 8u : 0u) | (nv.target.done ? 16u : 0u));
 	r[9] = nv.zoom;
 	r[10] = nv.target.kind;
@@ -1606,7 +1607,6 @@ static bool state_decode(const uint8_t *r)
 	if (get32(&r[0]) != STATE_MAGIC || get32(&r[STATE_SIZE - 4u]) != crc_of(r, STATE_SIZE - 4u))
 		return false;
 	st.state_seq = get32(&r[4]);
-	nv.log_on = (r[8] & 1u) != 0;
 	nv.set.magnetic = (r[8] & 2u) != 0;
 	nv.set.track_up = (r[8] & 4u) != 0;
 	nv.zoom = r[9] <= NAV_ZOOM_AUTO ? r[9] : NAV_ZOOM_DEFAULT;
@@ -1745,7 +1745,7 @@ bool navigate_init(uint32_t now_ms)
 {
 	memset(&st, 0, sizeof st);
 	memset(&nv, 0, sizeof nv);
-	nv.log_on = true;
+	nv.log_on = false;	// at every start: the track is recorded only once asked for (Record tracks), sparing the flash
 	nv.zoom = NAV_ZOOM_DEFAULT;
 	nv.set.utc_q = NAV_UTC_NONE;
 	nv.set.log_m = NAV_LOG_M_DEFAULT;
@@ -2210,8 +2210,7 @@ void navigate_set_log(bool on)
 	if (nv.log_on != on) {
 		nv.log_on = on;
 		nv.gap = true;	// the track goes on as a new segment when it starts again
-		nv.state_dirty = true;
-		nv.serial++;
+		nv.serial++;	// not saved: off again at the next start
 	}
 	UNLOCK();
 }
