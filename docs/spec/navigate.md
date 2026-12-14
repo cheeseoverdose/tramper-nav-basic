@@ -15,7 +15,7 @@ peaks and huts under it. With a height file in the data flash (`CONFIG_NAV_TOPO`
 |---|---|
 | Geometry and the sun (integer, no libm) | `core/navigate/nav_geo.c` |
 | Track log, waypoints, courses, targets, trip computer, the flash area | `core/navigate/navigate.c`, `navigate.h` |
-| Fixes from the position service, once a second | `core/navigate/navigate_glue.c` |
+| Fixes from the position service, once a second, with their quality (HDOP, satellites used, 2D or 3D) | `core/navigate/navigate_glue.c` |
 | Screens | `core/ui/ui_navigate.c`, through `ui_svc_nav_*` (`core/ui/ui_svc_nav.c`) |
 | New Zealand's clock and map grid (`CONFIG_NAV_NZ`, [section 8](#8-new-zealands-clock-and-grid)) | `core/navigate/nav_nz.c`, `nav_nz.h` |
 | Basemap: reader, data, generator | `core/navigate/basemap.c`, `basemap.h`, `basemap_data.c` (generated); `tools/gen_basemap.py`, `tools/fetch_basemap_data.py`, the Map data workflow |
@@ -111,7 +111,7 @@ and written a few bytes at a time, never as one 128-byte buffer: the UI reads th
 |---|---|---|
 | 0 | 4 | `TNS2` |
 | 4 | 4 | Sequence |
-| 8 | 1 | Flags: bit 0 written 0 and not read (the track log is off at every start; an older build wrote it on), 1 magnetic north, 2 Track up, 3 course reversed, 4 the end reached |
+| 8 | 1 | Flags: bit 0 written 0 and not read (the track log is on at every start; an older build wrote its own state), 1 magnetic north, 2 Track up, 3 course reversed, 4 the end reached |
 | 9 | 1 | Map scale, 0 to 11, 12 Auto zoom |
 | 10 | 1 | Target kind: none, waypoint, point, course, TracBack |
 | 11 | 1 | Magnetic variation, degrees east (west negative) |
@@ -178,8 +178,9 @@ A fix is used when it is new (its UTC time moved) and no older than 5 s.
 
 | Rule | Value |
 |---|---|
-| Recording | off at every start (`navigate_init`). `navigate_set_log` turns it on or off and saves nothing: no flash write |
-| A point is logged | while recording, the spacing set (Track spacing: 5 to 50 m in steps of 5, 15 by default) or more from the last one, and 2 s or more after it. Under the GPS's wander (a few meters) a close spacing also logs points standing still |
+| Recording | on at every start (`navigate_init`). `navigate_set_log` turns it on or off and saves nothing: no flash write |
+| The GPS lock (`nav_view_t.gps_lock`) | what recording waits for: 10 s of good fixes running (3D, 5 satellites or more, HDOP 2.5 or less), or 60 s of 3D fixes running whatever their HDOP and satellites (under bush the numbers may never get good). A first fix after a cold start can sit tens of meters out. A 2D fix ends both runs, a poll with no fix too; a quality the receiver doesn't give (`nav_fix_t.hdop10`, `sats`, `mode` 0) counts as good. The lock lasts until the fix is stale (5 s), then the runs start again. Its state is not saved |
+| A point is logged | while recording on the lock, the spacing set (Track spacing: 5 to 50 m in steps of 5, 15 by default) or more from the last one, and 2 s or more after it. Under the GPS's wander (a few meters) a close spacing also logs points standing still |
 | New segment | the first point after start-up or after 60 s without a fix |
 | Moving | the GPS speed is 1 km/h or more |
 | Odometer | advances in steps of 3 m while moving and 10 m standing, so GPS wander adds nothing |
@@ -230,7 +231,7 @@ Queued for the housekeeping task as the other requests are, each false without t
 | Screen | Content | Keys |
 |---|---|---|
 | `nav` | Pages Map, Pointer, Trip, Elevation, and APRS with APRS stations on | Left / Right or the knob: page; Up / Down: zoom on the map, else page; OK: mark; long OK: name, then mark; #: menu; on the map 2 4 6 8: move it, 5: back on the radio, 7 / 9: the panning speed down / up |
-| `nav-menu` | Waypoints, Courses, Mark waypoint, TracBack, Back to start, Stop navigation, Record tracks (Yes, No; No at every start), Clear track, Reset trip, Settings, Satellites (no digit) | digits or OK |
+| `nav-menu` | Record tracks (Yes, No; Yes at every start; focused when it opens), Waypoints, Courses, Mark waypoint, TracBack, Back to start, Stop navigation, Clear track, Reset trip, Settings, Satellites (no digit) | digits or OK |
 | `nav-wpts` | The 50 nearest waypoints (newest first without a fix) with distance and bearing | OK: go to; #: the waypoint's page |
 | `nav-wpt` | Go to, Rename, Delete, and its distance, latitude, longitude, altitude | digits or OK |
 | `nav-courses` | New course, then the courses by number with their waypoint counts | OK: follow; #: the course's page |

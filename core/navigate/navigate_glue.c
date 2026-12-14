@@ -53,6 +53,9 @@ void navigate_glue_poll(uint32_t now_ms)
 				  g.alt_m > INT16_MAX ? INT16_MAX : g.alt_m < -INT16_MAX ? -INT16_MAX : (int16_t)g.alt_m;
 			f.speed_kmh = g.speed_kmh;
 			f.course = g.course;
+			f.hdop10 = g.hdop10 == 0xFFFFu ? 0u : g.hdop10;
+			f.sats = g.sats;
+			f.mode = g.mode;
 			f.time = 0;
 			uint32_t date, hms;
 			if (position_utc_fields(&date, &hms, now_ms))

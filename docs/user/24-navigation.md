@@ -3,10 +3,10 @@
 
 # Navigation
 
-On a radio with a GPS receiver, the radio keeps a track log of where you have been (once you turn **Record tracks** on),
-stores waypoints and courses through them, points the way to a waypoint or back along your track, and shows your trip,
-the day's sunrise and sunset and an elevation profile. The map page is a plot of your track and waypoints, over the
-North Island of New Zealand when the firmware carries its basemap (see [Basemap](#basemap)).
+On a radio with a GPS receiver, the radio keeps a track log of where you have been (**Record tracks**), stores waypoints
+and courses through them, points the way to a waypoint or back along your track, and shows your trip, the day's sunrise
+and sunset and an elevation profile. The map page is a plot of your track and waypoints, over the North Island of New
+Zealand when the firmware carries its basemap (see [Basemap](#basemap)).
 
 ## Open the navigation pages
 
@@ -137,7 +137,7 @@ than it is. Carry a map and compass in the hills.
 
 ## Go to a waypoint
 
-1. Press **#** for the navigation menu, then **1 Waypoints**. The nearest are first.
+1. Press **#** for the navigation menu, then **2 Waypoints**. The nearest are first.
 2. Select one and press **OK**. The Pointer page opens.
 
 The arrow points to the waypoint relative to the direction you are walking. The radio has no compass, so the arrow
@@ -151,7 +151,7 @@ A course is a list of waypoints to walk to in turn, like a route on a handheld G
 
 | Do | How |
 |---|---|
-| Make one | **#**, **2 Courses**, **New course**. On its page **Add waypoint** adds one at the end; add as many as you need (50 at most) |
+| Make one | **#**, **3 Courses**, **New course**. On its page **Add waypoint** adds one at the end; add as many as you need (50 at most) |
 | Change one | In the list press **#** on it. **OK** on one of its waypoints: **Move up**, **Move down**, **Take out of the course** |
 | Follow one | **OK** on it in the list, or **Follow** on its page. **Follow in reverse** walks it from its end |
 
@@ -162,7 +162,7 @@ menu. Deleting a waypoint takes it out of every course.
 
 ## TracBack
 
-**#**, **4 TracBack** leads you back along your own track, point by point, to where it starts: the way you came,
+**#**, **5 TracBack** leads you back along your own track, point by point, to where it starts: the way you came,
 rather than straight like **Back to start**. The Pointer page shows the way to the start along the track. The radio
 needs a fix and a track.
 
@@ -173,10 +173,15 @@ latitude, longitude and elevation.
 
 ## Track log
 
-While **Record tracks** is **Yes**, the radio adds a point each time you have moved the **Track spacing** from the last
-one (15 m unless you change it), while it has a fix, and keeps the newest points when its space is full (about 55 000
-points: about 275 km of track at 5 m, 825 km at 15 m, 2 750 km at 50 m). A gap of a minute without a fix starts a new
-line.
+While **Record tracks** is **Yes** (the first item in the navigation menu, **Yes** each time the radio switches on), the
+radio adds a point each time you have moved the **Track spacing** from the last one (15 m unless you change it), and
+keeps the newest points when its space is full (about 55 000 points: about 275 km of track at 5 m, 825 km at 15 m, 2 750
+km at 50 m). A gap of a minute without a fix starts a new line.
+
+It records only on a GPS lock it can trust, so the first, wandering fixes after switching on don't draw a spike: 10
+seconds of a strong fix (3D, 5 or more satellites, HDOP 2.5 or better), or a minute of a steady 3D fix where the bush
+keeps the numbers down. Until then the map's top line reads **Waiting for GPS lock**. When the fix is lost for 5
+seconds, it waits for the lock again.
 
 | Setting (**#**, **0 Settings**) | Does |
 |---|---|
@@ -184,7 +189,7 @@ line.
 
 | Menu item | Does |
 |---|---|
-| **Record tracks** | **Yes**: the radio records your track. **No**: it records nothing, and the track it has stays (the map, TracBack and **Back to start** still use it). It is **No** each time the radio switches on, so turn it on for each trip you want recorded |
+| **Record tracks** | **Yes** (each time the radio switches on): the radio records your track, once its GPS lock is reliable (above). **No**: it records nothing, and the track it has stays (the map, TracBack and **Back to start** still use it). **No** lasts until the radio switches off |
 | **Clear track** | Deletes the track (asks first). Waypoints and courses stay |
 
 ## Memory

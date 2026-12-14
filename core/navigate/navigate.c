@@ -68,6 +68,14 @@
 
 #define LOG_MIN_MS		2000u		// a track point at least this long after the last one (and the spacing set from it)
 #define GAP_MS			60000u		// no fix this long: the next point starts a new segment
+// The track log records only on a GPS lock it can trust, as a fix just after a cold start can sit tens of meters out
+// and settles over seconds: LOCK_GOOD_MS of good fixes running (3D, LOCK_SATS satellites or more, HDOP LOCK_HDOP10 / 10
+// or less), or LOCK_FAIR_MS of 3D fixes running whatever their HDOP (in the bush the numbers may never get good). A
+// quality the receiver doesn't give counts as good. Kept until the fix goes stale (NAV_FIX_STALE_MS)
+#define LOCK_GOOD_MS		10000u
+#define LOCK_FAIR_MS		60000u
+#define LOCK_SATS		5u
+#define LOCK_HDOP10		25u
 #define ODO_STEP_M		10u		// standing still, the odometer moves only in steps this long (GPS wander)
 #define ODO_STEP_MOVING_M	3u
 #define TRIP_DT_MAX_MS		5000u		// longer between fixes counts as this much
@@ -127,6 +135,9 @@ static struct {
 	nav_fix_t pos;
 	uint32_t fix_ms;
 	bool moving;
+	// the lock the track logger waits for: runs of good and of 3D fixes, from when
+	bool gps_lock, good_run, fair_run;
+	uint32_t good_ms, fair_ms;
 	// the track logger: the last point it wrote
 	bool logged_any, gap;
 	int32_t log_lat, log_lon;
@@ -1560,7 +1571,7 @@ static void state_encode(uint8_t *r)
 	put32(&r[0], STATE_MAGIC);
 	put32(&r[4], st.state_seq);
 	LOCK();
-	// bit 0 (the track log on) stays 0: the log is off at every start, so the record keeps nothing of it
+	// bit 0 (the track log on) stays 0: the log is on at every start, so the record keeps nothing of it
 	r[8] = (uint8_t)(0xE0u | (nv.set.magnetic ? 2u : 0u) | (nv.set.track_up ? 4u : 0u) |
 			 (nv.target.reverse ? 8u : 0u) | (nv.target.done ? 16u : 0u));
 	r[9] = nv.zoom;
@@ -1745,7 +1756,7 @@ bool navigate_init(uint32_t now_ms)
 {
 	memset(&st, 0, sizeof st);
 	memset(&nv, 0, sizeof nv);
-	nv.log_on = false;	// at every start: the track is recorded only once asked for (Record tracks), sparing the flash
+	nv.log_on = true;	// at every start (Record tracks), whatever it was before: not saved
 	nv.zoom = NAV_ZOOM_DEFAULT;
 	nv.set.utc_q = NAV_UTC_NONE;
 	nv.set.log_m = NAV_LOG_M_DEFAULT;
@@ -1830,8 +1841,10 @@ void navigate_fix(const nav_fix_t *f, uint32_t now_ms)
 {
 	LOCK();
 	if (f == NULL) {
+		nv.good_run = nv.fair_run = false;
 		if (nv.have_fix && now_ms - nv.fix_ms >= NAV_FIX_STALE_MS) {
 			nv.have_fix = false;
+			nv.gps_lock = false;
 			nv.moving = false;
 			nv.trip_ms = 0;
 			nv.serial++;
@@ -1844,6 +1857,23 @@ void navigate_fix(const nav_fix_t *f, uint32_t now_ms)
 	nv.pos = *f;
 	nv.fix_ms = now_ms;
 	nv.have_fix = true;
+	// The lock: a run of good fixes, or a long one of 3D fixes
+	bool three_d = f->mode == 0 || f->mode >= 3;
+	bool good = three_d && (f->sats == 0 || f->sats >= LOCK_SATS) && (f->hdop10 == 0 || f->hdop10 <= LOCK_HDOP10);
+	if (!good) {
+		nv.good_run = false;
+	} else if (!nv.good_run) {
+		nv.good_run = true;
+		nv.good_ms = now_ms;
+	}
+	if (!three_d) {
+		nv.fair_run = false;
+	} else if (!nv.fair_run) {
+		nv.fair_run = true;
+		nv.fair_ms = now_ms;
+	}
+	if ((nv.good_run && now_ms - nv.good_ms >= LOCK_GOOD_MS) || (nv.fair_run && now_ms - nv.fair_ms >= LOCK_FAIR_MS))
+		nv.gps_lock = true;
 	if (f->time != 0) {
 		nv.clock_ok = true;
 		nv.clock_t = f->time;
@@ -1927,9 +1957,10 @@ void navigate_fix(const nav_fix_t *f, uint32_t now_ms)
 	}
 	bool tb = nv.target.kind == NAV_TARGET_TRACBACK && !nv.target.done &&
 		  nav_distance_m(f->lat, f->lon, nv.target.lat, nv.target.lon) < TB_ARRIVE_M;
-	// The track log: a point once moved far enough, the first one after start-up or a gap starting a segment
+	// The track log, on a lock it trusts: a point once moved far enough, the first one after start-up or a gap starting
+	// a segment
 	bool log = false, seg = false;
-	if (nv.log_on && st.ready && !st.failed) {
+	if (nv.log_on && nv.gps_lock && st.ready && !st.failed) {
 		if (!nv.logged_any || nv.gap) {
 			log = seg = true;
 		} else if (now_ms - nv.log_ms >= LOG_MIN_MS &&
@@ -2210,7 +2241,7 @@ void navigate_set_log(bool on)
 	if (nv.log_on != on) {
 		nv.log_on = on;
 		nv.gap = true;	// the track goes on as a new segment when it starts again
-		nv.serial++;	// not saved: off again at the next start
+		nv.serial++;	// not saved: on again at the next start
 	}
 	UNLOCK();
 }
@@ -2231,6 +2262,7 @@ void navigate_view(nav_view_t *out)
 	LOCK();
 	out->ready = st.ready;
 	out->log_on = nv.log_on;
+	out->gps_lock = nv.gps_lock;
 	out->fix = nv.have_fix;
 	out->pos = nv.pos;
 	out->fix_ms = nv.fix_ms;

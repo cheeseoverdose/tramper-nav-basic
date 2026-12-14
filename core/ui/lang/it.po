@@ -4738,6 +4738,11 @@ msgid "5 to recenter"
 msgstr "5 per centrare"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_TRACK_WAIT"
+msgid "Waiting for GPS lock"
+msgstr "In attesa del GPS"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_BODY_TRACK"
 msgid "Track "
 msgstr "Traccia "
@@ -4948,6 +4953,11 @@ msgid "Going to the map point"
 msgstr "Verso il punto della mappa"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_RECORD_TRACKS"
+msgid "Record tracks"
+msgstr "Registra tracce"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_WAYPOINTS"
 msgid "Waypoints"
 msgstr "Punti"
@@ -4976,11 +4986,6 @@ msgstr "Torna alla partenza"
 msgctxt "NAV_ROW_STOP"
 msgid "Stop navigation"
 msgstr "Ferma navigazione"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_ROW_RECORD_TRACKS"
-msgid "Record tracks"
-msgstr "Registra tracce"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_CLEAR_TRACK"

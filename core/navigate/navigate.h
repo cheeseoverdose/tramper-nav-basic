@@ -45,6 +45,9 @@ typedef struct {
 	uint16_t speed_kmh;	// NAV_SPEED_NONE: unknown
 	uint16_t course;	// 0..359; NAV_COURSE_NONE: unknown or standing still
 	uint32_t time;		// seconds since 2000-01-01 00:00 UTC, 0 unknown
+	uint16_t hdop10;	// horizontal dilution of precision x 10; 0 unknown
+	uint8_t sats;		// satellites used; 0 unknown
+	uint8_t mode;		// 2 a 2D fix, 3 a 3D fix; 0 unknown
 } nav_fix_t;
 
 typedef struct {
@@ -150,7 +153,8 @@ enum { NAV_OK, NAV_ERR_NO_FIX, NAV_ERR_FULL, NAV_ERR_BUSY, NAV_ERR_STORE, NAV_ER
 
 typedef struct {
 	bool ready;		// the flash area is there and usable
-	bool log_on;		// the track log records
+	bool log_on;		// the track log records (Record tracks: on at every start)
+	bool gps_lock;		// the GPS lock is one the track log trusts: it records only then (navigate_fix)
 	bool fix;		// pos is a fix under NAV_FIX_STALE_MS old
 	nav_fix_t pos;
 	uint32_t fix_ms;	// when pos came (hal_millis)
@@ -240,7 +244,7 @@ void navigate_goto_point(int32_t lat, int32_t lon, const char *name);
 void navigate_stop(void);
 void navigate_track_clear(void);
 void navigate_trip_reset(void);
-void navigate_set_log(bool on);	// the track log records (off at every start; not saved)
+void navigate_set_log(bool on);	// the track log records (on at every start; not saved)
 void navigate_set_zoom(uint8_t zoom);
 void navigate_set_settings(const nav_settings_t *s);
 // Follow a course, point by point, from its start (or its end, reverse); false when it has no waypoint left

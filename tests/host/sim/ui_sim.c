@@ -2475,7 +2475,7 @@ static void sim_nav_wpt(const char *name, int32_t east_m, int32_t north_m, int16
 static void sim_nav_reset(void)
 {
 	memset(&sim_nav, 0, sizeof sim_nav);
-	sim_nav.ready = true;	// the track log off, as at every start (navigate.c)
+	sim_nav.ready = sim_nav.log_on = true;
 	sim_nav.zoom = NAV_ZOOM_DEFAULT;
 	sim_nav.next_number = 1;
 	sim_nav.trip = (nav_trip_t){ 5230u, 4520u, 1260u, 7u, 61, 12, 182u, 31u };
@@ -2525,6 +2525,7 @@ void ui_svc_nav_view(nav_view_t *out)
 	out->ready = sim_nav.ready;
 	out->log_on = sim_nav.log_on;
 	out->fix = p.fix && sim_nav.ready;
+	out->gps_lock = out->fix;	// a fix here is one to trust
 	out->pos.lat = p.lat_e7;
 	out->pos.lon = p.lon_e7;
 	out->pos.alt_m = (int16_t)p.alt_m;

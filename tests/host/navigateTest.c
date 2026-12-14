@@ -64,6 +64,9 @@ static nav_fix_t fix_at(int32_t east_m, int32_t north_m, uint16_t kmh, uint16_t 
 	f.speed_kmh = kmh;
 	f.course = kmh == 0 ? NAV_COURSE_NONE : course;
 	f.time = 850000000u + now / 1000u;
+	f.hdop10 = 9;	// a good open-sky fix: the track log's lock comes 10 s after the first
+	f.sats = 10;
+	f.mode = 3;
 	return f;
 }
 
@@ -73,6 +76,15 @@ static void feed(const nav_fix_t *f)
 	now += 1000u;
 	navigate_fix(f, now);
 	navigate_poll(now);
+}
+
+// Standing at a place for 11 s: the track log's lock (10 s of good fixes running) and its point there
+static void lock_at(int32_t east_m, int32_t north_m)
+{
+	for (int i = 0; i < 11; i++) {
+		nav_fix_t f = fix_at(east_m, north_m, 0, 0);
+		feed(&f);
+	}
 }
 
 static void quiet(uint32_t seconds)
@@ -146,13 +158,10 @@ static void test_geo(void)
 	CHECK(nav_cos_q14(60) == 8192 && nav_sin_q14(30) == 8192 && nav_cos_q14(180) == -16384);
 }
 
-// A start: the track log is off at every one (Record tracks), and on again here for the tests that walk
+// A start: the track log is on at every one (Record tracks)
 static bool restart(void)
 {
-	bool ok = navigate_init(now);
-	ok = ok && !view().log_on;
-	navigate_set_log(true);
-	return ok;
+	return navigate_init(now) && view().log_on;
 }
 
 static void fresh(void)
@@ -202,11 +211,13 @@ static void test_track(void)
 	v = view();
 	CHECK(v.points == before && v.trip.odo_m == odo && !v.moving);
 	CHECK(v.trip.stopped_s >= 598);
-	// No fix for over a minute: the next point starts a new segment
+	// No fix for over a minute: the lock is lost; once it is back, the next point starts a new segment
 	quiet(61);
-	CHECK(!view().fix);
+	CHECK(!view().fix && !view().gps_lock);
 	nav_fix_t f = fix_at(400, 0, 4, 90);
 	feed(&f);
+	CHECK(view().points == before && !view().gps_lock);
+	lock_at(400, 0);
 	memset(k, 0, sizeof *k);
 	(void)navigate_track_each(1u, keep_pt, k);
 	CHECK(k->n == 1 && k->pts[0].seg_start);
@@ -283,6 +294,76 @@ static void test_log_off(void)
 	CHECK(view().points == 0 && !view().log_on && sim_flash_units() == units);
 }
 
+// The track log waits for a GPS lock it trusts (navigate.c LOCK_*): 10 s of good fixes running (3D, 5 satellites or
+// more, HDOP 2.5 or less), or a minute of 3D fixes whatever their HDOP and satellites; a 2D fix or a gap starts the wait
+// again; the lock lasts until the fix goes stale, and comes back the same way
+static void test_gps_lock(void)
+{
+	fresh();
+	// Good fixes, walking: no point in the first 10 s, then the first one, a segment's start
+	nav_fix_t f;
+	for (int32_t s = 0; s < 10; s++) {
+		f = fix_at(s * 20, 0, 72, 90);
+		feed(&f);
+	}
+	CHECK(view().fix && !view().gps_lock && view().points == 0);
+	f = fix_at(200, 0, 72, 90);
+	feed(&f);
+	CHECK(view().gps_lock && view().points == 1);
+	// Lost for 6 s (stale): the lock goes; 10 s more of good fixes bring it back
+	quiet(6);
+	CHECK(!view().gps_lock);
+	for (int32_t s = 0; s < 10; s++) {
+		f = fix_at(400 + s * 20, 0, 72, 90);
+		feed(&f);
+	}
+	CHECK(!view().gps_lock && view().points == 1);
+	f = fix_at(600, 0, 72, 90);
+	feed(&f);
+	CHECK(view().gps_lock && view().points == 2);
+	// Under bush (HDOP 4.0, or 4 satellites): a minute of 3D fixes, then it records
+	for (int k = 0; k < 2; k++) {
+		fresh();
+		for (int32_t s = 0; s < 60; s++) {
+			f = fix_at(s * 20, 0, 72, 90);
+			if (k == 0)
+				f.hdop10 = 40;
+			else
+				f.sats = 4;
+			feed(&f);
+		}
+		CHECK(!view().gps_lock && view().points == 0);
+		f = fix_at(1200, 0, 72, 90);
+		f.hdop10 = k == 0 ? 40 : f.hdop10;
+		f.sats = k == 1 ? 4 : f.sats;
+		feed(&f);
+		CHECK(view().gps_lock && view().points == 1);
+	}
+	// A 2D fix in the minute starts it again: a minute from the fix after it
+	fresh();
+	for (int32_t s = 0; s <= 90; s++) {
+		f = fix_at(s * 20, 0, 72, 90);
+		f.hdop10 = 40;
+		f.mode = s == 30 ? 2 : 3;
+		feed(&f);
+	}
+	CHECK(!view().gps_lock && view().points == 0);
+	f = fix_at(1820, 0, 72, 90);
+	f.hdop10 = 40;
+	feed(&f);
+	CHECK(view().gps_lock && view().points == 1);
+	// A receiver that gives no quality: 10 s of fixes
+	fresh();
+	for (int32_t s = 0; s <= 10; s++) {
+		f = fix_at(s * 20, 0, 72, 90);
+		f.hdop10 = 0;
+		f.sats = 0;
+		f.mode = 0;
+		feed(&f);
+	}
+	CHECK(view().gps_lock && view().points == 1);
+}
+
 static void test_waypoints(void)
 {
 	fresh();
@@ -317,17 +398,16 @@ static void test_waypoints(void)
 	v = view();
 	CHECK(v.wpt_count == 2 && !navigate_wpt_find(2, &w) && v.target.kind == NAV_TARGET_NONE);
 	CHECK(!navigate_goto_wpt(2) && view().last_error == NAV_ERR_NOT_FOUND);
-	// The target and the settings survive a restart; the track log, on before it, is off after it
+	// The target and the settings survive a restart; the track log, off before it, is on after it
 	CHECK(navigate_goto_wpt(3));
 	navigate_set_zoom(7);
-	CHECK(view().log_on);
+	navigate_set_log(false);
 	navigate_poll(now);
 	now += 3000u;
 	navigate_poll(now);	// saved SAVE_SOON_MS after the change
 	CHECK(navigate_init(now));
 	v = view();
-	CHECK(v.target.kind == NAV_TARGET_WPT && v.target.number == 3 && v.zoom == 7 && !v.log_on && v.wpt_count == 2);
-	navigate_set_log(true);
+	CHECK(v.target.kind == NAV_TARGET_WPT && v.target.number == 3 && v.zoom == 7 && v.log_on && v.wpt_count == 2);
 	// Up to the limit: 500, then Full; delete 100 and mark 100 more, which needs the deleted slots back (compaction
 	// through the journal)
 	feed(&f);
@@ -410,8 +490,7 @@ static void test_cuts(void)
 		if (!(readable == after || readable + 1u == after))
 			printf("cut %u: count %u, readable %u\n", cut, after, readable);
 		CHECK(readable == after || readable + 1u == after);
-		nav_fix_t f = fix_at(9000, 0, 72, 90);
-		feed(&f);
+		lock_at(9000, 0);
 		CHECK(view().points == after + 1u);
 	}
 }
@@ -880,8 +959,7 @@ static void test_aprs_log(void)
 	navigate_poll(now);
 	CHECK(view().aprs_points == 0);
 	// A fix, then 600 positions a minute apart from three stations: every sector, newest first
-	nav_fix_t f = fix_at(0, 0, 0, 0);
-	feed(&f);
+	lock_at(0, 0);
 	for (int32_t i = 0; i < 600; i++) {
 		char call[12];
 		snprintf(call, sizeof call, "ZL%dXYZ-%d", (int)(i % 3), 1 + (int)(i % 3));
@@ -910,7 +988,7 @@ static void test_aprs_log(void)
 	navigate_flush(now);
 	CHECK(restart() && view().aprs_points == 360 && view().set.aprs);
 	CHECK(aprs_seen().n == 0);
-	f = fix_at(0, 0, 0, 0);
+	nav_fix_t f = fix_at(0, 0, 0, 0);
 	feed(&f);
 	CHECK(aprs_seen().n == 360);
 	// A day on, none is new enough for the map; all of them are still there
@@ -1173,6 +1251,7 @@ int main(void)
 	test_geo();
 	test_track();
 	test_log_off();
+	test_gps_lock();
 	test_waypoints();
 	test_cuts();
 	test_courses();

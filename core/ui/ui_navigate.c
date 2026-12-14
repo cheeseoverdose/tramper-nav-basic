@@ -1393,9 +1393,13 @@ static void header_text(const nav_view_t *v, char *a, size_t na, char *c, size_t
 			sb_dist(&b, nav_distance_m(v->pos.lat, v->pos.lon, v->target.lat, v->target.lon));
 		}
 	} else {
-		sb_str(&b, v->log_on ? TR(NAV_BODY_TRACK, "Track ") : TR(NAV_BODY_TRACK_OFF, "Track off "));
-		sb_u32(&b, v->points, 1);
-		sb_str(&b, TR(NAV_VALUE_POINTS, " points"));
+		if (v->log_on && !v->gps_lock) {	// Record tracks on, the GPS lock not yet one it trusts
+			sb_str(&b, TR(NAV_BODY_TRACK_WAIT, "Waiting for GPS lock"));
+		} else {
+			sb_str(&b, v->log_on ? TR(NAV_BODY_TRACK, "Track ") : TR(NAV_BODY_TRACK_OFF, "Track off "));
+			sb_u32(&b, v->points, 1);
+			sb_str(&b, TR(NAV_VALUE_POINTS, " points"));
+		}
 	}
 	sb_init(&b, c, nc);
 	if (!v->fix) {
@@ -2817,7 +2821,7 @@ const ui_scr_def_t ui_nav_screen = {
 // --- The menu (#) ---
 
 // Satellites last, without a digit
-enum { M_WPTS, M_COURSES, M_MARK, M_TRACBACK, M_START, M_STOP, M_LOG, M_CLEAR, M_TRIP, M_SETTINGS, M_SATS, M_COUNT };
+enum { M_LOG, M_WPTS, M_COURSES, M_MARK, M_TRACBACK, M_START, M_STOP, M_CLEAR, M_TRIP, M_SETTINGS, M_SATS, M_COUNT };
 
 static uint16_t menu_count(void)
 {
@@ -2827,9 +2831,9 @@ static uint16_t menu_count(void)
 static void menu_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[M_COUNT] = {
-		TRN(NAV_ROW_WAYPOINTS, "Waypoints"), TRN(NAV_ROW_COURSES, "Courses"), TRN(NAV_ROW_MARK, "Mark waypoint"),
-		TRN(NAV_ROW_TRACBACK, "TracBack"), TRN(NAV_ROW_BACK_TO_START, "Back to start"),
-		TRN(NAV_ROW_STOP, "Stop navigation"), TRN(NAV_ROW_RECORD_TRACKS, "Record tracks"),
+		TRN(NAV_ROW_RECORD_TRACKS, "Record tracks"), TRN(NAV_ROW_WAYPOINTS, "Waypoints"),
+		TRN(NAV_ROW_COURSES, "Courses"), TRN(NAV_ROW_MARK, "Mark waypoint"), TRN(NAV_ROW_TRACBACK, "TracBack"),
+		TRN(NAV_ROW_BACK_TO_START, "Back to start"), TRN(NAV_ROW_STOP, "Stop navigation"),
 		TRN(NAV_ROW_CLEAR_TRACK, "Clear track"), TRN(NAV_ROW_RESET_TRIP, "Reset trip"),
 		TRN(TITLE_SETTINGS, "Settings"), TRN(NAV_ROW_SATELLITES, "Satellites"),
 	};

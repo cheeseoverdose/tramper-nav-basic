@@ -4740,6 +4740,11 @@ msgid "5 to recenter"
 msgstr "按5复位"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_BODY_TRACK_WAIT"
+msgid "Waiting for GPS lock"
+msgstr "等待GPS定位"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_BODY_TRACK"
 msgid "Track "
 msgstr "路线 "
@@ -4950,6 +4955,11 @@ msgid "Going to the map point"
 msgstr "前往选点"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_ROW_RECORD_TRACKS"
+msgid "Record tracks"
+msgstr "记录路线"
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_WAYPOINTS"
 msgid "Waypoints"
 msgstr "航点"
@@ -4978,11 +4988,6 @@ msgstr "返回起点"
 msgctxt "NAV_ROW_STOP"
 msgid "Stop navigation"
 msgstr "停止导航"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_ROW_RECORD_TRACKS"
-msgid "Record tracks"
-msgstr "记录路线"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_ROW_CLEAR_TRACK"
