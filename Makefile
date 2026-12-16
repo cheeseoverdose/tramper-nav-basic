@@ -151,6 +151,9 @@ endif
 ifeq ($(CONFIG_BALLISTICS),y)
 CORE_DIRS += core/ballistics
 endif
+ifeq ($(CONFIG_SSTV),y)
+CORE_DIRS += core/sstv
+endif
 ifeq ($(CONFIG_SNMP),y)
 CORE_DIRS += core/snmp
 endif

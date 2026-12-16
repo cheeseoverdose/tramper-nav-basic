@@ -54,6 +54,9 @@ CONFIG_NAV_TOPO ?= $(CONFIG_NAV_NZ)
 CONFIG_BALLISTICS ?= y
 CONFIG_BALLISTICS_SIM ?= n
 CONFIG_BALLISTICS_SHOTGUN ?= n
+# Tramper Nav Basic: SSTV pictures on the FM channel (Tools > SSTV), in gray. Its decoder and queue take about 1 KB
+# from the RTOS heap only while the screen is open, as APRS's receive ring does; the static RAM it adds is a few bytes
+CONFIG_SSTV ?= y
 # Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
 CONFIG_LANG_ES ?= n
 # Tramper Nav Basic: off for the night2 home screen and the ballistics calculator: DMR Tier III trunking, the hotspot

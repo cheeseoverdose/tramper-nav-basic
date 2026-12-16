@@ -474,6 +474,13 @@ APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_ke
 aprsRadioTest: $(APRSRT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -o $@ $(APRSRT) -lm
 
+# The same with SSTV receive (CONFIG_SSTV, docs/spec/sstv.md 4): its screen taking the receive path, from APRS too
+TESTS   += aprsRadioTestSstv
+aprsRadioTestSstv: $(APRSRT) $(CORE)/sstv/sstv.c $(CORE)/sstv/sstv_rx.c $(wildcard $(CORE)/radio/*.h) \
+		$(wildcard $(CORE)/aprs/*.h) $(wildcard $(CORE)/sstv/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/heap_rtos $(FMONLY) -DCONFIG_SSTV=1 -o $@ $(APRSRT) $(CORE)/sstv/sstv.c \
+		$(CORE)/sstv/sstv_rx.c -lm
+
 # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
 TESTS   += radioListenBandsTest
 AMTEST  := radioListenBandsTest.c $(filter-out radioFeaturesTest.c,$(RFTEST))
@@ -531,9 +538,10 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestSstv quadratureTest serialmicTest miclevelTest resampleTest \
           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
 	./aprsRadioTest
+	./aprsRadioTestSstv
 	./radioCoreTest
 	./radioCoreTestNoVfoDmr
 	./radioCoreTestNoAm
@@ -759,7 +767,7 @@ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c 
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c $(CORE)/ui/ui_ballistics.c $(CORE)/ui/ui_scope.c \
            $(CORE)/ballistics/ballistics.c $(CORE)/ballistics/optics.c $(CORE)/ballistics/ammo.c $(CORE)/ballistics/steel.c $(CORE)/ballistics/shot.c \
-           $(CORE)/ballistics/vehicle.c sim/ui_sim.c sim/ui_png.c
+           $(CORE)/ballistics/vehicle.c $(CORE)/ui/ui_sstv.c $(CORE)/sstv/sstv.c sim/ui_sim.c sim/ui_png.c
 # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/MAINTAINERS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
@@ -773,7 +781,10 @@ BALLSIM := -DCONFIG_BALLISTICS_SIM=1 -DCONFIG_BALLISTICS_SHOTGUN=1
 # CONFIG_NAV_TOPO, CONFIG_HOME_INFO): in the UI builds but uiFlowTestNoColor's, which builds and runs the flows with
 # all three off
 OUTDOOR := -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_TOPO=1 -DCONFIG_HOME_INFO=1
-UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/navigate/*.h $(CORE)/ballistics/*.h \
+# SSTV receive (CONFIG_SSTV, Tools > SSTV): in the builds with OUTDOOR, the DM-32UV's set; not in uiFlowTestNoColor's
+# (it needs a color display)
+OUTDOOR += -DCONFIG_SSTV=1
+UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/navigate/*.h $(CORE)/ballistics/*.h $(CORE)/sstv/*.h \
 	$(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiFlowTestCalc uiSim
 TESTS   += uiFlowTestSatellite
@@ -1615,6 +1626,17 @@ run: run-ballistics
 run-ballistics: ballisticsTest
 	./ballisticsTest
 .PHONY: run-ballistics
+
+# SSTV receive (core/sstv, docs/spec/sstv.md): every mode from a transmitter written from the specifications, clean,
+# with the sender's clock off, noise, odd levels; a bad header, noise alone, a picture cut off. libm for the transmitter
+TESTS   += sstvTest
+sstvTest: sstvTest.c $(CORE)/sstv/sstv.c $(CORE)/sstv/sstv.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ sstvTest.c $(CORE)/sstv/sstv.c -lm
+
+run: run-sstv
+run-sstv: sstvTest
+	./sstvTest
+.PHONY: run-sstv
 
 TESTS   += satelliteStoreTest
 SAT_STORE := $(CORE)/debuglink/debuglink_satellite.c $(CORE)/satellite/store.c $(CORE)/satellite/orbit.c \

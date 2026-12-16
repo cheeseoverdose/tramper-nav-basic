@@ -433,6 +433,10 @@
 #ifndef CONFIG_BALLISTICS_SHOTGUN
 #define CONFIG_BALLISTICS_SHOTGUN	0
 #endif
+// Slow-scan television receive (core/sstv, docs/spec/sstv.md). Needs APRS_RX and UI_COLOR
+#ifndef CONFIG_SSTV
+#define CONFIG_SSTV			0
+#endif
 #ifndef CONFIG_NET_KISS
 #define CONFIG_NET_KISS			(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
 #endif
@@ -652,6 +656,9 @@
 #endif
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"
+#endif
+#if CONFIG_SSTV && !(CONFIG_APRS_RX && CONFIG_UI_COLOR)
+#error "CONFIG_SSTV needs CONFIG_APRS_RX (the FM receive audio path) and CONFIG_UI_COLOR"
 #endif
 #if !CONFIG_FM && !CONFIG_DMR
 #error "at least one of CONFIG_FM and CONFIG_DMR"

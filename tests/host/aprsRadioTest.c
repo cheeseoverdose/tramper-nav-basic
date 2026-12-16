@@ -2639,6 +2639,135 @@ static void test_kiss_shared_decoder(void)
 	aprs_host_kiss_end(APRS_KISS_TCP);
 }
 
+#if CONFIG_SSTV
+// SSTV receive through the radio core (docs/spec/sstv.md 4): the screen opening takes the receive path (from APRS on
+// the APRS frequency), a picture's rows reach the queue, closing gives the path and the memory back
+#include <math.h>
+#include "sstv/sstv_rx.h"
+static int heap_allocs, heap_frees;
+void *pvPortMalloc(size_t n)
+{
+	heap_allocs++;
+	return malloc(n);
+}
+void vPortFree(void *p)
+{
+	heap_frees++;
+	free(p);
+}
+
+static struct {
+	int16_t s[160000];	// 20 s at 8 kHz
+	size_t n, pos;
+	double ph;
+	uint32_t at;		// the poll the last read was in
+	uint32_t given;		// samples given in it
+} sa;
+
+static void sa_tone(double hz, double ms)
+{
+	size_t k = (size_t)(ms * 8.0 + 0.5);
+	for (size_t i = 0; i < k && sa.n < sizeof sa.s / sizeof sa.s[0]; i++) {
+		sa.s[sa.n++] = (int16_t)(8000.0 * sin(sa.ph));
+		sa.ph += 2.0 * M_PI * hz / 8000.0;
+	}
+}
+
+// 200 samples a poll: the audio arrives in real time
+static uint16_t sa_read(int16_t *buf, uint16_t max)
+{
+	if (sa.at != now) {
+		sa.at = now;
+		sa.given = 0;
+	}
+	uint16_t k = 0;
+	while (k < max && sa.given < 200u && sa.pos < sa.n) {
+		buf[k++] = sa.s[sa.pos++];
+		sa.given++;
+	}
+	return k;
+}
+
+static void test_sstv(void)
+{
+	hal_afsk_t saved = fake_afsk;
+	fake_afsk = (hal_afsk_t){ .rx_rate_hz = 8000, .rx_start = b_rx_start, .rx_read = sa_read, .rx_stop = b_rx_stop };
+	memset(&brx, 0, sizeof(brx));
+	memset(&sa, 0, sizeof(sa));
+	reset();
+	run(200);
+	CHECK(!sstv_rx_listening() && brx.starts == 0);	// nothing listens until the screen opens
+	CHECK(sstv_rx_open(220));
+	CHECK(!sstv_rx_open(220));	// one at a time
+	run(50);
+	CHECK(sstv_rx_listening() && brx.starts == 1);
+	sstv_rx_status_t st;
+	sstv_rx_status(&st);
+	CHECK(st.state == SSTV_RX_LISTENING && st.mode == SSTV_MODES);
+
+	// Robot 36 (VIS 8): each line's left half black, its right half white
+	sa_tone(1500, 200);
+	sa_tone(1900, 300);
+	sa_tone(1200, 10);
+	sa_tone(1900, 300);
+	sa_tone(1200, 30);
+	for (int b = 0; b < 7; b++)
+		sa_tone((8 >> b) & 1 ? 1100 : 1300, 30);
+	sa_tone(1100, 30);	// parity: VIS 8 has one 1
+	sa_tone(1200, 30);
+	for (int y = 0; y < 40; y++) {
+		sa_tone(1200, 9);
+		sa_tone(1500, 3);
+		sa_tone(1500, 44);
+		sa_tone(2300, 44);
+		sa_tone(1500, 4.5);
+		sa_tone(1900, 1.5);
+		sa_tone(1900, 44);
+	}
+	int rows = 0, good = 0;
+	for (uint32_t t = 0; t < 7000; t += RADIO_POLL_MS) {
+		run(RADIO_POLL_MS);
+		uint16_t row;
+		const uint8_t *px;
+		while ((px = sstv_rx_row_peek(&row)) != NULL) {
+			rows++;
+			// 4-bit gray, two a byte: well inside each half
+			uint8_t left = px[20] >> 4, right = px[90] & 0x0Fu;
+			good += left <= 1u && right >= 14u;
+			sstv_rx_row_done();
+		}
+	}
+	sstv_rx_status(&st);
+	CHECK(st.mode == SSTV_ROBOT36 && st.state == SSTV_RX_PICTURE && st.picture == 1);
+	CHECK(st.lines >= 38 && st.lines <= 40 && st.lines_total == 240);
+	CHECK(rows >= 25 && good >= rows - 3);	// 40 lines give 27 rows of 165; the first few settle
+	CHECK(st.level > 20);
+
+	// Closing: the path and the memory go back
+	sstv_rx_close();
+	run(50);
+	CHECK(!sstv_rx_listening() && brx.stops == 1 && heap_allocs == 1 && heap_frees == 1);
+	CHECK(sstv_rx_row_peek(&(uint16_t){ 0 }) == NULL);
+
+	// On the APRS frequency APRS listens; the screen takes the path from it and gives it back
+	reset();
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	settings_init();
+	radio_sm_init(&sm, now);
+	strcpy(cp_name, "Q1TST");
+	configure(60, false);
+	run(200);
+	CHECK(aprs_rx_listening() && !sstv_rx_listening());
+	CHECK(sstv_rx_open(220));
+	run(50);
+	CHECK(!aprs_rx_listening() && sstv_rx_listening());
+	sstv_rx_close();
+	run(200);
+	CHECK(aprs_rx_listening() && !sstv_rx_listening() && heap_allocs == 2 && heap_frees == 2);
+	fake_afsk = saved;
+}
+#endif
+
 int main(void)
 {
 	test_defaults();
@@ -2692,6 +2821,9 @@ int main(void)
 	test_rx_release_on_retune();
 	test_mute();
 	test_rx_board_only();
+#if CONFIG_SSTV
+	test_sstv();
+#endif
 	test_station_lookup();
 	test_station_range();
 	test_heard_hook();
