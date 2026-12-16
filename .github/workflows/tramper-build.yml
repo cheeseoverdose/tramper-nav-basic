@@ -328,6 +328,7 @@ jobs:
       - name: The Codeplug Editor, as the web site builds it
         run: |
           set -eu
+          mkdir -p build
           python3 -m pip install -q -r site/requirements.txt
           python3 site/build.py --out build/site --repo-url "https://github.com/${{ github.repository }}" \
             --ref tramper-nav > build/site.log 2>&1 || { tail -40 build/site.log; exit 1; }
