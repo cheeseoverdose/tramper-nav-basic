@@ -17,3 +17,5 @@ CONFIG_SATELLITE_TLE ?= n
 CONFIG_SSTV ?= n
 CONFIG_PACKET ?= n
 CONFIG_WEATHER ?= n
+# Tramper Nav Basic's voice memos on FM send only in the amateur bands, with an amateur callsign's Morse ID
+CONFIG_HOST_VOICE ?= n
