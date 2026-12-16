@@ -33,11 +33,12 @@ Open the Pi's panel (join its Wi-Fi) and tap **Packet**.
 
 | Part | What it does |
 |---|---|
-| Packet radio | Turns packet mode on or off. The line under it shows the channel, whether the radio can send there, and why not |
-| Messages | APRS messages, as conversations: yours and those for you, with how each went (**Waiting**, **Delivered**, **Not delivered**). They go through the radio's own APRS message list, so they work with packet mode off too, and the radio shows them in **Messages** |
+| Packet radio | **Turn on** / **Turn off** packet mode. The line under it shows the channel, whether the radio can send there, and why not |
+| Messages | APRS messages, as conversations: yours and those for you, with how each went (**sending**, **delivered**, **not delivered** with **Send again**, **refused**). They go through the radio's own APRS message list, so they work with packet mode off too, and the radio shows them in **Messages**. Reading one on the phone marks it read on the radio; deleting a conversation deletes it there too |
 | Terminal | **Connect** to a callsign (a BBS, a node, another station), optionally through digipeaters, then type: each line goes as you send it. Not connected, a line goes out to everyone on the channel (unproto, to CQ), and the channel's unproto lines show here |
 | Mailbox | Messages other stations left in your mailbox. Your mailbox answers on your callsign with SSID 1 (`ZL1ABC-1`): H for help, L lists, R reads, S sends, K deletes, B says goodbye |
 | Heard | The stations heard on the channel, when last, how often; **Monitor** shows every packet |
+| Setup | The terminal's and the mailbox's SSIDs, the mailbox on or off, where unproto lines go and through which digipeaters, an ID beacon (off unless set), and **KISS over Wi-Fi**: the radio as a KISS TNC (TCP port 8001) for APRS and packet apps on the Pi's Wi-Fi, packet mode on while one is connected |
 
 APRS messages are sent on the APRS frequency (**Tools > APRS > Frequency**) and received only while the radio is on
 it: for messages, keep the radio on your APRS channel; for a BBS, on the BBS's channel. The radio sends one APRS
@@ -48,6 +49,6 @@ message at a time; the Pi holds the rest and sends each in turn.
 | What you see | What to do |
 |---|---|
 | No PKT on the radio | Is the Pi's panel showing the radio connected? Is **KISS on USB** off? |
-| "Can't send here" | Pick a simplex FM channel in an amateur band you may transmit on |
+| "Hearing only" | Pick a simplex FM channel in an amateur band you may transmit on |
 | Connect times out | Check the callsign and frequency; try a digipeater (Connect "via") or another BBS port |
 | Messages say "Not delivered" | The other station didn't acknowledge it: out of range, or not listening on APRS |
