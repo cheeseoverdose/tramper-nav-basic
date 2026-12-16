@@ -18,6 +18,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [aprs.md](aprs.md) | APRS on FM and over DMR |
 | [position.md](position.md) | The radio's position: sources, settings, who reads it |
 | [weather.md](weather.md) | A weather instrument on the host port: the reading, the calculator's weather, the weather in APRS beacons |
+| [host-voice.md](host-voice.md) | A computer's recording sent on the FM channel, with a Morse ID after it |
 | [satellite.md](satellite.md) | PC-managed orbital data, satellite passes and Doppler frequency compensation |
 | [ui.md](ui.md) | The user interface as built: screens, keys, the drawing layer ([docs/ux](../ux/) has the design) |
 

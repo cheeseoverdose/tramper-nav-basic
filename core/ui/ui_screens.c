@@ -1429,10 +1429,12 @@ static const char *deny_action(const radio_view_t *v)
 // On the air without PTT: the DMR stack sends a data burst list (ARS, SMS, a position, the IP gateway, a roaming probe)
 static bool sending_data(const radio_view_t *v)
 {
+	if (v->state == RS_TX && v->pcm_tx) {
+		return true;	// an SSTV picture, a computer's recording: not the user talking
+	}
 #if CONFIG_DMR
 	return v->state == RS_TX && v->ch.mode == RADIO_MODE_DMR && v->dmr.state == RDMR_TX_DATA;
 #else
-	(void)v;
 	return false;
 #endif
 }

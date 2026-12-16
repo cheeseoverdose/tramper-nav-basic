@@ -130,8 +130,9 @@ A list (`SF_LIST`, numbered) over the SSTV screen. Its choices last while the ra
 
 ## 6. Sending
 
-The radio core keys the channel for it (`sstv_tx_poll`), as it does for an APRS beacon, and the board's PCM transmit
-path pulls the audio from the transmitter as it goes (an interrupt on the radio; the microphone muted, as for APRS's
+The radio core keys the channel for it (`pcm_tx_poll`, the path a computer's recording takes too:
+[host-voice.md](host-voice.md) 4), as it does for an APRS beacon, and the board's PCM transmit path pulls the audio
+from the transmitter as it goes (an interrupt on the radio; the microphone muted, as for APRS's
 tones). The transmitter (`sstv_tx.c`): the VIS header, each line period's syncs, porches and scans with the mode's
 timing, then the callsign as an FSK ID (as MMSSTV sends it: 0x20, 0x2A, each character less 0x20, 0x01; 6 bits LSB
 first, 22 ms a bit, 1900 Hz a one, 2100 Hz a zero). Phase continuous, the time kept in microseconds so it never
@@ -139,11 +140,11 @@ drifts, integer only.
 
 | Item | Rule |
 |---|---|
-| When | asked (the screen's Send, or a computer's GO with its ring full) and the channel clear: idle, no PTT, no hotspot, no monitor, no APRS transmission. Waited for up to 30 s, then stopped |
+| When | asked (the screen's Send, or a computer's GO with its ring full) and the channel clear: idle, no PTT, no hotspot, no monitor, no APRS transmission, no other PCM sending (busy channel lockout waits too). Waited for up to 30 s, then stopped |
 | Refused | the board without PCM transmit, not an FM channel, a scan running, or the core's transmit checks (receive only, inhibit, out of band, the battery) |
 | Keying | the channel's frequency, bandwidth, the power in use and its transmit tone (a repeater that wants one passes the picture on); the carrier 150 ms before the leader |
 | Level | Tools > APRS's level (the deviation APRS tones use) |
-| Ends | the last sample (sent); Back, PTT, closing the screen, a computer's CANCEL, a computer's stream starved (`SSTV_STARVED` scans in a row), or the mode's length and 3 s (stopped). Then back to receiving |
+| Ends | the last sample (sent); Back, PTT (on the air, or while waiting for the channel), closing the screen, a computer's CANCEL, a computer's stream starved (`SSTV_STARVED` scans in a row), or the mode's length and 3 s (stopped). Then back to receiving |
 | Screen | each line sent goes into the row queue as a received row would: the screen shows the picture going out (its luminance) |
 | Monitor | on: the board's sidetone (`tx_tone_side`) while it goes out; where it is untested, the radio's hardware page says so |
 

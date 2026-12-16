@@ -418,11 +418,17 @@ CONFIG_SSTV ?= n
 # keeps the ones we send, with how they went. About 2 KB of code. Needs APRS_RX (the receive path) and DEBUGLINK. Off
 # unless a board's config.mk turns it on
 CONFIG_PACKET ?= n
+# A computer's recording sent on the FM channel (core/hostvoice, docs/spec/host-voice.md): the computer on the cable
+# streams it (the debug link's VOICE) as 6 kHz IMA ADPCM ahead of what goes out; the radio keys the channel with its
+# transmit checks, in an amateur band only, and a Morse ID of our callsign follows the recording. About 2 KB of code.
+# Needs APRS_AFSK (the board's PCM path to the transmitter, the callsign) and DEBUGLINK. Off unless a board's config.mk
+# turns it on
+CONFIG_HOST_VOICE ?= n
 
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR NIGHT2 HOME_PANEL UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE NAVIGATE NAV_BASEMAP NAV_NZ NAV_TOPO HOME_INFO KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_LIST ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER DSTAR AIR_RAW MBE2400 BALLISTICS BALLISTICS_SIM BALLISTICS_SHOTGUN WEATHER SSTV PACKET
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE NAVIGATE NAV_BASEMAP NAV_NZ NAV_TOPO HOME_INFO KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_LIST ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER DSTAR AIR_RAW MBE2400 BALLISTICS BALLISTICS_SIM BALLISTICS_SHOTGUN WEATHER SSTV PACKET HOST_VOICE
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -460,6 +466,7 @@ $(if $(and $(call feature_on,BALLISTICS),$(if $(call feature_on,UI_COLOR),,x)),$
 $(foreach f,BALLISTICS_SIM BALLISTICS_SHOTGUN,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,BALLISTICS),,x)),$(error CONFIG_$(f)=y needs CONFIG_BALLISTICS=y)))
 $(foreach f,APRS_RX UI_COLOR,$(if $(and $(call feature_on,SSTV),$(if $(call feature_on,$(f)),,x)),$(error CONFIG_SSTV=y needs CONFIG_$(f)=y)))
 $(foreach f,APRS_RX DEBUGLINK,$(if $(and $(call feature_on,PACKET),$(if $(call feature_on,$(f)),,x)),$(error CONFIG_PACKET=y needs CONFIG_$(f)=y)))
+$(foreach f,APRS_AFSK DEBUGLINK,$(if $(and $(call feature_on,HOST_VOICE),$(if $(call feature_on,$(f)),,x)),$(error CONFIG_HOST_VOICE=y needs CONFIG_$(f)=y)))
 $(if $(and $(call feature_on,BALLISTICS_SIM),$(if $(call feature_on,BALLISTICS_SHOTGUN),,x)),$(error CONFIG_BALLISTICS_SIM=y needs CONFIG_BALLISTICS_SHOTGUN=y))
 $(if $(and $(call feature_on,WEATHER),$(if $(and $(call feature_on,APRS),$(call feature_on,HOSTLINK)),,x)),$(error CONFIG_WEATHER=y needs CONFIG_APRS=y and CONFIG_HOSTLINK=y))
 $(foreach f,SFR_DUALPATH_RX SFR_CWID,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,SFR),,x)),$(error CONFIG_$(f)=y needs CONFIG_SFR=y)))

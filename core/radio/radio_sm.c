@@ -91,6 +91,9 @@ static void cw_cancel(radio_sm_t *sm);
 #include "aprs/afsk.h"			// AFSK_BAUD, the tones
 #endif
 #include "sstv/sstv_rx.h"		// SSTV receive while its screen is open (sstv_rx_wanted: inline off)
+#if CONFIG_HOST_VOICE
+#include "hostvoice/host_voice.h"	// a computer's recording sent on the FM channel (docs/spec/host-voice.md)
+#endif
 #if CONFIG_POSITION
 #include "position/position.h"		// our position for DMR GPS Info and LRRP (docs/spec/position.md)
 #endif
@@ -6273,47 +6276,146 @@ static void sstv_poll(radio_sm_t *sm, uint32_t now_ms)
 	sstv_rx_service(fm_rx, now_ms);
 }
 
-// --- SSTV sent on the channel (docs/spec/sstv.md 6): a pattern the screen asked for, or a computer's picture ---
+#endif
+
+#if CONFIG_SSTV || CONFIG_HOST_VOICE
+// --- PCM sent on the channel: an SSTV picture (docs/spec/sstv.md 6), a computer's recording (host-voice.md 4) ---
 // The core keys the channel in FM with its transmit tone, the carrier settles, then the board's PCM path takes the
-// audio from core/sstv as it goes (the microphone muted, as for APRS's tones), until it ends, the user stops it
-// (Back, PTT), the computer stops or falls behind, or the time limit. Only from idle, as APRS: never over a signal
-// being received, never over another transmission
+// audio from the source as it goes (the microphone muted, as for APRS's tones), until it ends, the user stops it
+// (PTT, or the source's own stop: Back, the computer), the source falls behind, or its time limit. Only from idle, as
+// APRS: never over a signal being received, never over another transmission. One source at a time, the first asking
 
-enum { SSTV_TXP_OFF, SSTV_TXP_KEYUP, SSTV_TXP_SEND };
-#define SSTV_KEYUP_MS	150u		// the carrier up before the leader
-#define SSTV_WAIT_MS	30000u		// a busy channel: waited for this long, then the sending stops
+enum { PCM_TXP_OFF, PCM_TXP_KEYUP, PCM_TXP_SEND };
+#define PCM_KEYUP_MS	150u		// the carrier up before the audio
+#define PCM_WAIT_MS	30000u		// a busy channel: waited for this long, then the sending stops
 
-enum { SSTV_CAN_NOW, SSTV_CAN_WAIT, SSTV_CAN_NEVER };
+// How a sending ended, and why (a source's end); detail: the transmit check's TXDENY_* (PCM_WHY_DENIED), or the
+// source's own reason (PCM_WHY_SOURCE: its refuse; 0 when it asked to stop)
+enum { PCM_SENT, PCM_STOPPED, PCM_REFUSED };
+enum {
+	PCM_WHY_NONE, PCM_WHY_SOURCE, PCM_WHY_PTT, PCM_WHY_BUSY, PCM_WHY_LIMIT, PCM_WHY_NOT_FM, PCM_WHY_SCAN,
+	PCM_WHY_NO_PATH, PCM_WHY_DENIED,
+};
 
-static uint8_t sstv_can_tx(const radio_sm_t *sm)
+typedef struct {
+	bool (*asked)(void);			// something to send, not on the air yet
+	bool (*ready)(void);			// ... and ready to go now
+	uint8_t (*refuse)(const radio_sm_t *sm);	// NULL, or 0 / the source's reason this channel can't send it
+	bool (*begin)(void);			// keyed: it starts (false: it went meanwhile)
+	size_t (*fill)(void *ctx, int16_t *out, size_t n, int16_t amp);	// the board's PCM path pulls it
+	bool (*monitor)(void);			// NULL, or heard on the speaker as it goes
+	bool (*stop_wanted)(void);
+	uint32_t (*limit_ms)(void);		// from the audio's start
+	void (*end)(uint8_t how, uint8_t why, uint8_t detail);
+} pcm_src_t;
+
+#if CONFIG_SSTV
+static void sstv_end(uint8_t how, uint8_t why, uint8_t detail)
 {
-	if (board.afsk == NULL || board.afsk->tx_pcm_start == NULL || sm->view.ch.mode != RADIO_MODE_FM ||
-	    tx_check(sm) != TXDENY_NONE) {
-		return SSTV_CAN_NEVER;	// this channel or radio can't (receive only, inhibit, out of band, the battery)
+	(void)why;
+	(void)detail;
+	sstv_tx_end(how == PCM_SENT ? SSTV_TX_SENT : how == PCM_STOPPED ? SSTV_TX_STOPPED : SSTV_TX_REFUSED);
+}
+
+static const pcm_src_t pcm_sstv = {
+	sstv_tx_asked, sstv_tx_ready, NULL, sstv_tx_begin, sstv_tx_fill, sstv_tx_monitor, sstv_tx_stop_wanted,
+	sstv_tx_limit_ms, sstv_end,
+};
+#endif
+
+#if CONFIG_HOST_VOICE
+// A computer's recording: in an amateur band only, with our callsign for its ID, within the channel's time-out
+static uint8_t voice_refuse(const radio_sm_t *sm)
+{
+	if (!aprs_amateur_hz(sm->view.ch.tx_hz)) {
+		return HOST_VOICE_WHY_NOT_AMATEUR;
 	}
-	if (sm->ptt || sm->hotspot || sm->view.state != RS_IDLE || sm->view.monitor || sm->power_off_req) {
-		return SSTV_CAN_WAIT;	// a signal heard, another transmission: when the channel is clear
+	if (!aprs_own_call(NULL, 0)) {
+		return HOST_VOICE_WHY_NO_CALL;
+	}
+	if (sm->view.tot_s != 0 && host_voice_air_now() > (uint32_t)sm->view.tot_s * 1000u) {
+		return HOST_VOICE_WHY_TIMEOUT;
+	}
+	return 0;
+}
+
+static uint8_t voice_why(uint8_t why, uint8_t detail)
+{
+	static const uint8_t map[] = {
+		[PCM_WHY_NONE] = HOST_VOICE_WHY_NONE, [PCM_WHY_PTT] = HOST_VOICE_WHY_PTT,
+		[PCM_WHY_BUSY] = HOST_VOICE_WHY_BUSY, [PCM_WHY_LIMIT] = HOST_VOICE_WHY_LIMIT,
+		[PCM_WHY_NOT_FM] = HOST_VOICE_WHY_NOT_FM, [PCM_WHY_SCAN] = HOST_VOICE_WHY_SCAN,
+		[PCM_WHY_NO_PATH] = HOST_VOICE_WHY_NO_PATH, [PCM_WHY_DENIED] = HOST_VOICE_WHY_TX_DENIED,
+	};
+	return why == PCM_WHY_SOURCE ? detail : why < sizeof map ? map[why] : HOST_VOICE_WHY_NONE;
+}
+
+static void voice_end(uint8_t how, uint8_t why, uint8_t detail)
+{
+	host_voice_end(how == PCM_SENT ? HOST_VOICE_SENT : how == PCM_STOPPED ? HOST_VOICE_STOPPED : HOST_VOICE_REFUSED,
+		       voice_why(why, detail), why == PCM_WHY_DENIED ? detail : 0u);
+}
+
+static const pcm_src_t pcm_voice = {
+	host_voice_asked, host_voice_ready, voice_refuse, host_voice_tx_begin, host_voice_fill, NULL,
+	host_voice_stop_wanted, host_voice_limit_ms, voice_end,
+};
+#endif
+
+static const pcm_src_t *const pcm_srcs[] = {
+#if CONFIG_SSTV
+	&pcm_sstv,
+#endif
+#if CONFIG_HOST_VOICE
+	&pcm_voice,
+#endif
+};
+#define PCM_SRCS	((uint8_t)(sizeof pcm_srcs / sizeof pcm_srcs[0]))
+
+// Whether this channel takes src's audio: PCM_WHY_NONE now, PCM_WHY_BUSY once it is clear, else why not
+static uint8_t pcm_can_tx(const radio_sm_t *sm, const pcm_src_t *src, uint8_t *detail)
+{
+	*detail = 0;
+	if (board.afsk == NULL || board.afsk->tx_pcm_start == NULL) {
+		return PCM_WHY_NO_PATH;
+	}
+	if (sm->view.ch.mode != RADIO_MODE_FM) {
+		return PCM_WHY_NOT_FM;
+	}
+	uint8_t deny = tx_check(sm);
+	if (deny != TXDENY_NONE && deny != TXDENY_BUSY) {
+		*detail = deny;		// receive only, inhibit, out of band, the battery
+		return PCM_WHY_DENIED;
+	}
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan)) {
+		return PCM_WHY_SCAN;	// scanning: the channel isn't the one the user is on
+	}
+#endif
+	uint8_t own = src->refuse != NULL ? src->refuse(sm) : 0u;
+	if (own != 0) {
+		*detail = own;
+		return PCM_WHY_SOURCE;
+	}
+	if (deny == TXDENY_BUSY || sm->ptt || sm->hotspot || sm->view.state != RS_IDLE || sm->view.monitor ||
+	    sm->power_off_req) {
+		return PCM_WHY_BUSY;	// a signal heard, another transmission: when the channel is clear
 	}
 #if CONFIG_APRS_AFSK
 	if (sm->aprs_phase != APRS_RF_OFF) {
-		return SSTV_CAN_WAIT;
+		return PCM_WHY_BUSY;
 	}
 #endif
-#if CONFIG_SCAN
-	if (scan_on(&sm->scan)) {
-		return SSTV_CAN_NEVER;	// scanning: the channel isn't the screen's
-	}
-#endif
-	return SSTV_CAN_NOW;
+	return PCM_WHY_NONE;
 }
 
-static void sstv_tx_finish(radio_sm_t *sm, uint8_t how, uint32_t now_ms)
+static void pcm_tx_finish(radio_sm_t *sm, uint8_t how, uint8_t why, uint8_t detail, uint32_t now_ms)
 {
-	uint8_t phase = sm->sstv_phase;
-	if (phase == SSTV_TXP_SEND) {
+	uint8_t phase = sm->pcm_phase;
+	if (phase == PCM_TXP_SEND) {
 		board.afsk->tx_stop();
 	}
-	if (phase >= SSTV_TXP_KEYUP) {
+	if (phase >= PCM_TXP_KEYUP) {
 		if (board.radio->tx_tone_side != NULL) {
 			board.radio->tx_tone_side(false);
 		}
@@ -6321,26 +6423,28 @@ static void sstv_tx_finish(radio_sm_t *sm, uint8_t how, uint32_t now_ms)
 		sm->tx_end_ms = now_ms;
 		sm->view.state = RS_IDLE;
 		sm->view.tx_auto = false;
+		sm->view.pcm_tx = false;
 	}
-	sm->sstv_phase = SSTV_TXP_OFF;
-	sm->sstv_wait_ms = 0;
-	sstv_tx_end(how);
-	if (phase >= SSTV_TXP_KEYUP) {
+	sm->pcm_phase = PCM_TXP_OFF;
+	sm->pcm_wait_ms = 0;
+	pcm_srcs[sm->pcm_src]->end(how, why, detail);
+	if (phase >= PCM_TXP_KEYUP) {
 		tune(sm, now_ms);	// the receiver back on the channel
 		outputs(sm);
 	}
 	changed(sm);	// the screen shows how it ended, a refusal too
 }
 
-static void sstv_tx_abort(radio_sm_t *sm, uint32_t now_ms)
+// PTT: the user talks instead. A sending on the air stops, and so does one waiting for the channel to clear
+static void pcm_tx_abort(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (sm->sstv_phase != SSTV_TXP_OFF) {
-		sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);
+	if (sm->pcm_phase != PCM_TXP_OFF || sm->pcm_wait_ms != 0) {
+		pcm_tx_finish(sm, PCM_STOPPED, PCM_WHY_PTT, 0, now_ms);
 	}
 }
 
 // The deviation: APRS's level setting, the one the board's tones are set by
-static uint8_t sstv_level(void)
+static uint8_t pcm_level(void)
 {
 #if CONFIG_APRS
 	aprs_cfg_t c;
@@ -6351,77 +6455,98 @@ static uint8_t sstv_level(void)
 #endif
 }
 
-static void sstv_tx_poll(radio_sm_t *sm, uint32_t now_ms)
+static void pcm_tx_poll(radio_sm_t *sm, uint32_t now_ms)
 {
-	switch (sm->sstv_phase) {
-	case SSTV_TXP_OFF: {
-		if (!sstv_tx_asked()) {
-			sm->sstv_wait_ms = 0;
+#if CONFIG_HOST_VOICE
+	// What the channel would do with a computer's recording, for the computer before it sends one
+	uint8_t vd;
+	uint8_t vw = pcm_can_tx(sm, &pcm_voice, &vd);
+	host_voice_service(voice_why(vw, vd), vw == PCM_WHY_DENIED ? vd : 0u, sm->view.ch.tx_hz,
+			   sm->view.ch.bw == RADIO_BW_12K5, sm->view.tot_s, now_ms);
+#endif
+	const pcm_src_t *src = pcm_srcs[sm->pcm_src];
+	switch (sm->pcm_phase) {
+	case PCM_TXP_OFF: {
+		uint8_t i = 0;
+		while (i < PCM_SRCS && !pcm_srcs[i]->asked()) {
+			i++;
+		}
+		if (i == PCM_SRCS) {
+			sm->pcm_wait_ms = 0;
 			return;
 		}
-		if (sstv_tx_stop_wanted()) {
-			sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);	// stopped before it went out
+		if (i != sm->pcm_src) {
+			sm->pcm_src = i;
+			sm->pcm_wait_ms = 0;
+		}
+		src = pcm_srcs[i];
+		if (src->stop_wanted()) {
+			pcm_tx_finish(sm, PCM_STOPPED, PCM_WHY_SOURCE, 0, now_ms);	// stopped before it went out
 			return;
 		}
-		if (!sstv_tx_ready()) {
-			sm->sstv_wait_ms = 0;	// a computer's picture still coming: the channel isn't waited for yet
+		if (!src->ready()) {
+			sm->pcm_wait_ms = 0;	// a computer's stream still coming: the channel isn't waited for yet
 			return;
 		}
-		uint8_t can = sstv_can_tx(sm);
-		if (can == SSTV_CAN_NEVER) {
-			sstv_tx_finish(sm, SSTV_TX_REFUSED, now_ms);
-			return;
-		}
-		if (can == SSTV_CAN_WAIT) {
-			if (sm->sstv_wait_ms == 0) {
-				sm->sstv_wait_ms = now_ms != 0 ? now_ms : 1;
-			} else if (now_ms - sm->sstv_wait_ms >= SSTV_WAIT_MS) {
-				sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);
+		uint8_t detail;
+		uint8_t why = pcm_can_tx(sm, src, &detail);
+		if (why == PCM_WHY_BUSY) {
+			if (sm->pcm_wait_ms == 0) {
+				sm->pcm_wait_ms = now_ms != 0 ? now_ms : 1;
+			} else if (now_ms - sm->pcm_wait_ms >= PCM_WAIT_MS) {
+				pcm_tx_finish(sm, PCM_STOPPED, PCM_WHY_BUSY, 0, now_ms);
 			}
 			return;
 		}
+		if (why != PCM_WHY_NONE) {
+			pcm_tx_finish(sm, PCM_REFUSED, why, detail, now_ms);
+			return;
+		}
 		const channel_t *ch = &sm->view.ch;
-		sm->sstv_phase = SSTV_TXP_KEYUP;	// before tx(): the finish unkeys from here on
-		sm->sstv_ms = now_ms;
-		sm->view.state = RS_TX;			// speaker off, red LED on, before keying
+		sm->pcm_phase = PCM_TXP_KEYUP;	// before tx(): the finish unkeys from here on
+		sm->pcm_ms = now_ms;
+		sm->view.state = RS_TX;		// speaker off, red LED on, before keying
 		sm->view.tx_auto = true;
+		sm->view.pcm_tx = true;
 		sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
 		sm->view.tx_deny = TXDENY_NONE;
 		outputs(sm);
 		changed(sm);
-		// The channel's transmit tone goes with it: a repeater that wants one passes the picture on
+		// The channel's transmit tone goes with it: a repeater that wants one passes it on
 		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
-			sstv_tx_finish(sm, SSTV_TX_REFUSED, now_ms);
+			pcm_tx_finish(sm, PCM_REFUSED, PCM_WHY_DENIED, board_refusal(), now_ms);
 		}
 		break;
 	}
-	case SSTV_TXP_KEYUP:
-		if (sstv_tx_stop_wanted()) {
-			sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);
+	case PCM_TXP_KEYUP:
+		if (src->stop_wanted()) {
+			pcm_tx_finish(sm, PCM_STOPPED, PCM_WHY_SOURCE, 0, now_ms);
 			return;
 		}
-		if (now_ms - sm->sstv_ms < SSTV_KEYUP_MS) {
+		if (now_ms - sm->pcm_ms < PCM_KEYUP_MS) {
 			return;
 		}
-		if (!sstv_tx_begin()) {
-			sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);
+		if (!src->begin()) {
+			pcm_tx_finish(sm, PCM_STOPPED, PCM_WHY_SOURCE, 0, now_ms);
 			return;
 		}
-		if (!board.afsk->tx_pcm_start(sstv_tx_fill, NULL, sstv_level())) {
-			sstv_tx_finish(sm, SSTV_TX_REFUSED, now_ms);
+		if (!board.afsk->tx_pcm_start(src->fill, NULL, pcm_level())) {
+			pcm_tx_finish(sm, PCM_REFUSED, PCM_WHY_NO_PATH, 0, now_ms);
 			return;
 		}
-		if (sstv_tx_monitor() && board.radio->tx_tone_side != NULL) {
+		if (src->monitor != NULL && src->monitor() && board.radio->tx_tone_side != NULL) {
 			board.radio->tx_tone_side(true);	// heard on the speaker as it goes (the board's sidetone)
 		}
-		sm->sstv_phase = SSTV_TXP_SEND;
-		sm->sstv_ms = now_ms;
+		sm->pcm_phase = PCM_TXP_SEND;
+		sm->pcm_ms = now_ms;
 		break;
-	case SSTV_TXP_SEND:
+	case PCM_TXP_SEND:
 		if (!board.afsk->tx_busy()) {
-			sstv_tx_finish(sm, SSTV_TX_SENT, now_ms);
-		} else if (sstv_tx_stop_wanted() || now_ms - sm->sstv_ms > sstv_tx_limit_ms()) {
-			sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);
+			pcm_tx_finish(sm, PCM_SENT, PCM_WHY_NONE, 0, now_ms);
+		} else if (src->stop_wanted()) {
+			pcm_tx_finish(sm, PCM_STOPPED, PCM_WHY_SOURCE, 0, now_ms);
+		} else if (now_ms - sm->pcm_ms > src->limit_ms()) {
+			pcm_tx_finish(sm, PCM_STOPPED, PCM_WHY_LIMIT, 0, now_ms);
 		}
 		break;
 	default:
@@ -6429,7 +6554,7 @@ static void sstv_tx_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 }
 #else
-static inline void sstv_tx_abort(radio_sm_t *sm, uint32_t now_ms) { (void)sm; (void)now_ms; }
+static inline void pcm_tx_abort(radio_sm_t *sm, uint32_t now_ms) { (void)sm; (void)now_ms; }
 #endif
 
 // --- DTMF (CONFIG_DTMF; radio-features.md 3.7): a digit key held during an FM transmission sends its pair ---
@@ -7216,7 +7341,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	aprs_rf_abort(sm, now_ms);	// back on the channel first: PTT talks there
-	sstv_tx_abort(sm, now_ms);	// PTT stops a picture going out: the user talks instead
+	pcm_tx_abort(sm, now_ms);	// PTT stops a picture or a recording going out: the user talks instead
 	activity(sm, now_ms);
 	roam_cancel(sm, now_ms);	// PTT transmits on the site the user saw before a roaming search
 #if CONFIG_FM_TX_TONES
@@ -10269,7 +10394,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_SSTV
 	sstv_poll(sm, now_ms);	// after APRS: in the poll the screen opens, APRS lets go of the receive audio first
-	sstv_tx_poll(sm, now_ms);
+#endif
+#if CONFIG_SSTV || CONFIG_HOST_VOICE
+	pcm_tx_poll(sm, now_ms);	// an SSTV picture, a computer's recording
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
@@ -10341,10 +10468,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
-#if CONFIG_SSTV
-	if (sm->sstv_phase != SSTV_TXP_OFF) {
+#if CONFIG_SSTV || CONFIG_HOST_VOICE
+	if (sm->pcm_phase != PCM_TXP_OFF) {
 		outputs(sm);
-		return;		// a picture going out: no squelch, scan or time-out here (sstv_tx_poll has its own limit)
+		return;		// a picture or a recording going out: no squelch, scan or time-out here (pcm_tx_poll's limit)
 	}
 #endif
 #if CONFIG_SCAN

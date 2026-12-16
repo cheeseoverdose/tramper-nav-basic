@@ -73,6 +73,20 @@ bool aprs_amateur_hz(uint32_t hz)
 	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
 }
 
+bool aprs_own_call(char *out, size_t cap)
+{
+	LOCK();
+	bool ok = aprs_s.me_ok;
+	if (out != NULL && cap > 0) {
+		size_t n = ok ? strnlen(aprs_s.me.call, sizeof(aprs_s.me.call)) : 0u;
+		n = n < cap ? n : cap - 1u;
+		memcpy(out, aprs_s.me.call, n);
+		out[n] = '\0';
+	}
+	UNLOCK();
+	return ok;
+}
+
 bool aprs_callsign_ok(const char *call)
 {
 	size_t n = strlen(call);

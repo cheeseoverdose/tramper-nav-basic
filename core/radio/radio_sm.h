@@ -620,11 +620,13 @@ typedef struct {
 #if CONFIG_APRS
 	bool aprs_was_tx;		// our own transmission (not APRS) at the last poll: the "after PTT" trigger
 #endif
-#if CONFIG_SSTV
-	// SSTV sent on the channel (core/sstv, docs/spec/sstv.md 6): keyed by the core, the audio from the board's PCM path
-	uint8_t sstv_phase;		// SSTV_TXP_* in radio_sm.c, 0 = not sending
-	uint32_t sstv_ms;		// start of the phase
-	uint32_t sstv_wait_ms;		// asked for, waiting for a clear channel since (0: not waiting)
+#if CONFIG_SSTV || CONFIG_HOST_VOICE
+	// PCM sent on the channel: an SSTV picture (core/sstv, docs/spec/sstv.md 6), a computer's recording (core/hostvoice,
+	// docs/spec/host-voice.md): keyed by the core, the audio from the board's PCM path
+	uint8_t pcm_phase;		// PCM_TXP_* in radio_sm.c, 0 = not sending
+	uint8_t pcm_src;		// the source asking or sending (pcm_srcs in radio_sm.c)
+	uint32_t pcm_ms;		// start of the phase
+	uint32_t pcm_wait_ms;		// asked for, waiting for a clear channel since (0: not waiting)
 #endif
 #if CONFIG_APRS_AFSK
 	// APRS transmissions on FM (core/aprs, docs/spec/aprs.md 6): the radio leaves the channel for the APRS frequency

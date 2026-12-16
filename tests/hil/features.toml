@@ -668,3 +668,8 @@ switch = "BALLISTICS"
 spec = "docs/spec/ballistics.md"
 source = ["core/ballistics/ballistics.c", "core/ballistics/ammo.c", "core/ballistics/optics.c",
           "core/ballistics/steel.c", "core/ui/ui_ballistics.c", "core/ui/ui_scope.c"]
+
+[feature.host_voice]
+switch = "HOST_VOICE"
+spec = "docs/spec/host-voice.md"
+source = ["core/hostvoice/host_voice.c", "core/hostvoice/ima_adpcm.c", "core/debuglink/debuglink_voice.c"]

@@ -481,6 +481,15 @@ aprsRadioTestSstv: $(APRSRT) $(SSTVLIB) $(wildcard $(CORE)/radio/*.h) $(wildcard
 		   $(wildcard $(CORE)/sstv/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/heap_rtos $(FMONLY) -DCONFIG_SSTV=1 -o $@ $(APRSRT) $(SSTVLIB) -lm
 
+# The same with a computer's recording sent on the FM channel too (CONFIG_HOST_VOICE, docs/spec/host-voice.md): the
+# debug link's VOICE, the radio core's PCM path shared with SSTV's sending, the Morse ID
+TESTS   += aprsRadioTestVoice
+VOICELIB := $(CORE)/hostvoice/host_voice.c $(CORE)/hostvoice/ima_adpcm.c $(CORE)/debuglink/debuglink_voice.c
+aprsRadioTestVoice: $(APRSRT) $(SSTVLIB) $(VOICELIB) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h) \
+		    $(wildcard $(CORE)/sstv/*.h) $(wildcard $(CORE)/hostvoice/*.h) $(CORE)/debuglink/debuglink_proto.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/heap_rtos $(FMONLY) -DCONFIG_SSTV=1 -DCONFIG_HOST_VOICE=1 -o $@ $(APRSRT) \
+	      $(SSTVLIB) $(VOICELIB) -lm
+
 # The same with packet mode (CONFIG_PACKET, docs/spec/packet.md): the computer's modem on the channel, the debug link's
 # PKT, and the messages list keeping ours
 TESTS   += aprsRadioTestPkt
@@ -545,10 +554,11 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestSstv aprsRadioTestPkt quadratureTest serialmicTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestSstv aprsRadioTestVoice aprsRadioTestPkt quadratureTest serialmicTest miclevelTest resampleTest \
           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
 	./aprsRadioTest
 	./aprsRadioTestSstv
+	./aprsRadioTestVoice
 	./aprsRadioTestPkt
 	./radioCoreTest
 	./radioCoreTestNoVfoDmr

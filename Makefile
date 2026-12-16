@@ -154,6 +154,9 @@ endif
 ifeq ($(CONFIG_SSTV),y)
 CORE_DIRS += core/sstv
 endif
+ifeq ($(CONFIG_HOST_VOICE),y)
+CORE_DIRS += core/hostvoice
+endif
 ifeq ($(CONFIG_WEATHER),y)
 CORE_DIRS += core/weather
 endif

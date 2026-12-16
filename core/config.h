@@ -453,6 +453,11 @@
 #ifndef CONFIG_PACKET
 #define CONFIG_PACKET			0
 #endif
+// A computer's recording sent on the FM channel (core/hostvoice, docs/spec/host-voice.md), a Morse ID after it. Needs
+// APRS_AFSK and DEBUGLINK
+#ifndef CONFIG_HOST_VOICE
+#define CONFIG_HOST_VOICE		0
+#endif
 #ifndef CONFIG_NET_KISS
 #define CONFIG_NET_KISS			(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
 #endif
@@ -684,6 +689,9 @@
 #endif
 #if CONFIG_PACKET && !CONFIG_APRS_RX
 #error "CONFIG_PACKET needs CONFIG_APRS_RX (the receive path; DEBUGLINK for the computer's link)"
+#endif
+#if CONFIG_HOST_VOICE && !CONFIG_APRS_AFSK
+#error "CONFIG_HOST_VOICE needs CONFIG_APRS_AFSK (the board's PCM path to the transmitter; DEBUGLINK for the computer's link)"
 #endif
 #if !CONFIG_FM && !CONFIG_DMR
 #error "at least one of CONFIG_FM and CONFIG_DMR"

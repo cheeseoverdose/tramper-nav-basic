@@ -46,6 +46,7 @@ enum {
 	DL_CMD_NAV		= 0x29,	// what the navigation keeps, read: state, track, waypoints, courses (debuglink_nav.c, 3.31)
 	DL_CMD_SSTV		= 0x2A,	// SSTV with Tools > SSTV open: status, a computer's picture sent (debuglink_sstv.c, 3.32)
 	DL_CMD_PKT		= 0x2B,	// packet radio for a computer on the cable, the APRS messages (debuglink_pkt.c, 3.33)
+	DL_CMD_VOICE		= 0x2C,	// a computer's recording sent on the FM channel (debuglink_voice.c, 3.34)
 };
 
 // DL_CMD_PKT operations (first payload byte; docs/spec/debuglink.md 3.33). Little endian
@@ -68,6 +69,20 @@ enum {
 #define DL_PKT_SENDING		0x10u		// our frames are on the air now
 #define DL_PKT_MSG_PENDING	0x20u		// our APRS message waits for its ack or its next try
 #define DL_PKT_CAN_SEND		0x40u		// the channel takes our frames (FM simplex, amateur, may transmit)
+
+// DL_CMD_VOICE operations (first payload byte; docs/spec/debuglink.md 3.34). Little endian
+enum {
+	DL_VOICE_OP_STATUS = 0,	// -> version, flags, the last recording's state, the stream, the channel, the ID's callsign
+	DL_VOICE_OP_BEGIN = 1,	// stream bytes u32 -> the ring's size u16, the rate u16, the recording's ms u32, on air ms u32
+	DL_VOICE_OP_DATA = 2,	// offset u32 + bytes -> written u32, read u32
+	DL_VOICE_OP_GO = 3,	// -> none: sent once the ring is full
+	DL_VOICE_OP_CANCEL = 4,	// -> none: stops a recording, begun or on the air
+};
+#define DL_VOICE_VERSION	1u
+// STATUS' flags
+#define DL_VOICE_BEGUN		0x01u		// BEGIN taken, not yet ended
+#define DL_VOICE_ON_AIR		0x02u		// the recording or its ID going out now
+#define DL_VOICE_NARROW		0x04u		// the channel is 12.5 kHz
 
 // DL_CMD_SSTV operations (first payload byte; docs/spec/debuglink.md 3.32). Little endian
 enum {

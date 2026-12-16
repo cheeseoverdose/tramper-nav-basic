@@ -3126,6 +3126,8 @@ static bool p_tx_pcm_start(size_t (*fill)(void *ctx, int16_t *out, size_t n, int
 	return true;
 }
 static sstv_dec_t *ptx_dec;	// a receiver hearing what goes out (NULL: none)
+static int16_t *ptx_cap;	// what goes out, kept (NULL: not)
+static size_t ptx_cap_n, ptx_cap_max;
 static bool p_tx_busy(void)
 {
 	while (ptx.busy && ptx.at != now) {
@@ -3133,6 +3135,8 @@ static bool p_tx_busy(void)
 		size_t n = ptx.fill(ptx.ctx, buf, 8, 16000);
 		if (ptx_dec != NULL)
 			sstv_dec_feed(ptx_dec, buf, n);
+		for (size_t i = 0; ptx_cap != NULL && i < n && ptx_cap_n < ptx_cap_max; i++)
+			ptx_cap[ptx_cap_n++] = buf[i];
 		if (n < 8)
 			ptx.busy = false;
 		ptx.samples += 8;
@@ -3653,6 +3657,318 @@ static void test_sstv_dl(void)
 	run(100);
 	CHECK(heap_allocs == heap_frees);
 	fake_afsk = saved;
+}
+#endif
+
+#if CONFIG_HOST_VOICE
+// A computer's recording sent on the FM channel (docs/spec/host-voice.md, debuglink.md 3.34), as the Pi sends it: the
+// SSTV block's PCM transmitter and heap stand in for the board's (this build has both)
+#if !CONFIG_SSTV
+#error "the recording's tests use the SSTV tests' PCM path and heap (build with CONFIG_SSTV)"
+#endif
+#include "hostvoice/host_voice.h"
+#include "hostvoice/ima_adpcm.h"
+#include "radio/morse.h"
+
+static uint8_t vd_out[128];
+static size_t vdl(const uint8_t *req, uint16_t len)
+{
+	return debuglink_cmd_voice(req, len, vd_out, sizeof vd_out);
+}
+
+// The stream: a tone at hz for ms, at 0.7 of full scale, as 6 kHz IMA ADPCM, low nibble first
+static uint8_t vstream[90000];
+static uint32_t vstream_len;
+static void vtone(double hz, uint32_t ms)
+{
+	ima_adpcm_t e;
+	ima_adpcm_init(&e);
+	uint32_t n = ms * 6u;
+	for (uint32_t i = 0; i < n; i++) {
+		int16_t x = (int16_t)(0.7 * 32767.0 * sin(2.0 * M_PI * hz * i / 6000.0));
+		uint8_t c = ima_adpcm_encode(&e, x);
+		if (i % 2u == 0)
+			vstream[i / 2u] = c;
+		else
+			vstream[i / 2u] |= (uint8_t)(c << 4);
+	}
+	vstream_len = (n + 1u) / 2u;
+}
+
+static uint8_t vstatus(void)
+{
+	uint8_t st[1] = { DL_VOICE_OP_STATUS };
+	CHECK(vdl(st, 1) >= 43 && vd_out[0] == DL_ST_OK && vd_out[1] == DL_VOICE_VERSION);
+	return vd_out[3];	// the state
+}
+
+static size_t vbegin(uint32_t bytes)
+{
+	uint8_t b[5] = { DL_VOICE_OP_BEGIN, (uint8_t)bytes, (uint8_t)(bytes >> 8), (uint8_t)(bytes >> 16), (uint8_t)(bytes >> 24) };
+	return vdl(b, 5);
+}
+
+// DATA as the Pi sends it: 59 bytes at a time from where the radio has the stream to, as far as the ring has room
+static uint32_t vfeed(uint32_t max)
+{
+	uint32_t sent = 0;
+	while (sent < max) {
+		uint8_t d[64] = { DL_VOICE_OP_DATA };
+		uint8_t q[1] = { DL_VOICE_OP_STATUS };
+		CHECK(vdl(q, 1) >= 43);
+		uint32_t wr = rd32(&vd_out[8]), rd = rd32(&vd_out[12]), total = rd32(&vd_out[16]);
+		uint32_t k = total - wr, room = HOST_VOICE_RING - (wr - rd);
+		k = k < 59u ? k : 59u;
+		k = k < max - sent ? k : max - sent;
+		k = k < room ? k : room;
+		if (k == 0)
+			break;	// all of it there, or the ring full
+		d[1] = (uint8_t)wr;
+		d[2] = (uint8_t)(wr >> 8);
+		d[3] = (uint8_t)(wr >> 16);
+		d[4] = (uint8_t)(wr >> 24);
+		memcpy(&d[5], &vstream[wr], k);
+		if (vdl(d, (uint16_t)(5u + k)) != 9 || vd_out[0] != DL_ST_OK || rd32(&vd_out[1]) != wr + k)
+			break;
+		sent += k;
+	}
+	return sent;
+}
+
+// A tone's level in a stretch of samples at 8 kHz (Goertzel), as a fraction of full scale
+static double vlevel(const int16_t *x, size_t n, double hz)
+{
+	double w = 2.0 * M_PI * hz / 8000.0, c = 2.0 * cos(w), s1 = 0, s2 = 0;
+	for (size_t i = 0; i < n; i++) {
+		double s0 = x[i] + c * s1 - s2;
+		s2 = s1;
+		s1 = s0;
+	}
+	double p = s1 * s1 + s2 * s2 - c * s1 * s2;
+	return 2.0 * sqrt(p) / (double)n / 32768.0;
+}
+
+static hal_afsk_t voice_saved;
+static void voice_setup(void)
+{
+	voice_saved = fake_afsk;
+	fake_afsk = (hal_afsk_t){ .rx_rate_hz = 8000, .rx_start = b_rx_start, .rx_read = sa_read, .rx_stop = b_rx_stop,
+				  .tx_pcm_start = p_tx_pcm_start, .tx_busy = p_tx_busy, .tx_stop = p_tx_stop };
+	memset(&brx, 0, sizeof(brx));
+	memset(&sa, 0, sizeof(sa));
+	memset(&ptx, 0, sizeof(ptx));
+	reset();
+	heap_allocs = heap_frees = 0;
+	run(50);
+}
+
+static void test_voice_dl(void)
+{
+	voice_setup();
+	// Nothing begun yet: STATUS says the channel takes one, and there is no callsign
+	CHECK(vstatus() == HOST_VOICE_IDLE);
+	CHECK(vd_out[2] == 0 && rd16(&vd_out[28]) == HOST_VOICE_RING && rd16(&vd_out[30]) == HOST_VOICE_RATE);
+	CHECK(rd16(&vd_out[32]) == HOST_VOICE_MAX_MS / 1000u && vd_out[34] == HOST_VOICE_WHY_NO_CALL);
+	CHECK(rd32(&vd_out[36]) == CH_HZ && rd16(&vd_out[40]) == RADIO_TOT_DEFAULT_S && vd_out[42] == 0);
+	// No callsign: refused (station identification)
+	CHECK(vbegin(6000) == 3 && vd_out[0] == DL_ST_REFUSED && vd_out[1] == HOST_VOICE_WHY_NO_CALL);
+	aprs_set_test_call("Q1TST");
+	run(20);
+	CHECK(vstatus() == HOST_VOICE_IDLE && vd_out[42] == 5 && memcmp(&vd_out[43], "Q1TST", 5) == 0);
+	CHECK(vd_out[34] == HOST_VOICE_WHY_NONE);	// the channel takes one now
+	// Arguments: none, longer than the most, a short request, no operation
+	CHECK(vbegin(0) == 1 && vd_out[0] == DL_ST_BAD_ARG);
+	CHECK(vbegin(HOST_VOICE_MAX_MS * 3u + 3u) == 1 && vd_out[0] == DL_ST_BAD_ARG);
+	uint8_t shrt[3] = { DL_VOICE_OP_BEGIN, 1, 0 };
+	CHECK(vdl(shrt, 3) == 1 && vd_out[0] == DL_ST_BAD_ARG);
+	uint8_t none[1] = { 9 };
+	CHECK(vdl(none, 1) == 1 && vd_out[0] == DL_ST_BAD_ARG);
+	CHECK(vdl(none, 0) == 1 && vd_out[0] == DL_ST_BAD_ARG);
+	// Nothing begun: DATA and GO unavailable, CANCEL fine
+	uint8_t d[8] = { DL_VOICE_OP_DATA, 0, 0, 0, 0, 1, 2, 3 }, go[1] = { DL_VOICE_OP_GO }, cancel[1] = { DL_VOICE_OP_CANCEL };
+	CHECK(vdl(d, 8) == 1 && vd_out[0] == DL_ST_UNAVAILABLE);
+	CHECK(vdl(go, 1) == 1 && vd_out[0] == DL_ST_UNAVAILABLE);
+	CHECK(vdl(cancel, 1) == 1 && vd_out[0] == DL_ST_OK);
+	// BEGIN: the ring from the heap, the recording's length and its time on the air (key-up, the gap, the ID)
+	CHECK(vbegin(6000) == 13 && vd_out[0] == DL_ST_OK && heap_allocs == 1);
+	CHECK(rd16(&vd_out[1]) == HOST_VOICE_RING && rd16(&vd_out[3]) == HOST_VOICE_RATE && rd32(&vd_out[5]) == 2000);
+	uint32_t id_ms = HOST_VOICE_ID_GAP_MS + (morse_units("Q1TST", 5) + 3u) * 60u;
+	CHECK(rd32(&vd_out[9]) == 150u + 2000u + id_ms);
+	CHECK(vbegin(6000) == 1 && vd_out[0] == DL_ST_BUSY);	// one at a time
+	CHECK(vstatus() == HOST_VOICE_WAITING && (vd_out[2] & DL_VOICE_BEGUN) && rd16(&vd_out[6]) == 1);
+	// DATA: in order only, no further than the ring holds
+	vtone(1000, 2000);
+	d[1] = 10;
+	CHECK(vdl(d, 8) == 9 && rd32(&vd_out[1]) == 0);	// a gap: refused, written stays 0
+	CHECK(vfeed(100000) == HOST_VOICE_RING);
+	CHECK(vstatus() == HOST_VOICE_WAITING && rd32(&vd_out[8]) == HOST_VOICE_RING && rd32(&vd_out[16]) == 6000);
+	run(500);
+	CHECK(!hw.keyed);	// no go yet
+	// CANCEL before it went out: stopped, the ring back to the heap
+	CHECK(vdl(cancel, 1) == 1 && vd_out[0] == DL_ST_OK);
+	run(50);
+	CHECK(vstatus() == HOST_VOICE_STOPPED && vd_out[4] == HOST_VOICE_WHY_CANCEL && !hw.keyed);
+	CHECK(heap_frees == 1 && vd_out[2] == 0);
+	CHECK(vdl(go, 1) == 1 && vd_out[0] == DL_ST_UNAVAILABLE);
+	// A computer that stops writing before GO has gone after HOST_VOICE_IDLE_MS
+	CHECK(vbegin(6000) == 13);
+	CHECK(vfeed(500) == 500);
+	run(HOST_VOICE_IDLE_MS - 500u);
+	CHECK(vstatus() == HOST_VOICE_WAITING);
+	run(1000);
+	CHECK(vstatus() == HOST_VOICE_STOPPED && vd_out[4] == HOST_VOICE_WHY_GONE && heap_frees == 2);
+	// The channel decides: receive only, out of the amateur bands, longer than its time-out
+	chan.rx_only = true;
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	CHECK(vstatus() == HOST_VOICE_STOPPED && vd_out[34] == HOST_VOICE_WHY_TX_DENIED && vd_out[35] == TXDENY_RX_ONLY);
+	CHECK(vbegin(6000) == 3 && vd_out[0] == DL_ST_REFUSED && vd_out[1] == HOST_VOICE_WHY_TX_DENIED &&
+	      vd_out[2] == TXDENY_RX_ONLY);
+	chan.rx_only = false;
+	chan.rx_hz = chan.tx_hz = 156800000u;	// marine channel 16
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	CHECK(vbegin(6000) == 3 && vd_out[0] == DL_ST_REFUSED && vd_out[1] == HOST_VOICE_WHY_NOT_AMATEUR);
+	chan.rx_hz = chan.tx_hz = CH_HZ;
+	chan.tot_s = 6;	// the channel's own time-out
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	CHECK(vstatus() == HOST_VOICE_STOPPED && vd_out[34] == HOST_VOICE_WHY_NONE && rd16(&vd_out[40]) == 6);
+	CHECK(vbegin(15000) == 3 && vd_out[0] == DL_ST_REFUSED && vd_out[1] == HOST_VOICE_WHY_TIMEOUT);	// 5 s and the ID
+	CHECK(vbegin(3000) == 13);	// 1 s and the ID's 3.9 s fit
+	CHECK(vdl(cancel, 1) == 1);
+	run(50);
+	chan.tot_s = 0;
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	CHECK(heap_allocs == heap_frees && !hw.keyed);
+	fake_afsk = voice_saved;
+}
+
+static int16_t vcap[200000];	// 25 s at 8 kHz
+
+static void test_voice_send(void)
+{
+	voice_setup();
+	aprs_set_test_call("Q1TST");
+	chan.tx_tone = (subtone_t){ TONE_CTCSS, 1000 };
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	// Two seconds of a 1 kHz tone: loaded, GO, then keyed on the channel with its tone and APRS's level
+	vtone(1000, 2000);
+	CHECK(vbegin(vstream_len) == 13);
+	CHECK(vfeed(100000) == HOST_VOICE_RING);
+	uint8_t go[1] = { DL_VOICE_OP_GO };
+	CHECK(vdl(go, 1) == 1 && vd_out[0] == DL_ST_OK);
+	ptx_cap = vcap;
+	ptx_cap_n = 0;
+	ptx_cap_max = sizeof vcap / sizeof vcap[0];
+	run(50);
+	CHECK(hw.keyed && hw.tx_hz == CH_HZ && sm.view.state == RS_TX && sm.view.pcm_tx && ptx.starts == 0);
+	CHECK(hw.tx_sub.type == TONE_CTCSS && hw.tx_sub.value == 1000);
+	run(200);
+	CHECK(ptx.starts == 1 && ptx.level == APRS_LEVEL_DEFAULT && vstatus() == HOST_VOICE_SENDING);
+	CHECK(vd_out[2] & DL_VOICE_ON_AIR);
+	// The Pi keeps up: 3000 bytes a second, fed every 20 ms
+	int guard = 0;
+	while (vstatus() == HOST_VOICE_SENDING && guard++ < 400) {
+		vfeed(100);
+		run(20);
+	}
+	CHECK(vstatus() == HOST_VOICE_ID && rd32(&vd_out[20]) >= 1990 && rd32(&vd_out[24]) == 0);
+	for (guard = 0; hw.keyed && guard < 100; guard++)
+		run(100);
+	CHECK(vstatus() == HOST_VOICE_SENT && vd_out[4] == HOST_VOICE_WHY_NONE && !hw.keyed && !sm.view.pcm_tx);
+	CHECK(sm.view.state == RS_IDLE && ptx.stops == 1 && heap_allocs == 1 && heap_frees == 1);
+	ptx_cap = NULL;
+	// What went out: the tone at its level (the fake board's amplitude 16000, the stream's 0.7) for 2 s, then silence,
+	// then our callsign at 800 Hz, half the level, a dot 480 samples
+	CHECK(ptx_cap_n > 16000u);
+	double lv = vlevel(&vcap[800], 8000, 1000.0);
+	CHECK(lv > 0.7 * 16000.0 / 32768.0 * 0.94 && lv < 0.7 * 16000.0 / 32768.0 * 1.04);
+	CHECK(vlevel(&vcap[800], 8000, 800.0) < lv / 100.0 && vlevel(&vcap[800], 8000, 3000.0) < lv / 30.0);	// clean
+	uint32_t units = morse_units("Q1TST", 5);
+	size_t id_at = 16000u + HOST_VOICE_ID_GAP_MS * 8u;
+	CHECK(ptx_cap_n >= id_at + (units + 3u) * 480u - 16u && ptx_cap_n <= id_at + (units + 3u) * 480u + 400u);
+	// Its elements: Q --.- 1 .---- T - S ... T -, 14 in all, key-down stretches 1 or 3 dots long (5 ms blocks whose peak
+	// is over a quarter of the ID's)
+	int elements = 0, dots = 0;
+	bool down = false;
+	size_t from = 0;
+	for (size_t at = id_at; at + 40u <= ptx_cap_n; at += 40u) {
+		int peak = 0;
+		for (size_t k = 0; k < 40u; k++)
+			peak = abs(vcap[at + k]) > peak ? abs(vcap[at + k]) : peak;
+		bool on = peak > 2000;
+		if (on && !down) {
+			from = at;
+		} else if (!on && down) {
+			elements++;
+			dots += (int)((at - from + 240u) / 480u);
+		}
+		down = on;
+	}
+	CHECK(!down && elements == 14 && dots == 10 + 13 + 3 + 3 + 3);	// Q 3+3+1+3, 1 1+3+3+3+3, T 3, S 1+1+1, T 3
+	CHECK(vlevel(&vcap[id_at], (units + 3u) * 480u, 800.0) > 0.05);
+	CHECK(vlevel(&vcap[16000u + 400u], 3000, 800.0) < 0.002 && vlevel(&vcap[16000u + 400u], 3000, 1000.0) < 0.002);
+	chan.tx_tone = (subtone_t){ TONE_NONE, 0 };
+	fake_afsk = voice_saved;
+}
+
+static void test_voice_stops(void)
+{
+	voice_setup();
+	aprs_set_test_call("Q1TST");
+	run(20);
+	uint8_t go[1] = { DL_VOICE_OP_GO }, cancel[1] = { DL_VOICE_OP_CANCEL };
+	// PTT on the radio stops it: the user talks instead
+	vtone(500, 5000);
+	CHECK(vbegin(vstream_len) == 13 && vfeed(100000) == HOST_VOICE_RING && vdl(go, 1) == 1);
+	run(500);
+	CHECK(hw.keyed && vstatus() == HOST_VOICE_SENDING);
+	int offs = hw.tx_off_calls;
+	req(RREQ_PTT, 1);
+	run(50);
+	CHECK(vstatus() == HOST_VOICE_STOPPED && vd_out[4] == HOST_VOICE_WHY_PTT && hw.tx_off_calls > offs);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!hw.keyed && heap_frees == 1);
+	// The computer stops feeding: silence held, then stopped HOST_VOICE_STARVED_MS on
+	CHECK(vbegin(vstream_len) == 13 && vfeed(100000) == HOST_VOICE_RING && vdl(go, 1) == 1);
+	run(1000);
+	CHECK(hw.keyed && vstatus() == HOST_VOICE_SENDING);
+	run(HOST_VOICE_STARVED_MS);
+	CHECK(vstatus() == HOST_VOICE_STOPPED && vd_out[4] == HOST_VOICE_WHY_STARVED && !hw.keyed);
+	CHECK(rd32(&vd_out[24]) >= HOST_VOICE_STARVED_MS - 50u && heap_frees == 2);
+	// CANCEL on the air stops it
+	CHECK(vbegin(vstream_len) == 13 && vfeed(100000) == HOST_VOICE_RING && vdl(go, 1) == 1);
+	run(600);
+	CHECK(hw.keyed);
+	CHECK(vdl(cancel, 1) == 1);
+	run(50);
+	CHECK(vstatus() == HOST_VOICE_STOPPED && vd_out[4] == HOST_VOICE_WHY_CANCEL && !hw.keyed && heap_frees == 3);
+	// One at a time with SSTV: a pattern going out first, the recording after it
+	CHECK(sstv_rx_open(240));
+	run(50);
+	CHECK(sstv_tx_pattern(SSTV_ROBOT36, SSTV_PAT_BARS, NULL, false));
+	run(500);
+	CHECK(hw.keyed && ptx.starts == 4);
+	vtone(700, 1000);
+	CHECK(vbegin(vstream_len) == 13 && vfeed(100000) == HOST_VOICE_RING && vdl(go, 1) == 1);
+	run(5000);
+	CHECK(vstatus() == HOST_VOICE_WAITING && ptx.starts == 4);	// waits: the channel is SSTV's
+	sstv_tx_cancel();
+	run(400);
+	CHECK(ptx.starts == 5 && vstatus() == HOST_VOICE_SENDING);
+	for (int g = 0; hw.keyed && g < 100; g++) {
+		vfeed(200);
+		run(100);
+	}
+	CHECK(vstatus() == HOST_VOICE_SENT);
+	sstv_rx_close();
+	run(100);
+	CHECK(heap_allocs == heap_frees);
+	fake_afsk = voice_saved;
 }
 #endif
 
@@ -4258,6 +4574,11 @@ int main(void)
 	test_sstv_tx();
 	test_sstv_dl();
 	test_sstv_track();
+#endif
+#if CONFIG_HOST_VOICE
+	test_voice_dl();
+	test_voice_send();
+	test_voice_stops();
 #endif
 	test_station_lookup();
 	test_station_range();

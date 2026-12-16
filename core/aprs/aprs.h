@@ -107,6 +107,9 @@ const char *aprs_region_name(uint8_t region);
 bool aprs_amateur_hz(uint32_t hz);
 // A plausible amateur callsign (letters and digits, 3-6 characters, a digit after the first character, not N0CALL)
 bool aprs_callsign_ok(const char *call);
+// Our callsign without its SSID, the one our frames carry (the radio's name, when it is a callsign): copied into out
+// (cap bytes with the NUL; out may be NULL). False when none is set
+bool aprs_own_call(char *out, size_t cap);
 
 // Why nothing can be sent now (aprs_view_t.block)
 typedef enum {

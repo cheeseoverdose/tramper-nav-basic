@@ -181,6 +181,7 @@ is `tools/bringup.py list --radio <id>`.
 | `sstv` | not recorded | off | off | off | off | off | off | off |
 | `packet` | not recorded | off | off | off | off | off | off | off |
 | `ballistics` | not recorded | off | off | off | off | off | off | off |
+| `host_voice` | not recorded | off | off | off | off | off | off | off |
 <!-- end generated -->
 
 What the records don't hold yet: limits and known problems from the bring-up pages.
@@ -337,6 +338,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `WEATHER` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `SSTV` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `PACKET` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOST_VOICE` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) |
 <!-- end generated -->

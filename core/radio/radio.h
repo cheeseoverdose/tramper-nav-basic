@@ -498,6 +498,8 @@ typedef struct {
 				// APRS beacon. It doesn't light the screen (radio_view_wakes)
 	bool aprs_tx;		// APRS has keyed the FM transmitter; the channel in ch is not the one on air
 	bool pkt_tx;		// ... for packet mode's frames (CONFIG_PACKET): on the channel itself
+	bool pcm_tx;		// the radio's own audio on the channel, not the user's voice: an SSTV picture, a computer's
+				// recording (radio_sm.c's PCM path)
 	uint32_t last_tx_ms;	// hal_millis() when the last transmission began, 0 = none yet
 	uint16_t tot_s;		// TX time-out, 0 = none
 	uint32_t last_rx_ms;	// hal_millis() at the end of the last reception, 0 = none yet

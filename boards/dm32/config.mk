@@ -68,6 +68,9 @@ CONFIG_SSTV ?= y
 # Tramper Nav Basic: packet radio for the Raspberry Pi on the cable (docs/spec/packet.md): the radio its 1200 baud
 # modem on the FM channel it is on, while the Pi asks; the APRS messages list keeps the ones we send
 CONFIG_PACKET ?= y
+# Tramper Nav Basic: voice memos from the Raspberry Pi on the cable sent on the FM channel (docs/spec/host-voice.md),
+# with a Morse ID of the callsign after each. Its 4 KB ring comes from the RTOS heap only while one is being sent
+CONFIG_HOST_VOICE ?= y
 # Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
 CONFIG_LANG_ES ?= n
 # Tramper Nav Basic: no Zones list on the main menu, and with it the zone editor and zone sharing; Weather has its row

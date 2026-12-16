@@ -124,6 +124,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x29` | NAV | operation u8 + arguments (3.31); `CONFIG_NAVIGATE` builds, else status 4 | the navigation's state, track points, waypoints or courses (3.31) |
 | `0x2A` | SSTV | operation u8 + arguments (3.32) | depends on the operation (3.32) |
 | `0x2B` | PKT | operation u8 + arguments (3.33); `CONFIG_PACKET` builds, else status 4 | packet mode's state, the frames heard, the APRS messages, or none (3.33) |
+| `0x2C` | VOICE | operation u8 + arguments (3.34); `CONFIG_HOST_VOICE` builds, else status 4 | the recording's state and the channel's, the stream, or none (3.34) |
 
 ### 3.1 VERSION
 
@@ -1220,6 +1221,35 @@ The computer waits for each answer before the next request (on a radio whose cab
 wait for READ, never going out as KISS. `tests/host/aprsRadioTest.c` (the `aprsRadioTestPkt` build) checks every
 operation against the radio core.
 
+### 3.34 VOICE
+
+A computer's recording sent on the FM channel ([host-voice.md](host-voice.md)): the radio keys, plays it, then sends
+our callsign in Morse. Without `CONFIG_HOST_VOICE`, `DL_ST_UNAVAILABLE`.
+
+| Operation | Request after the operation | Reply after the status |
+|---|---|---|
+| 0 STATUS | none | version u8 (1), flags u8, the last recording's state u8, why u8, deny u8, its number u16 (counts BEGINs from the radio's start); the stream: written u32, read u32, length u32; played ms u32, silence ms u32 (the computer behind); the ring's size u16, the stream's rate u16 (6000), the longest recording s u16; the channel now: why u8, deny u8, transmit Hz u32, time-out s u16; the ID's callsign's length u8 and the callsign: 42 bytes and the callsign |
+| 1 BEGIN | the stream's length in bytes u32 (6 kHz IMA ADPCM, two samples a byte) | the ring's size u16, the rate u16, the recording's ms u32, its time on the air ms u32 (the key-up, the recording, the gap and the ID) |
+| 2 DATA | offset u32, then up to 59 bytes of the stream from there (none: only asks) | written u32, read u32 |
+| 3 GO | none | none: sent once the ring is full (or holds the whole recording) and the channel is clear |
+| 4 CANCEL | none | none: stops the recording, begun or on the air |
+
+STATUS' flags: 1 a recording begun (not yet ended), 2 on the air now (the recording or its ID), 4 the channel is 12.5
+kHz. The state is `host_voice_state_t`: 0 none yet, 1 waiting (for the stream, GO or a clear channel), 2 sending, 3
+sending the ID, 4 sent, 5 stopped, 6 refused. Why (`host_voice_why_t`), for a stop, a refusal or the channel now: 0
+none, 1 cancelled, 2 PTT, 3 the computer 2 s behind, 4 the computer gone before GO (10 s with no bytes), 5 the time
+limit, 6 the channel busy (the channel's why: it goes once clear), 7 not FM, 8 scanning, 9 no PCM path, 10 not in an
+amateur band, 11 no callsign, 12 longer than the channel's time-out, 13 the transmit checks (deny: `tx_deny_t`). The
+channel's why is 0 or 6 when it would take a recording.
+
+BEGIN answers `DL_ST_BAD_ARG` for no length, more than 110 s of recording or more than 2 minutes on the air,
+`DL_ST_BUSY` while one is begun or being sent (or its ring is on its way back) or without the memory now, and
+`DL_ST_REFUSED` followed by why u8 and deny u8 for no callsign, a channel that can't send it, or one longer than the
+channel's time-out. DATA takes the bytes from `written` on that the ring has room for (`read` + the ring's size);
+bytes before `written` are already there, a gap after it is refused. DATA and GO answer `DL_ST_UNAVAILABLE` when no
+recording is begun (none, or it has gone: sent, stopped, refused); STATUS then says how it went. The computer waits for
+each answer before the next request (on a radio whose cable's line is its PTT too: [gotchas.md](gotchas.md) 16.5).
+
 ## 4. Safety
 
 - PTT: a firmware time-out on every injected PTT (10 s maximum); the host tool refuses longer holds; the radio
@@ -1244,6 +1274,9 @@ operation against the radio core.
 - PKT sends only frames from our own callsign, on an FM simplex channel in an amateur band, through the radio core with
   its transmit checks, CSMA and a rate limit; packet mode ends by itself 30 s after the computer stops asking, and the
   status strip shows PKT while it is on. Never answered over the air (3.33, 7.3).
+- VOICE sends only on an FM channel in an amateur band, through the radio core with its transmit checks, the channel's
+  power and time-out, at most 2 minutes on the air, with our callsign in Morse after the recording (no callsign, no
+  sending); PTT on the radio stops it. Never answered over the air (3.34, 7.3).
 - AIR (bench builds only) keys the transmitter only through the radio core, which applies its transmit checks and the
   lowest power level; without the core's hook TX_KEY is unavailable (3.28).
 - REBOOT needs the chip UID's low word as a token, is refused while transmitting, and the ROM DFU mode is refused
