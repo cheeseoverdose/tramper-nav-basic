@@ -11,6 +11,8 @@
 # The image is the artifact tramper-nav-basic-firmware, rfoundry_dm32.bin: install it with the RadioFoundry web
 # installer's "Build it yourself" (Firmware file). It is also in the log, base64 between
 # "FIRMWARE-BEGIN <file> <bytes> <sha256>" and "FIRMWARE-END <file>", for where the artifact can't be downloaded.
+# A push to tramper-nav that passes is also published as a release (the release job below): what the Raspberry Pi's
+# kit (cheeseoverdose/tramper-pi) downloads by itself, updates the radio with and serves the Codeplug Editor from.
 # RadioFoundry's own CI (ci.yml) stays off in this fork: it waits for a repository variable.
 #
 # Where the flash goes: the default image by source file (tools/map_sizes.py on its link map), between
@@ -261,3 +263,89 @@ jobs:
             build/ci/size-report.md
             build/ci/*.log
           if-no-files-found: ignore
+
+  # A push to tramper-nav that built clean becomes a release, so the Raspberry Pi (cheeseoverdose/tramper-pi) can fetch
+  # the newest firmware without logging in: the image (never the codec: it is the radio's own), a manifest, the
+  # RadioFoundry tools the Pi updates the radio and reads its codeplug with, and the Codeplug Editor the Pi serves to
+  # the phone. Tagged tnb-<date>-<commit>; the newest 20 are kept
+  release:
+    name: Release for the Pi
+    needs: firmware
+    if: github.event_name == 'push' && github.ref == 'refs/heads/tramper-nav'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 1
+
+      - name: third_party submodules (the site asks make for each board's switches)
+        run: tools/checkout-submodules.sh
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: tramper-nav-basic-firmware
+          path: out
+
+      - name: The release's files
+        run: |
+          set -eu
+          sha=$(git rev-parse --short=7 HEAD)
+          day=$(TZ=Pacific/Auckland date +%Y%m%d)
+          tag="tnb-$day-$sha"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          mkdir -p rel
+          bin="rel/tramper-nav-basic-dm32-$sha.bin"
+          cp out/rfoundry_dm32.bin "$bin"
+          python3 - "$bin" "$tag" <<'PY'
+          import hashlib, json, os, subprocess, sys, time
+          path, tag = sys.argv[1:3]
+          data = open(path, "rb").read()
+          git = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          subject = subprocess.check_output(["git", "log", "-1", "--format=%s"], text=True).strip()
+          when = int(subprocess.check_output(["git", "log", "-1", "--format=%ct"], text=True))
+          json.dump({"format": "tramper-nav-basic/1", "board": "dm32", "tag": tag, "git": git, "subject": subject,
+                     "committed": when, "file": os.path.basename(path), "bytes": len(data),
+                     "sha256": hashlib.sha256(data).hexdigest(), "codec": False},
+                    open(path[:-4] + ".json", "w"), indent=1)
+          PY
+          # The tools the Pi runs: the fast codeplug protocol and the classic one, the debug link, stub entry for an
+          # update with no keys, Baofeng's update mode and the codec merge for a recovery, and the board registry they
+          # share. RadioFoundry's MIT licence and authors go with them
+          tar --exclude=__pycache__ --exclude='*.pyc' -czf "rel/pi-tools-$sha.tar.gz" LICENSE AUTHORS \
+            tools/cps_client.py tools/cps_fast.py tools/rfoundry_debug.py tools/serial_loader.py \
+            tools/hrc7000_codec.py tools/rfoundry/rfoundry stub/stubtool.py
+
+      - name: The Codeplug Editor, as the web site builds it
+        run: |
+          set -eu
+          python3 -m pip install -q -r site/requirements.txt
+          python3 site/build.py --out build/site --repo-url "https://github.com/${{ github.repository }}" \
+            --ref tramper-nav > build/site.log 2>&1 || { tail -40 build/site.log; exit 1; }
+          sha=$(git rev-parse --short=7 HEAD)
+          tar -C build/site -czf "rel/codeplug-editor-$sha.tar.gz" codeplug/index.html static/js static/css \
+            static/vendor static/img/icon.svg static/img/icon-32.png static/img/apple-touch-icon.png \
+            data/radios.json data/site.json data/releases.json
+          (cd rel && sha256sum * > SHA256SUMS)
+          ls -l rel
+
+      - name: Publish, and keep the newest 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          subject=$(git log -1 --format=%s)
+          gh release create "$TAG" rel/* --target "$GITHUB_SHA" --latest \
+            --title "Tramper Nav Basic $TAG" \
+            --notes "$subject
+
+          The DM-32UV image without the codec (the radio keeps its own), its manifest, the tools and the Codeplug Editor for the Raspberry Pi (cheeseoverdose/tramper-pi), and SHA256SUMS. Built by the Build firmware workflow from $GITHUB_SHA."
+          gh release list --limit 200 --json tagName,createdAt \
+            --jq 'map(select(.tagName | startswith("tnb-"))) | sort_by(.createdAt) | reverse | .[20:] | .[].tagName' |
+            while read -r old; do
+              echo "Removing the old release $old"
+              gh release delete "$old" --cleanup-tag --yes
+            done
