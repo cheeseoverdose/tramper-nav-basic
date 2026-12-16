@@ -59,6 +59,8 @@
     rfoundry_debug.py detour status [--wait]|extend SECONDS|return
     rfoundry_debug.py nav [info]                     what the navigation keeps: points, waypoints, courses, the fix now
     rfoundry_debug.py nav gpx -o FILE.gpx            copy the track, waypoints and courses into a GPX file
+    rfoundry_debug.py sstv [status]                  what Tools > SSTV does: receiving, sending, a computer's picture
+    rfoundry_debug.py sstv cancel                    stop a picture going out (the computer's or the radio's own)
     rfoundry_debug.py dmrip status|learn|key HEX|key uid   the over-the-air transport; learn (over the cable)
                                                 keeps the radio's key for its DMR ID in the key file
     rfoundry_debug.py split view                     the split duplex view (role, epoch, offset, buffers, underruns, CACH)
@@ -136,6 +138,12 @@ RX2_TOKEN = 0x47445242              # 'BRDG'
 RX2_FLAGS = {1: "present", 2: "up", 4: "bridge", 8: "restart"}
 IDDB = 0x1F                         # the DMR ID database: format, records, an ID looked up (docs/spec/debuglink.md 3.23)
 NAV = 0x29                          # what the navigation keeps, read (CONFIG_NAVIGATE; docs/spec/debuglink.md 3.31)
+SSTV = 0x2A                         # SSTV with the screen open (CONFIG_SSTV; docs/spec/debuglink.md 3.32)
+SSTV_STATUS, SSTV_CANCEL = 0, 4
+SSTV_RX = ["no path", "not FM", "starting", "listening", "picture"]
+SSTV_TX = ["idle", "waiting", "sending", "sent", "stopped", "refused"]
+SSTV_MODES = ["Robot 36", "Robot 72", "Martin 1", "Martin 2", "Scottie 1", "Scottie 2", "Scottie DX", "PD 50", "PD 90",
+              "PD 120", "PD 180"]
 NAV_INFO, NAV_TRACK, NAV_WPTS, NAV_COURSES = range(4)
 NAV_NONE = 0xFFFFFFFF
 NAV_SLOT_END = 0xFFFF
@@ -368,7 +376,7 @@ def find_cables():
 
 
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
-READ_ONLY = {"nav": None, "detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+READ_ONLY = {"nav": None, "sstv": ("status",), "detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
@@ -545,6 +553,35 @@ def cmd_nav(link, a):
     t = i["trip"]
     print(f"nav.trip={t['odo_m'] / 1000:.2f} km  moving {t['moving_s'] // 60} min  up {t['ascent_m']} m  "
           f"down {t['descent_m']} m  top {t['max_kmh']} km/h")
+    return 0
+
+
+def decode_sstv_status(d):
+    """An SSTV STATUS reply's payload after the status (docs/spec/debuglink.md 3.32)"""
+    (version, flags, rx, rx_mode, picture, end, level, lines, total, tx, tx_mode, tx_from, tx_lines, tx_total, gray,
+     wr, rd, length, ring) = struct.unpack_from("<BBBBBBBHHBBBHHHIIIH", d, 0)
+    name = lambda m: SSTV_MODES[m] if m < len(SSTV_MODES) else "-"  # noqa: E731
+    return {"version": version, "open": bool(flags & 1), "computer": bool(flags & 2),
+            "rx": SSTV_RX[rx] if rx < len(SSTV_RX) else rx, "rx_mode": name(rx_mode), "picture": picture,
+            "end": end, "level": level, "lines": lines, "total": total,
+            "tx": SSTV_TX[tx] if tx < len(SSTV_TX) else tx, "tx_mode": name(tx_mode),
+            "tx_from": {1: "radio", 2: "computer"}.get(tx_from, "-"), "tx_lines": tx_lines, "tx_total": tx_total,
+            "tx_gray": gray, "written": wr, "read": rd, "length": length, "ring": ring}
+
+
+def cmd_sstv(link, a):
+    if a.op == "cancel":
+        link.request(SSTV, bytes([SSTV_CANCEL]))
+        print("sstv: cancel sent")
+        return 0
+    st = decode_sstv_status(link.request(SSTV, bytes([SSTV_STATUS]))[1])
+    print(f"sstv.open={int(st['open'])} computer={int(st['computer'])}")
+    print(f"sstv.rx={st['rx']} mode={st['rx_mode']} lines={st['lines']}/{st['total']} picture={st['picture']} "
+          f"level={st['level']}%")
+    print(f"sstv.tx={st['tx']} mode={st['tx_mode']} from={st['tx_from']} lines={st['tx_lines']}/{st['tx_total']} "
+          f"gray={st['tx_gray']}")
+    if st["computer"]:
+        print(f"sstv.stream=written {st['written']} read {st['read']} of {st['length']} (ring {st['ring']})")
     return 0
 
 
@@ -3451,6 +3488,9 @@ def main(argv=None):
                        "(docs/spec/debuglink.md 3.31)")
     p.add_argument("op", nargs="?", choices=["info", "gpx"], default="info")
     p.add_argument("-o", "--out")
+    p = sub.add_parser("sstv", help="Tools > SSTV: what it does, or stop a picture going out "
+                       "(docs/spec/debuglink.md 3.32)")
+    p.add_argument("op", nargs="?", choices=["status", "cancel"], default="status")
     p = sub.add_parser("reg", help="a register: read, or write then read back. CHIP is the board's RF chip number "
                        "(its hardware page) or soc for the SoC's own, REG then a 32-bit address "
                        "(docs/spec/debuglink.md 3.24)")
@@ -3584,6 +3624,8 @@ def main(argv=None):
                     print(f"{k}={v}")
             elif a.cmd == "nav":
                 return cmd_nav(link, a)
+            elif a.cmd == "sstv":
+                return cmd_sstv(link, a)
             elif a.cmd == "iddb":
                 d = link.iddb()
                 print(f"format={d['format'] or 'none'} records={d['records']}")

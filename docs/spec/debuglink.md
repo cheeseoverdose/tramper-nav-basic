@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The Tramper Nav Basic Authors -->
 
 # USB debug link
 
@@ -121,6 +122,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x27` | DETOUR | operation u8 + arguments (7.4); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the deadline, the detour's state, or none (7.4) |
 | `0x28` | DMRIP | operation u8 + arguments (7.5); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the transport's state, or none (7.5) |
 | `0x29` | NAV | operation u8 + arguments (3.31); `CONFIG_NAVIGATE` builds, else status 4 | the navigation's state, track points, waypoints or courses (3.31) |
+| `0x2A` | SSTV | operation u8 + arguments (3.32) | depends on the operation (3.32) |
 
 ### 3.1 VERSION
 
@@ -1137,6 +1139,38 @@ numbers u16, start to end (a course holds waypoint numbers: [navigate.md](naviga
 as segments, the waypoints, each course as a route). `tests/host/dlNavTest.c` checks the replies against the
 navigation's own readers.
 
+### 3.32 SSTV
+
+SSTV with a computer on the cable ([sstv.md](sstv.md) 6), while Tools > SSTV is open on the radio (its user put it
+there): what the screen does, a picture the computer sends through the radio, and what the screen hears and sends, for
+a computer that decodes the pictures in color. Without `CONFIG_SSTV`, `DL_ST_UNAVAILABLE`.
+
+| Operation | Request after the operation | Reply after the status |
+|---|---|---|
+| 0 STATUS | none | version u8 (1), flags u8, receiving: state u8, mode u8, picture u8, end u8, level u8, lines u16, total u16; sending: state u8, mode u8, from u8, lines u16, total u16, scans gray u16; the computer's stream: written u32, read u32, length u32; the ring's size u16: 34 bytes |
+| 1 BEGIN | mode u8 (`sstv_mode_t`), the callsign's length u8 (0-10) and the callsign (characters 0x20-0x5F: capitals; the FSK ID) | the stream's length u32, the ring's size u16, picture lines u16, line periods u16, picture lines a period u8, scans a period u8, 0 u8, then each scan in sending order: its line in the period u8, what it carries u8, values u16 |
+| 2 DATA | offset u32, then up to 59 bytes of the stream from there (none: only asks) | written u32, read u32 |
+| 3 GO | none | none: sent once the ring is full (or holds the whole picture) |
+| 4 CANCEL | none | none: stops a sending, the computer's or the radio's own, or one asked for |
+| 5 TRACK | none | blocks u8, lost u16, then the blocks ([sstv.md](sstv.md) 6.3, at most 7 of 136 bytes) |
+
+STATUS' flags: 1 Tools > SSTV is open, 2 a computer's picture (BEGIN taken, not yet sent or stopped). The receiving
+state is `sstv_rx_state_t` (0 no path, 1 not FM, 2 starting, 3 listening, 4 a picture); the sending state
+`sstv_tx_state_t` (0 idle, 1 waiting, 2 sending, 3 sent, 4 stopped, 5 refused); from: 1 the radio's pattern, 2 a
+computer. A scan carries (`SSTV_TXS_*`) 0 Y, 1 R, 2 G, 3 B, 4 R-Y, 5 B-Y, 6 R-Y on even picture lines and B-Y on odd
+ones.
+
+BEGIN answers `DL_ST_UNAVAILABLE` with the screen closed, `DL_ST_BUSY` while something is asked for or being sent,
+without the memory now, or while the forwarded track has it (it goes at the radio task's next poll: ask again),
+`DL_ST_BAD_ARG` for no such mode or a callsign the FSK ID can't send. DATA takes the bytes from `written` on that the
+ring has room for (`read` + the ring's size); bytes before `written` are already there, a gap after it is refused. Its
+reply says where to go on: after a scan went out gray (the computer behind) `written` jumps ahead with `read`. DATA and
+GO answer `DL_ST_UNAVAILABLE` when there is no computer's picture (not begun, or gone: sent, stopped, refused); STATUS
+then says how it went. The computer waits for each answer before the next request (on the DM-32UV the cable's line is
+its PTT too: [gotchas.md](gotchas.md) 16.5); at 115200 baud that is about 80 DATA a second, which every mode's stream
+fits ([sstv.md](sstv.md) 6.2). TRACK turns the forwarding on, and keeps it on while it is asked at least every 2 s;
+the radio keeps 224 ms of it.
+
 ## 4. Safety
 
 - PTT: a firmware time-out on every injected PTT (10 s maximum); the host tool refuses longer holds; the radio
@@ -1155,6 +1189,9 @@ navigation's own readers.
 - HWOPT SET is refused while transmitting (3.25).
 - SUPPORT only reads, and HASH reads at most 32 KB of program flash per request (3.29).
 - NAV only reads, and is never answered over the air (3.31, 7.3): the track is where its owner has been.
+- SSTV sends only while Tools > SSTV is open on the radio (its user put it there), keyed through the radio core with its
+  transmit checks, the channel's power and the mode's time limit; Back and PTT on the radio stop it. Never answered
+  over the air (3.32, 7.3).
 - AIR (bench builds only) keys the transmitter only through the radio core, which applies its transmit checks and the
   lowest power level; without the core's hook TX_KEY is unavailable (3.28).
 - REBOOT needs the chip UID's low word as a token, is refused while transmitting, and the ROM DFU mode is refused
