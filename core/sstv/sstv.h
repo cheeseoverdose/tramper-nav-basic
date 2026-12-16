@@ -59,6 +59,9 @@ uint16_t sstv_rows(uint8_t mode, uint16_t out_w);
 
 // A row of the picture, done: out_w gray values (0 black, 255 white) for output row `row`
 typedef void (*sstv_row_fn)(void *ctx, uint16_t row, const uint8_t *gray, uint16_t w);
+// Each sample's frequency as the decoder (or sstv_tx.h's transmitter) has it, for a computer that decodes the pictures
+// itself (sstv_rx.h's forwarded track): angle units, (Hz - 1700) x 8.192
+typedef void (*sstv_track_fn)(void *ctx, int32_t a);
 
 typedef enum {
 	SSTV_IDLE,	// listening for a VIS header
@@ -76,6 +79,8 @@ typedef struct {
 
 	sstv_row_fn row_fn;
 	void *ctx;
+	sstv_track_fn track;	// NULL: none (sstv_dec_track)
+	void *track_ctx;
 	uint16_t out_w;
 	uint8_t state;		// sstv_state_t
 	uint8_t end;		// sstv_end_t: how the last picture ended
@@ -112,6 +117,12 @@ typedef struct {
 void sstv_dec_init(sstv_dec_t *d, uint16_t out_w, sstv_row_fn fn, void *ctx);
 // n samples of 8 kHz received audio
 void sstv_dec_feed(sstv_dec_t *d, const int16_t *s, size_t n);
+// Each sample's frequency to fn as it is fed (after sstv_dec_init; NULL: none)
+static inline void sstv_dec_track(sstv_dec_t *d, sstv_track_fn fn, void *ctx)
+{
+	d->track = fn;
+	d->track_ctx = ctx;
+}
 // Stop the picture being received and listen for the next (a key, a lost signal)
 void sstv_dec_reset(sstv_dec_t *d);
 

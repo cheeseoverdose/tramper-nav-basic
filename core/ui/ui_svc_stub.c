@@ -134,6 +134,15 @@ WEAK void ui_svc_sstv_status(sstv_rx_status_t *s)
 WEAK const uint8_t *ui_svc_sstv_row(uint16_t *row) { (void)row; return NULL; }
 WEAK void ui_svc_sstv_row_done(void) {}
 WEAK void ui_svc_sstv_restart(void) {}
+WEAK bool ui_svc_sstv_send(uint8_t mode, uint8_t pattern, const char *call, bool monitor)
+{
+	(void)mode;
+	(void)pattern;
+	(void)call;
+	(void)monitor;
+	return false;
+}
+WEAK void ui_svc_sstv_stop(void) {}
 #endif
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 WEAK bool ui_svc_position_save_gps(void) { return false; }

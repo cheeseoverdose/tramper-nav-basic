@@ -351,15 +351,19 @@ bool ui_svc_satellite_replace(uint8_t index, const satellite_tle_lines_t *lines)
 bool ui_svc_satellite_update_busy(void);
 #endif
 #if CONFIG_SSTV
-// SSTV receive (ui_svc_sstv.c over core/sstv/sstv_rx.h; the screen is ui_sstv.c): open the receiver for rows out_w
-// wide (false: no memory yet, try again), close it, what it is doing, the oldest row waiting (NULL: none; out_w / 2
-// bytes of 4-bit gray, high nibble left) and that row taken, the next picture in place of this one
+// SSTV (ui_svc_sstv.c over core/sstv/sstv_rx.h; the screen is ui_sstv.c): open the receiver for rows out_w wide
+// (false: no memory yet, try again), close it, what it is doing, the oldest row waiting (NULL: none; out_w / 2 bytes of
+// 4-bit gray, high nibble left; a line sent comes the same way) and that row taken, the next picture in place of this
+// one. Sending: a test pattern (sstv_pat_t) in mode with the callsign (NULL: none), heard on the speaker as it goes
+// (false: something is being sent), and stopping it
 bool ui_svc_sstv_open(uint16_t out_w);
 void ui_svc_sstv_close(void);
 void ui_svc_sstv_status(sstv_rx_status_t *s);
 const uint8_t *ui_svc_sstv_row(uint16_t *row);
 void ui_svc_sstv_row_done(void);
 void ui_svc_sstv_restart(void);
+bool ui_svc_sstv_send(uint8_t mode, uint8_t pattern, const char *call, bool monitor);
+void ui_svc_sstv_stop(void);
 #endif
 // The radio's GPS for the status strip: none, or one with Settings > Location > GPS off or on, however it was set
 enum { UI_GPS_POWER_NONE, UI_GPS_POWER_OFF, UI_GPS_POWER_ON };

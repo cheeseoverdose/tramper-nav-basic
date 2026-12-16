@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "sin definir"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_ballistics.c core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_ballistics.c core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_satellite.c core/ui/ui_screens.c core/ui/ui_sstv.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "No"
@@ -867,7 +867,7 @@ msgctxt "APRS_WHY_NOT_HAM_BAND"
 msgid "Pick a frequency in a ham band this radio sends on."
 msgstr "Usa una frecuencia de radioaficionado soportada."
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_ballistics.c
 msgctxt "APRS_WHY_NO_TONES"
 msgid "No APRS tones on this radio; DMR positions work."
 msgstr "Sin tonos APRS en esta radio; posición DMR sí."
@@ -987,7 +987,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA por USB"
 
-#: core/ui/ui_aprs.c core/ui/ui_ballistics.c core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_ballistics.c core/ui/ui_menus.c core/ui/ui_navigate.c core/ui/ui_screens.c core/ui/ui_sstv.c
 msgctxt "VALUE_ON"
 msgid "On"
 msgstr "Sí"
@@ -997,12 +997,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "Como canal"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_ballistics.c
 msgctxt "APRS_VALUE_WX_STATION"
 msgid "WX station"
 msgstr "Estación WX"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_ballistics.c
 msgctxt "APRS_VALUE_WX_COMMENT"
 msgid "Comment"
 msgstr "Comentario"
@@ -1102,7 +1102,7 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "Paquetes"
 
-#: core/ui/ui_aprs.c core/ui/ui_navigate.c
+#: core/ui/ui_aprs.c core/ui/ui_navigate.c core/ui/ui_sstv.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK elegir  Atrás"
@@ -6711,6 +6711,151 @@ msgstr "Este firmware puede ser para otra versión de esta radio"
 msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* más  Atrás"
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_PATTERN_BARS"
+msgid "Color bars"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_PATTERN_GRAY"
+msgid "Gray steps"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_PATTERN_GRID"
+msgid "Grid"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_STATE_WAITING"
+msgid "Waiting to send"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_STATE_SENT"
+msgid " sent"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_STATE_STOPPED"
+msgid " stopped"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_STATE_NO_PATH"
+msgid "This radio can't hear SSTV"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_STATE_NOT_FM"
+msgid "Needs an FM channel"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_STATE_STARTING"
+msgid "Starting"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_STATE_DONE"
+msgid " done"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_STATE_LOST"
+msgid " lost"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_STATE_LISTENING"
+msgid "Listening"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_TOAST_REFUSED"
+msgid "Can't send on this channel"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_STATE_NO_MEMORY"
+msgid "Waiting for memory"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_FROM_COMPUTER"
+msgid "From the computer"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_ROW_AUDIO"
+msgid "Audio"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_HINT_SENDING"
+msgid "Back stop"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_HINT"
+msgid "OK next  # send  Back"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_HINT_HOLD"
+msgid "OK next  Hold OK send  Back"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_TOAST_STOPPED"
+msgid "Stopped"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_ROW_SEND"
+msgid "Send"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_ROW_PICTURE"
+msgid "Picture"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_ROW_MODE"
+msgid "Mode"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_ROW_MONITOR"
+msgid "Monitor"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_ROW_CALLSIGN"
+msgid "Callsign"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_VALUE_NONE"
+msgid "None"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_TOAST_BUSY"
+msgid "Already sending"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_TOAST_CALLSIGN"
+msgid "Set in Tools > APRS"
+msgstr ""
+
+#: core/ui/ui_sstv.c
+msgctxt "SSTV_TITLE_SEND"
+msgid "Send SSTV"
+msgstr ""
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"

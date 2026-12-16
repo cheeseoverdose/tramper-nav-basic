@@ -397,6 +397,8 @@ void sstv_dec_feed(sstv_dec_t *d, const int16_t *s, size_t n)
 		if (mag > d->peak)
 			d->peak = mag;
 		int32_t a = front(d, x, d->angle);
+		if (d->track != NULL)
+			d->track(d->track_ctx, a);
 		uint32_t jump = (uint32_t)(a > d->angle ? a - d->angle : d->angle - a);
 		d->angle = a;
 		d->smooth += (a - d->smooth) / 4;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Tramper Nav Basic Authors
-// SSTV receive for the UI (ui_svc.h): the receiver of core/sstv/sstv_rx.h. The host simulator has its own
+// SSTV for the UI (ui_svc.h): the receiver and transmitter of core/sstv/sstv_rx.h. The host simulator has its own
 #include "config.h"
 #if CONFIG_SSTV
 #include "ui_svc.h"
@@ -34,5 +34,15 @@ void ui_svc_sstv_row_done(void)
 void ui_svc_sstv_restart(void)
 {
 	sstv_rx_restart();
+}
+
+bool ui_svc_sstv_send(uint8_t mode, uint8_t pattern, const char *call, bool monitor)
+{
+	return sstv_tx_pattern(mode, pattern, call, monitor);
+}
+
+void ui_svc_sstv_stop(void)
+{
+	sstv_tx_cancel();
 }
 #endif

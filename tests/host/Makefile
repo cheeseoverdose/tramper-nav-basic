@@ -476,10 +476,10 @@ aprsRadioTest: $(APRSRT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*
 
 # The same with SSTV receive (CONFIG_SSTV, docs/spec/sstv.md 4): its screen taking the receive path, from APRS too
 TESTS   += aprsRadioTestSstv
-aprsRadioTestSstv: $(APRSRT) $(CORE)/sstv/sstv.c $(CORE)/sstv/sstv_rx.c $(wildcard $(CORE)/radio/*.h) \
-		$(wildcard $(CORE)/aprs/*.h) $(wildcard $(CORE)/sstv/*.h)
-	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/heap_rtos $(FMONLY) -DCONFIG_SSTV=1 -o $@ $(APRSRT) $(CORE)/sstv/sstv.c \
-		$(CORE)/sstv/sstv_rx.c -lm
+SSTVLIB := $(CORE)/sstv/sstv.c $(CORE)/sstv/sstv_rx.c $(CORE)/sstv/sstv_tx.c $(CORE)/ui/fonts.c $(CORE)/debuglink/debuglink_sstv.c
+aprsRadioTestSstv: $(APRSRT) $(SSTVLIB) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h) \
+		   $(wildcard $(CORE)/sstv/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/heap_rtos $(FMONLY) -DCONFIG_SSTV=1 -o $@ $(APRSRT) $(SSTVLIB) -lm
 
 # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
 TESTS   += radioListenBandsTest
@@ -767,7 +767,7 @@ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c 
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c $(CORE)/ui/ui_ballistics.c $(CORE)/ui/ui_scope.c \
            $(CORE)/ballistics/ballistics.c $(CORE)/ballistics/optics.c $(CORE)/ballistics/ammo.c $(CORE)/ballistics/steel.c $(CORE)/ballistics/shot.c \
-           $(CORE)/ballistics/vehicle.c $(CORE)/ui/ui_sstv.c $(CORE)/sstv/sstv.c $(CORE)/ui/ui_weather.c sim/ui_sim.c \
+           $(CORE)/ballistics/vehicle.c $(CORE)/ui/ui_sstv.c $(CORE)/sstv/sstv.c $(CORE)/sstv/sstv_tx.c $(CORE)/ui/ui_weather.c sim/ui_sim.c \
            sim/ui_png.c
 # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
 ABOUT_H := out/gen/rfoundry_about.h
@@ -1678,9 +1678,17 @@ TESTS   += sstvTest
 sstvTest: sstvTest.c $(CORE)/sstv/sstv.c $(CORE)/sstv/sstv.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ sstvTest.c $(CORE)/sstv/sstv.c -lm
 
+# SSTV transmit (core/sstv/sstv_tx.c, docs/spec/sstv.md 6): every mode sent from a test pattern and received again by
+# the decoder above; the FSK ID, a source behind, the stream a computer hands over
+TESTS   += sstvTxTest
+sstvTxTest: sstvTxTest.c $(CORE)/sstv/sstv_tx.c $(CORE)/sstv/sstv.c $(CORE)/sstv/sstv_tx.h $(CORE)/sstv/sstv.h \
+	    $(CORE)/ui/fonts.c
+	$(CC) $(CFLAGS) -Wshadow -o $@ sstvTxTest.c $(CORE)/sstv/sstv_tx.c $(CORE)/sstv/sstv.c $(CORE)/ui/fonts.c -lm
+
 run: run-sstv
-run-sstv: sstvTest
+run-sstv: sstvTest sstvTxTest
 	./sstvTest
+	./sstvTxTest
 .PHONY: run-sstv
 
 TESTS   += satelliteStoreTest

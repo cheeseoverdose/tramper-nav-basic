@@ -171,6 +171,9 @@ size_t debuglink_cmd_satellite(const uint8_t *req, uint16_t len, uint8_t *out, s
 // What the navigation keeps, read (debuglink_nav.c, docs/spec/debuglink.md 3.31): DL_CMD_NAV; unavailable without
 // CONFIG_NAVIGATE
 size_t debuglink_cmd_nav(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+// SSTV with a computer on the cable (debuglink_sstv.c, docs/spec/debuglink.md 3.32): DL_CMD_SSTV; unavailable without
+// CONFIG_SSTV
+size_t debuglink_cmd_sstv(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // The dmr_ext section (debuglink_view_ext.c): emergency state, alert and settings, the ETSI data counters, CW ID
 void debuglink_view_dmr_ext(dl_text_t *t);
 // The roam section (debuglink_view_roam.c); built without CONFIG_DMR_ROAMING it says "roam.built=0"

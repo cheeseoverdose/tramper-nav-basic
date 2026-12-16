@@ -6260,6 +6260,164 @@ static void sstv_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sstv_rx_service(fm_rx, now_ms);
 }
+
+// --- SSTV sent on the channel (docs/spec/sstv.md 6): a pattern the screen asked for, or a computer's picture ---
+// The core keys the channel in FM with its transmit tone, the carrier settles, then the board's PCM path takes the
+// audio from core/sstv as it goes (the microphone muted, as for APRS's tones), until it ends, the user stops it
+// (Back, PTT), the computer stops or falls behind, or the time limit. Only from idle, as APRS: never over a signal
+// being received, never over another transmission
+
+enum { SSTV_TXP_OFF, SSTV_TXP_KEYUP, SSTV_TXP_SEND };
+#define SSTV_KEYUP_MS	150u		// the carrier up before the leader
+#define SSTV_WAIT_MS	30000u		// a busy channel: waited for this long, then the sending stops
+
+enum { SSTV_CAN_NOW, SSTV_CAN_WAIT, SSTV_CAN_NEVER };
+
+static uint8_t sstv_can_tx(const radio_sm_t *sm)
+{
+	if (board.afsk == NULL || board.afsk->tx_pcm_start == NULL || sm->view.ch.mode != RADIO_MODE_FM ||
+	    tx_check(sm) != TXDENY_NONE) {
+		return SSTV_CAN_NEVER;	// this channel or radio can't (receive only, inhibit, out of band, the battery)
+	}
+	if (sm->ptt || sm->hotspot || sm->view.state != RS_IDLE || sm->view.monitor || sm->power_off_req) {
+		return SSTV_CAN_WAIT;	// a signal heard, another transmission: when the channel is clear
+	}
+#if CONFIG_APRS_AFSK
+	if (sm->aprs_phase != APRS_RF_OFF) {
+		return SSTV_CAN_WAIT;
+	}
+#endif
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan)) {
+		return SSTV_CAN_NEVER;	// scanning: the channel isn't the screen's
+	}
+#endif
+	return SSTV_CAN_NOW;
+}
+
+static void sstv_tx_finish(radio_sm_t *sm, uint8_t how, uint32_t now_ms)
+{
+	uint8_t phase = sm->sstv_phase;
+	if (phase == SSTV_TXP_SEND) {
+		board.afsk->tx_stop();
+	}
+	if (phase >= SSTV_TXP_KEYUP) {
+		if (board.radio->tx_tone_side != NULL) {
+			board.radio->tx_tone_side(false);
+		}
+		board.radio->tx_off();
+		sm->tx_end_ms = now_ms;
+		sm->view.state = RS_IDLE;
+		sm->view.tx_auto = false;
+	}
+	sm->sstv_phase = SSTV_TXP_OFF;
+	sm->sstv_wait_ms = 0;
+	sstv_tx_end(how);
+	if (phase >= SSTV_TXP_KEYUP) {
+		tune(sm, now_ms);	// the receiver back on the channel
+		outputs(sm);
+	}
+	changed(sm);	// the screen shows how it ended, a refusal too
+}
+
+static void sstv_tx_abort(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->sstv_phase != SSTV_TXP_OFF) {
+		sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);
+	}
+}
+
+// The deviation: APRS's level setting, the one the board's tones are set by
+static uint8_t sstv_level(void)
+{
+#if CONFIG_APRS
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	return c.level != 0 ? c.level : APRS_LEVEL_DEFAULT;
+#else
+	return 50;
+#endif
+}
+
+static void sstv_tx_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	switch (sm->sstv_phase) {
+	case SSTV_TXP_OFF: {
+		if (!sstv_tx_asked()) {
+			sm->sstv_wait_ms = 0;
+			return;
+		}
+		if (sstv_tx_stop_wanted()) {
+			sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);	// stopped before it went out
+			return;
+		}
+		if (!sstv_tx_ready()) {
+			sm->sstv_wait_ms = 0;	// a computer's picture still coming: the channel isn't waited for yet
+			return;
+		}
+		uint8_t can = sstv_can_tx(sm);
+		if (can == SSTV_CAN_NEVER) {
+			sstv_tx_finish(sm, SSTV_TX_REFUSED, now_ms);
+			return;
+		}
+		if (can == SSTV_CAN_WAIT) {
+			if (sm->sstv_wait_ms == 0) {
+				sm->sstv_wait_ms = now_ms != 0 ? now_ms : 1;
+			} else if (now_ms - sm->sstv_wait_ms >= SSTV_WAIT_MS) {
+				sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);
+			}
+			return;
+		}
+		const channel_t *ch = &sm->view.ch;
+		sm->sstv_phase = SSTV_TXP_KEYUP;	// before tx(): the finish unkeys from here on
+		sm->sstv_ms = now_ms;
+		sm->view.state = RS_TX;			// speaker off, red LED on, before keying
+		sm->view.tx_auto = true;
+		sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
+		sm->view.tx_deny = TXDENY_NONE;
+		outputs(sm);
+		changed(sm);
+		// The channel's transmit tone goes with it: a repeater that wants one passes the picture on
+		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
+			sstv_tx_finish(sm, SSTV_TX_REFUSED, now_ms);
+		}
+		break;
+	}
+	case SSTV_TXP_KEYUP:
+		if (sstv_tx_stop_wanted()) {
+			sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);
+			return;
+		}
+		if (now_ms - sm->sstv_ms < SSTV_KEYUP_MS) {
+			return;
+		}
+		if (!sstv_tx_begin()) {
+			sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);
+			return;
+		}
+		if (!board.afsk->tx_pcm_start(sstv_tx_fill, NULL, sstv_level())) {
+			sstv_tx_finish(sm, SSTV_TX_REFUSED, now_ms);
+			return;
+		}
+		if (sstv_tx_monitor() && board.radio->tx_tone_side != NULL) {
+			board.radio->tx_tone_side(true);	// heard on the speaker as it goes (the board's sidetone)
+		}
+		sm->sstv_phase = SSTV_TXP_SEND;
+		sm->sstv_ms = now_ms;
+		break;
+	case SSTV_TXP_SEND:
+		if (!board.afsk->tx_busy()) {
+			sstv_tx_finish(sm, SSTV_TX_SENT, now_ms);
+		} else if (sstv_tx_stop_wanted() || now_ms - sm->sstv_ms > sstv_tx_limit_ms()) {
+			sstv_tx_finish(sm, SSTV_TX_STOPPED, now_ms);
+		}
+		break;
+	default:
+		break;
+	}
+}
+#else
+static inline void sstv_tx_abort(radio_sm_t *sm, uint32_t now_ms) { (void)sm; (void)now_ms; }
 #endif
 
 // --- DTMF (CONFIG_DTMF; radio-features.md 3.7): a digit key held during an FM transmission sends its pair ---
@@ -7046,6 +7204,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	aprs_rf_abort(sm, now_ms);	// back on the channel first: PTT talks there
+	sstv_tx_abort(sm, now_ms);	// PTT stops a picture going out: the user talks instead
 	activity(sm, now_ms);
 	roam_cancel(sm, now_ms);	// PTT transmits on the site the user saw before a roaming search
 #if CONFIG_FM_TX_TONES
@@ -10098,6 +10257,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_SSTV
 	sstv_poll(sm, now_ms);	// after APRS: in the poll the screen opens, APRS lets go of the receive audio first
+	sstv_tx_poll(sm, now_ms);
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
@@ -10167,6 +10327,12 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		aprs_rf_service(sm, &st, now_ms);	// on the APRS frequency: no squelch, scan or time-out here
 		outputs(sm);
 		return;
+	}
+#endif
+#if CONFIG_SSTV
+	if (sm->sstv_phase != SSTV_TXP_OFF) {
+		outputs(sm);
+		return;		// a picture going out: no squelch, scan or time-out here (sstv_tx_poll has its own limit)
 	}
 #endif
 #if CONFIG_SCAN

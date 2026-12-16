@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // Audio frequency shift keying for APRS (docs/spec/aprs.md 5): the board sends a prepared tone sequence through its
 // FM transmitter, and, where it can sample received FM audio, hands that audio to the core's demodulator.
 //
@@ -17,6 +18,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 // A board's receive rate, checked against the build's AFSK_RATE_MAX (Makefile; a board.mk may raise it), which sizes
 // the demodulator: a faster rate fails the build here, not the receiver's start on the radio
@@ -37,6 +39,11 @@ typedef struct {
 	// is false. False when it can't (the transmitter not keyed in FM, already sending)
 	bool (*tx_start)(const uint8_t *tones, uint16_t nbits, uint16_t baud, uint16_t mark_hz, uint16_t space_hz,
 			 uint8_t level);
+	// Optional: 8 kHz PCM that fill makes as it goes (SSTV, docs/spec/sstv.md 6), on the tones' path and under their
+	// rules: the core keys first; tx_busy until fill has given fewer samples than it asked for and they have played;
+	// then tx_stop. fill gives up to n samples at amplitude amp (the board's for level, as the tones' deviation); it may
+	// run in an interrupt: quick, nothing that blocks. False as tx_start. NULL when the board can't
+	bool (*tx_pcm_start)(size_t (*fill)(void *ctx, int16_t *out, size_t n, int16_t amp), void *ctx, uint8_t level);
 	// Still sending
 	bool (*tx_busy)(void);
 	// Stop (early or after the end) and give the transmitter its microphone back; the core unkeys after this

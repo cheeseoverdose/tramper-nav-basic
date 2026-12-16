@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// HR_C7000 APRS AFSK (hrc_afsk.h, hal_afsk.h, docs/spec/aprs.md 5).
+// Copyright (c) 2026 The Tramper Nav Basic Authors
+// HR_C7000 APRS AFSK (hrc_afsk.h, hal_afsk.h, docs/spec/aprs.md 5), and other PCM on the same path (SSTV,
+// docs/spec/sstv.md 6: tx_pcm_start, the samples from the caller's fill instead of afsk_mod).
 //
 // Transmit: the tones as 8 kHz PCM (afsk_mod, phase continuous) through the prompt FIFO, which feeds the FM modulator
 // while transmitting (modem-hrc7000.md 8.4); the board's tx_route mutes the microphone. The DTMF tone generator that
@@ -26,6 +28,8 @@
 static hrc7000_t *modem;
 static const hrc_afsk_board_t *hooks;
 static afsk_mod_t mod;
+static size_t (*pcm_fill)(void *ctx, int16_t *out, size_t n, int16_t amp);	// NULL: the tones
+static void *pcm_ctx;
 static const uint8_t *tones;
 static uint16_t nbits;
 static int16_t amp;
@@ -47,7 +51,8 @@ static void fill(void)
 			if (done) {
 				return;
 			}
-			size_t n = afsk_mod(&mod, tones, nbits, amp, chunk, C7_PROMPT_CHUNK);
+			size_t n = pcm_fill != NULL ? pcm_fill(pcm_ctx, chunk, C7_PROMPT_CHUNK, amp) :
+						      afsk_mod(&mod, tones, nbits, amp, chunk, C7_PROMPT_CHUNK);
 			if (n == 0) {
 				done = true;
 				return;
@@ -100,19 +105,14 @@ static bool route(bool on)
 	return true;
 }
 
-static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
+// The FIFO routed, the first chunks in, the timer started: the tones or the PCM from here on
+static bool start(uint8_t level)
 {
-	if (modem == NULL || busy || n == 0 || baud != AFSK_BAUD || mark != AFSK_MARK_HZ || space != AFSK_SPACE_HZ) {
-		return false;	// afsk_mod makes Bell 202 only
-	}
 	if (!route(true)) {
 		return false;
 	}
-	tones = t;
-	nbits = n;
 	int32_t a = (int32_t)level * hooks->amp_per_level;
 	amp = (int16_t)(a > 32000 ? 32000 : a);
-	afsk_mod_init(&mod, 8000u);
 	done = false;
 	pending = false;
 	drain = 0;
@@ -125,6 +125,28 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
 	busy = true;
 	hrc_timer_periodic(TIMER_AFSK, TICK_US);
 	return true;
+}
+
+static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
+{
+	if (modem == NULL || busy || n == 0 || baud != AFSK_BAUD || mark != AFSK_MARK_HZ || space != AFSK_SPACE_HZ) {
+		return false;	// afsk_mod makes Bell 202 only
+	}
+	tones = t;
+	nbits = n;
+	pcm_fill = NULL;
+	afsk_mod_init(&mod, 8000u);
+	return start(level);
+}
+
+static bool tx_pcm_start(size_t (*fn)(void *ctx, int16_t *out, size_t n, int16_t amp), void *ctx, uint8_t level)
+{
+	if (modem == NULL || busy || fn == NULL) {
+		return false;
+	}
+	pcm_fill = fn;
+	pcm_ctx = ctx;
+	return start(level);
 }
 
 static bool tx_busy(void)
@@ -169,6 +191,7 @@ static void rx_stop(void)
 
 const hal_afsk_t hrc_afsk = {
 	.tx_start = tx_start,
+	.tx_pcm_start = tx_pcm_start,
 	.tx_busy = tx_busy,
 	.tx_stop = tx_stop,
 #if CONFIG_APRS_RX && CONFIG_DMR

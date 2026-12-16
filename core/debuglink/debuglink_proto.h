@@ -44,7 +44,22 @@ enum {
 	DL_CMD_DETOUR		= 0x27,	// temporary settings a deadline reverts (CONFIG_DEBUGLINK_DMRIP; dl_dmrip.h, 7.4)
 	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
 	DL_CMD_NAV		= 0x29,	// what the navigation keeps, read: state, track, waypoints, courses (debuglink_nav.c, 3.31)
+	DL_CMD_SSTV		= 0x2A,	// SSTV with Tools > SSTV open: status, a computer's picture sent (debuglink_sstv.c, 3.32)
 };
+
+// DL_CMD_SSTV operations (first payload byte; docs/spec/debuglink.md 3.32). Little endian
+enum {
+	DL_SSTV_OP_STATUS = 0,	// -> version, flags, receiving, sending, the computer's stream
+	DL_SSTV_OP_BEGIN = 1,	// mode u8, callsign length u8 + callsign -> stream bytes u32, ring u16, the mode's scans
+	DL_SSTV_OP_DATA = 2,	// offset u32 + bytes -> written u32, read u32
+	DL_SSTV_OP_GO = 3,	// -> none: send once the ring is full
+	DL_SSTV_OP_CANCEL = 4,	// -> none: stop sending, the computer's or the radio's own
+	DL_SSTV_OP_TRACK = 5,	// -> blocks u8, lost u16, blocks of the screen's frequency track (sstv_rx.h)
+};
+#define DL_SSTV_VERSION		1u
+// STATUS' flags
+#define DL_SSTV_OPEN		0x01u		// Tools > SSTV is open
+#define DL_SSTV_HOST		0x02u		// a computer's picture: BEGIN taken, not yet sent or stopped
 
 // DL_CMD_NAV operations (first payload byte; docs/spec/debuglink.md 3.31). Little endian
 enum {

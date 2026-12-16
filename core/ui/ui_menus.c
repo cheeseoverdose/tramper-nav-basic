@@ -83,7 +83,7 @@ extern const ui_scr_def_t ui_scope_screen, ui_scope_menu_screen;	// ui_scope.c, 
 #endif
 #endif
 #if CONFIG_SSTV
-extern const ui_scr_def_t ui_sstv_screen;	// ui_sstv.c
+extern const ui_scr_def_t ui_sstv_screen, ui_sstv_send_screen;	// ui_sstv.c
 #endif
 #if CONFIG_WEATHER
 extern const ui_scr_def_t ui_weather_screen;	// ui_weather.c
@@ -8468,7 +8468,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_BALL_CORI] = &ui_ball_cori_screen,
 #endif
 #if CONFIG_SSTV
-	[SCR_SSTV] = &ui_sstv_screen,
+	[SCR_SSTV] = &ui_sstv_screen, [SCR_SSTV_SEND] = &ui_sstv_send_screen,
 #endif
 #if CONFIG_WEATHER
 	[SCR_WEATHER] = &ui_weather_screen,

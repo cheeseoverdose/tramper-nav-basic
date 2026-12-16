@@ -46,6 +46,7 @@ static struct {
 	int tx_off_calls;
 	bool keyed;
 	uint16_t tone_hz;	// the TX tone in force (0 = the microphone)
+	subtone_t tx_sub;	// the subtone the last key-up sent
 	uint8_t noise_on_aprs;	// noise reading on 144.390 (low = a carrier)
 	// AFSK
 	uint8_t tones[600];
@@ -89,10 +90,10 @@ static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 {
 	(void)bw;
-	(void)t;
 	if (hw.tx_fail) {
 		return false;
 	}
+	hw.tx_sub = *t;
 	hw.tx_calls++;
 	hw.tx_hz = hz;
 	hw.tx_power = p;
@@ -2958,7 +2959,10 @@ static void test_weather_no_beacons(void)
 // SSTV receive through the radio core (docs/spec/sstv.md 4): the screen opening takes the receive path (from APRS on
 // the APRS frequency), a picture's rows reach the queue, closing gives the path and the memory back
 #include <math.h>
+#include <stdlib.h>
 #include "sstv/sstv_rx.h"
+#include "debuglink/debuglink.h"
+#include "debuglink/debuglink_proto.h"
 static int heap_allocs, heap_frees;
 void *pvPortMalloc(size_t n)
 {
@@ -3081,6 +3085,561 @@ static void test_sstv(void)
 	CHECK(aprs_rx_listening() && !sstv_rx_listening() && heap_allocs == 2 && heap_frees == 2);
 	fake_afsk = saved;
 }
+
+// --- SSTV sent (docs/spec/sstv.md 6): the board's PCM path pulled as an interrupt would, 8 samples a ms ---
+static struct {
+	size_t (*fill)(void *ctx, int16_t *out, size_t n, int16_t amp);
+	void *ctx;
+	uint8_t level;
+	int starts, stops;
+	bool busy;
+	uint32_t at;
+	size_t samples;
+	uint32_t keyed_hz;
+	subtone_t keyed_tone;
+} ptx;
+static bool p_tx_pcm_start(size_t (*fill)(void *ctx, int16_t *out, size_t n, int16_t amp), void *ctx, uint8_t level)
+{
+	if (!hw.keyed || ptx.busy)
+		return false;
+	ptx.fill = fill;
+	ptx.ctx = ctx;
+	ptx.level = level;
+	ptx.starts++;
+	ptx.busy = true;
+	ptx.at = now;
+	ptx.samples = 0;
+	return true;
+}
+static sstv_dec_t *ptx_dec;	// a receiver hearing what goes out (NULL: none)
+static bool p_tx_busy(void)
+{
+	while (ptx.busy && ptx.at != now) {
+		int16_t buf[8];
+		size_t n = ptx.fill(ptx.ctx, buf, 8, 16000);
+		if (ptx_dec != NULL)
+			sstv_dec_feed(ptx_dec, buf, n);
+		if (n < 8)
+			ptx.busy = false;
+		ptx.samples += 8;
+		ptx.at++;
+	}
+	return ptx.busy;
+}
+static void p_tx_stop(void)
+{
+	ptx.stops++;
+	ptx.busy = false;
+}
+
+// A computer's picture: n bytes of the stream (all its values mid-gray, 32 of 63) from where the radio has them
+static uint8_t gray6[56] = { 0 };
+static void host_feed(uint32_t n)
+{
+	uint32_t wr, rd, total;
+	while (n > 0 && sstv_host_where(&wr, &rd, &total) && wr < total) {
+		uint16_t k = (uint16_t)(n < 54u ? n : 54u);
+		uint32_t got = sstv_host_data(wr, gray6, k);
+		if (got == wr)
+			break;	// the ring is full
+		n -= got - wr;
+	}
+}
+
+static void test_sstv_tx(void)
+{
+	hal_afsk_t saved = fake_afsk;
+	fake_afsk = (hal_afsk_t){ .rx_rate_hz = 8000, .rx_start = b_rx_start, .rx_read = sa_read, .rx_stop = b_rx_stop,
+				  .tx_pcm_start = p_tx_pcm_start, .tx_busy = p_tx_busy, .tx_stop = p_tx_stop };
+	for (int i = 0; i < 56; i += 3) {	// 32, 32, 32, 32: 100000 100000 100000 100000
+		gray6[i] = 0x82;
+		gray6[i + 1] = 0x08;
+		gray6[i + 2] = 0x20;
+	}
+	memset(&brx, 0, sizeof(brx));
+	memset(&sa, 0, sizeof(sa));
+	memset(&ptx, 0, sizeof(ptx));
+	reset();
+	heap_allocs = heap_frees = 0;
+	CHECK(!sstv_tx_pattern(SSTV_ROBOT36, SSTV_PAT_BARS, "Q1TST", false));	// the screen isn't open
+	CHECK(sstv_rx_open(220));
+	run(50);
+	CHECK(sstv_rx_listening());
+	// A pattern: keyed on the channel with its tone, the carrier up, then the PCM; the receiver lets go meanwhile
+	chan.tx_tone = (subtone_t){ TONE_CTCSS, 1000 };
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	CHECK(sstv_tx_pattern(SSTV_ROBOT36, SSTV_PAT_BARS, "Q1TST", false));
+	CHECK(!sstv_tx_pattern(SSTV_ROBOT36, SSTV_PAT_GRAY, "Q1TST", false));	// one at a time
+	run(50);
+	CHECK(hw.keyed && hw.tx_hz == CH_HZ && sm.view.state == RS_TX && ptx.starts == 0);
+	CHECK(hw.tx_sub.type == TONE_CTCSS && hw.tx_sub.value == 1000);
+	run(200);
+	CHECK(ptx.starts == 1 && ptx.level == APRS_LEVEL_DEFAULT && !sstv_rx_listening());
+	sstv_rx_status_t st;
+	sstv_rx_status(&st);
+	CHECK(st.tx == SSTV_TX_SENDING && st.tx_mode == SSTV_ROBOT36 && st.tx_from == SSTV_FROM_PATTERN &&
+	      st.tx_lines_total == 240 && st.picture == 1);
+	run(20000);
+	sstv_rx_status(&st);
+	CHECK(st.tx == SSTV_TX_SENDING && st.tx_lines > 100 && st.tx_lines < 140);	// 150 ms a line
+	run(20000);
+	sstv_rx_status(&st);
+	CHECK(st.tx == SSTV_TX_SENT && st.tx_lines == 240 && st.tx_misses == 0 && !hw.keyed && ptx.stops == 1);
+	CHECK(sm.view.state == RS_IDLE && ptx.samples >= sstv_tx_ms(SSTV_ROBOT36, 5) * 8u - 8u);
+	run(50);
+	CHECK(sstv_rx_listening());	// receiving again
+	// PTT stops one: the user talks instead
+	int offs = hw.tx_off_calls;
+	CHECK(sstv_tx_pattern(SSTV_MARTIN1, SSTV_PAT_GRID, "Q1TST", false));
+	run(3000);
+	CHECK(hw.keyed && ptx.busy);
+	req(RREQ_PTT, 1);
+	run(50);
+	sstv_rx_status(&st);
+	CHECK(st.tx == SSTV_TX_STOPPED && ptx.stops == 2 && hw.tx_off_calls > offs);
+	req(RREQ_PTT, 0);
+	run(500);
+	// Back (the UI's cancel) stops one too, waiting or sending
+	CHECK(sstv_tx_pattern(SSTV_ROBOT36, SSTV_PAT_GRAY, NULL, false));
+	run(1000);
+	sstv_tx_cancel();
+	run(50);
+	sstv_rx_status(&st);
+	CHECK(st.tx == SSTV_TX_STOPPED && !hw.keyed && sm.view.state == RS_IDLE);
+	// A receive only channel can't
+	chan.rx_only = true;
+	req(RREQ_ZONE_POS, 0);
+	run(200);
+	CHECK(sstv_tx_pattern(SSTV_ROBOT36, SSTV_PAT_BARS, NULL, false));
+	run(50);
+	sstv_rx_status(&st);
+	CHECK(st.tx == SSTV_TX_REFUSED && !hw.keyed);
+	chan.rx_only = false;
+	req(RREQ_ZONE_POS, 0);
+	run(200);
+
+	// A computer's picture: its ring from the heap; nothing goes out until it says go and the ring is full
+	int allocs = heap_allocs;
+	CHECK(sstv_host_begin(SSTV_ROBOT36, "Q1TST") == SSTV_HOST_OK && heap_allocs == allocs + 1);
+	CHECK(sstv_host_begin(SSTV_ROBOT36, "Q1TST") == SSTV_HOST_BUSY);
+	host_feed(1000);
+	run(500);
+	CHECK(!hw.keyed);			// no go yet
+	sstv_host_go();
+	run(500);
+	CHECK(!hw.keyed);			// the ring isn't full
+	host_feed(SSTV_RING);
+	run(500);
+	CHECK(hw.keyed && ptx.busy);
+	// The computer keeps up: 2400 bytes a second for Robot 36, fed every 100 ms
+	for (int i = 0; i < 400 && ptx.busy; i++) {
+		host_feed(400);
+		run(100);
+	}
+	run(1000);
+	sstv_rx_status(&st);
+	CHECK(st.tx == SSTV_TX_SENT && st.tx_from == SSTV_FROM_HOST && st.tx_misses == 0 && st.tx_lines == 240);
+	run(50);
+	uint32_t w, r, t;
+	CHECK(!sstv_host_where(&w, &r, &t) && heap_frees >= allocs + 1 - 1);	// the ring back to the heap
+	// A computer that stops: SSTV_STARVED scans in a row gray, then the sending stops
+	CHECK(sstv_host_begin(SSTV_MARTIN1, "Q1TST") == SSTV_HOST_OK);
+	sstv_host_go();
+	host_feed(SSTV_RING);
+	run(1000);
+	CHECK(hw.keyed);
+	run(12000);
+	sstv_rx_status(&st);
+	CHECK(st.tx == SSTV_TX_STOPPED && st.tx_misses >= SSTV_STARVED && !hw.keyed);
+	// Closing the screen while one goes out stops it, then the memory goes back
+	CHECK(sstv_tx_pattern(SSTV_ROBOT36, SSTV_PAT_BARS, NULL, false));
+	run(2000);
+	CHECK(hw.keyed);
+	sstv_rx_close();
+	run(100);
+	CHECK(!hw.keyed && sm.view.state == RS_IDLE && heap_allocs == heap_frees);
+	chan.tx_tone = (subtone_t){ TONE_NONE, 0 };
+	fake_afsk = saved;
+}
+
+// --- A computer's picture through the debug link (DL_CMD_SSTV, docs/spec/debuglink.md 3.32), as the Pi sends it ---
+
+static uint8_t dl_out[1024];
+static size_t dl(const uint8_t *req, uint16_t len)
+{
+	return debuglink_cmd_sstv(req, len, dl_out, sizeof dl_out);
+}
+
+static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+
+// The test picture: eight bars of color across, darker toward the foot (each bar's three levels as RGB)
+static void dl_rgb(uint32_t x, uint32_t w, uint32_t line, uint32_t lines, uint8_t rgb[3])
+{
+	static const uint8_t bars[8][3] = { { 255, 255, 255 }, { 230, 220, 40 }, { 40, 210, 220 }, { 30, 200, 40 },
+					    { 210, 40, 200 }, { 220, 40, 30 }, { 40, 50, 210 }, { 20, 20, 20 } };
+	uint32_t b = x * 8u / w, k = 256u - line * 128u / lines;	// 256 at the top to 128 at the foot
+	for (int i = 0; i < 3; i++)
+		rgb[i] = (uint8_t)(bars[b][i] * k / 256u);
+}
+
+static uint8_t clamp8i(int32_t v) { return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
+
+// A value as the stream carries it (SSTV_TXS_*: JPEG's full range for the color differences), from BEGIN's layout alone
+static uint8_t dl_value(uint8_t what, const uint8_t c[3])
+{
+	int32_t r = c[0], g = c[1], b = c[2];
+	switch (what) {
+	case SSTV_TXS_R: return c[0];
+	case SSTV_TXS_G: return c[1];
+	case SSTV_TXS_B: return c[2];
+	case SSTV_TXS_RY: return clamp8i(128 + ((128 * r - 107 * g - 21 * b) >> 8));
+	case SSTV_TXS_BY: return clamp8i(128 + ((-43 * r - 85 * g + 128 * b) >> 8));
+	default: return clamp8i((77 * r + 150 * g + 29 * b) >> 8);
+	}
+}
+
+static uint8_t dl_stream[400000];
+
+// The stream, built as a computer would from BEGIN's reply: each period's scans in order, values packed 6 bits each
+static uint32_t dl_build(const uint8_t *rep, uint8_t mode)
+{
+	uint16_t lines = rd16(&rep[7]), periods = rd16(&rep[9]);
+	uint8_t per = rep[11], nscan = rep[12];
+	uint32_t w = sstv_modes[mode].width, o = 0;
+	for (uint32_t p = 0; p < periods; p++) {
+		for (uint8_t s = 0; s < nscan; s++) {
+			const uint8_t *sc = &rep[14u + 4u * s];
+			uint32_t line = p * per + sc[0], n = rd16(&sc[2]);
+			uint8_t what = sc[1] == SSTV_TXS_C ? (line & 1u ? SSTV_TXS_BY : SSTV_TXS_RY) : sc[1];
+			for (uint32_t k = 0; k < n; k += 4) {
+				uint32_t word = 0;
+				for (uint32_t j = 0; j < 4; j++) {
+					uint8_t c[3];
+					dl_rgb(((k + j) * 2u + 1u) * w / (2u * n), w, line, lines, c);
+					word = word << 6 | (uint32_t)((dl_value(what, c) * 63u + 127u) / 255u);
+				}
+				dl_stream[o++] = (uint8_t)(word >> 16);
+				dl_stream[o++] = (uint8_t)(word >> 8);
+				dl_stream[o++] = (uint8_t)word;
+			}
+		}
+	}
+	return o;
+}
+
+// DATA requests of up to 59 bytes from where the radio is written to, while the ring has room, as many as budget: each
+// reply says how far the stream is written and read, so the next request needs no question first
+static uint32_t dl_wr, dl_rd;
+static uint32_t dl_feed(uint32_t total, int budget)
+{
+	for (int i = 0; i < budget; i++) {
+		uint32_t room = SSTV_RING - (dl_wr - dl_rd), n = total - dl_wr < 59u ? total - dl_wr : 59u;
+		n = n < room ? n : room;	// the ring's room: it fills exactly
+		if (dl_wr >= total)
+			break;
+		// The ring full as far as the last reply knew: DATA without bytes asks how far it is read now
+		uint8_t req[64] = { DL_SSTV_OP_DATA, (uint8_t)dl_wr, (uint8_t)(dl_wr >> 8), (uint8_t)(dl_wr >> 16),
+				    (uint8_t)(dl_wr >> 24) };
+		memcpy(&req[5], &dl_stream[dl_wr], n);
+		uint32_t at = dl_wr;
+		CHECK(dl(req, (uint16_t)(5u + n)) == 9 && dl_out[0] == DL_ST_OK);
+		dl_wr = rd32(&dl_out[1]);
+		dl_rd = rd32(&dl_out[5]);
+		CHECK(dl_wr >= at + n || dl_wr >= dl_rd);	// taken, or the radio skipped on past it (the computer behind)
+		if (n == 0 && SSTV_RING - (dl_wr - dl_rd) < 59u)
+			break;	// still full: the next turn
+	}
+	return dl_wr;
+}
+
+static uint8_t dl_got[512][240];
+static uint16_t dl_rows;
+static void dl_on_row(void *ctx, uint16_t row, const uint8_t *gray, uint16_t w)
+{
+	(void)ctx;
+	if (row < 512) {
+		memcpy(dl_got[row], gray, w);
+		dl_rows = row + 1u > dl_rows ? (uint16_t)(row + 1u) : dl_rows;
+	}
+}
+
+// One mode sent by "the computer" a request every 12.5 ms (4.7 KB/s, as the cable carries them in turn) and heard
+// by the radio's own decoder: the mean error from the picture's luminance, away from the bars' edges
+static void dl_send(uint8_t mode)
+{
+	static sstv_dec_t dec;
+	const char *name = sstv_modes[mode].name;
+	uint8_t req[16] = { DL_SSTV_OP_BEGIN, mode, 5, 'Q', '1', 'T', 'S', 'T' };
+	CHECK(dl(req, 8) == 14u + 4u * dl_out[12] && dl_out[0] == DL_ST_OK);
+	uint8_t rep[64];
+	memcpy(rep, dl_out, sizeof rep);
+	uint32_t total = rd32(&rep[1]);
+	CHECK(total == sstv_tx_stream_bytes(mode) && rd16(&rep[5]) == SSTV_RING && rd16(&rep[7]) == sstv_tx_lines(mode));
+	CHECK(dl_build(rep, mode) == total);
+	uint8_t st[1] = { DL_SSTV_OP_STATUS };
+	CHECK(dl(st, 1) == 35 && (dl_out[2] & DL_SSTV_HOST) && dl_out[12] == SSTV_TX_WAITING && dl_out[14] == SSTV_FROM_HOST);
+	uint8_t where[5] = { DL_SSTV_OP_DATA };
+	CHECK(dl(where, 5) == 9 && rd32(&dl_out[1]) == 0 && rd32(&dl_out[5]) == 0);	// DATA without bytes: where it is
+	dl_wr = dl_rd = 0;
+	CHECK(dl_feed(total, 64) == SSTV_RING);	// the ring full
+	uint8_t go[1] = { DL_SSTV_OP_GO };
+	CHECK(dl(go, 1) == 1 && dl_out[0] == DL_ST_OK);
+	sstv_dec_init(&dec, 240, dl_on_row, NULL);
+	ptx_dec = &dec;
+	dl_rows = 0;
+	memset(dl_got, 0, sizeof dl_got);
+	uint32_t ms = sstv_tx_ms(mode, 5) + 2000u;
+	for (uint32_t t = 0; t < ms; t += RADIO_POLL_MS) {
+		run(RADIO_POLL_MS);
+		dl_feed(total, 2);
+	}
+	int16_t quiet[256] = { 0 };
+	for (int i = 0; i < 32; i++)
+		sstv_dec_feed(&dec, quiet, 256);	// the decoder finishes its last lines
+	ptx_dec = NULL;
+	sstv_rx_status_t s;
+	sstv_rx_status(&s);
+	CHECK(s.tx == SSTV_TX_SENT && s.tx_misses == 0 && s.tx_lines == sstv_tx_lines(mode));
+	if (s.tx_misses != 0)
+		printf("# %s: %u scans gray (the computer behind)\n", name, s.tx_misses);
+	// The picture as the decoder saw it
+	uint16_t rows = sstv_rows(mode, 240), lines = sstv_tx_lines(mode);
+	double sum = 0;
+	uint32_t n = 0;
+	for (uint16_t r = 2; r + 2u < rows; r++) {
+		uint32_t line = (uint32_t)r * lines / rows;
+		for (uint32_t x = 0; x < 240; x++) {
+			if ((x * 8u + 4u) % 240u < 16u || (x * 8u) % 240u > 224u)
+				continue;	// near a bar's edge
+			uint8_t c[3];
+			dl_rgb(x * sstv_modes[mode].width / 240u, sstv_modes[mode].width, line, lines, c);
+			int want = sstv_modes[mode].scans == 3 ?
+				(int)(((c[1] * 150u + 128u) >> 8) + ((c[2] * 29u + 128u) >> 8) + ((c[0] * 77u + 128u) >> 8)) :
+				(int)dl_value(SSTV_TXS_Y, c);
+			sum += abs(want - (int)dl_got[r][x]);
+			n++;
+		}
+	}
+	double e = n != 0 ? sum / n : 255.0;
+	printf("# %-10s through the cable: %u rows, mean error %.1f levels\n", name, dl_rows, e);
+	CHECK(dl_rows + 1u >= rows && e < 4.0);
+	// Gone: DATA has nothing to write to, STATUS says how it went
+	uint8_t d[5] = { DL_SSTV_OP_DATA };
+	CHECK(dl(d, 5) == 1 && dl_out[0] == DL_ST_UNAVAILABLE);
+	CHECK(dl(st, 1) == 35 && !(dl_out[2] & DL_SSTV_HOST) && dl_out[12] == SSTV_TX_SENT && dl_out[13] == mode);
+	run(100);
+}
+
+// --- The screen's frequency track forwarded (DL_SSTV_OP_TRACK, docs/spec/sstv.md 6.3), as a computer takes it ---
+
+static uint8_t tk_buf[1024];
+static double tk_phase;
+// TRACK: the blocks (their numbers on from *seq), those with `flags` turned back into tones (dec, NULL: none) and their
+// values kept (keep); returns the blocks, -1 unavailable
+static int t_track(uint32_t *seq, uint8_t flags, sstv_dec_t *dec, uint8_t *keep, size_t *kept, size_t keep_max)
+{
+	uint8_t req[1] = { DL_SSTV_OP_TRACK };
+	size_t n = debuglink_cmd_sstv(req, 1, tk_buf, sizeof tk_buf);
+	if (n < 4 || tk_buf[0] != DL_ST_OK)
+		return -1;
+	int blocks = tk_buf[1];
+	CHECK(n == 4u + (size_t)blocks * SSTV_TRK_BLOCK && blocks <= 7 && rd16(&tk_buf[2]) == 0);
+	for (int i = 0; i < blocks; i++) {
+		const uint8_t *b = &tk_buf[4 + i * SSTV_TRK_BLOCK];
+		CHECK(*seq == 0xFFFFFFFFu || rd32(b) >= *seq);	// on from the last (a direction's turn drops a part block)
+		*seq = rd32(b) + SSTV_TRK_VALUES;
+		if ((b[4] & SSTV_TRK_SENT) != flags)
+			continue;
+		for (uint32_t k = 0; k < SSTV_TRK_VALUES; k++) {
+			if (keep != NULL && *kept < keep_max)
+				keep[(*kept)++] = b[8 + k];
+			if (dec == NULL)
+				continue;
+			// The value as a tone again, two samples of 8 kHz each
+			double hz = 900.0 + 6.25 * b[8 + k];
+			int16_t two[2];
+			for (int j = 0; j < 2; j++) {
+				tk_phase += 2 * M_PI * hz / 8000.0;
+				two[j] = (int16_t)(12000 * sin(tk_phase));
+			}
+			sstv_dec_feed(dec, two, 2);
+		}
+	}
+	return blocks;
+}
+
+static uint8_t tk_heard[8000];
+
+static void test_sstv_track(void)
+{
+	hal_afsk_t saved = fake_afsk;
+	fake_afsk = (hal_afsk_t){ .rx_rate_hz = 8000, .rx_start = b_rx_start, .rx_read = sa_read, .rx_stop = b_rx_stop,
+				  .tx_pcm_start = p_tx_pcm_start, .tx_busy = p_tx_busy, .tx_stop = p_tx_stop };
+	memset(&brx, 0, sizeof(brx));
+	memset(&sa, 0, sizeof(sa));
+	memset(&ptx, 0, sizeof(ptx));
+	reset();
+	heap_allocs = heap_frees = 0;
+	uint32_t seq = 0xFFFFFFFFu;
+	CHECK(t_track(&seq, 0, NULL, NULL, NULL, 0) == -1);	// the screen closed
+	CHECK(sstv_rx_open(240));
+	run(50);
+	int allocs = heap_allocs;
+	CHECK(t_track(&seq, 0, NULL, NULL, NULL, 0) == 0);	// asked: the memory at the radio task's next poll
+	run(RADIO_POLL_MS);
+	CHECK(heap_allocs == allocs + 1);
+	// Heard: 1900 Hz for a second, then 1200 Hz: 160 and 48 (900 Hz + 6.25 Hz a value)
+	sa_tone(1900, 1000);
+	sa_tone(1200, 1000);
+	size_t kept = 0;
+	for (int i = 0; i < 100; i++) {
+		run(RADIO_POLL_MS);
+		if (i % 4 == 3)
+			(void)t_track(&seq, 0, NULL, tk_heard, &kept, sizeof tk_heard);	// every 100 ms
+	}
+	CHECK(kept >= 7500);
+	int at1900 = 0, at1200 = 0;
+	for (size_t i = 0; i < kept; i++) {
+		at1900 += tk_heard[i] >= 159 && tk_heard[i] <= 161;
+		at1200 += tk_heard[i] >= 47 && tk_heard[i] <= 49;
+	}
+	printf("# forwarded track: %zu values, %d at 1900 Hz, %d at 1200 Hz\n", kept, at1900, at1200);
+	CHECK(at1900 > 3800 && at1200 > 3800);
+	// Sent: a pattern going out comes too, marked sent; as tones again a decoder reads the picture from it
+	static sstv_dec_t dec;
+	sstv_dec_init(&dec, 240, dl_on_row, NULL);
+	dl_rows = 0;
+	memset(dl_got, 0, sizeof dl_got);
+	CHECK(sstv_tx_pattern(SSTV_ROBOT36, SSTV_PAT_GRAY, "Q1TST", false));
+	uint8_t mode_seen = SSTV_MODES;
+	for (uint32_t t = 0; t < sstv_tx_ms(SSTV_ROBOT36, 5) + 2000u; t += 100) {
+		run(100);
+		(void)t_track(&seq, SSTV_TRK_SENT, &dec, NULL, NULL, 0);
+		if (sstv_dec_state(&dec) == SSTV_PICTURE)
+			mode_seen = sstv_dec_mode(&dec);
+	}
+	int16_t quiet[256] = { 0 };
+	for (int i = 0; i < 32; i++)
+		sstv_dec_feed(&dec, quiet, 256);
+	sstv_rx_status_t st;
+	sstv_rx_status(&st);
+	CHECK(st.tx == SSTV_TX_SENT && mode_seen == SSTV_ROBOT36);
+	// Its gray steps: the left of the picture dark, the right light, across the top half
+	uint16_t rows = sstv_rows(SSTV_ROBOT36, 240);
+	int good = 0;
+	for (uint16_t r = 10; r < rows / 2; r++)
+		good += dl_got[r][10] < 40 && dl_got[r][230] > 215;
+	printf("# forwarded and decoded: %u rows, %d of %u with the steps\n", dl_rows, good, rows / 2 - 10);
+	CHECK(dl_rows + 2u >= rows && good >= (int)(rows / 2 - 10) - 3);
+	// A computer's picture needs the track's memory first: BEGIN is busy until the radio task gives it back
+	uint8_t b[8] = { DL_SSTV_OP_BEGIN, SSTV_ROBOT36, 0 };
+	CHECK(dl(b, 3) == 1 && dl_out[0] == DL_ST_BUSY);
+	run(RADIO_POLL_MS);
+	CHECK(heap_frees >= 1 && dl(b, 3) == 22 && dl_out[0] == DL_ST_OK);
+	uint8_t cancel[1] = { DL_SSTV_OP_CANCEL };
+	(void)dl(cancel, 1);
+	run(200);
+	// Asking again takes it again; not asking for SSTV_TRK_IDLE_MS gives it back
+	CHECK(t_track(&seq, 0, NULL, NULL, NULL, 0) == 0);
+	run(RADIO_POLL_MS);
+	int frees = heap_frees;
+	run(SSTV_TRK_IDLE_MS + 100);
+	CHECK(heap_frees == frees + 1);
+	sstv_rx_close();
+	run(100);
+	CHECK(heap_allocs == heap_frees);
+	fake_afsk = saved;
+}
+
+static void test_sstv_dl(void)
+{
+	hal_afsk_t saved = fake_afsk;
+	fake_afsk = (hal_afsk_t){ .rx_rate_hz = 8000, .rx_start = b_rx_start, .rx_read = sa_read, .rx_stop = b_rx_stop,
+				  .tx_pcm_start = p_tx_pcm_start, .tx_busy = p_tx_busy, .tx_stop = p_tx_stop };
+	memset(&brx, 0, sizeof(brx));
+	memset(&sa, 0, sizeof(sa));
+	memset(&ptx, 0, sizeof(ptx));
+	reset();
+	heap_allocs = heap_frees = 0;
+	// The screen closed: STATUS says so, BEGIN is unavailable
+	uint8_t st[1] = { DL_SSTV_OP_STATUS };
+	CHECK(dl(st, 1) == 35 && dl_out[0] == DL_ST_OK && dl_out[1] == DL_SSTV_VERSION && dl_out[2] == 0);
+	CHECK(rd16(&dl_out[33]) == SSTV_RING);
+	uint8_t b[16] = { DL_SSTV_OP_BEGIN, SSTV_ROBOT36, 5, 'Q', '1', 'T', 'S', 'T' };
+	CHECK(dl(b, 8) == 1 && dl_out[0] == DL_ST_UNAVAILABLE);
+	CHECK(sstv_rx_open(240));
+	run(50);
+	CHECK(dl(st, 1) == 35 && dl_out[2] == DL_SSTV_OPEN && dl_out[12] == SSTV_TX_IDLE);
+	// Arguments: no such mode, a callsign the FSK ID can't send or too long, a short request, no operation
+	b[1] = SSTV_MODES;
+	CHECK(dl(b, 8) == 1 && dl_out[0] == DL_ST_BAD_ARG);
+	b[1] = SSTV_ROBOT36;
+	b[4] = 'q';
+	CHECK(dl(b, 8) == 1 && dl_out[0] == DL_ST_BAD_ARG);
+	b[4] = '1';
+	b[2] = 11;
+	CHECK(dl(b, 16) == 1 && dl_out[0] == DL_ST_BAD_ARG);
+	b[2] = 5;
+	CHECK(dl(b, 7) == 1 && dl_out[0] == DL_ST_BAD_ARG);
+	CHECK(dl(b, 0) == 1 && dl_out[0] == DL_ST_BAD_ARG);
+	uint8_t bad[1] = { 9 };
+	CHECK(dl(bad, 1) == 1 && dl_out[0] == DL_ST_BAD_ARG);
+	bad[0] = DL_SSTV_OP_DATA;
+	CHECK(dl(bad, 1) == 1 && dl_out[0] == DL_ST_BAD_ARG);	// no offset
+	// No picture begun: DATA and GO unavailable; CANCEL always fine
+	uint8_t d[8] = { DL_SSTV_OP_DATA, 0, 0, 0, 0, 1, 2, 3 }, go[1] = { DL_SSTV_OP_GO }, cancel[1] = { DL_SSTV_OP_CANCEL };
+	CHECK(dl(d, 8) == 1 && dl_out[0] == DL_ST_UNAVAILABLE);
+	CHECK(dl(go, 1) == 1 && dl_out[0] == DL_ST_UNAVAILABLE);
+	CHECK(dl(cancel, 1) == 1 && dl_out[0] == DL_ST_OK);
+	// BEGIN: the mode's scans in sending order (Robot 36: the luminance, then a color difference, a line a period)
+	CHECK(dl(b, 8) == 22 && dl_out[0] == DL_ST_OK && rd32(&dl_out[1]) == sstv_tx_stream_bytes(SSTV_ROBOT36));
+	CHECK(rd16(&dl_out[9]) == 240 && dl_out[11] == 1 && dl_out[12] == 2);
+	CHECK(dl_out[15] == SSTV_TXS_Y && rd16(&dl_out[16]) == 320 && dl_out[19] == SSTV_TXS_C && rd16(&dl_out[20]) == 160);
+	CHECK(dl(b, 8) == 1 && dl_out[0] == DL_ST_BUSY);	// one at a time
+	// DATA: from where it is written; a gap is refused (written stays), an overlap takes the new part
+	uint8_t p[64] = { DL_SSTV_OP_DATA };
+	CHECK(dl(p, 64) == 9 && rd32(&dl_out[1]) == 59 && rd32(&dl_out[5]) == 0);
+	p[1] = 200;
+	CHECK(dl(p, 64) == 9 && rd32(&dl_out[1]) == 59);
+	p[1] = 30;
+	CHECK(dl(p, 64) == 9 && rd32(&dl_out[1]) == 89);
+	// The ring full: no more taken; nothing goes out until GO
+	for (int i = 0; i < 40; i++) {
+		uint32_t wr = rd32(&dl_out[1]);
+		p[1] = (uint8_t)wr;
+		p[2] = (uint8_t)(wr >> 8);
+		p[3] = 0;
+		(void)dl(p, 64);
+	}
+	CHECK(rd32(&dl_out[1]) == SSTV_RING);
+	run(1000);
+	CHECK(!hw.keyed);
+	// CANCEL: the picture goes, its ring back to the heap
+	CHECK(dl(cancel, 1) == 1 && dl_out[0] == DL_ST_OK);
+	run(100);
+	CHECK(dl(st, 1) == 35 && dl_out[12] == SSTV_TX_STOPPED && !(dl_out[2] & DL_SSTV_HOST) && !hw.keyed);
+	CHECK(heap_allocs == heap_frees + 1);	// the screen's block alone
+	// Whole pictures, the cable's rate: a color difference a line, three colors, PD's two lines a period and its
+	// narrower scans, Martin 2's narrower scans, Scottie's sync first, the fastest stream
+	dl_send(SSTV_ROBOT36);
+	dl_send(SSTV_MARTIN1);
+	dl_send(SSTV_MARTIN2);
+	dl_send(SSTV_SCOTTIE2);
+	dl_send(SSTV_PD120);
+	// The radio's own pattern going out: CANCEL from the cable stops it too
+	CHECK(sstv_tx_pattern(SSTV_ROBOT36, SSTV_PAT_BARS, NULL, false));
+	run(2000);
+	CHECK(hw.keyed);
+	CHECK(dl(cancel, 1) == 1 && dl_out[0] == DL_ST_OK);
+	run(100);
+	CHECK(!hw.keyed && dl(st, 1) == 35 && dl_out[12] == SSTV_TX_STOPPED);
+	sstv_rx_close();
+	run(100);
+	CHECK(heap_allocs == heap_frees);
+	fake_afsk = saved;
+}
 #endif
 
 
@@ -3147,6 +3706,9 @@ int main(void)
 	test_rx_board_only();
 #if CONFIG_SSTV
 	test_sstv();
+	test_sstv_tx();
+	test_sstv_dl();
+	test_sstv_track();
 #endif
 	test_station_lookup();
 	test_station_range();

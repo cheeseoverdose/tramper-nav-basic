@@ -67,7 +67,8 @@ typedef enum {
 	SCR_BALL_DOPE, SCR_SCOPE, SCR_SCOPE_MENU, SCR_BALL_CORI,
 #endif
 #if CONFIG_SSTV
-	SCR_SSTV,			// Tools > SSTV: a picture received on the FM channel (ui_sstv.c, docs/spec/sstv.md 5)
+	SCR_SSTV,			// Tools > SSTV: a picture received or sent on the FM channel (ui_sstv.c, sstv.md 5)
+	SCR_SSTV_SEND,			// a test pattern to send, its mode (docs/spec/sstv.md 6.1)
 #endif
 #if CONFIG_WEATHER
 	SCR_WEATHER,			// Tools > Weather: the reading alone (ui_weather.c, docs/spec/weather.md 3.3)
