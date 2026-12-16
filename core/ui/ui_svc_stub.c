@@ -121,6 +121,19 @@ WEAK bool ui_svc_call_alert(uint32_t id) { (void)id; return false; }
 WEAK uint8_t ui_svc_ars_state(void) { return UI_ARS_OFF; }
 
 WEAK bool ui_svc_position(ui_position_t *out) { (void)out; return false; }
+#if CONFIG_SSTV
+WEAK bool ui_svc_sstv_open(uint16_t out_w) { (void)out_w; return true; }
+WEAK void ui_svc_sstv_close(void) {}
+WEAK void ui_svc_sstv_status(sstv_rx_status_t *s)
+{
+	memset(s, 0, sizeof *s);
+	s->state = SSTV_RX_NO_PATH;
+	s->mode = SSTV_MODES;
+}
+WEAK const uint8_t *ui_svc_sstv_row(uint16_t *row) { (void)row; return NULL; }
+WEAK void ui_svc_sstv_row_done(void) {}
+WEAK void ui_svc_sstv_restart(void) {}
+#endif
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 WEAK bool ui_svc_position_save_gps(void) { return false; }
 #endif

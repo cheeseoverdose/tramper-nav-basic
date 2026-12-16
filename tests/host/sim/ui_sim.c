@@ -2421,6 +2421,88 @@ bool ui_svc_position(ui_position_t *out)
 	return true;
 }
 
+#if CONFIG_SSTV
+// SSTV (ui_sstv.c): a Martin 1 picture of hills under the sun, received to line 150 of 256. Each status call (the start
+// of every draw) hands the rows out again from the top: the simulator draws every frame from black
+static uint16_t sim_sstv_w, sim_sstv_next;
+static uint8_t sim_sstv_px[SSTV_W_MAX / 2];
+
+bool ui_svc_sstv_open(uint16_t out_w)
+{
+	sim_sstv_w = out_w;
+	return true;
+}
+
+void ui_svc_sstv_close(void)
+{
+	sim_sstv_w = 0;
+}
+
+void ui_svc_sstv_status(sstv_rx_status_t *s)
+{
+	memset(s, 0, sizeof *s);
+	s->state = SSTV_RX_PICTURE;
+	s->mode = SSTV_MARTIN1;
+	s->picture = 1;
+	s->lines = 150;
+	s->lines_total = 256;
+	s->level = 62;
+	sim_sstv_next = 0;
+}
+
+// A smooth wave, -64..64 over a period of 256 (two parabolas: no libm in the UI builds)
+static int sim_wave(unsigned t)
+{
+	int u = (int)(t & 127u) - 64, v = 64 - u * u / 64;
+	return (t & 128u) ? -v : v;
+}
+
+// Gray 0-255 of the picture at x, y of w x h
+static unsigned sim_sstv_gray(unsigned x, unsigned y, unsigned w, unsigned h)
+{
+	unsigned fx = x * 256u / w, fy = y * 256u / h;
+	// Two ridges, the far one lighter; the sun upper right; a sky lighter toward the horizon
+	unsigned far = (unsigned)(130 + sim_wave(fx * 2u) / 3 + sim_wave(fx * 5u + 40u) / 8);
+	unsigned near = (unsigned)(185 + sim_wave(fx * 3u / 2u + 90u) / 3 + sim_wave(fx * 7u) / 12);
+	int dx = (int)fx - 190, dy = (int)fy - 70;
+	if (dx * dx + dy * dy < 22 * 22)
+		return 250u;
+	if (fy >= near)
+		return 40u + (fy - near) / 4u;
+	if (fy >= far)
+		return 105u;
+	return 150u + fy * 2u / 3u;
+}
+
+const uint8_t *ui_svc_sstv_row(uint16_t *row)
+{
+	static const uint8_t bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+	uint16_t rows = sstv_rows(SSTV_MARTIN1, sim_sstv_w), done = (uint16_t)(150u * rows / 256u);
+	if (sim_sstv_w == 0 || sim_sstv_next >= done)
+		return NULL;
+	uint16_t y = sim_sstv_next;
+	for (uint16_t x = 0; x < sim_sstv_w; x += 2) {
+		uint8_t q[2];
+		for (unsigned k = 0; k < 2; k++) {
+			unsigned v = sim_sstv_gray(x + k, y, sim_sstv_w, rows);
+			q[k] = (uint8_t)((v * 15u + bayer[y & 3u][(x + k) & 3u] * 16u + 8u) / 255u);
+		}
+		sim_sstv_px[x / 2u] = (uint8_t)(q[0] << 4 | q[1]);
+	}
+	*row = y;
+	return sim_sstv_px;
+}
+
+void ui_svc_sstv_row_done(void)
+{
+	sim_sstv_next++;
+}
+
+void ui_svc_sstv_restart(void)
+{
+}
+#endif
+
 #if CONFIG_NAVIGATE
 // Navigation (ui_navigate.c): a morning's walk from the south-west to where ui_svc_position puts the radio, walking
 // north-east at 4 km/h, with a break in the track (no fix for a while), eight waypoints along and off it and two

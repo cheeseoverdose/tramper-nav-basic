@@ -28,6 +28,9 @@
 #if CONFIG_NXDN
 #include "nxdn/nxdn_codeplug.h"
 #endif
+#if CONFIG_SSTV
+#include "sstv/sstv_rx.h"
+#endif
 
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
 // radio_get_view and reads it before returning: nothing may hold it across a call into another service
@@ -325,6 +328,17 @@ bool ui_svc_satellite_view(radio_satellite_view_t *view);
 bool ui_svc_satellite_path(satellite_path_view_t *path);
 bool ui_svc_satellite_replace(uint8_t index, const satellite_tle_lines_t *lines);
 bool ui_svc_satellite_update_busy(void);
+#endif
+#if CONFIG_SSTV
+// SSTV receive (ui_svc_sstv.c over core/sstv/sstv_rx.h; the screen is ui_sstv.c): open the receiver for rows out_w
+// wide (false: no memory yet, try again), close it, what it is doing, the oldest row waiting (NULL: none; out_w / 2
+// bytes of 4-bit gray, high nibble left) and that row taken, the next picture in place of this one
+bool ui_svc_sstv_open(uint16_t out_w);
+void ui_svc_sstv_close(void);
+void ui_svc_sstv_status(sstv_rx_status_t *s);
+const uint8_t *ui_svc_sstv_row(uint16_t *row);
+void ui_svc_sstv_row_done(void);
+void ui_svc_sstv_restart(void);
 #endif
 // The radio's GPS for the status strip: none, or one with Settings > Location > GPS off or on, however it was set
 enum { UI_GPS_POWER_NONE, UI_GPS_POWER_OFF, UI_GPS_POWER_ON };

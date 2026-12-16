@@ -66,6 +66,9 @@ typedef enum {
 	SCR_BALL, SCR_BALL_RIFLE, SCR_BALL_WEATHER, SCR_BALL_WIND, SCR_BALL_SCOPE, SCR_BALL_PICK, SCR_BALL_DOPESET,
 	SCR_BALL_DOPE, SCR_SCOPE, SCR_SCOPE_MENU, SCR_BALL_CORI,
 #endif
+#if CONFIG_SSTV
+	SCR_SSTV,			// Tools > SSTV: a picture received on the FM channel (ui_sstv.c, docs/spec/sstv.md 5)
+#endif
 	SCR_COUNT
 } ui_scr_t;
 
@@ -118,6 +121,11 @@ void ui_ballistics_reset(void);	// at ui_app_init: the profile is read again whe
 int32_t ui_scope_lrf(void);
 #endif
 
+#if CONFIG_SSTV
+// SSTV (ui_sstv.c): once a pass; true: draw again (rows of the picture waiting)
+bool ui_sstv_tick(void);
+#endif
+
 // A filtered list's raw row and its label (NULL: empty); false stops the pass
 typedef bool (*ui_raw_fn)(uint16_t raw, const char *label, void *ctx);
 
@@ -154,7 +162,7 @@ typedef struct {
 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
 	void (*draw)(void);				// own drawing instead of the list
 	void (*enter)(void);				// on push
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_SSTV
 	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
 #endif
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)

@@ -161,6 +161,9 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 #endif
 	{ "tools", "ok 6" },
+#if CONFIG_SSTV
+	{ "sstv", "ok 6 up ok" },	// Tools > SSTV: the simulator's picture, received to line 150
+#endif
 #if CONFIG_SATELLITE_TLE
 	{ "satellite_passes", TOOLS_SAT },
 	{ "satellite", TOOLS_SAT " ok" },

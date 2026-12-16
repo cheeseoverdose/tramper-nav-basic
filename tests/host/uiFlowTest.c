@@ -128,6 +128,12 @@ typedef struct {
 #define DOWN11		DOWN4 DOWN4 "down down down "
 
 static const flow_t flows[] = {
+#if CONFIG_SSTV
+	// SSTV (ui_sstv.c, docs/spec/sstv.md 5): Tools' last row, no digit. The simulator's picture is Martin 1 at line 150
+	{ "SSTV opens from Tools", "", "ok 6 up ok", "screen=sstv shows=Martin_1 shows=150/256 shows=Audio", 4, false },
+	{ "SSTV Back: Tools, on SSTV", "ok 6 up ok", "back", "screen=tools focus=SSTV", 1, false },
+	{ "SSTV OK: the next picture, the screen stays", "ok 6 up ok", "ok", "screen=sstv shows=Martin_1", 1, false },
+#endif
 #if CONFIG_BALLISTICS
 	{ "Ballistics opens from the main menu", "", BALL, "screen=ballistics", 2, false },
 	{ "Ballistics the rifle page", BALL, "2", "screen=ball-rifle", 1, false },
