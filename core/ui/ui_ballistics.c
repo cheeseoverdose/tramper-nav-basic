@@ -403,7 +403,8 @@ void ball_inputs(ball_rifle_t *r, ball_env_t *e)
 
 static ball_point_t main_pt;
 static bool main_ok;
-#define DOPE_MAX	40
+#define DOPE_MAX	40		// the chart's rows
+_Static_assert(DOPE_MAX == 40, "the chart's note, BALL_BODY_DOPE_MAX, says 40 rows");
 static struct {
 	uint16_t m;
 	int32_t up_urad, wind_urad;	// the corrections: up, right
@@ -411,6 +412,7 @@ static struct {
 	bool ok;
 } dope[DOPE_MAX];
 static uint8_t dope_n;
+static bool dope_capped;		// the ranges asked for go past DOPE_MAX rows: the chart says so at its end
 static bool dope_want;			// the chart is on show: solve it too
 
 bool ball_main(ball_point_t *p)
@@ -473,9 +475,18 @@ static void solve_dope(void)
 	ball_rifle_t r;
 	ball_env_t e;
 	ball_inputs(&r, &e);
+	// From and To either way round: the ranges between them, nearest first
+	int32_t lo = ball_p[BP_DFROM], hi = ball_p[BP_DTO];
+	if (lo > hi) {
+		int32_t t = lo;
+		lo = hi;
+		hi = t;
+	}
 	uint8_t n = 0;
-	for (int32_t m = ball_p[BP_DFROM]; m <= ball_p[BP_DTO] && n < DOPE_MAX; m += ball_p[BP_DSTEP])
+	int32_t m = lo;
+	for (; m <= hi && n < DOPE_MAX; m += ball_p[BP_DSTEP])
 		rs[n++] = (uint16_t)m;
+	dope_capped = m <= hi;
 	dope_n = 0;
 	if (n == 0 || !ball_solve(&r, &e, rs, n, pts))
 		return;
@@ -1691,7 +1702,12 @@ const ui_scr_def_t ui_ball_cori_screen = {
 	.select = rows_select, .key = rows_key, .enter = rows_enter,
 };
 
-// --- The dope chart: a row a range, the elevation in the scope's unit and clicks, the wind's clicks, speed, energy ---
+// --- The dope chart: a row a range; the elevation, and with a wind entered its correction, in the scope's unit (the
+// clicks are the shooter's sum); the speed and energy there ---
+
+enum { DC_RANGE, DC_UP, DC_WIND, DC_FPS, DC_FTLB, DC_N };
+#define DOPE_GAP	4	// pixels at least between two columns
+#define DOPE_EDGE	2	// and at each side
 
 static uint16_t dope_top;
 
@@ -1702,69 +1718,163 @@ static void dope_enter(void)
 	solved_serial = 0;	// solve it at the next tick
 }
 
+// A wind entered: a zone in use with a speed. With none the chart leaves the wind's column out
+static bool wind_entered(void)
+{
+	static const uint8_t speed[3] = { BP_W1S, BP_W2S, BP_W3S };
+	for (int z = 0; z < ball_p[BP_ZONES] && z < 3; z++) {
+		if (ball_p[speed[z]] != 0)
+			return true;
+	}
+	return false;
+}
+
+// An angle that shows as more than 0.0 in the scope's unit (ball_sb_angle's tenth)
+static bool angle_shows(int32_t urad)
+{
+	return (opt_urad_to_m(urad < 0 ? -urad : urad, ball_scope()->unit) + 50) / 100 != 0;
+}
+
+static const char *dope_head(uint8_t c)
+{
+	switch (c) {
+	case DC_RANGE:
+		return "m";
+	case DC_UP:
+		return ball_scope()->unit == OPT_MOA ? "MOA" : "mil";
+	case DC_WIND:
+		return tr(TRX(BALL_HEAD_WIND, "wind"));
+	case DC_FPS:
+		return "fps";
+	default:
+		return "ft-lb";
+	}
+}
+
+// A cell's text: "-" past where the bullet was followed; the elevation with "-" for down, the wind's with L or R
+static void dope_cell(sbuf_t *b, uint8_t row, uint8_t c)
+{
+	const typeof(dope[0]) *d = &dope[row];
+	if (c != DC_RANGE && !d->ok) {
+		sb_chr(b, '-');
+		return;
+	}
+	switch (c) {
+	case DC_RANGE:
+		sb_u32(b, d->m, 1);
+		break;
+	case DC_UP:
+		if (d->up_urad < 0 && angle_shows(d->up_urad))
+			sb_chr(b, '-');
+		ball_sb_angle(b, d->up_urad, false);
+		break;
+	case DC_WIND:
+		if (angle_shows(d->wind_urad))
+			sb_chr(b, d->wind_urad < 0 ? 'L' : 'R');
+		ball_sb_angle(b, d->wind_urad, false);
+		break;
+	case DC_FPS:
+		sb_u32(b, d->fps, 1);
+		break;
+	default:
+		sb_u32(b, d->ftlb, 1);
+		break;
+	}
+}
+
+// The columns shown, their right edges and the font: each column as wide as its widest text in the whole chart, its
+// heading's too (so scrolling never moves them), right-aligned, the room left over shared out between them. A chart
+// too wide for the small font takes the tiny one; too wide for that, it leaves out the energy, then the speed
+static uint8_t dope_cols(uint8_t cols[DC_N], int right[DC_N], const font_t **font)
+{
+	const font_t *fonts[2] = { ui_layout.small, ui_layout.tiny };
+	int w = gfx_width();
+	uint8_t n = 0;
+	cols[n++] = DC_RANGE;
+	cols[n++] = DC_UP;
+	if (wind_entered())
+		cols[n++] = DC_WIND;
+	cols[n++] = DC_FPS;
+	cols[n++] = DC_FTLB;
+	for (;;) {
+		for (int fi = 0; fi < 2; fi++) {
+			const font_t *f = fonts[fi];
+			int need[DC_N], sum = 0;
+			for (uint8_t k = 0; k < n; k++) {
+				need[k] = gfx_text_width(f, dope_head(cols[k]));
+				for (uint8_t r = 0; r < dope_n; r++) {
+					static char buf[16];	// static: the UI task's stack is small
+					sbuf_t b;
+					sb_init(&b, buf, sizeof buf);
+					dope_cell(&b, r, cols[k]);
+					int tw = gfx_text_width(f, buf);
+					if (tw > need[k])
+						need[k] = tw;
+				}
+				sum += need[k];
+			}
+			int spare = w - 2 * DOPE_EDGE - sum;
+			if (spare >= DOPE_GAP * (n - 1) || (fi == 1 && n <= 3)) {
+				int gap = spare > 0 ? spare / (n - 1) : 0, x = DOPE_EDGE;
+				for (uint8_t k = 0; k < n; k++) {
+					x += need[k];
+					right[k] = x;
+					x += gap;
+				}
+				*font = f;
+				return n;
+			}
+		}
+		n--;
+	}
+}
+
+// The chart's lines: a row a range, then the cap's note
+static uint16_t dope_lines(void)
+{
+	return (uint16_t)(dope_n + (dope_capped && dope_n ? 1u : 0u));
+}
+
 static void dope_draw(void)
 {
 	const ui_layout_t *L = &ui_layout;
-	const font_t *f = L->small;
-	int w = gfx_width();
-	static char buf[16];
+	static char buf[32];
 	sbuf_t b;
 	gfx_clear(ui_col.bg);
 	int y = ui_draw_top(ui_view(), &ui_st, tr(TRX(BALL_TITLE_DOPE, "Dope chart")), NULL) + 2;
-	const opt_scope_t *s = ball_scope();
-	// The columns' right edges: range, angle, clicks up, wind clicks, fps, ft-lb
-	const int col[6] = { w * 16 / 100, w * 33 / 100, w * 47 / 100, w * 63 / 100, w * 81 / 100, w - 2 };
-	static const char *const head_mil[6] = { "m", "mil", "clk", "wind", "fps", "ft-lb" };
-	static const char *const head_moa[6] = { "m", "MOA", "clk", "wind", "fps", "ft-lb" };
-	const char *const *head = s->unit == OPT_MOA ? head_moa : head_mil;
-	for (int c = 0; c < 6; c++)
-		gfx_text(f, col[c] - gfx_text_width(f, head[c]), y, head[c], ui_col.dim);
+	uint8_t cols[DC_N];
+	int right[DC_N];
+	const font_t *f;
+	uint8_t n = dope_cols(cols, right, &f);
+	for (uint8_t k = 0; k < n; k++) {
+		const char *h = dope_head(cols[k]);
+		gfx_text(f, right[k] - gfx_text_width(f, h), y, h, ui_col.dim);
+	}
 	y += f->h;
-	gfx_hline(0, y, w, ui_col.line);
+	gfx_hline(0, y, gfx_width(), ui_col.line);
 	y += 2;
 	int rows = (L->hint_y - y) / f->h;
 	if (dope_n == 0) {
-		gfx_text(f, 2, y, tr(TRX(BALL_BODY_WORKING, "Working it out...")), ui_col.dim);
+		gfx_text(f, DOPE_EDGE, y, tr(TRX(BALL_BODY_WORKING, "Working it out...")), ui_col.dim);
 	}
-	if (dope_top + rows > dope_n)
-		dope_top = (uint16_t)(dope_n > rows ? dope_n - rows : 0);
-	for (int r = 0; r < rows && dope_top + r < dope_n; r++, y += f->h) {
-		const typeof(dope[0]) *d = &dope[dope_top + r];
+	uint16_t lines = dope_lines();
+	if (dope_top + rows > lines)
+		dope_top = (uint16_t)(lines > rows ? lines - rows : 0);
+	for (int r = 0; r < rows && dope_top + r < lines; r++, y += f->h) {
+		uint16_t i = (uint16_t)(dope_top + r);
+		if (i >= dope_n) {
+			// More ranges were asked for than the chart holds: a bigger step reaches To
+			gfx_text(f, DOPE_EDGE, y, tr(TRX(BALL_BODY_DOPE_MAX, "40 rows at most")), ui_col.dim);
+			continue;
+		}
+		const typeof(dope[0]) *d = &dope[i];
 		color_t c = d->ok ? ui_col.fg : ui_col.dim;
 		if (d->m == ball_p[BP_RANGE])
 			c = ui_col.focus;
-		for (int k = 0; k < 6; k++) {
+		for (uint8_t k = 0; k < n; k++) {
 			sb_init(&b, buf, sizeof buf);
-			int32_t cl;
-			switch (k) {
-			case 0:
-				sb_u32(&b, d->m, 1);
-				break;
-			case 1:
-				if (d->up_urad < 0)
-					sb_chr(&b, '-');
-				ball_sb_angle(&b, d->up_urad, false);
-				break;
-			case 2:
-				cl = ball_clicks(d->up_urad);
-				sb_i32(&b, cl);
-				break;
-			case 3:
-				cl = ball_clicks(d->wind_urad);
-				if (cl != 0)
-					sb_chr(&b, cl < 0 ? 'L' : 'R');
-				sb_u32(&b, (uint32_t)(cl < 0 ? -cl : cl), 1);
-				break;
-			case 4:
-				sb_u32(&b, d->fps, 1);
-				break;
-			default:
-				sb_u32(&b, d->ftlb, 1);
-				break;
-			}
-			if (!d->ok && k > 0)
-				sb_init(&b, buf, sizeof buf), sb_chr(&b, '-');
-			gfx_text(f, col[k] - gfx_text_width(f, buf), y, buf, c);
+			dope_cell(&b, (uint8_t)i, cols[k]);
+			gfx_text(f, right[k] - gfx_text_width(f, buf), y, buf, c);
 		}
 	}
 	ui_draw_bottom(&ui_st, tr(TRX(BALL_HINT_DOPE, "Up Down scroll  Back")));
@@ -1778,7 +1888,7 @@ static bool dope_key(const input_event_t *ev)
 		ui_dirty();
 		return true;
 	}
-	if (press && ev->action == ACT_NAV_DOWN && dope_top + 1u < dope_n) {
+	if (press && ev->action == ACT_NAV_DOWN && dope_top + 1u < dope_lines()) {
 		dope_top++;
 		ui_dirty();
 		return true;

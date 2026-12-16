@@ -204,6 +204,19 @@ static const flow_t flows[] = {
 	{ "Ballistics the scope picker", BALL "6", "1", "screen=ball-pick", 1, false },
 #endif
 	{ "Ballistics the dope chart's settings", BALL, "7", "screen=ball-dope-set", 1, false },
+	// The chart: the elevation in the scope's unit, no clicks; the wind's column only with a wind entered
+	{ "Ballistics the dope chart: no wind, no wind column", BALL "7", "1",
+	  "screen=ball-dope shows=mil shows=fps hides=wind hides=clk", 1, false },
+	{ "Ballistics the dope chart: a wind, its column", BALL "4 2 5 0 ok back 7", "1",
+	  "screen=ball-dope shows=wind shows=L0.", 1, false },
+	// From past To: the ranges between them, not an empty chart
+	{ "Ballistics the dope chart: From past To", BALL "7 2 9 0 0 ok 3 1 0 0 ok 4 3 0 0 ok 1", "",
+	  "screen=ball-dope shows=300 hides=Working", 0, false },
+	{ "Ballistics the dope chart: From past To, to From", BALL "7 2 9 0 0 ok 3 1 0 0 ok 4 3 0 0 ok 1",
+	  "down down down down down down", "screen=ball-dope shows=900 hides=1000", 6, false },
+	// More ranges than its 40 rows: the chart says so at its end
+	{ "Ballistics the dope chart: 40 rows at most", BALL "7 3 5 ok 4 1 0 0 0 ok 1 " DOWN37 DOWN4, "down",
+	  "screen=ball-dope shows=40_rows_at_most", 1, false },
 #if CONFIG_BALLISTICS_SIM
 	{ "Ballistics the simulator", BALL, "8", "screen=scope", 1, false },
 	{ "Ballistics the simulator's menu", BALL "8", "ctx", "screen=scope-menu", 1, false },

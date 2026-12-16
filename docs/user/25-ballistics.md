@@ -16,7 +16,7 @@ simulator also let you practice in a simulated riflescope (Go shoot). The full d
 | Wind | up to three zones along the way, each a speed and the clock direction it comes from |
 | Incline | up or down to the target |
 | Scope (Turrets without the simulator) | the scope and reticle, or your own: its unit and click |
-| Dope | a chart from, every, to |
+| Dope | a chart: from, every, to (below) |
 | Go shoot | the range simulator |
 | Coriolis | for long shots: on or off, the bearing to the target, the latitude |
 | Mark target, Range from map | a target waypoint on the map; the range and bearing to it |
@@ -25,6 +25,13 @@ The main page says what to dial for the range: "Up 1.4 mil = 14 clicks" and the 
 3 clicks", or "No wind to dial"), then the speed (fps) and energy (ft-lb) at the target. Past the turret's travel it
 says how far to hold over instead. To change a number, select it, type the digits or step it with Up and Down, and
 press OK; Back cancels. Up and Down go to the next whole step, so a typed 315 m goes up to 320 m and down to 300 m.
+
+The dope chart has a row for each range, from From to To (either way round) every Every: the elevation in your
+scope's unit (mil or MOA, `-` for down), the wind's correction the same way with `L` or `R`, the speed (fps) and the
+energy (ft-lb). The wind's column is there only with a wind entered. For the clicks, divide by the click: 10 a mil
+for 0.1 mil clicks, 4 a MOA for 1/4 MOA ones. The row at the main page's range is highlighted, and `-` means the
+calculator didn't follow the bullet that far (8 seconds of flight). The chart holds 40 rows: with more asked for,
+"40 rows at most" under the last says a bigger Every reaches To.
 
 ### Weather from a weather meter or APRS
 

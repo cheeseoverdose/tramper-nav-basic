@@ -430,6 +430,16 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_settings_range", "ok 7 7 down down ok 9 9 ok" },
 	{ "w_hotspot", "hotspot:on" },
 	{ "w_hotspot_tx", "hotspot:on pttdown" },
+#if CONFIG_BALLISTICS
+	// The dope chart's widest content: far ranges with a strong wind, the .50 BMG's five-figure energy close in, and
+	// the note under a chart cut at its 40 rows (Ballistics: 4 the wind, 7 the chart's settings, 1 the chart)
+	{ "w_dope_far", "ok 8 4 2 9 9 ok back 7 2 1 0 0 ok 3 1 0 0 ok 4 3 0 0 0 ok 1" DOWN12 DOWN12 },
+	// In MOA (the second scope: 6 the scope's page, 1 its picker), whose figures run a third longer than mil's
+	{ "w_dope_moa", "ok 8 6 1 down ok back 4 2 9 9 ok back 7 2 1 0 0 ok 3 1 0 0 ok 4 3 0 0 0 ok 1" DOWN12 },
+	{ "w_dope_50", "ok 8 2 2" DOWN12 " up up ok down ok back 4 2 9 9 ok back 7 2 1 0 0 ok 3 2 5 ok 4 1 5 0 0 ok 1" },
+	{ "w_dope_capped", "ok 8 2 2" DOWN12 " up up ok down ok back 4 2 9 9 ok back 7 2 1 0 0 ok 3 2 5 ok 4 1 5 0 0 ok 1"
+	  DOWN12 DOWN12 DOWN12 DOWN12 },
+#endif
 };
 
 // The layout check also counts texts shortened in the middle (gfx_text_fit) with the usability-test codeplug: a name

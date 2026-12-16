@@ -216,6 +216,15 @@ and reticle pickers, or a custom scope; without the simulator: Turrets, the unit
 dope chart (from, step, to), Go shoot (the simulator), Coriolis (a page: on or off, the bearing, the latitude; the
 row shows "Off" or "On, 45°").
 
+The dope chart (`ball-dope`): a row a range from From to To, either way round, every Every; 40 rows at most
+(`DOPE_MAX`), with "40 rows at most" under the last when more were asked for. The columns: the range; the elevation
+in the scope's unit to a tenth, `-` for down; the wind's correction the same way with `L` or `R`, only with a wind
+entered (a zone in use with a speed): spin drift and Coriolis alone leave it out; the speed (fps) and the energy
+(ft-lb). No clicks: the angle says them. A row past where the bullet was followed (2) shows `-`; the main page's range
+is in the focus color. Each column is as wide as its widest text in the whole chart, its heading's too, so scrolling
+never moves them, right-aligned, the room left over shared out between them, at least 4 px apart. A chart too wide for
+the small font takes the tiny one; too wide for that, it leaves out the energy, then the speed.
+
 With `CONFIG_WEATHER` the weather page starts with Weather from (Sensor, the default, or Typed), a row with the live
 reading (a weather instrument on the host port's, else the nearest APRS weather station's within 30 km), and the radio's
 weather settings: Cable weather and APRS weather. With Sensor and a reading, its temperature, station
