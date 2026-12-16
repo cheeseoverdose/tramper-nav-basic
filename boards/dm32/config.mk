@@ -6,10 +6,11 @@
 # RTOS heap's 33 KB among them (freertos_board.h). Every feature the radio has hardware and glue for is on but those
 # Tramper Nav Basic turns off below; with all of them (P25, P25 trunking and NXDN among them) the image kept about 920 B
 # of it free: a feature that needs more RAM cuts some first, or shrinks the heap if tasks.heap_min_free shows room
-# (tests/hil/test_task_stacks.py). The codec's encoder and decoder share one state block
+# (tests/hil/test_task_stacks.py). Tramper Nav Basic's set below leaves about 34 KB of it (tools/ci.sh reports what is
+# left), so here the code space runs out first. The codec's encoder and decoder share one state block
 # (platform/hrc7000/vocoder.c), which P25 borrows while it runs
 # The host link runs on the programming cable's UART0; USB and TCP_CONNS follow the platform
-# (platform/hrc7000/config.mk), PPP is off below
+# (platform/hrc7000/config.mk), PPP is on below
 # The 240x320 panel at full resolution in 16 colors (display_dm32.c, board.mk). The 16x32 font is the large class's
 # channel name; text is anti-aliased, and lists and labels are one size up (9x18)
 CONFIG_FONT_XL ?= y
@@ -67,13 +68,20 @@ CONFIG_PACKET ?= y
 # Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
 CONFIG_LANG_ES ?= n
 # Tramper Nav Basic: off for the night2 home screen and the ballistics calculator: DMR Tier III trunking, the hotspot
-# with split duplex, the satellite predictor, and PPP on the programming cable with the IP gateway and every service on
-# it (TCP, HTTP and web control, rigctld, KISS, APRS-IS, mDNS, TFTP, SNMP, the control station). CPS, the debug link,
+# with split duplex (its Tools row and its Settings row go with it), and the satellite predictor. CPS, the debug link,
 # the iGate and SFR stay; P25 with its trunking and NXDN are back (the range simulator set aside made the room)
 CONFIG_DMR_TRUNK ?= n
 CONFIG_HOTSPOT ?= n
 CONFIG_SATELLITE_TLE ?= n
-CONFIG_NET_PPP ?= n
+# Tramper Nav Basic: IPv4 over PPP on the programming cable (docs/spec/ppp.md) into the IP gateway, so a computer on the
+# cable reaches other radios over DMR data. The services that run on the link stay off for the code space: TCP (with
+# HTTP and web control, rigctld, KISS and APRS-IS on it), mDNS, TFTP, SNMP and the control station
+CONFIG_NET_PPP ?= y
+CONFIG_NET_TCP ?= n
+CONFIG_MDNS ?= n
+CONFIG_TFTP ?= n
+CONFIG_DMR_CONTROL_STATION ?= n
+CONFIG_SNMP ?= n
 # The platform's three TCP connections; a fourth costs about 1.4 KB of main RAM. ci's maximal configuration has
 # every switch but USB and USB_NETWORK (platform/hrc7000/config.mk), and NAND_STORAGE (below), and keeps about
 # 520 B free
@@ -84,7 +92,7 @@ BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (d
 MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH LANG_IT LANG_DEFAULT_IT LANG_FR LANG_DEFAULT_FR LANG_ES LANG_DEFAULT_ES
 # and the switches turned off above, with what follows them
 MAXIMAL_SKIP += DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW HOTSPOT \
-	HOTSPOT_SPLIT SATELLITE_TLE NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL \
+	HOTSPOT_SPLIT SATELLITE_TLE NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL \
 	NET_APRSIS MDNS TFTP TFTP_IDDB DMR_CONTROL_STATION SNMP BALLISTICS_SIM BALLISTICS_SHOTGUN
 # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not
 # written, unconfirmed"): off by default, and off in ci's maximal configuration too

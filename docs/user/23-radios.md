@@ -480,9 +480,12 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
 ### What the DM-32UV lacks
 
 - Left out of the Tramper Nav Basic image, to make room for navigation, the night2 home screen and the ballistics
-  calculator: P25 (conventional and trunked), NXDN, DMR Tier III trunking, hotspot mode with split duplex, the
-  satellite predictor, and the network over the programming cable (PPP) with its services. The radio can run them: a
-  build with them on (`boards/dm32/config.mk`) leaves out something else.
+  calculator: DMR Tier III trunking, hotspot mode with split duplex (Tools has no Hotspot row and Settings >
+  Connections no **Hotspot allowed**), the satellite predictor, and the services on the network over the programming
+  cable: the front panel page, rigctld, KISS, APRS-IS, mDNS, TFTP, SNMP and the control station. The network itself is
+  in: a computer running pppd on the cable reaches other radios over DMR data
+  ([PPP](15-usb-network.md#network-over-the-programming-cable-ppp)), and the status line shows IP while it runs. The
+  radio can run the rest: a build with them on (`boards/dm32/config.mk`) leaves out something else.
 - On the newer RF section (the diagnostics line ends in `rf B`), no air band AM receive yet: an AM channel plays as FM.
 - Split duplex repeater: each half passes on air with one radio (the transmit half's outbound with its CACH, a
   host-fed voice call, 5 minutes keyed within 60 Hz; the receive half's slot labels). As the receive half of a pair
@@ -492,7 +495,13 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
   They are built in and host tested.
 - No USB. The serial port is on the programming cable: programming and the debug link run there, and in a build with
   them, hotspot mode and the network (PPP,
-  [USB network](15-usb-network.md#network-over-the-programming-cable-ppp)). USB network mode isn't available.
+  [USB network](15-usb-network.md#network-over-the-programming-cable-ppp)). USB network mode isn't available, and
+  Tools has no USB network row. While pppd has the cable, a program that talks to the radio on the serial port (the
+  Raspberry Pi's bridge among them) can't: stop pppd first.
+- The cable's line into the radio is also the **PTT** line. A computer's data on it doesn't key the radio, but a cable
+  whose USB end loses power (the computer or Raspberry Pi switched off) holds the line down as a pressed **PTT** does,
+  and the radio transmits until its time-out. Switch the radio off, or unplug the cable from the radio, before you
+  switch the computer off. A cable already holding the line when the radio starts doesn't key it.
 - The GPS module is checked at start-up (it must answer within 5 s) and is then powered only while **Settings >
   Location > GPS** is on, which takes effect at once. A fix outdoors hasn't been checked yet.
 - While APRS listens, FM on the APRS frequency plays through a different audio path, which may sound different.

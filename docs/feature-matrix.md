@@ -130,7 +130,7 @@ is `tools/bringup.py list --radio <id>`.
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded |
 | `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | pass, needs re-run | ✕ |
 | `usb_serial_request` | off | not recorded | off | off | not recorded | not recorded | not recorded | off |
-| `dmr_ip_gateway` | off | not recorded | pass (seed) | not recorded | not recorded | not recorded | pass, needs re-run | off |
+| `dmr_ip_gateway` | not recorded | not recorded | pass (seed) | not recorded | not recorded | not recorded | pass, needs re-run | off |
 | `dmr_tx_spacing` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run |
 | `zone_share` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | ✕ |
 | `dmr_control_station` | off | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
@@ -148,7 +148,7 @@ is `tools/bringup.py list --radio <id>`.
 | `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ |
 | `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run |
 | `snmp` | off | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
-| `net_ppp` | off | off | pass (seed) | pass (seed) | off | off | off | off |
+| `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | off |
 | `ui_navigation` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run |
 | `key_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ |
 | `channel_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass |
@@ -176,6 +176,8 @@ is `tools/bringup.py list --radio <id>`.
 | `air_raw` | off | off | off | off | off | off | off | off |
 | `debuglink_dmrip` | off | off | off | off | off | off | off | off |
 | `audio_probe` | not written | off | not written | not written | not written | off | off | not written |
+| `sstv` | not recorded | off | off | off | off | off | off | off |
+| `packet` | not recorded | off | off | off | off | off | off | off |
 | `ballistics` | not recorded | off | off | off | off | off | off | off |
 <!-- end generated -->
 
@@ -226,7 +228,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `DMR_TRUNK_SUPL` | ○ | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_TRUNK_GW` | ○ | ● | ● | ● | ● | ● | ● | ● |
 | `VOICE_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `DMR_IP_GATEWAY` | ○ | ● | ● | ● | ● | ● | ● | ○ |
+| `DMR_IP_GATEWAY` | ● | ● | ● | ● | ● | ● | ● | ○ |
 | `ZONE_SHARE` | ● | ● | ● | ● | ● | ● | ● | ✕ |
 | `DMR_UDP_COMPRESS` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `NET_TCP` | ○ | ● | ● | ● | ● | ● | ● | ○ |
@@ -250,7 +252,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `USB` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ |
 | `HOSTLINK` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ |
-| `NET_PPP` | ○ | ○ | ● | ● | ○ | ○ | ○ | ○ |
+| `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ |
 | `HOTSPOT` | ○ | ● | ● | ● | ● | ● | ● | ○ |
 | `HOTSPOT_SPLIT` | ○ | ● | ● | … | … | ● | ● | … |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -329,6 +331,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `BALLISTICS_SIM` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `BALLISTICS_SHOTGUN` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `WEATHER` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `SSTV` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `PACKET` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) |
 <!-- end generated -->
@@ -441,7 +445,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | DMR ID database over TFTP (`iddb.bin`, combined `codeplug.bin`) | `TFTP_IDDB` | 2,096 | 2,036 | Follows `TFTP` |
 | Compact DMR ID database (format C) read beside format N | `IDDB_COMPACT` | 848 | 1,028 | Follows `DMR` ([iddb-compact.md](spec/iddb-compact.md)) |
 | SNMP v2c agent and traps (USB and over the air) | `SNMP` | 7,824 | 7,728 |  |
-| PPP on the serial host port (IPv4 into the gateway) | `NET_PPP` | 5,308* | 4,832* | Interop tested with pppd; checked on the DB25-D PRO and the DM-1801 Pro (`docs/spec/ppp.md` 8). DM-32: its only IP link, with the gateway and every service; off by default in Tramper Nav Basic (Whole images, DM-32UV) |
+| PPP on the serial host port (IPv4 into the gateway) | `NET_PPP` | 5,308* | 4,832* | Interop tested with pppd; checked on the DB25-D PRO and the DM-1801 Pro (`docs/spec/ppp.md` 8). DM-32: its only IP link, with the gateway and every service; on in Tramper Nav Basic with the gateway alone, the services on it off (Whole images, DM-32UV) |
 
 ## User interface
 
@@ -509,9 +513,11 @@ and the hotspot off. Until every codec window moved into sector 11 it was 475,13
 
 The DM-32UV has 880 KB of code space, so RAM limits it: 165,612 bytes above the stock codec's RAM window and 27,868
 below it (RAM_LO). Its network is PPP on the programming cable (`NET_PPP`), with the IP gateway and every service,
-`TCP_CONNS=3`. Tramper Nav Basic leaves the network off by default, with P25, NXDN, DMR trunking, the hotspot and the
-satellite predictor, to make room for navigation, the night2 home screen and the ballistics calculator, and leaves
-them out of the radio's maximal build too (`boards/dm32/config.mk`); the figures below are from before that. It fits because the state the core marks `RFOUNDRY_CPU_RAM` lives
+`TCP_CONNS=3`. Tramper Nav Basic keeps PPP and the gateway but leaves the services on them off, with DMR trunking, the
+hotspot and the satellite predictor, to make room for navigation, the night2 home screen and the ballistics calculator,
+and leaves them out of the radio's maximal build too (`boards/dm32/config.mk`); the figures below are from before that.
+Its default image leaves about 7 KB of the code space and 34 KB of main RAM free (`tools/ci.sh` prints both), so there
+the code space runs out first. It fits because the state the core marks `RFOUNDRY_CPU_RAM` lives
 in RAM_LO ([hardware-dm32.md](spec/hardware-dm32.md) 17.1). Measured with csky-elf GCC 14 (bytes of the image, RAM
 of the linker's regions; the RTOS heap, 40 KB with every task stack, is inside the used part):
 
