@@ -1049,7 +1049,10 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	// Off the APRS frequency (or out of FM): APRS lets go of the FM receive audio before the board changes mode. A
 	// P25, NXDN or YSF engine can't start while it holds it (HR_C7000: air_take), and nothing retries the start until
 	// the next tune: the channel was left with no engine, and PTT refused ("NO TX") until a retune or power cycle
-	if (aprs_rx_listening() && !(sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == aprs_rx_freq())) {
+	// Packet mode's path listens on any FM channel (docs/spec/packet.md): let go at each tune all the same, and the
+	// next poll starts it on the channel tuned
+	if (aprs_rx_listening() && (aprs_pkt_active() ||
+				    !(sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == aprs_rx_freq()))) {
 		aprs_rx_release();
 	}
 #endif
@@ -6105,6 +6108,7 @@ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
 	sm->aprs_phase = APRS_RF_OFF;
 	sm->view.state = RS_IDLE;
 	sm->view.aprs_tx = false;
+	sm->view.pkt_tx = false;
 	aprs_rf_done(r, now_ms);
 	tune(sm, now_ms);	// the channel again (DMR set up again if it was DMR)
 #if CONFIG_SCAN
@@ -6180,6 +6184,7 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
 		sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
 		sm->view.tx_deny = TXDENY_NONE;
 		sm->view.aprs_tx = true;
+		sm->view.pkt_tx = sm->aprs_job.pkt;
 		outputs(sm);
 		changed(sm);
 		// APRS's own power level when it has one, else the radio's current one (a temporary change included), as for
@@ -6236,6 +6241,13 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
 	r.fm_rx = sm->aprs_phase == APRS_RF_OFF && sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot &&
 		  sm->view.state != RS_TX && !sstv_rx_wanted();	// the SSTV screen takes the receive audio
 	r.rx_hz = sm->view.ch.rx_hz;
+#endif
+#if CONFIG_PACKET
+	// Packet mode sends on the channel itself: FM, simplex, one PTT could key now or once the channel is clear
+	uint8_t deny = tx_check(sm);
+	r.tx_hz = sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.tx_hz == sm->view.ch.rx_hz &&
+		  (deny == TXDENY_NONE || deny == TXDENY_BUSY) ? sm->view.ch.tx_hz : 0u;
+	r.narrow = sm->view.ch.bw == RADIO_BW_12K5;
 #endif
 #if CONFIG_DMR
 	r.on_dmr = sm->dmr_running && !sm->hotspot;

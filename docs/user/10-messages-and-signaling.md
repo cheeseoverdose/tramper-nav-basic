@@ -89,6 +89,20 @@ The APRS destination is a callsign, not a DMR ID. A new outgoing message replace
 Sending is refused if the callsign or text is invalid or the APRS RF path is unavailable. **Tools > APRS** shows the
 configured frequency and any blocking reason. Received APRS messages appear in Messages; replies go over APRS.
 
+Firmware built with packet radio keeps the APRS messages you send in Messages too, marked with an arrow before the
+station's callsign, so a conversation reads both ways. While the radio waits for the acknowledgment the row shows "…";
+"Failed" means it wasn't delivered. Open it to see how it went:
+
+| Shown | Meaning |
+|---|---|
+| Waiting for delivery | Sent; the radio tries again at 30, 60 and 120 s until the acknowledgment comes |
+| Delivered | The other station acknowledged it |
+| Sent, no delivery check | Sent once, with **Request acknowledgment** off |
+| Not delivered | No acknowledgment after three tries, or a newer message of yours took its place |
+| Refused by the station | The other station rejected it |
+
+Messages holds 8 APRS messages then, yours and those you received; the oldest goes first.
+
 ## Message formats
 
 **Settings > Connections > Message format** picks the encoding of new DMR messages. The setting does not affect

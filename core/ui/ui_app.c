@@ -2641,6 +2641,13 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 		dirty = true;
 	}
 #endif
+#if CONFIG_PACKET
+	bool packet = ui_svc_aprs_packet();
+	if (packet != ui_st.packet) {
+		ui_st.packet = packet;
+		dirty = true;
+	}
+#endif
 
 	while (ev_tail != ev_head) {
 		ui_event_t ev = events[ev_tail];

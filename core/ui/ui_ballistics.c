@@ -810,7 +810,7 @@ const ui_scr_def_t ui_ball_pick_screen = {
 
 enum {
 	RW_RIFLE = 0x80, RW_WEATHER, RW_WIND, RW_SCOPE, RW_DOPE, RW_SIM, RW_MARK, RW_FROM_MAP, RW_GPS_ALT, RW_SHOW,
-	RW_CORI, RW_SENSOR, RW_WX_HOST, RW_WX_APRS, RW_WX_SEND,
+	RW_CORI, RW_SENSOR, RW_WX_HOST, RW_WX_APRS,
 };
 
 // The main page: what changes shot to shot first (the range), the set-up pages, the chart, then the extras
@@ -833,8 +833,9 @@ static const uint8_t rows_pistol[] = { BP_GUN, BP_CAL, BP_LOAD, BP_BC, BP_DRAG, 
 	BP_TSENS, BP_MVTEMP };
 #if CONFIG_WEATHER
 // Where the weather comes from and what the sensor reads first, then which readings the radio takes (the instrument on
-// the cable, APRS stations') and whether our beacons send it: the typed values under them are what is used without one
-static const uint8_t rows_weather[] = { BP_WSRC, RW_SENSOR, RW_WX_HOST, RW_WX_APRS, RW_WX_SEND, BP_TEMP, BP_PSRC, BP_ALT,
+// the cable, APRS stations'): the typed values under them are what is used without one. Whether our beacons send it
+// is Tools > APRS's Send weather
+static const uint8_t rows_weather[] = { BP_WSRC, RW_SENSOR, RW_WX_HOST, RW_WX_APRS, BP_TEMP, BP_PSRC, BP_ALT,
 	BP_PRESS, BP_RH, RW_GPS_ALT };
 #else
 static const uint8_t rows_weather[] = { BP_TEMP, BP_PSRC, BP_ALT, BP_PRESS, BP_RH, RW_GPS_ALT };
@@ -1244,20 +1245,6 @@ static void rows_item(uint16_t i, ui_item_t *it)
 		}
 		break;
 	}
-	case RW_WX_SEND: {
-		// The weather in our APRS beacons: the APRS page's Weather row, here beside the other weather settings.
-		// Dimmed where nothing goes out over the air (no APRS tones)
-		aprs_cfg_t c;
-		ui_svc_aprs_cfg(&c);
-		sb_str(&b, tr(TRX(BALL_ROW_SEND_WEATHER, "Send weather")));
-		if (board.afsk == NULL || board.afsk->tx_start == NULL) {
-			it->flags |= UI_ITEM_DIM;
-			break;
-		}
-		sb_str(&vb, c.wx == APRS_WX_OFF ? TR(VALUE_OFF, "Off") : c.wx == APRS_WX_STATION ?
-			TR(APRS_VALUE_WX_STATION, "WX station") : TR(APRS_VALUE_WX_COMMENT, "Comment"));
-		break;
-	}
 #endif
 	case RW_WIND:
 		sb_str(&b, tr(TRX(BALL_ROW_WIND, "Wind")));
@@ -1502,23 +1489,14 @@ static void rows_select(uint16_t i, bool hold)
 		break;
 #if CONFIG_WEATHER
 	case RW_WX_HOST:
-	case RW_WX_APRS:
-	case RW_WX_SEND: {
+	case RW_WX_APRS: {
 		// Stored with APRS's settings: Home, Tools > Weather, the beacons and every profile go by them
 		aprs_cfg_t c;
 		ui_svc_aprs_cfg(&c);
 		if (id == RW_WX_HOST) {
 			c.wx_host = !c.wx_host;
-		} else if (id == RW_WX_APRS) {
-			c.wx_heard = (uint8_t)((c.wx_heard + 1u) % WEATHER_APRS_COUNT);	// all, ours, none
-		} else if (board.afsk == NULL || board.afsk->tx_start == NULL) {
-			ui_toast(TR(APRS_WHY_NO_TONES, "No APRS tones on this radio; DMR positions work."));
-			break;
 		} else {
-			// Only what our beacons carry: it never turns them on (Tools > APRS does) and sends nothing itself
-			c.wx = (uint8_t)((c.wx + 1u) % APRS_WX_COUNT);	// comment, off, the weather station
-			if (!c.tx_on && c.wx != APRS_WX_OFF)
-				ui_toast(tr(TRX(BALL_TOAST_BEACONS_OFF, "Sent only with APRS beacons on")));
+			c.wx_heard = (uint8_t)((c.wx_heard + 1u) % WEATHER_APRS_COUNT);	// all, ours, none
 		}
 		ui_svc_aprs_set_cfg(&c);
 		ui_dirty();

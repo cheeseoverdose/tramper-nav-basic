@@ -116,6 +116,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "contacts_find", "ok 1 5 6" },
 	{ "contact_actions", "ok 1 5 6 ctx" },
 	{ "messages", "msg:9991234,Meet_at_the_north_lot msg:9995678,On_my_way wait:9000 ok 2" },
+	{ "messages_aprs", "aprs:message wait:120000 aprsout:failed wait:60000 ok 2" },	// ours, how it went
+	{ "message_aprs_sent", "aprs:message wait:120000 aprsout:delivered wait:60000 ok 2 ok" },
+	{ "home_packet", "packet:on" },	// a computer on the cable has packet mode: PKT
 	{ "messages_empty", "ok 2" },
 	{ "recent", "call:9991234,91,g call:9995678,3100,g call:9992222,0,p ok 3" },
 	{ "zones", "ok 4" },

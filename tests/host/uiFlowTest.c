@@ -191,18 +191,12 @@ static const flow_t flows[] = {
 	  "screen=ball-weather shows=No_reading hides=Q0SIM", 2, false },
 	{ "Ballistics APRS weather: all again", "wx:aprs " BALL "3", "4 4 4",
 	  "screen=ball-weather shows=All shows=Q2WX-13 wx_heard=0", 3, false },
-	// Whether our beacons send it: the APRS page's Weather row, the same setting (comment, off, the weather station)
-	{ "Ballistics Send weather: in the comment", "wx:live " BALL "3", "",
-	  "screen=ball-weather shows=Send_weather shows=Comment", 0, false },
-	{ "Ballistics Send weather: off, the APRS page's setting", "wx:live " BALL "3", "5",
-	  "screen=ball-weather shows=Send_weather aprs_wx=1", 1, false },
-	{ "Ballistics Send weather: the weather station", "wx:live " BALL "3", "down down down down ok ok wait:4000",
-	  "screen=ball-weather focus=Send_weather shows=WX_station aprs_wx=2", 6, false },
+	// Whether our beacons send it is Tools > APRS's Send weather alone: not on this page
+	{ "Ballistics Send weather is the APRS page's", "wx:live " BALL "3", "", "screen=ball-weather hides=Send_weather", 0,
+	  false },
 	// None of the weather rows turns beacons on or sends anything: that is Tools > APRS's (Beacons, Send now)
-	{ "Ballistics weather rows never start APRS", "wx:live wx:aprs " BALL "3", "3 4 5 5 5 3 4 4",
-	  "screen=ball-weather aprs_on=0 aprs_sent=0", 8, false },
-	{ "Ballistics Send weather with beacons off: says so", "wx:live " BALL "3 5", "5",
-	  "screen=ball-weather toast=Sent_only_with_APRS_beacons_on aprs_on=0", 1, false },
+	{ "Ballistics weather rows never start APRS", "wx:live wx:aprs " BALL "3", "3 4 3 4 4",
+	  "screen=ball-weather aprs_on=0 aprs_sent=0", 5, false },
 #endif
 	{ "Ballistics the wind page", BALL, "4", "screen=ball-wind", 1, false },
 	{ "Ballistics the scope page", BALL, "6", "screen=ball-scope", 1, false },
@@ -1575,10 +1569,10 @@ static const flow_t flows[] = {
 	{ "A SSID wraps 15 to 0", "ok 6 8 up ok ok ok ok ok ok ok ok", "ok", "aprs_ssid=0", 1, false },
 #if CONFIG_WEATHER
 	// Weather in our beacons: in the comment, then off, then a weather station's reports too, then back
-	{ "A weather in the comment by default", "ok 6 8", "up up", "focus=Weather shows=Comment aprs_wx=0", 2, false },
-	{ "A weather off", "ok 6 8 up up", "ok", "aprs_wx=1 shows=Off", 1, false },
-	{ "A weather station", "ok 6 8 up up", "ok ok", "aprs_wx=2 shows=WX_station", 2, false },
-	{ "A weather wraps to the comment", "ok 6 8 up up ok ok", "ok", "aprs_wx=0", 1, false },
+	{ "A weather in the beacon by default", "ok 6 8", "up up", "focus=Send_weather shows=In_beacon aprs_wx=0", 2, false },
+	{ "A weather station next", "ok 6 8 up up", "ok", "aprs_wx=2 shows=WX_station", 1, false },
+	{ "A weather off after it", "ok 6 8 up up", "ok ok", "aprs_wx=1 shows=Off", 2, false },
+	{ "A weather wraps to the beacon", "ok 6 8 up up ok ok", "ok", "aprs_wx=0 shows=In_beacon", 1, false },
 #endif
 	{ "A stations heard", "", "ok 6 8 up up up " APRS_WX_UP "ok", "screen=aprs-heard count=2", 7 + APRS_WX_N, false },
 	{ "A station message survives a newer packet", "ok 6 8 up up up " APRS_WX_UP "ok ok aprs:reorder", "ok",
@@ -1602,6 +1596,17 @@ static const flow_t flows[] = {
 	  "screen=message shows=Newer", 1, false },
 	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
 	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
+	// Ours in the list (CONFIG_PACKET keeps them): to whom, and how it went
+	{ "A sent APRS message opens with its state", "aprs:message wait:60000 aprsout:delivered ok 2", "ok",
+	  "screen=message shows=To_Q4WAB-9 shows=Delivered shows=See_you_at_the_hut", 1, false },
+	{ "A failed APRS message says so in the list", "aprsout:failed ok 2", "", "screen=messages shows=Failed", 0, false },
+	{ "A sent APRS message still waiting says so", "aprsout:sending ok 2", "ok",
+	  "screen=message shows=Waiting_for_delivery", 1, false },
+	{ "A sent APRS message replies to its station", "aprsout:failed ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1,
+	  false },
+#if CONFIG_PACKET
+	{ "A packet mode shows PKT", "packet:on", "", "screen=home shows=PKT", 0, false },
+#endif
 	{ "A not in this build", "aprs:off", "ok 6 8 2", "toast=APRS:_not aprs_auto=0", 4, false },
 	// The crash log and its report (docs/spec/crash-log.md): Settings > Advanced > Crash log, after the restart
 	{ "C crash log from Advanced", "crash:on", "ok 7 up ok down down down " ADV_BELOW_DIAG "down ok", "screen=crash shows=Fault_3 shows=Crash_Log crash_seen=1",

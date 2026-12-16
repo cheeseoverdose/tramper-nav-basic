@@ -50,6 +50,8 @@
 //   chhz:<n>,<hz>       stored channel n is an FM channel on hz (the air band with "am": received in AM)
 //   hotspot:on|off      the host link enters / leaves hotspot mode
 //   usbnet:off|on|up    USB a serial port, a network adapter, or a network adapter the computer has brought up
+//   aprsout:<state>     one of our APRS messages, to Q4WAB-9, in this state: sending, delivered, sent, failed, rejected
+//   packet:on|off       a computer on the cable has packet mode on (the status strip's PKT)
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
@@ -554,6 +556,9 @@ static struct {
 	bool no_pos;		// "aprs:nopos": no position of our own (no GPS fix, no fixed position)
 	aprs_cfg_t cfg;
 	uint32_t sent;
+	uint8_t out;		// "aprsout:<state>": one of ours to Q4WAB-9, newer than the heard one (aprs_msg_state_t; 0 none)
+	uint32_t out_ms;
+	bool packet;		// "packet:on": a computer on the cable has packet mode on
 } aprs_sim;
 static void aprs_sim_reset(void)
 {
@@ -635,9 +640,22 @@ bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg)
 	*deg = 40;
 	return true;
 }
-uint8_t ui_svc_aprs_msg_count(void) { return aprs_sim.message ? 1 : 0; }
+uint8_t ui_svc_aprs_msg_count(void) { return (aprs_sim.message ? 1 : 0) + (aprs_sim.out != APRS_MS_IN ? 1 : 0); }
 bool ui_svc_aprs_msg(uint8_t i, aprs_msg_t *out, bool read)
 {
+	if (aprs_sim.out != APRS_MS_IN) {
+		if (i == 0) {	// ours, the newest
+			memset(out, 0, sizeof *out);
+			strcpy(out->from, "Q4WAB-9");
+			strcpy(out->text, "See you at the hut");
+			strcpy(out->msgno, "12");
+			out->ms = aprs_sim.out_ms;
+			out->read = true;
+			out->state = aprs_sim.out;
+			return true;
+		}
+		i--;
+	}
 	if (i != 0 || !aprs_sim.message)
 		return false;
 	memset(out, 0, sizeof *out);
@@ -651,11 +669,19 @@ bool ui_svc_aprs_msg(uint8_t i, aprs_msg_t *out, bool read)
 }
 bool ui_svc_aprs_msg_delete(uint8_t i)
 {
+	if (aprs_sim.out != APRS_MS_IN) {
+		if (i == 0) {
+			aprs_sim.out = APRS_MS_IN;
+			return true;
+		}
+		i--;
+	}
 	if (i != 0 || !aprs_sim.message)
 		return false;
 	aprs_sim.message = false;
 	return true;
 }
+bool ui_svc_aprs_packet(void) { return aprs_sim.packet; }
 bool hostlink_request_usb_network(bool network) { usb_net = network; return true; }
 bool hostlink_network_mode(void) { return usb_net; }
 static bool netif_up(void) { return usb_net && usb_up; }
@@ -4630,6 +4656,22 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		if (strcmp(arg, "custom") == 0)
 			aprs_sim.cfg.freq_hz = 144930000;
+		return true;
+	}
+	if (strcmp(t, "aprsout") == 0 && arg != NULL) {	// aprsout:sending|delivered|sent|failed|rejected: one of ours
+		static const char *const states[] = { "", "sending", "delivered", "sent", "failed", "rejected" };
+		aprs_sim.out = APRS_MS_IN;
+		for (uint8_t i = 1; i < sizeof states / sizeof states[0]; i++) {
+			if (strcmp(arg, states[i]) == 0)
+				aprs_sim.out = i;
+		}
+		aprs_sim.out_ms = now_ms;
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "packet") == 0 && arg != NULL) {	// packet:on, packet:off: a computer on the cable has packet mode
+		aprs_sim.packet = strcmp(arg, "on") == 0;
+		advance(200);
 		return true;
 	}
 	if (strcmp(t, "crash") == 0 && arg != NULL) {	// crash:on, crash:ask, crash:auto (see crash_sim)

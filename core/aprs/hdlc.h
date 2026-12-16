@@ -10,10 +10,17 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include "config.h"
 #include "aprs/ax25.h"
 
 #define HDLC_FLAG		0x7Eu
-#define HDLC_FRAME_MIN		(2u * AX25_ADDR_BYTES + 2u + 2u)	// two addresses, control, PID, FCS
+// The shortest frame taken: two addresses, the control byte, a PID, the FCS. With packet mode (CONFIG_PACKET)
+// connected mode's S and U frames too, which carry no PID (RR, SABM, UA: docs/spec/packet.md)
+#if CONFIG_PACKET
+#define HDLC_FRAME_MIN		(2u * AX25_ADDR_BYTES + 1u + 2u)
+#else
+#define HDLC_FRAME_MIN		(2u * AX25_ADDR_BYTES + 2u + 2u)
+#endif
 #define HDLC_BUF_MAX		(AX25_FRAME_MAX + 2u)			// a frame and its FCS
 
 // Tone sequence bits: bit i of the buffer is byte i / 8, bit i % 8 (LSB first)

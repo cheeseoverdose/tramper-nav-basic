@@ -42,6 +42,7 @@ The chapters below name the command line tools as alternatives.
 24. [Navigation](24-navigation.md): track log, waypoints, a map of them, the way to one, the trip computer
 25. [Ballistics](25-ballistics.md): a hunter's ballistic calculator, a dope chart, and a riflescope range simulator
 26. [SSTV pictures](26-sstv.md): slow-scan television pictures received on an FM channel
+27. [Packet radio](27-packet.md): packet radio with a Raspberry Pi on the programming cable: messages, BBSes, a mailbox
 
 ### Reference
 

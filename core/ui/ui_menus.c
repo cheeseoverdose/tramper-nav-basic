@@ -862,10 +862,20 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 			return;
 		sbuf_t b;
 		sb_init(&b, it->label, sizeof it->label);
+		if (m.state != APRS_MS_IN)
+			sb_str(&b, GLYPH_ARROW);	// one of ours (CONFIG_PACKET keeps them), to the station named
 		sb_str(&b, m.from);
 		sb_str(&b, ": ");
 		sb_str(&b, m.text);
-		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - m.ms);
+		// Ours: an ellipsis while its tries go on, "Failed" when no ack came or the station refused it
+		if (m.state == APRS_MS_SENDING) {
+			str_copy(it->value, sizeof it->value, GLYPH_ELLIPSIS);
+		} else if (m.state == APRS_MS_FAILED || m.state == APRS_MS_REJECTED) {
+			str_copy(it->value, sizeof it->value, TR(MSG_VALUE_FAILED, "Failed"));
+			it->flags |= UI_ITEM_WARN;
+		} else {
+			ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - m.ms);
+		}
 		it->flags |= UI_ITEM_PREVIEW;
 		if (!m.read)
 			it->flags |= UI_ITEM_WARN;
@@ -1080,10 +1090,19 @@ static const char *msg_body(void)
 			return TR(MSG_TOAST_DELETED, "Message deleted");
 		sbuf_t b;
 		sb_init(&b, message_buffer, sizeof message_buffer);
-		sb_str(&b, TR(MSG_BODY_FROM, "From "));
+		sb_str(&b, m.state == APRS_MS_IN ? TR(MSG_BODY_FROM, "From ") : TR(MSG_BODY_TO, "To "));
 		sb_str(&b, m.from);
 		sb_str(&b, ", ");
 		sb_age_long(&b, ui_st.now_ms - m.ms);
+		if (m.state != APRS_MS_IN) {
+			// Ours: how it went (aprs_msg_state_t's order, from APRS_MS_SENDING)
+			static const tr_id_t states[] = { TRN(MSG_STATE_SENDING, "Waiting for delivery"),
+				TRN(MSG_STATE_DELIVERED, "Delivered"), TRN(MSG_STATE_SENT, "Sent, no delivery check"),
+				TRN(MSG_STATE_FAILED, "Not delivered"), TRN(MSG_STATE_REJECTED, "Refused by the station") };
+			uint8_t k = (uint8_t)(m.state - APRS_MS_SENDING);
+			sb_chr(&b, '\n');
+			sb_str(&b, tr(states[k < sizeof states / sizeof states[0] ? k : APRS_MS_FAILED - APRS_MS_SENDING]));
+		}
 		sb_chr(&b, '\n');
 		sb_str(&b, m.text);
 		return message_buffer;

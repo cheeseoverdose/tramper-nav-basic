@@ -45,7 +45,29 @@ enum {
 	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
 	DL_CMD_NAV		= 0x29,	// what the navigation keeps, read: state, track, waypoints, courses (debuglink_nav.c, 3.31)
 	DL_CMD_SSTV		= 0x2A,	// SSTV with Tools > SSTV open: status, a computer's picture sent (debuglink_sstv.c, 3.32)
+	DL_CMD_PKT		= 0x2B,	// packet radio for a computer on the cable, the APRS messages (debuglink_pkt.c, 3.33)
 };
+
+// DL_CMD_PKT operations (first payload byte; docs/spec/debuglink.md 3.33). Little endian
+enum {
+	DL_PKT_OP_POLL = 0,	// ask u8 (0: end it, 1: keep it on, 2: status only) -> version, flags, the channel, counts, call
+	DL_PKT_OP_READ = 1,	// -> count u8, then the frames heard, each length u16 + bytes
+	DL_PKT_OP_PUT = 2,	// offset u16 + bytes -> none: a frame (or a message's "CALL text") put together
+	DL_PKT_OP_SEND = 3,	// length u16 of the frame put -> result u8 (aprs_pkt_result_t)
+	DL_PKT_OP_MSGS = 4,	// -> count u8, then the APRS messages, newest first
+	DL_PKT_OP_MSG_SEND = 5,	// options u8, length u16 of the "CALL text" put -> none (REFUSED: no callsign, frequency)
+	DL_PKT_OP_MSG_READ = 6,	// entry u8 + its time u32 -> none: marked read
+	DL_PKT_OP_MSG_DEL = 7,	// entry u8 + its time u32 -> none: deleted
+};
+#define DL_PKT_VERSION		1u
+// POLL's flags
+#define DL_PKT_ON		0x01u		// packet mode on
+#define DL_PKT_KISS		0x02u		// the KISS setting holds the port: packet mode can't start
+#define DL_PKT_RX		0x04u		// the receive path runs on the channel
+#define DL_PKT_NARROW		0x08u		// the channel is 12.5 kHz
+#define DL_PKT_SENDING		0x10u		// our frames are on the air now
+#define DL_PKT_MSG_PENDING	0x20u		// our APRS message waits for its ack or its next try
+#define DL_PKT_CAN_SEND		0x40u		// the channel takes our frames (FM simplex, amateur, may transmit)
 
 // DL_CMD_SSTV operations (first payload byte; docs/spec/debuglink.md 3.32). Little endian
 enum {

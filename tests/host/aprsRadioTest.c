@@ -48,6 +48,7 @@ static struct {
 	uint16_t tone_hz;	// the TX tone in force (0 = the microphone)
 	subtone_t tx_sub;	// the subtone the last key-up sent
 	uint8_t noise_on_aprs;	// noise reading on 144.390 (low = a carrier)
+	uint8_t noise_on_ch;	// ... and on CH_HZ (0: none there, 120)
 	// AFSK
 	uint8_t tones[600];
 	uint16_t nbits;
@@ -107,7 +108,7 @@ static void r_tx_off(void)
 }
 static void r_status(radio_status_t *st)
 {
-	st->noise = hw.rx_hz == APRS_HZ ? hw.noise_on_aprs : 120;
+	st->noise = hw.rx_hz == APRS_HZ ? hw.noise_on_aprs : hw.rx_hz == CH_HZ && hw.noise_on_ch != 0 ? hw.noise_on_ch : 120;
 	st->rssi_dbm = st->noise < 64 ? -80 : -120;	// a signal reads above the floor (a voice peak's noise doesn't drop it)
 	st->carrier = false;
 	st->tone_ok = true;
@@ -502,6 +503,19 @@ static bool host_out_has(const char *needle)
 	}
 	return false;
 }
+
+#if CONFIG_APRS_RX
+// Messages heard for us (CONFIG_PACKET keeps ours in the same list)
+static uint8_t inbox_count(void)
+{
+	uint8_t n = 0;
+	aprs_msg_t m;
+	for (uint8_t i = 0; aprs_msg_peek(i, &m); i++) {
+		n = (uint8_t)(n + (m.state == APRS_MS_IN ? 1u : 0u));
+	}
+	return n;
+}
+#endif
 
 static void rx_line(const char *tnc2)
 {
@@ -1073,7 +1087,7 @@ static void test_messages(void)
 	rx_line("Q1ABC-9>APRS,WIDE1-1::Q1TST-7  :Hi there{42");
 	CHECK(wait_start(3, 5000));
 	wait_idle();
-	CHECK(aprs_msg_count() == 1);
+	CHECK(inbox_count() == 1);
 	aprs_msg_t m;
 	CHECK(aprs_msg(0, &m) && strcmp(m.from, "Q1ABC-9") == 0 && strcmp(m.text, "Hi there") == 0);
 	CHECK(nframes == 1 && strstr(frames[0], "::Q1ABC-9  :ack42") != NULL);
@@ -1081,7 +1095,7 @@ static void test_messages(void)
 	rx_line("Q1ABC-9>APRS,WIDE1-1::Q1TST-7  :Hi there{42");
 	CHECK(wait_start(4, 5000));
 	wait_idle();
-	CHECK(aprs_msg_count() == 1 && nframes == 2);
+	CHECK(inbox_count() == 1 && nframes == 2);
 #else
 	(void)rx_line;
 #endif
@@ -3642,6 +3656,541 @@ static void test_sstv_dl(void)
 }
 #endif
 
+#if CONFIG_PACKET
+#include "debuglink/debuglink.h"
+#include "debuglink/debuglink_proto.h"
+#include "usbaudio/audio_mux.h"
+
+// ---- Packet mode (docs/spec/packet.md) and the messages list with ours in it ----
+
+// A frame with a TNC2 line's addresses and this control byte: an I or UI frame (info) takes the PID and the line's
+// text, an S or U frame (RR, SABM ...) neither
+static size_t pkt_frame(const char *tnc2, uint8_t control, bool info, uint8_t *out)
+{
+	ax25_frame_t f;
+	CHECK(ax25_from_tnc2(tnc2, strlen(tnc2), &f));
+	f.dst.h = true;
+	f.control = control;
+	f.pid = AX25_PID_NONE;
+	if (!info) {
+		f.info_len = 0;
+	}
+	size_t n = ax25_encode(&f, out, AX25_FRAME_MAX);
+	return info ? n : n - 1u;
+}
+
+// The frame as a station on the channel sends it: tones in the FM receive audio, a TX delay of flags first
+static void pkt_hear(const uint8_t *frame, size_t n)
+{
+	static uint8_t tones[512];
+	static int16_t audio[40000];
+	hdlc_enc_t e;
+	hdlc_enc_init(&e, tones, sizeof(tones));
+	CHECK(hdlc_enc_flags(&e, 30) && hdlc_enc_frame(&e, frame, n) && hdlc_enc_flags(&e, 3));
+	afsk_mod_t m;
+	afsk_mod_init(&m, 8000);
+	memset(audio, 0, sizeof(audio));
+	size_t k = afsk_mod(&m, tones, e.nbits, 8000, audio + 800, sizeof(audio) / sizeof(audio[0]) - 1600);
+	CHECK(k > 0);
+	for (size_t i = 0; i + AUDIO_BLOCK_SAMPLES <= k + 1600; i += AUDIO_BLOCK_SAMPLES) {
+		feed(audio + i);
+	}
+}
+
+static aprs_pkt_status_t pkt_status(void)
+{
+	aprs_pkt_status_t st;
+	aprs_pkt_poll(APRS_PKT_ASK_ON, &st, now);	// as the computer asks: it stays on
+	return st;
+}
+
+// The radio started again on the channel the test set, our callsign Q1TST-7, packet mode on
+static void pkt_restart(void)
+{
+	settings_init();
+	radio_sm_init(&sm, now);
+	aprs_set_test_call("Q1TST");
+	(void)pkt_status();
+	run(100);
+}
+
+// The FM receive audio on the stream, then the radio as reset() leaves it, in packet mode
+static void pkt_setup(void)
+{
+	fake_tap.caps = AUDIO_TAP_FM_RX;
+	memset(&pcm, 0, sizeof(pcm));
+	audio_mux_reset();	// an earlier test's stream may still count as running
+	reset();
+	aprs_set_test_call("Q1TST");
+	(void)pkt_status();
+	run(100);
+}
+
+static uint32_t le32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+// On while asked within APRS_PKT_KEEP_MS; ended on request or by KISS; the channel it listens on and sends on
+static void test_pkt_mode(void)
+{
+	fake_tap.caps = AUDIO_TAP_FM_RX;
+	memset(&pcm, 0, sizeof(pcm));
+	audio_mux_reset();
+	reset();
+	aprs_set_test_call("Q1TST");
+	run(200);
+	CHECK(!aprs_rx_listening() && pcm.starts == 0 && !aprs_pkt_active());	// 146.52 MHz isn't APRS's: not without
+	aprs_pkt_status_t st;
+	aprs_pkt_poll(APRS_PKT_ASK_ON, &st, now);
+	CHECK(st.on && !st.kiss && strcmp(st.call, "Q1TST-7") == 0 && st.tokens == APRS_PKT_BURST && st.ring == 0);
+	run(100);
+	CHECK(aprs_rx_listening() && pcm.starts == 1 && aprs_pkt_active());
+	st = pkt_status();
+	CHECK(st.rx && st.rx_hz == CH_HZ && st.tx_hz == CH_HZ && !st.narrow && !st.sending && st.queued == 0);
+	// The computer stops asking: off after APRS_PKT_KEEP_MS, and the receive path with it
+	run(APRS_PKT_KEEP_MS - 1000u);
+	CHECK(aprs_pkt_active());
+	run(1100);
+	CHECK(!aprs_pkt_active() && !aprs_rx_listening() && pcm.stops == 1);
+	// Ended on request
+	(void)pkt_status();
+	run(100);
+	CHECK(aprs_rx_listening());
+	aprs_pkt_poll(APRS_PKT_ASK_OFF, &st, now);
+	CHECK(!st.on && !aprs_pkt_active());
+	run(100);
+	CHECK(!aprs_rx_listening());
+	// KISS holds the host port: turned on, it ends packet mode, which can't start again while it is on
+	(void)pkt_status();
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.kiss = true;
+	aprs_set_cfg(&c, now);
+	run(50);
+	CHECK(!aprs_pkt_active());
+	aprs_pkt_poll(APRS_PKT_ASK_ON, &st, now);
+	CHECK(!st.on && st.kiss && !aprs_pkt_active());
+	c.kiss = false;
+	aprs_set_cfg(&c, now);
+	// A repeater's channel (its input elsewhere): heard on, never sent on
+	chan.tx_hz = CH_HZ + 600000u;
+	pkt_restart();
+	st = pkt_status();
+	CHECK(st.on && st.rx && st.rx_hz == CH_HZ && st.tx_hz == 0);
+	// Receive only: the same
+	chan.tx_hz = CH_HZ;
+	chan.rx_only = true;
+	pkt_restart();
+	st = pkt_status();
+	CHECK(st.rx && st.tx_hz == 0);
+	chan.rx_only = false;
+	// The marine band: heard on, not an amateur band to send in
+	chan.rx_hz = chan.tx_hz = 156800000u;
+	pkt_restart();
+	st = pkt_status();
+	CHECK(st.rx && st.rx_hz == 156800000u && st.tx_hz == 0);
+	// 12.5 kHz
+	chan.rx_hz = chan.tx_hz = CH_HZ;
+	chan.bw = RADIO_BW_12K5;
+	pkt_restart();
+	st = pkt_status();
+	CHECK(st.rx && st.tx_hz == CH_HZ && st.narrow);
+	fake_tap.caps = 0;
+}
+
+// Every frame heard on the channel to the computer, whole and oldest first: connected mode's (I, S, U) too. Off the
+// APRS frequency none of them goes through APRS; on it, both. Nothing on the host port unasked
+static void test_pkt_rx(void)
+{
+	pkt_setup();
+	static uint8_t f[AX25_FRAME_MAX], g[AX25_FRAME_MAX], out[1024];
+	uint8_t count;
+	size_t n1 = pkt_frame("Q1BBS-1>Q1TST-7:[BBS] Welcome, 3 messages", 0x10, true, f);	// I, N(S) 0, P
+	size_t n2 = pkt_frame("Q1BBS-1>Q1TST-7:", 0x73, false, g);				// UA, F
+	pkt_hear(f, n1);
+	pkt_hear(g, n2);
+	run(100);
+	aprs_pkt_status_t st = pkt_status();
+	CHECK(st.rx_frames == 2 && st.ring == 6u + n1 + n2 && st.lost == 0);
+	size_t k = aprs_pkt_read(out, sizeof(out), &count);
+	CHECK(count == 2 && k == 4u + n1 + n2);
+	CHECK(out[0] == n1 && out[1] == 0 && memcmp(out + 2, f, n1) == 0);
+	CHECK(out[2u + n1] == n2 && out[3u + n1] == 0 && memcmp(out + 4u + n1, g, n2) == 0);
+	CHECK(aprs_pkt_read(out, sizeof(out), &count) == 0 && count == 0);
+	// The computer's alone off the APRS frequency: no station heard, nothing sent back
+	CHECK(aprs_station_count() == 0 && hw.starts == 0);
+	// Never out on the host port by itself, whatever waits
+	pkt_hear(f, n1);
+	run(100);
+	CHECK(aprs_host_output(out, sizeof(out)) == 0 && aprs_host_frame_take(out, sizeof(out)) == 0);
+	// A read takes whole frames, as many as fit; the rest wait
+	pkt_hear(g, n2);
+	run(100);
+	k = aprs_pkt_read(out, 2u + n1, &count);
+	CHECK(count == 1 && k == 2u + n1 && memcmp(out + 2, f, n1) == 0);
+	CHECK(aprs_pkt_read(out, 1u + n2, &count) == 0 && count == 0);
+	k = aprs_pkt_read(out, sizeof(out), &count);
+	CHECK(count == 1 && k == 2u + n2 && memcmp(out + 2, g, n2) == 0);
+	// An address field that isn't one (a lower case letter): not passed on
+	memcpy(g, f, n1);
+	g[0] = (uint8_t)('q' << 1);
+	pkt_hear(g, n1);
+	run(100);
+	CHECK(pkt_status().rx_frames == 4 && aprs_pkt_read(out, sizeof(out), &count) == 0);
+	// The computer behind: no room left in the ring, the next frame lost and counted
+	char line[240];
+	memset(line, 'x', sizeof(line));
+	memcpy(line, "Q1BBS-1>Q1TST-7:", 16);
+	line[16 + 180] = '\0';
+	n1 = pkt_frame(line, 0x12, true, f);
+	for (int i = 0; i < 3; i++) {
+		pkt_hear(f, n1);
+	}
+	run(100);
+	st = pkt_status();
+	CHECK(st.lost == 1 && st.ring == 2u * (3u + n1));
+	// Packet mode ends: what waits goes with it
+	aprs_pkt_poll(APRS_PKT_ASK_OFF, &st, now);
+	(void)pkt_status();
+	CHECK(aprs_pkt_read(out, sizeof(out), &count) == 0 && pkt_status().ring == 0);
+	// On the APRS frequency the frames are APRS's too: the station list, and the computer's copy
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	pkt_restart();
+	n1 = pkt_frame("Q1ABC-9>APRS,WIDE2-1:!4903.50N/07201.75W-Heard on air", AX25_CONTROL_UI, true, f);
+	pkt_hear(f, n1);
+	run(100);
+	CHECK(aprs_station_count() == 1);
+	CHECK(aprs_pkt_read(out, sizeof(out), &count) == 2u + n1 && count == 1 && memcmp(out + 2, f, n1) == 0);
+	fake_tap.caps = 0;
+}
+
+// The computer's frames: on the channel itself with our callsign, a kind to a transmission, the rate, the queue,
+// what drops them (the channel left, stale, a transmitter that won't key) and what refuses them
+static void test_pkt_tx(void)
+{
+	pkt_setup();
+	zone.count = 2;		// a second channel to go to (read when the radio starts)
+	zone.channels[1] = 2;
+	pkt_restart();
+	static uint8_t f[AX25_FRAME_MAX];
+	size_t n = pkt_frame("Q1TST-7>Q1BBS-1:L", 0x10, true, f);
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_QUEUED);
+	CHECK(pkt_status().queued == 1);
+	CHECK(wait_start(1, 5000));
+	CHECK(hw.tx_hz == CH_HZ && nframes == 1 && strcmp(frames[0], "Q1TST-7>Q1BBS-1:L") == 0);
+	CHECK(sm.view.aprs_tx && sm.view.pkt_tx);
+	wait_idle();
+	CHECK(!sm.view.pkt_tx && !sm.view.aprs_tx && hw.rx_hz == CH_HZ);
+	aprs_pkt_status_t st = pkt_status();
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(st.tx_frames == 1 && st.queued == 0 && v.rf_sent == 0 && v.txq_dropped == 0);
+	// An S frame (RR: no PID), from another SSID of ours
+	n = pkt_frame("Q1TST-1>Q1BBS-1:", 0x31, false, f);
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_QUEUED);
+	CHECK(wait_start(2, 5000) && hw.tx_hz == CH_HZ && hw.nbits > 8u * (n + 2u));
+	wait_idle();
+	// Refused: another station's, not a frame, too long, packet mode off, no callsign of ours
+	n = pkt_frame("Q1XYZ>Q1BBS-1:L", 0x10, true, f);
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_NOT_OURS);
+	CHECK(aprs_pkt_send((const uint8_t *)"junk", 4, now) == APRS_PKT_BAD);
+	static uint8_t big[AX25_FRAME_MAX + 1];
+	n = pkt_frame("Q1TST-7>Q1BBS-1:L", 0x10, true, f);
+	memcpy(big, f, n);
+	CHECK(aprs_pkt_send(big, sizeof(big), now) == APRS_PKT_BAD);
+	aprs_pkt_poll(APRS_PKT_ASK_OFF, &st, now);
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_OFF);
+	(void)pkt_status();
+	aprs_set_test_call("");
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_NO_CALL);
+	aprs_set_test_call("Q1TST");
+	// The queue holds two: a third waits for room (the computer tries again)
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_QUEUED && aprs_pkt_send(f, n, now) == APRS_PKT_QUEUED);
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_FULL);
+	int frames_before = nframes;
+	CHECK(wait_start(3, 5000) && nframes == frames_before + 2);	// both in one transmission
+	wait_idle();
+	// The rate: APRS_PKT_BURST at once, then one every APRS_PKT_REFILL_MS
+	aprs_s.pkt_tokens = 0;
+	aprs_s.pkt_refill_ms = now;
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_FULL);
+	run(APRS_PKT_REFILL_MS);
+	CHECK(pkt_status().tokens == 1 && aprs_pkt_send(f, n, now) == APRS_PKT_QUEUED);
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_FULL);
+	CHECK(wait_start(4, 5000));
+	wait_idle();
+	// A transmitter that won't key: the frames go at once (its protocol sends again), the next one isn't held back
+	run(20u * APRS_PKT_REFILL_MS);
+	uint32_t failed = pkt_status().tx_failed;
+	hw.tx_fail = true;
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_QUEUED);
+	run(2000);
+	st = pkt_status();
+	CHECK(st.tx_failed == failed + 1 && st.queued == 0);
+	hw.tx_fail = false;
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_QUEUED);
+	CHECK(wait_start(5, 3000));
+	wait_idle();
+	// A channel busy for long: the frame waits, then goes once stale; nothing keyed over the signal
+	hw.noise_on_ch = 30;
+	run(200);
+	CHECK(sm.view.state == RS_RX);
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_QUEUED);
+	run(10000);
+	CHECK(pkt_status().queued == 1 && hw.starts == 5);
+	run(6000);
+	st = pkt_status();
+	CHECK(st.queued == 0 && st.tx_failed == failed + 2 && hw.starts == 5);
+	// The radio goes to another channel with ours queued: they go, never sent elsewhere
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_QUEUED);
+	req(RREQ_CH_STEP, 1);
+	run(200);
+	st = pkt_status();
+	CHECK(st.queued == 0 && st.tx_failed == failed + 3 && st.tx_hz == CH2_HZ);
+	hw.noise_on_ch = 0;
+	run(1000);
+	CHECK(hw.starts == 5);
+	// A beacon queued with ours: two transmissions, each on its own frequency
+	configure(0, false);
+	n = pkt_frame("Q1TST-7>Q1BBS-1:B", 0x10, true, f);
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_QUEUED);
+	CHECK(aprs_send_now());
+	frames_before = nframes;
+	CHECK(wait_start(6, 5000) && hw.tx_hz == CH2_HZ && nframes == frames_before + 1);
+	CHECK(strcmp(frames[nframes - 1], "Q1TST-7>Q1BBS-1:B") == 0);
+	wait_idle();
+	CHECK(wait_start(7, 5000) && hw.tx_hz == APRS_HZ && nframes == frames_before + 2);
+	CHECK(strncmp(frames[nframes - 1], "Q1TST-7>APRDF", 13) == 0);
+	wait_idle();
+	CHECK(hw.rx_hz == CH2_HZ);
+	// A repeater's channel: refused
+	req(RREQ_CH_STEP, -1);
+	chan.tx_hz = CH_HZ + 600000u;
+	pkt_restart();
+	CHECK(aprs_pkt_send(f, n, now) == APRS_PKT_CHANNEL);
+	fake_tap.caps = 0;
+}
+
+// Ours in the messages list (CONFIG_PACKET), with how each went: waiting, delivered, refused, sent with no ack
+// asked, not delivered (tries run out, or another took its place). A heard message stays one, whatever ours share
+static void test_pkt_messages(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	uint32_t s0 = aprs_msg_serial();
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	aprs_msg_t m;
+	CHECK(aprs_msg_count() == 1 && aprs_msg_peek(0, &m) && m.state == APRS_MS_SENDING && m.read &&
+	      strcmp(m.from, "Q1ABC-9") == 0 && strcmp(m.text, "Hello") == 0 && m.msgno[0] != '\0');
+	CHECK(aprs_msg_serial() != s0);
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.unread == 0 && v.msg_serial == 0);	// ours: no new-message banner
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	CHECK(aprs_msg_peek(0, &m) && m.state == APRS_MS_SENDING);
+	// Its ack: delivered
+	char line[96];
+	snprintf(line, sizeof(line), "Q1ABC-9>APRS::Q1TST-7  :ack%s", m.msgno);
+	uint32_t s1 = aprs_msg_serial();
+	rx_line(line);
+	CHECK(aprs_msg_peek(0, &m) && m.state == APRS_MS_DELIVERED && aprs_msg_serial() != s1);
+	run(200u * 1000u);
+	CHECK(hw.starts == 1 && aprs_msg_peek(0, &m) && m.state == APRS_MS_DELIVERED);
+	// No ack after its tries: not delivered
+	CHECK(aprs_send_message("Q1ABC-9", "Anyone?"));
+	run(220u * 1000u);
+	CHECK(hw.starts == 4 && aprs_msg_count() == 2 && aprs_msg_peek(0, &m) && strcmp(m.text, "Anyone?") == 0 &&
+	      m.state == APRS_MS_FAILED);
+	// Refused by the station
+	CHECK(aprs_send_message("Q1ABC-9", "Hi"));
+	CHECK(wait_start(5, 5000));
+	wait_idle();
+	CHECK(aprs_msg_peek(0, &m));
+	snprintf(line, sizeof(line), "Q1ABC-9>APRS::Q1TST-7  :rej%s", m.msgno);
+	rx_line(line);
+	CHECK(aprs_msg_peek(0, &m) && m.state == APRS_MS_REJECTED);
+	// No ack asked for: sent with its one try
+	CHECK(aprs_send_message_opts("Q1ABC-9", "FYI", 0));
+	CHECK(aprs_msg_peek(0, &m) && m.state == APRS_MS_SENDING && m.msgno[0] == '\0');
+	CHECK(wait_start(6, 5000));
+	wait_idle();
+	CHECK(aprs_msg_peek(0, &m) && m.state == APRS_MS_SENT);
+	// Another in its place: the first gets no more tries
+	CHECK(aprs_send_message("Q1ABC-9", "One"));
+	CHECK(aprs_send_message("K1XYZ", "Two"));
+	CHECK(aprs_msg_peek(0, &m) && strcmp(m.text, "Two") == 0 && m.state == APRS_MS_SENDING);
+	CHECK(aprs_msg_peek(1, &m) && strcmp(m.text, "One") == 0 && m.state == APRS_MS_FAILED);
+	// A message heard with the number one of ours to the same station has: kept as heard, unread, the banner's
+	aprs_msg_t ours;
+	CHECK(aprs_send_message("Q1ABC-9", "Three") && aprs_msg_peek(0, &ours));
+	snprintf(line, sizeof(line), "Q1ABC-9>APRS::Q1TST-7  :Hi back{%s", ours.msgno);
+	rx_line(line);
+	CHECK(aprs_msg_peek(0, &m) && m.state == APRS_MS_IN && !m.read && strcmp(m.text, "Hi back") == 0);
+	aprs_get_view(&v);
+	CHECK(v.unread == 1 && v.msg_serial == 1 && inbox_count() == 1);
+	// Read and deleted: the list's serial moves
+	s1 = aprs_msg_serial();
+	CHECK(aprs_msg(0, &m) && aprs_msg_serial() != s1);
+	s1 = aprs_msg_serial();
+	uint8_t was = aprs_msg_count();
+	CHECK(aprs_msg_delete(0) && aprs_msg_count() == was - 1u && aprs_msg_serial() != s1);
+	// APRS_MESSAGES at most: the oldest goes
+	for (int i = 0; i < APRS_MESSAGES + 2; i++) {
+		char text[16];
+		snprintf(text, sizeof(text), "N%d", i);
+		CHECK(aprs_send_message_opts("Q1ABC-9", text, 0));
+	}
+	CHECK(aprs_msg_count() == APRS_MESSAGES && aprs_msg_peek(0, &m) && strcmp(m.text, "N9") == 0);
+	CHECK(aprs_msg_peek(APRS_MESSAGES - 1u, &m) && strcmp(m.text, "N2") == 0);
+}
+
+// DL_CMD_PKT (docs/spec/debuglink.md 3.33) as a computer on the cable uses it
+static void test_pkt_dl(void)
+{
+	pkt_setup();
+	static uint8_t out[1024], f[AX25_FRAME_MAX];
+	uint8_t req[64];
+	// POLL: on, the channel, the counts, our callsign
+	req[0] = DL_PKT_OP_POLL;
+	req[1] = 1;
+	size_t k = debuglink_cmd_pkt(req, 2, out, sizeof(out));
+	CHECK(k == 36u + 7u && out[0] == DL_ST_OK && out[1] == DL_PKT_VERSION);
+	CHECK((out[2] & (DL_PKT_ON | DL_PKT_RX | DL_PKT_CAN_SEND)) == (DL_PKT_ON | DL_PKT_RX | DL_PKT_CAN_SEND));
+	CHECK((out[2] & (DL_PKT_KISS | DL_PKT_NARROW | DL_PKT_SENDING | DL_PKT_MSG_PENDING)) == 0);
+	CHECK(le32(out + 3) == CH_HZ && le32(out + 7) == CH_HZ && out[13] == 0 && out[14] == APRS_PKT_BURST);
+	CHECK(out[35] == 7 && memcmp(out + 36, "Q1TST-7", 7) == 0);
+	req[1] = 3;
+	CHECK(debuglink_cmd_pkt(req, 2, out, sizeof(out)) == 1 && out[0] == DL_ST_BAD_ARG);
+	CHECK(debuglink_cmd_pkt(req, 1, out, sizeof(out)) == 1 && out[0] == DL_ST_BAD_ARG);
+	// Status alone: packet mode as it was, on or off
+	req[1] = 2;
+	CHECK(debuglink_cmd_pkt(req, 2, out, sizeof(out)) == 43u && (out[2] & DL_PKT_ON) != 0);
+	aprs_pkt_status_t st;
+	aprs_pkt_poll(APRS_PKT_ASK_OFF, &st, now);
+	CHECK(debuglink_cmd_pkt(req, 2, out, sizeof(out)) == 43u && (out[2] & DL_PKT_ON) == 0 && !aprs_pkt_active());
+	req[1] = 1;
+	CHECK(debuglink_cmd_pkt(req, 2, out, sizeof(out)) == 43u && (out[2] & DL_PKT_ON) != 0);
+	req[0] = 99;
+	CHECK(debuglink_cmd_pkt(req, 1, out, sizeof(out)) == 1 && out[0] == DL_ST_BAD_ARG);
+	// PUT in two pieces, SEND: on the air as put
+	size_t n = pkt_frame("Q1TST-7>Q1BBS-1:S Q1ABC Subject: a test with a line long enough for two pieces", 0x10,
+			     true, f);
+	CHECK(n > 61u && n < 120u);
+	req[0] = DL_PKT_OP_PUT;
+	req[1] = 0;
+	req[2] = 0;
+	memcpy(req + 3, f, 61);
+	CHECK(debuglink_cmd_pkt(req, 64, out, sizeof(out)) == 1 && out[0] == DL_ST_OK);
+	req[1] = 61;
+	memcpy(req + 3, f + 61, n - 61u);
+	CHECK(debuglink_cmd_pkt(req, (uint16_t)(3u + n - 61u), out, sizeof(out)) == 1 && out[0] == DL_ST_OK);
+	req[0] = DL_PKT_OP_SEND;
+	req[1] = (uint8_t)n;
+	req[2] = 0;
+	CHECK(debuglink_cmd_pkt(req, 3, out, sizeof(out)) == 2 && out[0] == DL_ST_OK && out[1] == APRS_PKT_QUEUED);
+	CHECK(wait_start(1, 5000) && nframes == 1 && strncmp(frames[0], "Q1TST-7>Q1BBS-1:S Q1ABC", 23) == 0);
+	wait_idle();
+	// SEND of another station's frame: the result says why
+	n = pkt_frame("Q1XYZ>Q1BBS-1:L", 0x10, true, f);
+	req[0] = DL_PKT_OP_PUT;
+	req[1] = req[2] = 0;
+	memcpy(req + 3, f, n);
+	CHECK(debuglink_cmd_pkt(req, (uint16_t)(3u + n), out, sizeof(out)) == 1 && out[0] == DL_ST_OK);
+	req[0] = DL_PKT_OP_SEND;
+	req[1] = (uint8_t)n;
+	req[2] = 0;
+	CHECK(debuglink_cmd_pkt(req, 3, out, sizeof(out)) == 2 && out[1] == APRS_PKT_NOT_OURS);
+	// Out of bounds
+	req[0] = DL_PKT_OP_PUT;
+	req[1] = (uint8_t)(AX25_FRAME_MAX - 2u);
+	req[2] = (uint8_t)((AX25_FRAME_MAX - 2u) >> 8);
+	CHECK(debuglink_cmd_pkt(req, 6, out, sizeof(out)) == 1 && out[0] == DL_ST_BAD_ARG);
+	req[0] = DL_PKT_OP_SEND;
+	req[1] = (uint8_t)(AX25_FRAME_MAX + 1u);
+	req[2] = (uint8_t)((AX25_FRAME_MAX + 1u) >> 8);
+	CHECK(debuglink_cmd_pkt(req, 3, out, sizeof(out)) == 1 && out[0] == DL_ST_BAD_ARG);
+	req[1] = req[2] = 0;
+	CHECK(debuglink_cmd_pkt(req, 3, out, sizeof(out)) == 1 && out[0] == DL_ST_BAD_ARG);
+	// READ: the frames heard
+	n = pkt_frame("Q1BBS-1>Q1TST-7:Bye", 0x32, true, f);
+	pkt_hear(f, n);
+	run(100);
+	req[0] = DL_PKT_OP_READ;
+	k = debuglink_cmd_pkt(req, 1, out, sizeof(out));
+	CHECK(k == 4u + n && out[0] == DL_ST_OK && out[1] == 1 && out[2] == n && out[3] == 0 && memcmp(out + 4, f, n) == 0);
+	CHECK(debuglink_cmd_pkt(req, 1, out, sizeof(out)) == 2 && out[1] == 0);
+	// MSG_SEND: "CALL text" put first, then sent with acks
+	static const char msg[] = "Q1ABC-9 Hello from the Pi";
+	req[0] = DL_PKT_OP_PUT;
+	req[1] = req[2] = 0;
+	memcpy(req + 3, msg, sizeof(msg) - 1u);
+	CHECK(debuglink_cmd_pkt(req, (uint16_t)(3u + sizeof(msg) - 1u), out, sizeof(out)) == 1 && out[0] == DL_ST_OK);
+	req[0] = DL_PKT_OP_MSG_SEND;
+	req[1] = APRS_MSG_ACK;
+	req[2] = (uint8_t)(sizeof(msg) - 1u);
+	req[3] = 0;
+	CHECK(debuglink_cmd_pkt(req, 4, out, sizeof(out)) == 1 && out[0] == DL_ST_OK);
+	req[0] = DL_PKT_OP_POLL;
+	req[1] = 1;
+	CHECK(debuglink_cmd_pkt(req, 2, out, sizeof(out)) > 36u && (out[2] & DL_PKT_MSG_PENDING) != 0);
+	// A message heard
+	rx_line("Q1ABC-9>APRS::Q1TST-7  :Hello yourself{55");
+	// MSGS: newest first, each with its state, read, time, age, station, number and text
+	req[0] = DL_PKT_OP_MSGS;
+	k = debuglink_cmd_pkt(req, 1, out, sizeof(out));
+	CHECK(out[0] == DL_ST_OK && out[1] == 2);
+	const uint8_t *e = out + 2;
+	CHECK(e[0] == APRS_MS_IN && e[1] == 0 && e[10] == 7 && memcmp(e + 11, "Q1ABC-9", 7) == 0);
+	CHECK(e[18] == 2 && memcmp(e + 19, "55", 2) == 0 && e[21] == 14 && memcmp(e + 22, "Hello yourself", 14) == 0);
+	uint32_t heard_ms = le32(e + 2);
+	e += 36;
+	CHECK(e[0] == APRS_MS_SENDING && e[1] == 1 && e[10] == 7 && memcmp(e + 11, "Q1ABC-9", 7) == 0);
+	CHECK(e[18] > 0 && e[19 + e[18]] == 17 && memcmp(e + 20 + e[18], "Hello from the Pi", 17) == 0);
+	CHECK(k == (size_t)(e + 20 + e[18] + 17 - out));
+	uint32_t ours_ms = le32(e + 2);
+	// MSG_READ, MSG_DEL: the entry and its time, as MSGS gave them
+	req[0] = DL_PKT_OP_MSG_READ;
+	req[1] = 0;
+	memcpy(req + 2, &heard_ms, 4);
+	req[2] ^= 1u;
+	CHECK(debuglink_cmd_pkt(req, 6, out, sizeof(out)) == 1 && out[0] == DL_ST_BAD_ARG);	// not its time
+	req[2] ^= 1u;
+	CHECK(debuglink_cmd_pkt(req, 6, out, sizeof(out)) == 1 && out[0] == DL_ST_OK);
+	aprs_msg_t m;
+	CHECK(aprs_msg_peek(0, &m) && m.read);
+	req[0] = DL_PKT_OP_MSG_DEL;
+	req[1] = 1;
+	memcpy(req + 2, &ours_ms, 4);
+	CHECK(debuglink_cmd_pkt(req, 6, out, sizeof(out)) == 1 && out[0] == DL_ST_OK && aprs_msg_count() == 1);
+	CHECK(debuglink_cmd_pkt(req, 6, out, sizeof(out)) == 1 && out[0] == DL_ST_BAD_ARG);	// gone
+	// MSG_SEND without a text, or with no callsign of ours
+	static const char bad[] = "Q1ABC-9";
+	req[0] = DL_PKT_OP_PUT;
+	req[1] = req[2] = 0;
+	memcpy(req + 3, bad, sizeof(bad) - 1u);
+	CHECK(debuglink_cmd_pkt(req, (uint16_t)(3u + sizeof(bad) - 1u), out, sizeof(out)) == 1 && out[0] == DL_ST_OK);
+	req[0] = DL_PKT_OP_MSG_SEND;
+	req[1] = APRS_MSG_ACK;
+	req[2] = (uint8_t)(sizeof(bad) - 1u);
+	req[3] = 0;
+	CHECK(debuglink_cmd_pkt(req, 4, out, sizeof(out)) == 1 && out[0] == DL_ST_BAD_ARG);
+	req[0] = DL_PKT_OP_PUT;
+	req[1] = req[2] = 0;
+	memcpy(req + 3, msg, sizeof(msg) - 1u);
+	CHECK(debuglink_cmd_pkt(req, (uint16_t)(3u + sizeof(msg) - 1u), out, sizeof(out)) == 1 && out[0] == DL_ST_OK);
+	aprs_set_test_call("");
+	req[0] = DL_PKT_OP_MSG_SEND;
+	req[1] = APRS_MSG_ACK;
+	req[2] = (uint8_t)(sizeof(msg) - 1u);
+	req[3] = 0;
+	CHECK(debuglink_cmd_pkt(req, 4, out, sizeof(out)) == 1 && out[0] == DL_ST_REFUSED);
+	fake_tap.caps = 0;
+}
+#endif
+
 
 int main(void)
 {
@@ -3713,6 +4262,13 @@ int main(void)
 	test_station_lookup();
 	test_station_range();
 	test_heard_hook();
+#endif
+#if CONFIG_PACKET
+	test_pkt_mode();
+	test_pkt_rx();
+	test_pkt_tx();
+	test_pkt_messages();
+	test_pkt_dl();
 #endif
 	printf("# aprsRadioTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;

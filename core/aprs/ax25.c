@@ -148,18 +148,18 @@ static bool get_addr(const uint8_t *p, ax25_addr_t *a)
 	return true;
 }
 
-bool ax25_decode(const uint8_t *buf, size_t n, ax25_frame_t *f)
+size_t ax25_decode_addrs(const uint8_t *buf, size_t n, ax25_frame_t *f)
 {
 	memset(f, 0, sizeof(*f));
 	size_t naddr = 0;
 	for (;;) {
 		if ((naddr + 1u) * AX25_ADDR_BYTES > n || naddr >= 2u + AX25_MAX_DIGIS) {
-			return false;
+			return 0;
 		}
 		const uint8_t *p = buf + naddr * AX25_ADDR_BYTES;
 		ax25_addr_t *a = naddr == 0 ? &f->dst : naddr == 1 ? &f->src : &f->digi[naddr - 2u];
 		if (!get_addr(p, a)) {
-			return false;
+			return 0;
 		}
 		naddr++;
 		if (p[6] & 1u) {
@@ -167,14 +167,23 @@ bool ax25_decode(const uint8_t *buf, size_t n, ax25_frame_t *f)
 		}
 	}
 	if (naddr < 2) {
-		return false;
+		return 0;
 	}
 	f->ndigi = (uint8_t)(naddr - 2u);
 	size_t k = naddr * AX25_ADDR_BYTES;
-	if (k + 2u > n) {
-		return false;
+	if (k + 1u > n) {
+		return 0;
 	}
 	f->control = buf[k];
+	return k;
+}
+
+bool ax25_decode(const uint8_t *buf, size_t n, ax25_frame_t *f)
+{
+	size_t k = ax25_decode_addrs(buf, n, f);
+	if (k == 0 || k + 2u > n) {
+		return false;
+	}
 	f->pid = buf[k + 1u];
 	f->info = buf + k + 2u;
 	f->info_len = (uint16_t)(n - k - 2u);

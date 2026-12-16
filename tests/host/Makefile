@@ -481,6 +481,13 @@ aprsRadioTestSstv: $(APRSRT) $(SSTVLIB) $(wildcard $(CORE)/radio/*.h) $(wildcard
 		   $(wildcard $(CORE)/sstv/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/heap_rtos $(FMONLY) -DCONFIG_SSTV=1 -o $@ $(APRSRT) $(SSTVLIB) -lm
 
+# The same with packet mode (CONFIG_PACKET, docs/spec/packet.md): the computer's modem on the channel, the debug link's
+# PKT, and the messages list keeping ours
+TESTS   += aprsRadioTestPkt
+aprsRadioTestPkt: $(APRSRT) $(CORE)/debuglink/debuglink_pkt.c $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h) \
+		  $(CORE)/debuglink/debuglink_proto.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PACKET=1 -o $@ $(APRSRT) $(CORE)/debuglink/debuglink_pkt.c -lm
+
 # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
 TESTS   += radioListenBandsTest
 AMTEST  := radioListenBandsTest.c $(filter-out radioFeaturesTest.c,$(RFTEST))
@@ -538,10 +545,11 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestSstv quadratureTest serialmicTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestSstv aprsRadioTestPkt quadratureTest serialmicTest miclevelTest resampleTest \
           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
 	./aprsRadioTest
 	./aprsRadioTestSstv
+	./aprsRadioTestPkt
 	./radioCoreTest
 	./radioCoreTestNoVfoDmr
 	./radioCoreTestNoAm
@@ -786,8 +794,8 @@ WEATHER := -DCONFIG_WEATHER=1
 # all three off
 OUTDOOR := -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_TOPO=1 -DCONFIG_HOME_INFO=1
 # SSTV receive (CONFIG_SSTV, Tools > SSTV): in the builds with OUTDOOR, the DM-32UV's set; not in uiFlowTestNoColor's
-# (it needs a color display)
-OUTDOOR += -DCONFIG_SSTV=1
+# (it needs a color display). Packet mode (CONFIG_PACKET: the status strip's PKT) the same way
+OUTDOOR += -DCONFIG_SSTV=1 -DCONFIG_PACKET=1
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/navigate/*.h $(CORE)/ballistics/*.h $(CORE)/sstv/*.h \
 	$(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiFlowTestCalc uiSim

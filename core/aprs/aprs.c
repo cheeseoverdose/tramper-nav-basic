@@ -309,6 +309,9 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 
 	LOCK();
 	aprs_s.now = now_ms;
+#if CONFIG_PACKET
+	aprs_ax25_pkt_tick(r, now_ms);
+#endif
 	aprs_ax25_tick(now_ms);
 	// The position in use (position.h), exact: the beacon formats apply the ambiguity
 	position_fix_t fx;

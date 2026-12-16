@@ -218,7 +218,7 @@ row shows "Off" or "On, 45°").
 
 With `CONFIG_WEATHER` the weather page starts with Weather from (Sensor, the default, or Typed), a row with the live
 reading (a weather instrument on the host port's, else the nearest APRS weather station's within 30 km), and the radio's
-weather settings: Cable weather, APRS weather and Send weather. With Sensor and a reading, its temperature, station
+weather settings: Cable weather and APRS weather. With Sensor and a reading, its temperature, station
 pressure and humidity replace the typed ones, which are dimmed, and the main page's row shows where it comes from,
 "Cable, 22.6°C" or "ZL1ABC-13, 15.0°C" ([weather.md](weather.md) 3.2).
 

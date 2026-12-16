@@ -484,7 +484,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 #endif
 	switch (st) {
 	case RS_RX: word = "RX"; pbg = ui_col.rx; pfg = ui_col.pill_dark_fg; break;
-	case RS_TX: word = v->aprs_tx ? "TX APRS" : "TX"; pbg = ui_col.tx; break;
+	case RS_TX: word = v->aprs_tx ? (v->pkt_tx ? "TX PKT" : "TX APRS") : "TX"; pbg = ui_col.tx; break;
 	case RS_TX_DENIED: word = TR(TOP_STATE_NO_TX, "NO TX"); pbg = ui_col.warn; pfg = ui_col.pill_dark_fg; break;
 	default: break;
 	}
@@ -617,6 +617,9 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	// Talkaround and reverse: the frequencies aren't the channel's (radio-features.md 6.3)
 	else if (v->split != RADIO_SPLIT_OFF && !v->aprs_tx && strip_fits(f, lx, rx, ui_split_word(v->split)))
 		lx = gfx_text(f, lx + f->w, ty, ui_split_word(v->split), swarn);
+	// Packet mode (packet.md): a computer on the cable has the channel's packets
+	else if (s->packet && !v->aprs_tx && strip_fits(f, lx, rx, "PKT"))
+		lx = gfx_text(f, lx + f->w, ty, "PKT", swarn);
 	else if (v->monitor && !v->aprs_tx && strip_fits(f, lx, rx, "MON"))
 		lx = gfx_text(f, lx + f->w, ty, "MON", swarn);
 #if CONFIG_USB_NETWORK && CONFIG_HOSTLINK

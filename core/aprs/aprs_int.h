@@ -66,6 +66,7 @@ typedef struct {
 		uint32_t next_ms;
 		bool acked;
 		bool want_ack;
+		uint32_t ms;	// its entry in the messages list (CONFIG_PACKET): the entry's ms
 	} out;
 	uint16_t msg_seq;
 	uint8_t ring[OUT_RING];		// frames for the host, each a 16-bit length, the type byte and the data
@@ -93,9 +94,22 @@ typedef struct {
 	aprs_dedup_t dedup_gate, dedup_digi, dedup_is;
 	afsk_demod_t demod;
 	bool rx_running;
+	bool rx_aprs;		// ... on the APRS frequency with receive on: its frames go through APRS (else packet mode's only)
 	uint16_t rx_peak;
 	uint32_t rx_start_fails, rx_retry_ms;	// starts the board refused; the next try (RX_RETRY_MS later)
 	bool rx_retry_wait;			// the last start was refused: wait for rx_retry_ms
+#endif
+#if CONFIG_PACKET
+	// Packet mode (docs/spec/packet.md)
+	uint32_t pkt_ms;		// the computer's last ask to keep it on (0: off)
+	uint32_t pkt_rx_hz, pkt_tx_hz;	// the channel as the radio task last gave it: FM receive, where frames could go
+	bool pkt_narrow;
+	uint32_t pkt_q_hz;		// the channel our queued frames are for, and its bandwidth
+	bool pkt_q_narrow;
+	uint8_t pkt_tokens;
+	uint32_t pkt_refill_ms;
+	uint32_t pkt_rx, pkt_tx, pkt_failed, pkt_lost;
+	uint32_t msg_serial;		// the messages list changed (aprs_msg_serial)
 #endif
 #endif
 } aprs_state_t;
@@ -147,6 +161,11 @@ void aprs_ax25_service(void);
 bool aprs_ax25_can_send(void);
 // This half's part of a view copy (lock held)
 void aprs_ax25_view(aprs_view_t *v);
+#if CONFIG_PACKET
+// Every tick, lock held, before aprs_ax25_tick: the channel packet mode uses, its time running out, our frames for a
+// channel the radio has left
+void aprs_ax25_pkt_tick(const aprs_radio_t *r, uint32_t now_ms);
+#endif
 #if CONFIG_APRS_RX
 // The receive path: on while receiving FM with the setting on (radio task, outside the lock)
 void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms);

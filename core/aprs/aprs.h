@@ -35,7 +35,11 @@
 #define APRS_INTERVAL_DEFAULT	600		// s, when automatic beacons are turned on without SmartBeaconing
 #define APRS_STATUS_MAX		40
 #define APRS_STATIONS		12
+#if CONFIG_PACKET
+#define APRS_MESSAGES		8		// ours kept too (aprs_msg_t.state)
+#else
 #define APRS_MESSAGES		4
+#endif
 #define APRS_MSG_TRIES		3
 
 typedef enum {
@@ -166,12 +170,20 @@ typedef struct {
 	char text[24];		// comment / status (truncated)
 } aprs_station_t;
 
+// A message's place in the list (aprs_msg_t.state): one heard for us, or one of ours (CONFIG_PACKET keeps them) and how
+// it went: still being sent (its tries), delivered (acked), sent with no ack asked for, not delivered (no ack after
+// its tries, or another message took its place), refused by the station
+typedef enum {
+	APRS_MS_IN, APRS_MS_SENDING, APRS_MS_DELIVERED, APRS_MS_SENT, APRS_MS_FAILED, APRS_MS_REJECTED,
+} aprs_msg_state_t;
+
 typedef struct {
-	char from[AX25_CALL_LEN + 4];
+	char from[AX25_CALL_LEN + 4];	// who sent it; for one of ours, who it is to
 	char text[68];
 	char msgno[6];
-	uint32_t ms;
-	bool read;
+	uint32_t ms;		// when it was heard, or first sent
+	bool read;		// ours: always
+	uint8_t state;		// aprs_msg_state_t
 } aprs_msg_t;
 
 // --- The radio task ---
@@ -179,9 +191,11 @@ typedef struct {
 typedef struct {
 	bool can_rf;		// an FM APRS transmission could start now (nothing else on the air, no PTT, no scan ...)
 	bool fm_rx;		// receiving FM (the receive path's audio is worth demodulating)
-	uint32_t rx_hz;		// on this frequency: APRS receive runs only on the APRS frequency
+	uint32_t rx_hz;		// on this frequency: APRS receive runs only on the APRS frequency (and packet mode's)
 	bool on_dmr;		// the channel is DMR with the call stack running (digital positions can go out)
 	uint32_t own_dmr_id;
+	uint32_t tx_hz;		// packet mode's (CONFIG_PACKET): the channel's frequency when it is FM simplex and may send
+	bool narrow;		// ... at 12.5 kHz
 } aprs_radio_t;
 
 // Start-up (radio_sm_init), after the settings are loaded
@@ -198,6 +212,7 @@ void aprs_reload(void);
 typedef struct {
 	uint32_t hz;
 	bool narrow;
+	bool pkt;		// packet mode's frames (CONFIG_PACKET): hz is the channel's
 	uint8_t level;
 	const uint8_t *tones;
 	uint16_t nbits;
@@ -255,6 +270,56 @@ uint8_t aprs_msg_count(void);
 bool aprs_msg(uint8_t i, aprs_msg_t *out);		// 0 = newest; marks it read
 bool aprs_msg_peek(uint8_t i, aprs_msg_t *out);	// leaves unread state alone
 bool aprs_msg_delete(uint8_t i);
+#endif
+
+#if CONFIG_PACKET
+// --- Packet mode (aprs_ax25.c, docs/spec/packet.md): a computer on the cable runs AX.25 through the radio ---
+// The computer asks for it (the debug link's PKT POLL) and it stays on while the computer asks again within
+// APRS_PKT_KEEP_MS. Meanwhile the receive path runs on the FM channel the radio is on, whatever its frequency, and every
+// frame heard goes to the computer (I, S and U frames too). The computer's frames go out on that channel when it is FM
+// simplex in an amateur band the radio may send in, with our callsign as their source: CSMA, the APRS level and power,
+// APRS_PKT_BURST of them at once, then one every APRS_PKT_REFILL_MS. Never while the KISS setting holds the port
+#define APRS_PKT_KEEP_MS	30000u
+#define APRS_PKT_BURST		8
+#define APRS_PKT_REFILL_MS	2000u
+
+typedef struct {
+	bool on;		// packet mode on
+	bool kiss;		// the KISS setting holds the host port: packet mode can't start
+	bool rx;		// the receive path runs on the channel
+	bool sending;		// our frames are on the air now
+	bool msg_pending;	// our APRS message still waits for its ack or next try
+	uint32_t rx_hz;		// the channel, when it is FM (0: not)
+	uint32_t tx_hz;		// where our frames go: the channel when it can take them, else 0
+	bool narrow;
+	char call[AX25_CALL_LEN + 4];	// our callsign with the APRS SSID ("" none set)
+	uint16_t ring;		// bytes of frames waiting for the computer
+	uint8_t queued;		// our frames waiting for the air
+	uint8_t tokens;		// frames that may go at once now
+	uint32_t rx_frames, tx_frames, tx_failed, lost;	// heard, sent, dropped unsent, heard with no room for them
+	uint32_t msg_serial;	// the APRS messages list changed
+} aprs_pkt_status_t;
+
+// What packet mode's frames for the air came to (aprs_pkt_send)
+typedef enum {
+	APRS_PKT_QUEUED, APRS_PKT_OFF, APRS_PKT_BAD, APRS_PKT_NOT_OURS, APRS_PKT_NO_CALL, APRS_PKT_CHANNEL, APRS_PKT_FULL,
+} aprs_pkt_result_t;
+
+// Any task (the debug link). What the computer asks of packet mode (APRS_PKT_ASK_*): to end it, to keep it on for
+// APRS_PKT_KEEP_MS more, or nothing (its status alone, the messages list's serial). The status in st
+enum { APRS_PKT_ASK_OFF, APRS_PKT_ASK_ON, APRS_PKT_ASK_STATUS };
+void aprs_pkt_poll(uint8_t ask, aprs_pkt_status_t *st, uint32_t now_ms);
+// The frames heard, oldest first, each whole: its length (u16 little endian) and its bytes, as many as fit in max.
+// Their count in *count; the bytes used returned. The rest wait for the next call
+size_t aprs_pkt_read(uint8_t *out, size_t max, uint8_t *count);
+// A frame for the air (AX.25 without the FCS): checked and queued, or why not (aprs_pkt_result_t)
+uint8_t aprs_pkt_send(const uint8_t *frame, size_t n, uint32_t now_ms);
+// Radio task: packet mode is on (the receive path stays with the channel)
+bool aprs_pkt_active(void);
+// The APRS messages list changed: bumped on each change to it (one heard, ours sent, acked, deleted)
+uint32_t aprs_msg_serial(void);
+#else
+static inline bool aprs_pkt_active(void) { return false; }
 #endif
 
 // --- The host link (aprs_host.c) ---

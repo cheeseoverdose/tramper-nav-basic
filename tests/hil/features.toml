@@ -649,6 +649,11 @@ switch = "SSTV"
 spec = "docs/spec/sstv.md"
 source = ["core/sstv/sstv.c", "core/sstv/sstv_rx.c", "core/ui/ui_sstv.c", "core/ui/ui_svc_sstv.c"]
 
+[feature.packet]
+switch = "PACKET"
+spec = "docs/spec/packet.md"
+source = ["core/aprs/aprs_ax25.c", "core/debuglink/debuglink_pkt.c"]
+
 [feature.ballistics]
 switch = "BALLISTICS"
 spec = "docs/spec/ballistics.md"

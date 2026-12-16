@@ -38,13 +38,13 @@ station the radio hears. The Weather page then starts with five rows:
 | (the reading) | What it reads now, for example "22.6° 59% 1012hPa", or "No reading" |
 | Cable weather | On (the default): the meter's readings are used. Off: they aren't, anywhere |
 | APRS weather | All (the default): any APRS weather station's. Your callsign (as set in the radio, without the SSID): only your own stations', with any SSID, so a home station of yours counts. Off: none |
-| Send weather | Whether your APRS beacons carry the meter's reading: Comment (the default), Off, or WX station. The same setting as **Tools > APRS > Weather** ([APRS](13-aprs.md)) |
 
 With the meter connected and sending, its reading wins: it is where you are. Without it, the nearest weather station
 within 30 km that the radio heard in the last 30 minutes is used, its sea level pressure brought to your height. A
 station farther away, or one whose distance isn't known (no GPS fix and no fixed position), doesn't count, unless it is
-one of your own callsign's: those count at any distance. **Cable weather**, **APRS weather** and **Send weather** are the radio's settings,
-not the profile's: Home, **Tools > Weather** and your beacons go by them too.
+one of your own callsign's: those count at any distance. **Cable weather** and **APRS weather** are the radio's settings,
+not the profile's: Home, **Tools > Weather** and your beacons go by them too. Whether your beacons send the meter's
+reading is **Tools > APRS > Send weather** ([APRS](13-aprs.md)).
 
 While a live reading is used, the typed rows it replaces are dimmed and keep their values for when it goes. The main
 page's Weather row says where it comes from, "Cable, 22.6°C" or "ZL1ABC-13, 15.0°C", and Home shows the reading too.

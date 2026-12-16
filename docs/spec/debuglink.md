@@ -123,6 +123,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x28` | DMRIP | operation u8 + arguments (7.5); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the transport's state, or none (7.5) |
 | `0x29` | NAV | operation u8 + arguments (3.31); `CONFIG_NAVIGATE` builds, else status 4 | the navigation's state, track points, waypoints or courses (3.31) |
 | `0x2A` | SSTV | operation u8 + arguments (3.32) | depends on the operation (3.32) |
+| `0x2B` | PKT | operation u8 + arguments (3.33); `CONFIG_PACKET` builds, else status 4 | packet mode's state, the frames heard, the APRS messages, or none (3.33) |
 
 ### 3.1 VERSION
 
@@ -1171,6 +1172,54 @@ its PTT too: [gotchas.md](gotchas.md) 16.5); at 115200 baud that is about 80 DAT
 fits ([sstv.md](sstv.md) 6.2). TRACK turns the forwarding on, and keeps it on while it is asked at least every 2 s;
 the radio keeps 224 ms of it.
 
+### 3.33 PKT
+
+Packet radio for a computer on the cable ([packet.md](packet.md)): packet mode, in which the radio is the computer's
+1200 baud modem on the FM channel it is on, and the APRS messages list, ours kept with how they went. Without
+`CONFIG_PACKET`, `DL_ST_UNAVAILABLE`.
+
+| Operation | Request after the operation | Reply after the status |
+|---|---|---|
+| 0 POLL | ask u8 (0: end packet mode, 1: keep it on, 2: neither, the status alone) | version u8 (1), flags u8, the channel's receive frequency u32 (Hz), where our frames go u32 (Hz; 0: the channel can't take them), bytes of frames waiting u16, our frames queued u8, frames that may go at once u8, frames heard u32, sent u32, dropped unsent u32, lost u32, the messages list's serial u32, our callsign's length u8 and the callsign (with the SSID): 35 bytes and the callsign |
+| 1 READ | none | count u8, then the frames heard, oldest first, each its length u16 and its bytes (AX.25 without the FCS) |
+| 2 PUT | offset u16, then up to 61 bytes | none: a frame (or a message's text) put together, up to 328 bytes |
+| 3 SEND | the length u16 of the frame put | result u8: 0 queued, 1 packet mode off, 2 not an AX.25 frame, 3 not our callsign's, 4 no callsign set, 5 the channel can't take it, 6 no room now (send it again shortly) |
+| 4 MSGS | none | count u8, then the messages, newest first: state u8, read u8, time u32 (the radio's ms), age u32 (s), the station's length u8 and the station, the message number's u8 and the number, the text's u8 and the text |
+| 5 MSG_SEND | options u8 (1: ask for an ack, 2: add our position), the length u16 of the `CALL text` put | none (`DL_ST_REFUSED`: no callsign or APRS frequency to send on) |
+| 6 MSG_READ | the entry u8 and its time u32, as MSGS gave them | none: marked read |
+| 7 MSG_DEL | the entry u8 and its time u32 | none: deleted |
+
+POLL's flags: 1 packet mode on, 2 the KISS setting holds the host port (packet mode can't start), 4 the receive path
+runs on the channel, 8 the channel is 12.5 kHz, 16 our frames are on the air now, 32 our APRS message waits for its
+ack or its next try, 64 the channel takes our frames. POLL with 1 starts packet mode and keeps it on for 30 s
+(`APRS_PKT_KEEP_MS`): a computer that keeps it asks at least that often, and once it stops asking (unplugged, its
+program ended) the radio is itself again. POLL with 2 changes nothing: a computer that only uses the messages asks
+that way. The counts run from the radio's start.
+
+READ takes whole frames, as many as the reply holds; the rest wait for the next. The radio keeps 512 bytes of them;
+one heard with no room is lost and counted, so a computer asks often while frames come (every 0.25 s or so). A frame
+is heard when its address field is one: I, S and U frames of connected mode too, with or without a PID.
+
+PUT puts bytes at an offset of the radio's one staging buffer; SEND and MSG_SEND take its first bytes. SEND checks the
+frame (2 to 10 addresses, a control byte), that its source is our callsign with any SSID (the station identification
+every frame carries) and that the channel takes it: FM, simplex, in an amateur band the radio may send in, not receive
+only. Then it is queued for the radio core, which sends it on the channel with its transmit checks, CSMA and APRS's
+level and power. At most 8 go at once, then one every 2 s (`APRS_PKT_BURST`, `APRS_PKT_REFILL_MS`); the queue holds
+two frames at most, APRS's own included. A frame that couldn't go out (a transmitter that wouldn't key, a busy channel
+past CSMA's wait) or waited 15 s is dropped, and counted: the computer's protocol sends it again. So are frames queued
+for a channel the radio has since left.
+
+A message's state is `aprs_msg_state_t`: 0 heard for us, 1 ours still being sent (its tries), 2 delivered (acked), 3
+sent with no ack asked for, 4 not delivered (no ack after its tries, or another of ours took its place), 5 refused by
+the station. The station is who sent it, or who ours is to. MSG_READ and MSG_DEL answer `DL_ST_BAD_ARG` when the
+entry at that place isn't the one with that time (the list moved since MSGS: read it again). The serial in POLL moves
+with every change to the list.
+
+The computer waits for each answer before the next request (on a radio whose cable's line is its PTT too:
+[gotchas.md](gotchas.md) 16.5), and the radio never sends on the cable unasked: with packet mode on, the frames heard
+wait for READ, never going out as KISS. `tests/host/aprsRadioTest.c` (the `aprsRadioTestPkt` build) checks every
+operation against the radio core.
+
 ## 4. Safety
 
 - PTT: a firmware time-out on every injected PTT (10 s maximum); the host tool refuses longer holds; the radio
@@ -1192,6 +1241,9 @@ the radio keeps 224 ms of it.
 - SSTV sends only while Tools > SSTV is open on the radio (its user put it there), keyed through the radio core with its
   transmit checks, the channel's power and the mode's time limit; Back and PTT on the radio stop it. Never answered
   over the air (3.32, 7.3).
+- PKT sends only frames from our own callsign, on an FM simplex channel in an amateur band, through the radio core with
+  its transmit checks, CSMA and a rate limit; packet mode ends by itself 30 s after the computer stops asking, and the
+  status strip shows PKT while it is on. Never answered over the air (3.33, 7.3).
 - AIR (bench builds only) keys the transmitter only through the radio core, which applies its transmit checks and the
   lowest power level; without the core's hook TX_KEY is unavailable (3.28).
 - REBOOT needs the chip UID's low word as a token, is refused while transmitting, and the ROM DFU mode is refused

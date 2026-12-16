@@ -174,6 +174,9 @@ size_t debuglink_cmd_nav(const uint8_t *req, uint16_t len, uint8_t *out, size_t 
 // SSTV with a computer on the cable (debuglink_sstv.c, docs/spec/debuglink.md 3.32): DL_CMD_SSTV; unavailable without
 // CONFIG_SSTV
 size_t debuglink_cmd_sstv(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+// Packet radio for a computer on the cable, the APRS messages (debuglink_pkt.c, docs/spec/debuglink.md 3.33):
+// DL_CMD_PKT; unavailable without CONFIG_PACKET
+size_t debuglink_cmd_pkt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // The dmr_ext section (debuglink_view_ext.c): emergency state, alert and settings, the ETSI data counters, CW ID
 void debuglink_view_dmr_ext(dl_text_t *t);
 // The roam section (debuglink_view_roam.c); built without CONFIG_DMR_ROAMING it says "roam.built=0"

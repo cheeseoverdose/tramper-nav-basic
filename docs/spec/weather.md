@@ -138,11 +138,9 @@ The calculator's weather page ([ballistics.md](ballistics.md) 7) starts with fiv
 - **Cable weather**: On (the default) or Off, the instrument's readings taken (5).
 - **APRS weather**: All (the default), our callsign (shown as it is set, without the SSID: any SSID of ours counts;
   "Mine" without a callsign), or Off (5).
-- **Send weather**: the APRS page's Weather row (4), the same setting, here beside the others: Comment, Off, WX
-  station. Dimmed, and a toast on OK, on a radio without APRS tones.
 
-The last three are the radio's settings, not the profile's: Home, Tools > Weather and the beacons go by them too. OK
-steps each on.
+The last two are the radio's settings, not the profile's: Home, Tools > Weather and the beacons go by them too. OK
+steps each on. Whether our beacons send the reading is the APRS page's alone (4).
 
 With Sensor and a reading, its temperature, pressure and humidity replace the typed temperature, pressure or altitude,
 and humidity, each when it is known; the typed rows it replaces are dimmed and keep their values, used again without a
@@ -164,8 +162,8 @@ age moves.
 
 ## 4. APRS
 
-The APRS page's **Weather** row (`aprs_cfg_t.wx`, settings `aprs_wx`): Comment (the default), Off, WX station. OK
-steps to the next and wraps. Dimmed when nothing can be sent over the air. Over DMR the radio sends its position alone
+The APRS page's **Send weather** row (`aprs_cfg_t.wx`, settings `aprs_wx`): Off, In beacon (the comment, 4.1; the
+default), WX station (4.2). OK steps to the next in that order and wraps. Only this page has it. Dimmed when nothing can be sent over the air. Over DMR the radio sends its position alone
 ([aprs.md](aprs.md) 8): the weather goes over FM (AFSK) only. Our beacons send the instrument's reading alone
 (`weather_local`): never an APRS station's, which is that station's to send, and nothing while Cable weather is Off.
 
@@ -238,4 +236,4 @@ callsign (`weather_set_sources`, from `aprs_wx_sources`) whenever either changes
 | `tests/host/weatherTest.c` | MDA sentences: bars and inches, signs, units, ranges, checksums, talkers; freshness across the clock's wrap; the serial; the sea level reduction against the formula from -500 to 6000 m, and back (`weather_station`); the sources: the instrument first while fresh and taken, then the nearest APRS station, Off, our callsign's with any SSID, the serial with the settings; the nearest, unknown places, the newest; the station pressure at our height, the station's, neither; the station table |
 | `tests/host/aprsTest.c` `test_weather_build`, `test_weather_parse` | The report's format against APRS101's example, the unknowns, signs and limits; the comment text, cut. Heard reports: positionless, with a position and `DDD/SSS`, timestamped, compressed, our own read back, comments with and without a height, what isn't weather; the fuzz reads them too |
 | `tests/host/aprsRadioTest.c` (`aprsRadioTestWx`, built with `CONFIG_WEATHER`) | The port with KISS off: a weather line taken, a position line not; the beacon's comment, with and without a height, Off, a stale reading; the setting stored; the weather station's reports: not before 3 minutes still, every 5 minutes, after the beacon in the same transmission, none without a reading, the beacon as the report with SSID 13; heard reports: the nearest station's used, the instrument's first, Cable weather Off (and no weather in our beacons), our callsign's, a callsign change, Off, stored and reloaded, an older record's defaults, our own report coming back, a radio's comment |
-| `tests/host/uiFlowTest.c` | The APRS page's Weather row; the calculator's reading row with and without a reading, the main page's Weather row, typed weather, the sources' rows and what each setting gives; Home's weather rows over the GPS's, alone with the station pressure, an old reading's age, under the last call, none without a reading, an APRS station's with its call; Tools > Weather with the instrument's, a station's, both, none |
+| `tests/host/uiFlowTest.c` | The APRS page's Send weather row; the calculator's reading row with and without a reading, the main page's Weather row, typed weather, the sources' rows and what each setting gives; Home's weather rows over the GPS's, alone with the station pressure, an old reading's age, under the last call, none without a reading, an APRS station's with its call; Tools > Weather with the instrument's, a station's, both, none |

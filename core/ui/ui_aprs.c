@@ -4,8 +4,8 @@
 // Tools > APRS (docs/spec/aprs.md 10): what APRS is doing (callsign, frequency, position, next beacon, or why nothing
 // can be sent) and the everyday choices, one row each: send now, automatic beacons, the frequency (region), the RF
 // power (as the channel, or a level of its own), the digipeater path (the hops), our SSID, the interval, SmartBeaconing, the
-// way out (radio / DMR / both), KISS on the host port, the stations heard (receive builds), and the weather in our
-// beacons (CONFIG_WEATHER: in the comment, off, or with a weather station's reports too). Where the position
+// way out (radio / DMR / both), KISS on the host port, the stations heard (receive builds), and Send weather
+// (CONFIG_WEATHER: off, in the beacon's comment, or a weather station's reports too). Where the position
 // comes from is the position service's (Settings > Location, ui_position.c). Stepping the frequency onto Custom
 // opens a frequency entry on that row. The rest (symbol, comment, digital
 // destination, iGate, digipeater) is set with qdmr, the debug link or tools/rfoundry_debug.py (aprs.md 11).
@@ -40,6 +40,7 @@ WEAK uint8_t ui_svc_aprs_station_count(void) { return 0; }
 WEAK bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out) { (void)i; (void)out; return false; }
 WEAK bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out) { (void)call; (void)out; return false; }
 WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg) { (void)s; (void)m; (void)deg; return false; }
+WEAK bool ui_svc_aprs_packet(void) { return false; }
 
 enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD, AP_MUTE,
        AP_WX, AP_COUNT };
@@ -251,7 +252,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 		TRN(APRS_LABEL_INTERVAL, "Interval"),
 		TRN(APRS_LABEL_SMARTBEACONING, "SmartBeaconing"), TRN(APRS_LABEL_SEND_VIA, "Send via"),
 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
-		TRN(APRS_LABEL_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_WEATHER, "Weather") };
+		TRN(APRS_LABEL_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_SEND_WEATHER, "Send weather") };
 	aprs_view_t v;
 	aprs_cfg_t c;
 	bool built = ui_svc_aprs_view(&v);
@@ -327,7 +328,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 			it->flags |= UI_ITEM_DIM;	// RF beacons only
 		} else {
 			sb_str(&b, c.wx == APRS_WX_OFF ? TR(VALUE_OFF, "Off") : c.wx == APRS_WX_STATION ?
-				TR(APRS_VALUE_WX_STATION, "WX station") : TR(APRS_VALUE_WX_COMMENT, "Comment"));
+				TR(APRS_VALUE_WX_STATION, "WX station") : TR(APRS_VALUE_WX_IN_BEACON, "In beacon"));
 		}
 		break;
 	case AP_HEARD:
@@ -402,7 +403,8 @@ static void aprs_select(uint16_t i, bool hold)
 		if (!rf_send()) {
 			return;
 		}
-		c.wx = (uint8_t)((c.wx + 1u) % APRS_WX_COUNT);	// comment, off, the weather station
+		// Off, in the beacon (its comment), a weather station's reports too: in that order, round again
+		c.wx = c.wx == APRS_WX_OFF ? APRS_WX_COMMENT : c.wx == APRS_WX_COMMENT ? APRS_WX_STATION : APRS_WX_OFF;
 		break;
 	case AP_HEARD:
 		if (!CONFIG_APRS_RX) {

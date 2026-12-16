@@ -48,6 +48,10 @@ bool ax25_addr_equal(const ax25_addr_t *a, const ax25_addr_t *b);	// call and SS
 size_t ax25_encode(const ax25_frame_t *f, uint8_t *out, size_t max);
 // Bytes (no FCS) to a frame; info points into buf. False for anything but a well formed frame with 2..10 addresses
 bool ax25_decode(const uint8_t *buf, size_t n, ax25_frame_t *f);
+// Any frame's addresses and control byte: an I, S or U frame of connected mode too (RR, SABM, UA and the like carry no
+// PID). The PID and the information field are left 0: they follow the control byte, at the length returned (the
+// address field's), when the frame has them. 0 when the frame has no well formed address field or no control byte
+size_t ax25_decode_addrs(const uint8_t *buf, size_t n, ax25_frame_t *f);
 
 // TNC2 monitor text: "SRC>DST,DIGI1,DIGI2*:info" (the last repeated digipeater carries the '*'). NUL terminated;
 // returns the length, 0 if it doesn't fit

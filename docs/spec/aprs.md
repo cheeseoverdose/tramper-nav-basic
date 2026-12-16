@@ -130,7 +130,9 @@ with the DMR backend alone.
   text holds at most 67 characters. The callsign editor holds at most nine characters (six for the call, a hyphen and
   up to two for the SSID). Received APRS messages appear in Messages; replies use APRS. DMR replies use DMR, and
   Settings > Connections > Message format selects only a DMR encoding. A new outgoing APRS message replaces one still
-  awaiting acknowledgment. `aprs_send_message` refuses a message when the RF path is blocked.
+  awaiting acknowledgment. `aprs_send_message` refuses a message when the RF path is blocked. The list holds 4 heard
+  for us; with `CONFIG_PACKET`, 8, ours kept too with how each went (waiting for delivery, delivered, sent with no
+  check, not delivered, refused: [packet.md](packet.md) 4).
 - Path: none, WIDE1-1, WIDE1-1,WIDE2-1 (the default), WIDE2-1, WIDE2-2. Set on the APRS page (section 10), over the
   debug link, or in the codeplug's APRS record (section 11).
 - Weather (`CONFIG_WEATHER`): a weather instrument's reading at the start of the position's comment, or a weather
@@ -213,6 +215,9 @@ Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
    shared stream (`core/usbaudio/audio_mux.c`) gives APRS a ring of its own (1024 samples, 128 ms) next to a USRP
    session's, keeps the stream running while APRS asks for it, and drops whole 20 ms blocks when the radio task reads
    too late.
+
+Packet mode (`CONFIG_PACKET`, [packet.md](packet.md) 2) runs the same path on any FM channel while a computer on the
+cable asks for it: every frame heard goes to the computer, and only those on the APRS frequency through APRS.
 
 The path runs while the receive setting is on, the radio receives FM on the APRS frequency (`aprs_cfg_freq`: the
 region's, or the custom one) and no APRS transmission is under way. Anywhere else the stream is left alone: a
@@ -449,9 +454,9 @@ its distance and compass point from ours, `position_now` as DMR GPS Info uses it
 left out first when the row is too narrow, and nothing without a position on either side; that row's age is the
 position's, `pos_ms`, else the last packet's. An object's or item's position is not stored as its sender's; a
 station's position is dropped at 24 h, `STATION_POS_MS`, so its age never wraps), Mute APRS audio (section 5),
-Weather (`CONFIG_WEATHER`: Comment, Off, WX station; OK steps to the next and wraps; [weather.md](weather.md) 4). On a
-radio without `board.afsk`, Power, Path, Weather and SSID are dimmed, and so is Frequency unless the build receives
-APRS. SSID (the last row, so the rows above keep their digits): 0-15, OK steps up and wraps 15 to 0, a long OK steps
+Send weather (`CONFIG_WEATHER`: Off, In beacon, WX station; OK steps to the next and wraps; [weather.md](weather.md) 4).
+On a radio without `board.afsk`, Power, Path, Send weather and SSID are dimmed, and so is Frequency unless the build
+receives APRS. SSID (the last row, so the rows above keep their digits): 0-15, OK steps up and wraps 15 to 0, a long OK steps
 down.
 
 The page shows the rows the build has:
@@ -557,7 +562,8 @@ air decoded back, the minimum interval, CSMA on a busy channel, PTT cutting a tr
 manual and after-PTT triggers, KISS and NMEA from the host, messages with acks, the station list, digipeating and
 the iGate both ways, the DMR position source, a packet as AFSK audio through the PCM stream into the station list
 only on the APRS frequency); `aprsRadioTestWx` is `aprsRadioTest` built with `CONFIG_WEATHER` and adds the
-weather in our beacons ([weather.md](weather.md) 6). `usrpNetTest` checks the stream's APRS ring. `tests/host/aprs_wav_check.sh` feeds the WAV to Direwolf's `atest`
+weather in our beacons ([weather.md](weather.md) 6), `aprsRadioTestPkt` with `CONFIG_PACKET` adds packet mode and
+the messages list's states ([packet.md](packet.md) 6). `usrpNetTest` checks the stream's APRS ring. `tests/host/aprs_wav_check.sh` feeds the WAV to Direwolf's `atest`
 when it is installed (a black-box check).
 
 HIL (opt-in, `tests/hil/test_aprs.py`, README there): `--allow-rf --allow-service-stop --aprs-call CALL` (a licensed

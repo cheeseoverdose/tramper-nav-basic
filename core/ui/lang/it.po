@@ -867,7 +867,7 @@ msgctxt "APRS_WHY_NOT_HAM_BAND"
 msgid "Pick a frequency in a ham band this radio sends on."
 msgstr "Scegli una frequenza in banda radioamatori su cui questa radio trasmette."
 
-#: core/ui/ui_aprs.c core/ui/ui_ballistics.c
+#: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_NO_TONES"
 msgid "No APRS tones on this radio; DMR positions work."
 msgstr "Niente toni APRS su questa radio; le posizioni DMR funzionano."
@@ -978,9 +978,9 @@ msgid "Mute APRS audio"
 msgstr "Silenzia APRS"
 
 #: core/ui/ui_aprs.c
-msgctxt "APRS_LABEL_WEATHER"
-msgid "Weather"
-msgstr "Meteo"
+msgctxt "APRS_LABEL_SEND_WEATHER"
+msgid "Send weather"
+msgstr "Invia meteo"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
@@ -997,15 +997,15 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "Come canale"
 
-#: core/ui/ui_aprs.c core/ui/ui_ballistics.c
+#: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_WX_STATION"
 msgid "WX station"
 msgstr "Stazione WX"
 
-#: core/ui/ui_aprs.c core/ui/ui_ballistics.c
-msgctxt "APRS_VALUE_WX_COMMENT"
-msgid "Comment"
-msgstr "Commento"
+#: core/ui/ui_aprs.c
+msgctxt "APRS_VALUE_WX_IN_BEACON"
+msgid "In beacon"
+msgstr "Nel beacon"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_SENDING_POSITION"
@@ -1823,6 +1823,11 @@ msgid "New APRS message"
 msgstr "Nuovo messaggio APRS"
 
 #: core/ui/ui_menus.c
+msgctxt "MSG_VALUE_FAILED"
+msgid "Failed"
+msgstr "Fallito"
+
+#: core/ui/ui_menus.c
 msgctxt "MSG_HINT_LIST"
 msgid "OK open  # reply  Back"
 msgstr "OK apri  # rispondi  Indietro"
@@ -1876,6 +1881,31 @@ msgstr "Da "
 msgctxt "MSG_BODY_TO"
 msgid "To "
 msgstr "A "
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_STATE_SENDING"
+msgid "Waiting for delivery"
+msgstr "In attesa di consegna"
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_STATE_DELIVERED"
+msgid "Delivered"
+msgstr "Consegnato"
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_STATE_SENT"
+msgid "Sent, no delivery check"
+msgstr "Inviato, senza conferma"
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_STATE_FAILED"
+msgid "Not delivered"
+msgstr "Non consegnato"
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_STATE_REJECTED"
+msgid "Refused by the station"
+msgstr "Rifiutato dalla stazione"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_MORE_BACK"

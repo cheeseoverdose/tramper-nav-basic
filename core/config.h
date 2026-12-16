@@ -442,6 +442,11 @@
 #ifndef CONFIG_SSTV
 #define CONFIG_SSTV			0
 #endif
+// Packet radio for a computer on the cable (docs/spec/packet.md): the radio its modem on the channel, the APRS
+// messages kept sent too. Needs APRS_RX and DEBUGLINK
+#ifndef CONFIG_PACKET
+#define CONFIG_PACKET			0
+#endif
 #ifndef CONFIG_NET_KISS
 #define CONFIG_NET_KISS			(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
 #endif
@@ -664,6 +669,9 @@
 #endif
 #if CONFIG_SSTV && !(CONFIG_APRS_RX && CONFIG_UI_COLOR)
 #error "CONFIG_SSTV needs CONFIG_APRS_RX (the FM receive audio path) and CONFIG_UI_COLOR"
+#endif
+#if CONFIG_PACKET && !CONFIG_APRS_RX
+#error "CONFIG_PACKET needs CONFIG_APRS_RX (the receive path; DEBUGLINK for the computer's link)"
 #endif
 #if !CONFIG_FM && !CONFIG_DMR
 #error "at least one of CONFIG_FM and CONFIG_DMR"

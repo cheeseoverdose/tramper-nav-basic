@@ -61,6 +61,9 @@ CONFIG_WEATHER ?= y
 # Tramper Nav Basic: SSTV pictures on the FM channel (Tools > SSTV), in gray. Its decoder and queue take about 1 KB
 # from the RTOS heap only while the screen is open, as APRS's receive ring does; the static RAM it adds is a few bytes
 CONFIG_SSTV ?= y
+# Tramper Nav Basic: packet radio for the Raspberry Pi on the cable (docs/spec/packet.md): the radio its 1200 baud
+# modem on the FM channel it is on, while the Pi asks; the APRS messages list keeps the ones we send
+CONFIG_PACKET ?= y
 # Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
 CONFIG_LANG_ES ?= n
 # Tramper Nav Basic: off for the night2 home screen and the ballistics calculator: DMR Tier III trunking, the hotspot
