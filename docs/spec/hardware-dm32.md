@@ -1705,6 +1705,7 @@ Hardware behaviors that bite a fresh implementation, and what is still open.
 | 13 | SYS_SOFT_RSTN values 0x180 / 0x190 hold most modem blocks in reset if the manual's "low active" is right, yet FM works | Bit meanings need checking on hardware |
 | 14 | LED colors of GPIO 0x20 / 0x21 | Settled on a radio: 0x20 green, 0x21 red (5) |
 | 15 | PWM backlight duty only spans half the range (FP 0..100 with PER 200) | Check on hardware |
+| 16 | SSTV's Monitor uses the sidetone (`tx_tone_side`) while a picture goes out ([sstv.md](sstv.md) 6) | Untested here: the picture goes out either way |
 
 ---
 

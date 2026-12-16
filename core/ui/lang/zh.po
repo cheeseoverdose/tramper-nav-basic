@@ -5762,7 +5762,7 @@ msgstr ""
 #: core/ui/ui_scope.c
 msgctxt "BALL_ORGAN_BRAIN"
 msgid "Brain"
-msgstr ""
+msgstr "大脑"
 
 #: core/ui/ui_scope.c
 msgctxt "BALL_ORGAN_SHOULDER"
@@ -6717,7 +6717,7 @@ msgstr "* 更多  返回"
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_PATTERN_BARS"
 msgid "Color bars"
-msgstr ""
+msgstr "彩色"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_PATTERN_GRAY"
@@ -6727,97 +6727,97 @@ msgstr ""
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_PATTERN_GRID"
 msgid "Grid"
-msgstr ""
+msgstr "网格"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_STATE_WAITING"
 msgid "Waiting to send"
-msgstr ""
+msgstr "等待发送"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_STATE_SENT"
 msgid " sent"
-msgstr ""
+msgstr " 已发送"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_STATE_STOPPED"
 msgid " stopped"
-msgstr ""
+msgstr " 已停止"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_STATE_NO_PATH"
 msgid "This radio can't hear SSTV"
-msgstr ""
+msgstr "本机无法接收SSTV"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_STATE_NOT_FM"
 msgid "Needs an FM channel"
-msgstr ""
+msgstr "需FM信道"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_STATE_STARTING"
 msgid "Starting"
-msgstr ""
+msgstr "正在启动"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_STATE_DONE"
 msgid " done"
-msgstr ""
+msgstr " 完成"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_STATE_LOST"
 msgid " lost"
-msgstr ""
+msgstr " 失败"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_STATE_LISTENING"
 msgid "Listening"
-msgstr ""
+msgstr "正在监听"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_TOAST_REFUSED"
 msgid "Can't send on this channel"
-msgstr ""
+msgstr "此信道无法发送"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_STATE_NO_MEMORY"
 msgid "Waiting for memory"
-msgstr ""
+msgstr "等待内存"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_FROM_COMPUTER"
 msgid "From the computer"
-msgstr ""
+msgstr "来自电脑"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_ROW_AUDIO"
 msgid "Audio"
-msgstr ""
+msgstr "音频"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_HINT_SENDING"
 msgid "Back stop"
-msgstr ""
+msgstr "返回 停止"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_HINT"
 msgid "OK next  # send  Back"
-msgstr ""
+msgstr "OK 下一项 # 发送 返回"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_HINT_HOLD"
 msgid "OK next  Hold OK send  Back"
-msgstr ""
+msgstr "OK 下一项 长按OK 发送"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_TOAST_STOPPED"
 msgid "Stopped"
-msgstr ""
+msgstr "已停止"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_ROW_SEND"
 msgid "Send"
-msgstr ""
+msgstr "发送"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_ROW_PICTURE"
@@ -6827,37 +6827,37 @@ msgstr ""
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_ROW_MODE"
 msgid "Mode"
-msgstr ""
+msgstr "模式"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_ROW_MONITOR"
 msgid "Monitor"
-msgstr ""
+msgstr "监听"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_ROW_CALLSIGN"
 msgid "Callsign"
-msgstr ""
+msgstr "呼号"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_VALUE_NONE"
 msgid "None"
-msgstr ""
+msgstr "无"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_TOAST_BUSY"
 msgid "Already sending"
-msgstr ""
+msgstr "正在发送"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_TOAST_CALLSIGN"
 msgid "Set in Tools > APRS"
-msgstr ""
+msgstr "在 工具 > APRS 设置"
 
 #: core/ui/ui_sstv.c
 msgctxt "SSTV_TITLE_SEND"
 msgid "Send SSTV"
-msgstr ""
+msgstr "发送SSTV"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"

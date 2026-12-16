@@ -70,4 +70,4 @@ Robot 36 is the fastest. PD 120 and PD 180 are the modes the International Space
 - Opening another screen over SSTV loses the picture on screen; the next picture shows as usual.
 - To send a picture to this radio, any SSTV program (a phone app, MMSSTV, QSSTV) can play the audio into another
   radio's microphone. Send your callsign with it.
-- Monitor uses the radio's sidetone, not yet tried on a DM-32UV: if it stays quiet, the picture still goes out.
+- Monitor uses the radio's sidetone: if it stays quiet, the picture still goes out.

@@ -144,7 +144,7 @@ drifts, integer only.
 | Level | Tools > APRS's level (the deviation APRS tones use) |
 | Ends | the last sample (sent); Back, PTT, closing the screen, a computer's CANCEL, a computer's stream starved (`SSTV_STARVED` scans in a row), or the mode's length and 3 s (stopped). Then back to receiving |
 | Screen | each line sent goes into the row queue as a received row would: the screen shows the picture going out (its luminance) |
-| Monitor | on: the board's sidetone (`tx_tone_side`) while it goes out. Not yet tried on a DM-32UV |
+| Monitor | on: the board's sidetone (`tx_tone_side`) while it goes out; where it is untested, the radio's hardware page says so |
 
 ### 6.1 Test patterns
 

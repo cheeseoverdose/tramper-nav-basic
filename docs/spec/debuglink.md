@@ -1166,7 +1166,7 @@ without the memory now, or while the forwarded track has it (it goes at the radi
 ring has room for (`read` + the ring's size); bytes before `written` are already there, a gap after it is refused. Its
 reply says where to go on: after a scan went out gray (the computer behind) `written` jumps ahead with `read`. DATA and
 GO answer `DL_ST_UNAVAILABLE` when there is no computer's picture (not begun, or gone: sent, stopped, refused); STATUS
-then says how it went. The computer waits for each answer before the next request (on the DM-32UV the cable's line is
+then says how it went. The computer waits for each answer before the next request (on a radio whose cable's line is
 its PTT too: [gotchas.md](gotchas.md) 16.5); at 115200 baud that is about 80 DATA a second, which every mode's stream
 fits ([sstv.md](sstv.md) 6.2). TRACK turns the forwarding on, and keeps it on while it is asked at least every 2 s;
 the radio keeps 224 ms of it.
