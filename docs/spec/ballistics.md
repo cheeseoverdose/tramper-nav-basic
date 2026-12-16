@@ -217,10 +217,10 @@ dope chart (from, step, to), Go shoot (the simulator), Coriolis (a page: on or o
 row shows "Off" or "On, 45°").
 
 With `CONFIG_WEATHER` the weather page starts with Weather from (Sensor, the default, or Typed), a row with the live
-reading (a weather instrument on the host port's, else the nearest APRS weather station's), and the radio's weather
-settings: Cable weather, APRS weather and Send weather. With Sensor and a reading, its temperature, station pressure
-and humidity replace the typed ones, which are dimmed, and the main page's row shows where it comes from, "Cable,
-22.6°C" or "ZL1ABC-13, 15.0°C" ([weather.md](weather.md) 3.2).
+reading (a weather instrument on the host port's, else the nearest APRS weather station's within 30 km), and the radio's
+weather settings: Cable weather, APRS weather and Send weather. With Sensor and a reading, its temperature, station
+pressure and humidity replace the typed ones, which are dimmed, and the main page's row shows where it comes from,
+"Cable, 22.6°C" or "ZL1ABC-13, 15.0°C" ([weather.md](weather.md) 3.2).
 
 The firearm's type comes first: Pistol, Rifle or Shotgun 12 ga (the shotgun with its switch). Changing it brings a
 zero, sight height and range to suit when they were the other type's: a pistol's 25 m and 15 mm, a rifle's 100 m and

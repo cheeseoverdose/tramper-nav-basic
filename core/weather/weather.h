@@ -28,6 +28,9 @@
 // An APRS station reports every 5 to 15 minutes; its report counts this long
 #define WEATHER_APRS_STALE_MS	(30u * 60u * 1000u)
 #define WEATHER_APRS_MAX	4u	// stations kept: the nearest, then the newest
+// A station's air is the air here only near the radio: one counts within this distance, which needs both places
+// known. Our own callsign's stations count wherever they are (a home station of ours)
+#define WEATHER_APRS_RANGE_M	30000u
 #define WEATHER_CALL_LEN	9u	// "ZL1ABC-13"
 
 #define WEATHER_TEMP_NONE	INT16_MIN
@@ -89,8 +92,8 @@ void weather_aprs(const weather_report_t *r, uint32_t now_ms);
 // The instrument's reading, when it is taken and under WEATHER_STALE_MS old: what our APRS beacons may send
 bool weather_local(weather_t *out, uint32_t now_ms);
 // The reading to use, from the source closest to the radio: the instrument's (weather_local), else the nearest fresh
-// APRS station's that counts, its pressure at here's height (at the station's when here's isn't known; 0 when
-// neither is). here NULL: not known where the radio is
+// APRS station's that counts (within WEATHER_APRS_RANGE_M, or ours), its pressure at here's height (at the station's
+// when here's isn't known; 0 when neither is). here NULL: not known where the radio is
 bool weather_get(weather_t *out, uint32_t now_ms, const weather_here_t *here);
 // Moves with every reading taken: a reader that works something out from it does it again when this changes
 uint32_t weather_serial(void);

@@ -232,28 +232,49 @@ static void test_sources(void)
 	      w.from == WEATHER_FROM_HOST, "init: the instrument taken");
 }
 
-// Without our place, or a station's, the newest of those whose distance isn't known; one whose distance is known
-// comes first. The pressure at our height, else at the station's, else none
+// Near the radio only (WEATHER_APRS_RANGE_M): a station farther, or not known to be near, doesn't count, unless it is
+// ours. Of ours whose places aren't known, the newest; one whose distance is known comes first. The pressure at our
+// height, else at the station's, else none
 static void test_nearest(void)
 {
 	weather_init();
+	weather_set_sources(true, WEATHER_APRS_ALL, "ZL1AAA");
 	weather_t w;
-	weather_report_t a = report("ZL1AAA", 0, 0, 100), b = report("ZL1BBB", 0, 0, 110);
+	weather_report_t a = report("ZL1AAA", 0, 0, 100), b = report("ZL1BBB", 0, 0, 110),
+			 a2 = report("ZL1AAA-13", 0, 0, 105);
+	weather_aprs(&b, 1000);
+	CHECK(!weather_get(&w, 3000, NULL), "places unknown: someone else's doesn't count");
 	weather_aprs(&a, 1000);
-	weather_aprs(&b, 2000);
-	CHECK(weather_get(&w, 3000, NULL) && strcmp(w.call, "ZL1BBB") == 0 && w.dist_m == WEATHER_DIST_NONE &&
-	      w.bearing == WEATHER_U16_NONE, "places unknown: the newest: %s", w.call);
+	weather_aprs(&a2, 2000);
+	CHECK(weather_get(&w, 3000, NULL) && strcmp(w.call, "ZL1AAA-13") == 0 && w.dist_m == WEATHER_DIST_NONE &&
+	      w.bearing == WEATHER_U16_NONE, "places unknown: ours, the newest: %s", w.call);
 	CHECK(w.press_hpa10 == 0 && w.baro_hpa10 == 10165, "no height at all: the sea level pressure alone");
 	weather_aprs(&a, 2500);
 	CHECK(weather_get(&w, 3000, NULL) && strcmp(w.call, "ZL1AAA") == 0, "heard again, newest again");
-	weather_report_t c = report("ZL1CCC", HAM_LAT + 50 * KM, HAM_LON, 120);
+	weather_init();
+	weather_set_sources(true, WEATHER_APRS_ALL, "ZL1AAA");
+	weather_here_t here = { true, HAM_LAT, HAM_LON, WEATHER_ALT_NONE };
+	weather_report_t far = report("ZL1FAR", HAM_LAT + 31 * KM, HAM_LON, 90);
+	weather_aprs(&far, 1000);
+	CHECK(!weather_get(&w, 3000, &here), "31 km away: too far");
+	weather_report_t c = report("ZL1CCC", HAM_LAT + 25 * KM, HAM_LON, 120);
 	c.alt_m = 1120;
 	weather_aprs(&c, 2600);
-	weather_here_t here = { true, HAM_LAT, HAM_LON, WEATHER_ALT_NONE };
-	CHECK(weather_get(&w, 3000, &here) && strcmp(w.call, "ZL1CCC") == 0, "a known distance first: %s", w.call);
+	weather_aprs(&b, 2700);
+	CHECK(weather_get(&w, 3000, &here) && strcmp(w.call, "ZL1CCC") == 0 && w.dist_m < WEATHER_APRS_RANGE_M,
+	      "25 km away counts; one whose place isn't known doesn't: %s", w.call);
 	CHECK(w.press_hpa10 == 8886, "our height unknown: at the station's 1120 m: %u", w.press_hpa10);
 	here.alt_m = 37;
 	CHECK(weather_get(&w, 3000, &here) && w.press_hpa10 == 10121, "at our 37 m: %u", w.press_hpa10);
+	weather_report_t home = report("ZL1AAA-13", HAM_LAT + 80 * KM, HAM_LON, 130);
+	weather_aprs(&home, 2800);
+	here.alt_m = WEATHER_ALT_NONE;
+	CHECK(weather_get(&w, 3000, &here) && strcmp(w.call, "ZL1CCC") == 0, "the nearer still: %s", w.call);
+	weather_init();
+	weather_set_sources(true, WEATHER_APRS_ALL, "ZL1AAA");
+	weather_aprs(&home, 2800);
+	weather_aprs(&far, 2900);
+	CHECK(weather_get(&w, 3000, &here) && strcmp(w.call, "ZL1AAA-13") == 0, "ours counts 80 km away: %s", w.call);
 	// The table: a station heard again keeps its slot; a full table gives the oldest one up
 	weather_init();
 	char call[12];

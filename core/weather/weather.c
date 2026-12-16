@@ -221,7 +221,9 @@ bool weather_get(weather_t *out, uint32_t now_ms, const weather_here_t *here)
 			continue;
 		uint32_t d = here != NULL && here->pos && r->pos ? aprs_distance_m(here->lat, here->lon, r->lat, r->lon) :
 			     WEATHER_DIST_NONE;
-		// The nearest; a station whose distance isn't known after any whose is, the newest of those first
+		if ((d == WEATHER_DIST_NONE || d > WEATHER_APRS_RANGE_M) && !mine(r->call))
+			continue;	// too far, or not known to be near: not the air here
+		// The nearest; one of ours whose distance isn't known after any whose is, the newest of those first
 		bool better = best < 0 || d < best_d ||
 			      (d == best_d && (int32_t)(wx.st[i].ms - wx.st[best].ms) > 0);
 		if (better) {

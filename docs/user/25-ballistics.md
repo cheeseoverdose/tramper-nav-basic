@@ -41,8 +41,9 @@ station the radio hears. The Weather page then starts with five rows:
 | Send weather | Whether your APRS beacons carry the meter's reading: Comment (the default), Off, or WX station. The same setting as **Tools > APRS > Weather** ([APRS](13-aprs.md)) |
 
 With the meter connected and sending, its reading wins: it is where you are. Without it, the nearest weather station
-the radio heard in the last 30 minutes is used (the newest one when their places aren't known), its sea level
-pressure brought to your height. **Cable weather**, **APRS weather** and **Send weather** are the radio's settings,
+within 30 km that the radio heard in the last 30 minutes is used, its sea level pressure brought to your height. A
+station farther away, or one whose distance isn't known (no GPS fix and no fixed position), doesn't count, unless it is
+one of your own callsign's: those count at any distance. **Cable weather**, **APRS weather** and **Send weather** are the radio's settings,
 not the profile's: Home, **Tools > Weather** and your beacons go by them too.
 
 While a live reading is used, the typed rows it replaces are dimmed and keep their values for when it goes. The main

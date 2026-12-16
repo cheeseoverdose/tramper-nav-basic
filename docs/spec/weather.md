@@ -29,9 +29,10 @@ Two sources, each with its own readings:
 
 `weather_get` gives the reading to use, from the source closest to the radio: the instrument's while the settings
 take it (5) and it is fresh, since it is where the radio is; else the nearest fresh APRS station's that the settings
-take. Nearest by the distance from the radio's position (`position_fix`: GPS, host or fixed) to the station's; a
-station whose place isn't known comes after every one whose place is, and among those the newest report first;
-without a position of the radio, the newest. `weather_local` gives the instrument's alone: what our beacons send (4).
+take, near the radio: within `WEATHER_APRS_RANGE_M` (30 km), which needs both places known, or one of our own
+callsign's stations at any distance (a home station of ours). Nearest by the distance from the radio's position
+(`position_fix`: GPS, host or fixed) to the station's; one of ours whose place isn't known comes after every one whose
+place is, and among those the newest report first; without a position of the radio, ours alone, the newest. `weather_local` gives the instrument's alone: what our beacons send (4).
 
 The pressure is the station pressure: the air's pressure where the radio is, what a ballistic solver wants (the air's
 density at the rifle). The instrument's barometer reads it. An APRS station sends the sea level pressure: brought to
