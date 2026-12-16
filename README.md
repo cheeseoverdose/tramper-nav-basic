@@ -12,7 +12,7 @@ calculator with a riflescope range simulator (Tools > Ballistics). Everything Ra
 [Spec](docs/spec/navigate.md)
 
 <p>
-<img src="docs/ux/screens/240x320i10x5/boot.png" width="200" alt="Boot screen: a snarling gray wolf over a red disc, NATE DOG stenciled on a bullet-holed plate">
+<img src="docs/ux/screens/240x320i10x5/home_fm.png" width="200" alt="Home screen: an FM repeater channel, its frequency, offset and tone">
 <img src="docs/ux/screens/240x320i10x5/nav_map.png" width="200" alt="Map page: the track, waypoints and the radio">
 <img src="docs/ux/screens/240x320i10x5/nav_map_contours.png" width="200" alt="Map page with contour lines, a line every 20 m, below Whakapapa on Ruapehu">
 <img src="docs/ux/screens/240x320i10x5/nav_pointer.png" width="200" alt="Pointer page: the way to a waypoint">

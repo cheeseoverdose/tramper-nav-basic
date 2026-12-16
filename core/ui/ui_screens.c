@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 The Tramper Nav Basic Authors
-// Home, quick settings and the boot splash, laid out from the display size (docs/ux/information-architecture.md 3, 5;
+// Home, quick settings and the radio's name screen, laid out from the display size (docs/ux/information-architecture.md 3, 5;
 // docs/ux/wireframes). Regions top to bottom: status strip, place, talk target, activity, hint row.
 #include <string.h>
 #include "board.h"
@@ -897,7 +897,29 @@ void ui_draw_hint(const char *text, bool toast)
 	}
 }
 
-// --- boot splash: ui_splash.c ---
+// --- The radio's name and version on a plain screen (ui_screens.h) ---
+
+void ui_draw_id_screen(const char *board_name, const char *version, const char *line1, const char *line2)
+{
+	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width(), h = gfx_height();
+	const char *lines[4] = { board_name, version, line1, line2 };
+	const font_t *fonts[4] = { L->large, L->small, L->small, L->small };
+	int total = 0;
+	for (int i = 0; i < 4; i++)
+		if (lines[i] != NULL && lines[i][0] != '\0')
+			total += fonts[i]->h + 2;
+	gfx_clear(ui_col.bg);
+	int y = (h - total) / 2;
+	for (int i = 0; i < 4; i++) {
+		if (lines[i] == NULL || lines[i][0] == '\0')
+			continue;
+		char fit[48];
+		gfx_text_fit(fonts[i], lines[i], w - 4, fit, sizeof fit);
+		gfx_text(fonts[i], (w - gfx_text_width(fonts[i], fit)) / 2, y, fit, i == 0 ? ui_col.fg : ui_col.dim);
+		y += fonts[i]->h + 2;
+	}
+}
 
 // --- Home ---
 

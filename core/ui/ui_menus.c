@@ -5697,7 +5697,7 @@ static const ui_scr_def_t about_screen = {
 
 #if CONFIG_BACKLIGHT_TEST
 // A bench tool (docs/testing/backlight-curve.md), so its text is untranslated. OK steps through the pages the board
-// has; each draws the boot splash with its reading.
+// has; each draws the radio's name screen with its reading.
 // 1, the board's raw duty setting (its raw hooks), 0 off to backlight_raw_max full: the knob steps 1; Up / Down 1 on a knob with end stops, else 50;
 //    digits type a value, applied at as many digits as the maximum has (# applies fewer, BACK takes one back); * the
 //    rate; OK held flips to full and back. Shows the duty and the on and off time a period.
@@ -5865,7 +5865,7 @@ static void bt_draw(void)
 			sb_str(&sb, "us");
 		}
 	}
-	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
+	ui_draw_id_screen(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
 }
 
 // A step from the knob (1) or Up / Down: 1 on a knob with end stops, which can't turn far, else 50

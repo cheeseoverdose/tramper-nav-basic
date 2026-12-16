@@ -7,9 +7,8 @@
 Switch the radio on with its power switch. On the handhelds this is the volume knob, turned clockwise past its
 click. The [Radio reference](23-radios.md) says where the switch is on each radio.
 
-The radio comes on with an old phone ringing twice on a black screen, a red CALL sign flashing up with each ring.
-Then the Home screen opens, and the radio plays a quick zip up into a ding to say it is ready (Tone volume 0 keeps it
-quiet). Keys pressed during the ring are ignored. The radio model and the firmware version are on the About page
+The radio opens on the Home screen and plays a quick zip up into a ding to say it is ready (Tone volume 0 keeps it
+quiet). Keys pressed while it starts are ignored. The radio model and the firmware version are on the About page
 (Settings > Advanced > About).
 
 To turn the radio off, use the power switch again. On the handhelds, turn the volume knob counterclockwise until it

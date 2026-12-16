@@ -41,7 +41,6 @@ typedef enum {
 	BEEP_SPRAY,		// a spray can's hiss (the simulator repaints a plate)
 	BEEP_MENU,		// a key opened a menu, a list or a page: a bright blip sliding up a fifth (the UI asks for it)
 	BEEP_BACK,		// a key went back out of one: a click, a sharper click and a short rush, like a switch (the UI)
-	BEEP_RING,		// power-up, before the static: an old phone's bells, two bursts (the UI flashes CALL with them)
 	BEEP_COUNT
 } beep_t;
 
@@ -73,9 +72,6 @@ typedef struct {
 // and 2.92 times its hz (a plate's modes are not harmonics), each ringing out at its own rate. The lower the hz, the
 // bigger the plate and the longer it rings
 #define BEEP_HZ_GONG		(BEEP_HZ_DING | BEEP_HZ_PULSE)
-// A step with both of these bits is a phone bell's gong struck: its pitch and the octave over it (the octave the
-// stronger, as a bell's is), ringing out as a ding does. Steps of two of them by turns are an old phone's ring
-#define BEEP_HZ_BELL		(BEEP_HZ_DING | BEEP_HZ_BURST)
 #define BEEP_HZ_FLAGS		(BEEP_HZ_GLIDE | BEEP_HZ_DING | BEEP_HZ_PULSE | BEEP_HZ_BURST)
 
 // A step's ms with this many 4 dB steps (1 to 7) in bits 12 to 14 sounds that much under the pattern's level: an echo,
@@ -102,7 +98,7 @@ typedef struct {
 	uint8_t last;		// the last pattern asked for (beep_t), played or dropped
 } beep_stats_t;
 
-#define BEEP_SEGS_MAX	32	// steps of a fixed pattern (the ring is the longest)
+#define BEEP_SEGS_MAX	13	// steps of a fixed pattern (the call alert ring is the longest)
 #define BEEP_CUSTOM_MAX	10	// steps of a custom pattern (SIG_STEPS)
 
 // audio NULL: beeps are counted as dropped

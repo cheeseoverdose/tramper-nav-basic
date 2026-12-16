@@ -826,8 +826,8 @@ static unsigned render(beep_t b, const beep_seg_t *own, uint8_t own_n, int16_t *
 }
 
 // Tails and ties (BEEP_MS_DOWN, BEEP_MS_TIE): a tied step runs into the next with no dip, at the next's level; the menu
-// sound one blip with no rest in it, falling away to silence; the back sound's and the ring's steps keep their lengths
-// (the top bits are not milliseconds)
+// sound one blip with no rest in it, falling away to silence; the back sound's steps keep their lengths (the top bits
+// are not milliseconds)
 static void test_beep_echo(void)
 {
 	static int16_t pcm[8000 * 2];
@@ -862,15 +862,6 @@ static void test_beep_echo(void)
 	for (uint8_t i = 0; i < n; i++)
 		ms += segs[i].ms & BEEP_MS_LEN;
 	CHECK(n <= BEEP_SEGS_MAX && ms == 120);
-	n = beep_pattern(BEEP_RING, &segs);
-	ms = 0;
-	uint32_t second = 0;
-	for (uint8_t i = 0; i < n; i++) {
-		if (i == 15)
-			second = ms;	// the second burst's first strike
-		ms += segs[i].ms & BEEP_MS_LEN;
-	}
-	CHECK(n == 30 && n <= BEEP_SEGS_MAX && second == 414 && ms == 1462);
 }
 
 static void test_beep_custom(void)

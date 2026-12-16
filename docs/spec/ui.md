@@ -18,13 +18,13 @@ the code is laid out, who owns the data behind each screen, and how the UI is te
 | File | What |
 |---|---|
 | `gfx.c`, `fonts.c`, `fmt.c` | drawing in a viewport inside the display's safe-area insets, fonts, number / text formatting |
-| `ui_screens.c` | drawing only: status strip, title, hint row, lists, Home, call screens, Quick tiles, banners, emergency |
+| `ui_screens.c` | drawing only: status strip, title, hint row, lists, Home, call screens, Quick tiles, banners, emergency, the radio's name screen (`ui_draw_id_screen`: the stub entry's while the flashing tools have the radio, the backlight tests') |
 | `ui_app.c` | behavior without the RTOS: the navigation stack, global keys, Home and Quick keys, filters, Recent, events, banners |
 | `ui_menus.c` | every list screen and the screen table `ui_scr[]`: Hub, Actions, Compose, Contacts, Messages, Recent, Zones, Zone, the zone editor's (2.2), Channels, Channel, Tools, Settings, Picker, Info, Confirm, Scan, Roaming |
 | `ui_find.c` | type-to-find (T9 word starts, numbers, channel positions) |
 | `ui_svc.h`, `ui_svc_stub.c` | the thin interface to data other packages own, with weak "not in this build" stubs (section 4) |
 | `ui_svc_radio.c`, `ui_svc_data.c`, `ui_svc_storage.c` | the strong implementations on the radio core, the DMR data service and the settings store / codeplug editing |
-| `ui.c` | the UI task: at power-up first 1 s of an old phone's ring (`BEEP_RING`; none without a display) on a black screen, a red CALL sign in its middle while each of the ring's two bursts sounds (`ui_draw_ring`, `ui_ring_call`: drawn only when it comes or goes), then the Home screen, with a zip and a ding (`BEEP_BOOT`) as its first frame goes out (at once without a display); 50 ms frame pacing, backlight, status copy for the debug link. The wolf splash (`ui_draw_splash` in ui_splash.c, below) no longer shows at start-up: the stub entry draws it while the flashing tools have the radio |
+| `ui.c` | the UI task: at power-up straight to the Home screen, with a zip and a ding (`BEEP_BOOT`) as its first frame goes out (at once without a display); keys pressed while the radio started are dropped; 50 ms frame pacing, backlight, status copy for the debug link |
 
 `ui_app.c` and `ui_menus.c` never call the RTOS. The firmware drives them from `ui.c`; the host simulator
 (section 7) drives the same files.
@@ -796,9 +796,7 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   color in each corner, its text in the color (`ui_draw_focus`, lists and quick tiles); a tall display's title sits
   between two rules from the screen's edges; the hint row has a rule along its top. On a panel with a palette frame
   buffer (bpp 4) every other panel row goes out at 200/256 of its brightness (`gfx_scanlines`: the frame buffer and
-  the captures keep the colors as drawn), and the boot static and splash show as their lightness in night2's green
-  (`gfx_tint`, from the static's second frame: the first comes before the settings are read); another panel shows
-  the rows as drawn and the splash in its own colors. The boot splash keeps its colors in every other theme.
+  the captures keep the colors as drawn); another panel shows the rows as drawn.
   Highlight
   color (Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink) and Filled status bar
   (Settings > Display, `settings_t.accent`) are for color displays

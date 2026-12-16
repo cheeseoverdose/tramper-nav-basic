@@ -314,7 +314,7 @@ RFOUNDRY_GIT_DATES := $(if $(RFOUNDRY_GIT_TIME),$(shell python3 -c 'import sys, 
 	print(time.strftime("%Y-%m-%d %Y%m%d%H%M%S", t))' '$(RFOUNDRY_GIT_TIME)'))
 RFOUNDRY_GIT_DATE := $(word 1,$(RFOUNDRY_GIT_DATES))
 RFOUNDRY_GIT_STAMP := $(word 2,$(RFOUNDRY_GIT_DATES))
-# The release name the radio shows (splash, About, the debug link's release=): the newest release tag on this commit
+# The release name the radio shows (the name screen, About, the debug link's release=): the newest release tag on this commit
 # (tools/release_version.py: vYY.M[.N][bN]), none for a dirty tree or an untagged commit. RELEASE= sets it
 # (tools/release_build.sh passes the tag) and RELEASE= alone leaves it out. RFOUNDRY_GIT stays the commit: the crash
 # record, the manifests and the CPS id read it

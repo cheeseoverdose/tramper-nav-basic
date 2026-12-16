@@ -455,8 +455,7 @@ None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) 
 | message | 1000, 1300, 1700 Hz rising, 60-90 ms each | a text message arrived: the UI asks for it (`radio_req_beep(BEEP_MESSAGE)`) when Settings > Sound > Message tone is on |
 | system back | 1000 Hz, 1400 Hz, 60 ms each | a trunked system found again from its fallback channel ([dmr-trunking.md](dmr-trunking.md) 12.5) |
 | call alert | 1400 / 1100 Hz trill, 40 ms steps, twice with 200 ms between (680 ms) | DMR: a call alert received: the UI asks for the ring (`radio_req_beep(BEEP_CALL_ALERT)`) with the banner; also every 2 s while a Tier III individual call rings this radio ([dmr-trunking.md](dmr-trunking.md)). No setting of its own: only Tone volume 0 (or a volume of 0, where beeps follow the volume) silences the ring, so a setting meant for messages never hides a page |
-| ring | an old telephone's ring: its clapper striking two gongs by turns (`BEEP_HZ_BELL`: a pitch and its octave, ringing out as a ding does), 1175 Hz and 1480 Hz (4 dB softer), 32 and 26 ms each with 6 ms rests, 8 strikes to a burst; bursts at 0 and 414 ms, the last strike of each ringing on (1.46 s) | power-up, first: the UI asks for it with a black screen, which shows a red CALL sign while each burst sounds (`ui_ring_call`: 40 to 320 and 454 to 734 ms), and shows Home at 1 s (`UI_RING_MS`), whose zip and ding (boot, below) cut the ring's tail short. No setting of its own: Tone volume 0 silences it |
-| boot | the radio ready: a slide from 1000 to 3100 Hz in 150 ms, evenly in pitch, then a 1175 Hz ding (D6) with its 2nd and 3rd overtones that rings out over 600 ms (0.75 s) | power-up, after the ring: the UI asks for it as Home's first frame goes out (`radio_req_beep(BEEP_BOOT)`). No setting of its own: Tone volume 0 silences it |
+| boot | the radio ready: a slide from 1000 to 3100 Hz in 150 ms, evenly in pitch, then a 1175 Hz ding (D6) with its 2nd and 3rd overtones that rings out over 600 ms (0.75 s) | power-up: the UI asks for it as Home's first frame goes out (`radio_req_beep(BEEP_BOOT)`; at once without a display). No setting of its own: Tone volume 0 silences it |
 | shot | 300 ms of noise through a low-pass whose corner falls from 3.8 kHz to nothing as the level fades | the scope simulator fires ([ballistics.md](ballistics.md) 6): one shot, nothing else |
 | gong | a 6 ms clank of noise, then a plate's four partials at 620 Hz times 1, 1.59, 2.23 and 2.92, each ringing out at its own rate (1.8 s) | the simulator's 12 inch gong is hit: played after the bullet's flight and the sound's way back, quieter with distance (`radio_req_beep_gain`) |
 | big gong | the same at 330 Hz, ringing longer (2.6 s) | the simulator's silhouette plate is hit, the same way |
@@ -483,9 +482,8 @@ samples). A pulse past full scale (the first at the default Tone volume, every o
 the next sample: as loud, a little wider. A step whose ms has `BEEP_MS_DOWN(n)` in bits 12 to 14 sounds n steps of
 4 dB under the pattern's level (an echo, a tail; n up to 7); with `BEEP_MS_TIE` (bit 15) it runs into the next step
 without its 2 ms fade out, and the next takes up from its level over 2 ms instead of fading in (pulses go on as they
-were, no new first pulse): one sound whose pitch and level move. The length is the low twelve bits. A step with
-`BEEP_HZ_DING` and `BEEP_HZ_BURST` both set is a bell (`BEEP_HZ_BELL`): a ding of its pitch and the octave over it
-(gains 0.40 and 0.58), no third. A custom pattern's steps can't use any of these. Beeps follow the radio's volume up to `beep_level`. A radio with an analog
+were, no new first pulse): one sound whose pitch and level move. The length is the low twelve bits.
+A custom pattern's steps can't use any of these. Beeps follow the radio's volume up to `beep_level`. A radio with an analog
 knob (no `hal_radio_t.volume`) and one whose volume hook also scales the PCM path (`volume_pcm`: an HR_C6000
 board's RX gain, an HR_C7000 board's line out gain) play the beep at `beep_level`, and the volume acts on it in the
 speaker path. Beeps stop getting louder above volume step 7 (`RADIO_BEEP_VOLUME_STEP`) on a `volume_pcm` board that

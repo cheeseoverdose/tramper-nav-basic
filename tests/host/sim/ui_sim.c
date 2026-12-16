@@ -77,12 +77,8 @@
 //   wx:aprs             an APRS weather station heard: Q2WX-13, 4.2 km NE, 15.0 C, 9 minutes ago
 //   topo:<file>         the map's height grids (CONFIG_NAV_TOPO): a data flash that holds this file (tools/gen_topo.py
 //                       makes one; tests/data/topo has a small one), until the next reset
-//   static              the boot static before the splash, frame 1 (static:N frame N; last in a script)
-//   splash              draw the boot screen (put it last: nothing redraws over it); splash:N as it is N steps
-//                       into its walk (of UI_SPLASH_STEPS); splash:tMS as it is MS ms in at start-up, drawn frame
-//                       after frame (its glitches: t1355 halfway, t2740 at the end); splash:fMS that frame alone
-//   splashseed:N        the seed of the splash's bullet holes and leak (before splash; 0 is the start's)
-//   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
+//   banner              the radio's name screen as the stub entry draws it, while the flashing tools have the radio (last in a
+//                       script: nothing redraws over it)
 //   shot:<name>         save the screen (sim_set_shot_dir)
 //   expect:<key>=<value>   check (see check()); value "*" = anything; shows=<text> / hides=<text>: a drawn
 //                          text contains it / none does; markafter=<text> / nomarkafter=<text>: a mark is drawn just right of it / none is;
@@ -4671,41 +4667,8 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
-	if (strcmp(t, "ring") == 0) {		// the ring's screen before the static: ring the CALL sign, ring:off black
-		ui_draw_ring(arg == NULL || strcmp(arg, "off") != 0);
-		return true;
-	}
-	if (strcmp(t, "static") == 0) {		// the boot static before the splash; static:N its frame N (last in a script)
-		ui_draw_static(arg != NULL ? (uint32_t)strtoul(arg, NULL, 10) : 1u);
-		return true;
-	}
-	if (strcmp(t, "splashseed") == 0 && arg != NULL) {	// the seed of the splash's bullet holes, before splash
-		ui_splash_seed((uint32_t)strtoul(arg, NULL, 10));
-		return true;
-	}
-	if (strcmp(t, "splash") == 0) {		// the boot screen (last in a script: nothing redraws over it)
-		if (arg != NULL && strcmp(arg, "loader") == 0) {	// the stub entry's (stub_entry.c show_banner)
-			ui_draw_splash(board.name, "a1b2c3d4", tr(STUB_ENTRY_LINE1), tr(STUB_ENTRY_LINE2));
-			return true;
-		}
-		char l1[17], l2[17];
-		ui_svc_boot_text(l1, l2);
-		if (arg != NULL && (arg[0] == 't' || arg[0] == 'f')) {	// splash:tMS: as it is MS in, its frames 40 ms apart as at
-			uint32_t at = (uint32_t)strtoul(arg + 1, NULL, 10);	// start-up; splash:fMS: that frame alone, drawn at once
-			ui_draw_splash_start(board.name, "a1b2c3d4", l1, l2);
-			for (uint32_t ms = 0; ms <= at && arg[0] == 't'; ms += 40u)
-				ui_splash_frame(ms);
-			if (at % 40u != 0 || arg[0] == 'f')
-				ui_splash_frame(at);
-			return true;
-		}
-		if (arg != NULL && arg[0] >= '0' && arg[0] <= '9') {	// splash:N: the walk N stretches in (of UI_SPLASH_STEPS)
-			ui_draw_splash_start(board.name, "a1b2c3d4", l1, l2);
-			for (int i = 1; i <= atoi(arg); i++)
-				ui_splash_walk(i);
-			return true;
-		}
-		ui_draw_splash(board.name, "a1b2c3d4", l1, l2);
+	if (strcmp(t, "banner") == 0) {		// the stub entry's screen (stub_entry.c show_banner; last in a script)
+		ui_draw_id_screen(board.name, "a1b2c3d4", tr(STUB_ENTRY_LINE1), tr(STUB_ENTRY_LINE2));
 		return true;
 	}
 	if (strcmp(t, "offfailed") == 0) {	// the housekeeping task couldn't switch off (the knob holds the supply)

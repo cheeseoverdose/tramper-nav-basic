@@ -63,7 +63,7 @@ static const char *const ui_beeps[] = {
 	[UI_BEEP_KEY] = "KEY", [UI_BEEP_ERROR] = "ERROR", [UI_BEEP_MESSAGE] = "MESSAGE",
 	[UI_BEEP_BATTERY_LOW] = "BATTERY_LOW", [UI_BEEP_CALL_ALERT] = "CALL_ALERT", [UI_BEEP_BOOT] = "BOOT",
 	[UI_BEEP_SHOT] = "SHOT", [UI_BEEP_GONG] = "GONG", [UI_BEEP_GONG_BIG] = "GONG_BIG", [UI_BEEP_SPRAY] = "SPRAY",
-	[UI_BEEP_MENU] = "MENU", [UI_BEEP_BACK] = "BACK", [UI_BEEP_RING] = "RING",
+	[UI_BEEP_MENU] = "MENU", [UI_BEEP_BACK] = "BACK",
 };
 
 // One step of a scene. A step waits out the gap unless it's quiet, plays its radio core beep if it has one, runs its
@@ -116,9 +116,8 @@ static const step_t steps[] = {
 	{ NULL, NULL, "GONG", false, false, 300 },
 	{ NULL, NULL, "GONG_BIG", false, false, 300 },
 	{ NULL, NULL, "SPRAY", false, false, 300 },
-	{ "Power-up: the ring, CALL flashing up twice", "ring", "RING", false, false, 1000 },
-	{ "Power-up: static, then the splash, a zip and a ding", "static", "BOOT", false, false, 800 },
-	{ NULL, "splash", NULL, false, true, 3700 },	// last: nothing redraws over the splash
+	{ "Power-up: Home, then a zip and a ding", "battery:100 reboot", NULL, false, false, 0 },	// full: no warning
+	{ NULL, NULL, "BOOT", false, true, 1000 },	// as Home is first drawn (ui.c)
 };
 #define STEPS	((int)(sizeof steps / sizeof steps[0]))
 

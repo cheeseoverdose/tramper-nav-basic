@@ -574,7 +574,7 @@ static int contrast100(color_t a, color_t b)
 }
 
 // Night2: green text that reads on its background, the highlight colors kept (the text in the color, on a dark shade
-// of it in corner marks), scan lines on a palette panel only and off in the other themes, and the splash's tint
+// of it in corner marks), scan lines on a palette panel only and off in the other themes
 static void test_night2(void)
 {
 	hal_display_t d = disp;
@@ -611,13 +611,6 @@ static void test_night2(void)
 	flushes = flushed_rows = 0;
 	gfx_flush();
 	CHECK(flushes == 120 && flushed_rows == 120 && sent_pal[1] == odd);	// the last row, 119, is odd
-	// The splash's tint: white is the ink, black stays black; gfx_init and gfx_tint(0) take it off
-	gfx_clear(RGB565(255, 255, 255));
-	gfx_pixel(3, 2, 0);
-	gfx_tint(ui_col.fg);
-	CHECK(gfx_shown_pixel(5, 2) == ui_col.fg && gfx_shown_pixel(3, 2) == 0 && gfx_get_pixel(5, 2) == RGB565(255, 255, 255));
-	gfx_tint(0);
-	CHECK(gfx_shown_pixel(5, 2) == RGB565(255, 255, 255));
 	// The other themes: no scan lines
 	ui_theme_set(UI_THEME_DARK);
 	gfx_fill(0, 0, 160, 120, ui_col.fg);
@@ -656,9 +649,10 @@ static void test_big_text(void)
 	ui_layout_init();
 }
 
-// The splash footer (board and version) stays on a 128 px display with an 11-character board name and the longest
-// release name, a beta's: the board name goes before the version is cut
-static void test_splash_footer(void)
+// The radio's name screen (the stub entry's while the flashing tools have the radio): the radio's name, its version and the
+// two lines, each centered and cut to the display, on a 128 px display with an 11-character board name and the longest
+// release name, a beta's; nothing drawn in the outermost columns
+static void test_banner(void)
 {
 	hal_display_t d = disp;
 	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
@@ -667,277 +661,31 @@ static void test_splash_footer(void)
 	ui_layout_init();
 	const char *const versions[] = { "a1b2c3d4-dirty", "v26.12b1", "v26.11.10b10" };
 	for (unsigned v = 0; v < 3; v++) {
-		ui_draw_splash("Radio 12345", versions[v], "", "");
-		int lit = 0;
-		for (int y = 64 - ui_layout.tiny->h; y < 64; y++) {
+		ui_draw_id_screen("Radio 12345", versions[v], "Connected", "Do not unplug");
+		int lit = 0, top = -1, bot = -1;
+		for (int y = 0; y < 64; y++) {
 			CHECK(gfx_get_pixel(0, y) == ui_col.bg && gfx_get_pixel(127, y) == ui_col.bg);
+			int row = 0;
 			for (int x = 0; x < 128; x++)
-				lit += gfx_get_pixel(x, y) != ui_col.bg;
-		}
-		CHECK(lit > 0);
-	}
-	gfx_init(&disp);
-	ui_layout_init();
-}
-
-// The boot static (ui_draw_static): the whole screen in 2 x 2 grains of four grays, about as many of each, a new
-// pattern each frame and the same one for the same frame; on a 4 bpp panel it takes four palette entries
-static void test_boot_static(void)
-{
-	hal_display_t d = disp;
-	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
-	d.width = 160; d.height = 120; d.bpp = 4;
-	CHECK(gfx_init(&d));
-	ui_layout_init();
-	static color_t first[80 * 60];
-	color_t seen[4] = { 0 };
-	int n_seen = 0, count[4] = { 0 }, odd = 0, same = 0;
-	ui_draw_static(1);
-	for (int gy = 0; gy < 60; gy++) {
-		for (int gx = 0; gx < 80; gx++) {
-			color_t c = gfx_get_pixel(gx * 2, gy * 2);
-			odd += gfx_get_pixel(gx * 2 + 1, gy * 2) != c || gfx_get_pixel(gx * 2, gy * 2 + 1) != c ||
-			       gfx_get_pixel(gx * 2 + 1, gy * 2 + 1) != c;
-			int k = 0;
-			while (k < n_seen && seen[k] != c)
-				k++;
-			if (k == n_seen && n_seen < 4)
-				seen[n_seen++] = c;
-			if (k < 4)
-				count[k]++;
-			else
-				odd++;
-			first[gy * 80 + gx] = c;
-		}
-	}
-	CHECK(odd == 0 && n_seen == 4);
-	for (int k = 0; k < 4; k++)
-		CHECK(count[k] > 80 * 60 / 4 - 150 && count[k] < 80 * 60 / 4 + 150);
-	ui_draw_static(2);
-	for (int i = 0; i < 80 * 60; i++)
-		same += gfx_get_pixel((i % 80) * 2, (i / 80) * 2) == first[i];
-	CHECK(same < 80 * 60 / 2);	// a quarter alike by chance
-	ui_draw_static(1);
-	same = 0;
-	for (int i = 0; i < 80 * 60; i++)
-		same += gfx_get_pixel((i % 80) * 2, (i / 80) * 2) == first[i];
-	CHECK(same == 80 * 60);
-	gfx_init(&disp);
-	ui_layout_init();
-}
-
-// The splash on a CRT (ui_splash.c): raster lines across, the corners rounded off; at start-up a glitch halfway that
-// leaves the picture as it was, and the picture breaking up at the end
-static color_t shot_a[160 * 120], shot_b[160 * 120];
-
-static void shot(color_t *out)
-{
-	for (int y = 0; y < 120; y++)
-		for (int x = 0; x < 160; x++)
-			out[y * 160 + x] = gfx_get_pixel(x, y);
-}
-
-static int shots_differ(void)
-{
-	int n = 0;
-	for (int i = 0; i < 160 * 120; i++)
-		n += shot_a[i] != shot_b[i];
-	return n;
-}
-
-static void test_splash_crt(void)
-{
-	hal_display_t d = disp;
-	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
-	d.width = 160; d.height = 120; d.bpp = 4;
-	CHECK(gfx_init(&d));
-	ui_layout_init();
-	ui_draw_splash("Radio 12345", "v26.12", "Q0TEST", "");
-	color_t bg = gfx_get_pixel(0, 0);
-	int dark_rows = 0;
-	for (int y = 0; y < 120; y++) {
-		bool all = true;
-		for (int x = 0; x < 160 && all; x++)
-			all = gfx_get_pixel(x, y) == bg;
-		dark_rows += all;
-	}
-	CHECK(dark_rows >= 120 / 3 - 2);	// a raster line every third row at least
-	CHECK(gfx_get_pixel(0, 119) == bg && gfx_get_pixel(159, 119) == bg && gfx_get_pixel(159, 0) == bg);
-	// halfway: torn for a moment (against the frame before, the same holes in), then as a picture drawn at that time
-	// with no glitch
-	uint32_t before = UI_SPLASH_MS / 2u - 70u, mid = UI_SPLASH_MS / 2u - 30u, after = UI_SPLASH_MS / 2u + 100u;
-	ui_draw_splash_start("Radio 12345", "v26.12", "Q0TEST", "");
-	for (uint32_t t = 0; t <= before; t += 10u)
-		ui_splash_frame(t);
-	shot(shot_a);
-	ui_splash_frame(mid);
-	shot(shot_b);
-	int torn = shots_differ();
-	for (uint32_t t = mid; t <= after; t += 10u)
-		ui_splash_frame(t);
-	shot(shot_a);
-	ui_draw_splash_start("Radio 12345", "v26.12", "Q0TEST", "");
-	ui_splash_frame(after);
-	shot(shot_b);
-	CHECK(torn > 100 && shots_differ() == 0);	// the picture after the glitch is the clean one
-	// the end: much of it broken up
-	ui_draw_splash_start("Radio 12345", "v26.12", "Q0TEST", "");
-	for (uint32_t t = 0; t < UI_SPLASH_MS; t += 40u)
-		ui_splash_frame(t);
-	shot(shot_b);
-	printf("splash: %d raster rows; the glitch halfway changes %d pixels, the end's %d of %d\n", dark_rows, torn,
-	       shots_differ(), 160 * 120);
-	CHECK(shots_differ() > 160 * 120 / 5);
-	gfx_init(&disp);
-	ui_layout_init();
-}
-
-// The ring's screen before the static (ui_splash.c): black; with the sign, a red rectangle in the middle (72% of the
-// width, a quarter as high), CALL across it in dark letters; the sign shows while the ring's bursts sound
-static void test_ring_screen(void)
-{
-	hal_display_t d = disp;
-	d.width = 160; d.height = 120; d.bpp = 16;
-	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
-	CHECK(gfx_init(&d));
-	ui_layout_init();
-	ui_draw_ring(false);
-	bool black = true;
-	for (int y = 0; y < 120; y++)
-		for (int x = 0; x < 160; x++)
-			black = black && gfx_get_pixel(x, y) == RGB565(0, 0, 0);
-	CHECK(black);
-	ui_draw_ring(true);
-	int x0 = 160, x1 = -1, y0 = 120, y1 = -1, red = 0, dark = 0;
-	for (int y = 0; y < 120; y++)
-		for (int x = 0; x < 160; x++) {
-			color_t c = gfx_get_pixel(x, y);
-			if (c == RGB565(0, 0, 0))
-				continue;
-			x0 = x < x0 ? x : x0;
-			x1 = x > x1 ? x : x1;
-			y0 = y < y0 ? y : y0;
-			y1 = y > y1 ? y : y1;
-			red += c == RGB565(214, 24, 20);
-			dark += c == RGB565(12, 0, 0);
-		}
-	printf("ring: the CALL sign %d..%d x %d..%d, %d red, %d of the letters\n", x0, x1, y0, y1, red, dark);
-	CHECK(x1 - x0 + 1 == 160 * 72 / 100 && x0 + x1 >= 158 && x0 + x1 <= 160);	// centered across
-	CHECK(y1 - y0 + 1 == 160 * 72 / 100 / 4 && y0 + y1 >= 118 && y0 + y1 <= 120);	// and down
-	CHECK(red > 600 && dark > 150);
-	CHECK(!ui_ring_call(0) && ui_ring_call(100) && !ui_ring_call(380) && ui_ring_call(500) && !ui_ring_call(800));
-	gfx_init(&disp);
-	ui_layout_init();
-}
-
-// The rows of a 160 x 120 screen with anything but the background on them: how many, the first and the last
-static int lit_rows(color_t bg, int *top, int *bot)
-{
-	int n = 0;
-	*top = 120;
-	*bot = -1;
-	for (int y = 0; y < 120; y++) {
-		bool lit = false;
-		for (int x = 0; x < 160 && !lit; x++)
-			lit = gfx_get_pixel(x, y) != bg;
-		if (lit) {
-			n++;
-			*top = y < *top ? y : *top;
-			*bot = y;
-		}
-	}
-	return n;
-}
-
-// The bullet holes (ui_splash.c): the same seed draws the same damage, another seed another, and until the first shot
-// no seed shows. The holes go in from left to right, one a letter: each step's change is right of the last one's,
-// seven times
-static void test_splash_holes(void)
-{
-	static color_t bare[160 * 120];
-	hal_display_t d = disp;
-	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
-	d.width = 160; d.height = 120; d.bpp = 4;
-	CHECK(gfx_init(&d));
-	ui_layout_init();
-	int diff[3] = { 0, 0, 0 };
-	for (int k = 0; k < 4; k++) {
-		ui_splash_seed(k == 3 ? 1u : (uint32_t)k + 1u);
-		ui_draw_splash("Radio 12345", "v26.12", "Q0TEST", "");
-		shot(k == 0 ? shot_a : shot_b);
-		if (k > 0)
-			diff[k < 3 ? k - 1 : 2] = shots_differ();
-	}
-	CHECK(diff[0] > 20 && diff[1] > 20 && diff[2] == 0);
-	for (uint32_t seed = 7; seed < 12; seed++) {
-		// the first step: no damage yet, whatever the seed
-		ui_splash_seed(seed);
-		ui_draw_splash_start("Radio 12345", "v26.12", "Q0TEST", "");
-		ui_splash_walk(1);
-		shot(shot_a);
-		if (seed == 7)
-			memcpy(bare, shot_a, sizeof bare);
-		CHECK(memcmp(bare, shot_a, sizeof bare) == 0);
-		// the walk: a hole a step or every other step, each right of the last
-		int holes = 0, last_x = -1;
-		bool in_order = true;
-		for (int step = 2; step <= 15; step++) {
-			ui_splash_walk(step);
-			shot(shot_b);
-			long sum = 0;
-			int n = 0;
-			for (int i = 0; i < 160 * 120; i++)
-				if (shot_a[i] != shot_b[i]) {
-					sum += i % 160;
-					n++;
-				}
-			if (n > 8) {
-				in_order = in_order && sum / n > last_x;
-				last_x = (int)(sum / n);
-				holes++;
+				row += gfx_get_pixel(x, y) != ui_col.bg;
+			if (row > 0) {
+				top = top < 0 ? y : top;
+				bot = y;
 			}
-			memcpy(shot_a, shot_b, sizeof shot_a);
+			lit += row;
 		}
-		if (holes != 7 || !in_order)
-			printf("splash holes, seed %u: %d, in order %d\n", (unsigned)seed, holes, in_order);
-		CHECK(holes == 7 && in_order);
+		CHECK(lit > 100 && top > 0 && bot < 63);	// four lines, clear of the top and bottom edges
 	}
-	ui_splash_seed(0);
-	gfx_init(&disp);
-	ui_layout_init();
-}
-
-// The splash is whole from its first frame (no turn-on), and the frames after it change the plate's holes alone: the
-// wolf stands still
-static void test_splash_whole(void)
-{
-	hal_display_t d = disp;
-	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
-	d.width = 160; d.height = 120; d.bpp = 4;
-	CHECK(gfx_init(&d));
-	ui_layout_init();
-	ui_splash_seed(3);
-	ui_draw_splash_start("Radio 12345", "v26.12", "Q0TEST", "");
-	color_t bg = gfx_get_pixel(0, 0);	// (a corner rounded off by the CRT)
-	int top, bot, lit = lit_rows(bg, &top, &bot);
-	CHECK(lit > 60 && top < 10 && bot > 110);	// the whole picture at once (every third row a dark raster line)
-	shot(shot_a);
-	for (uint32_t t = 40; t <= 1200; t += 40u)
-		ui_splash_frame(t);
-	shot(shot_b);
-	bool wolf = true;
-	int plate = 0;
-	for (int y = 0; y < 120; y++)
-		for (int x = 0; x < 160; x++) {
-			bool same = shot_a[y * 160 + x] == shot_b[y * 160 + x];
-			if (y < 80)
-				wolf = wolf && same;
-			else
-				plate += !same;
-		}
-	printf("splash: whole from the first frame, the plate %d pixels changed by 1.2 s, the wolf still %d\n", plate, wolf);
-	CHECK(wolf && plate > 20);
-	ui_splash_seed(0);
+	// No lines but the name: still on the screen, in the middle
+	ui_draw_id_screen("Radio 12345", "", "", "");
+	int top = -1, bot = -1;
+	for (int y = 0; y < 64; y++)
+		for (int x = 0; x < 128; x++)
+			if (gfx_get_pixel(x, y) != ui_col.bg) {
+				top = top < 0 ? y : top;
+				bot = y;
+			}
+	CHECK(top > 16 && bot < 48);
 	gfx_init(&disp);
 	ui_layout_init();
 }
@@ -1282,12 +1030,7 @@ int main(void)
 	test_indexed();
 	test_safe_area();
 	test_aa_text();
-	test_splash_footer();
-	test_boot_static();
-	test_splash_crt();
-	test_splash_holes();
-	test_splash_whole();
-	test_ring_screen();
+	test_banner();
 	test_pass_wait();
 	test_idle_pill_contrast();
 	test_big_text();

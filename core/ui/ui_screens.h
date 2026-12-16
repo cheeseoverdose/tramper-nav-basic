@@ -268,29 +268,9 @@ int ui_list_rows(const ui_list_t *l);
 // The list's body fits above its rows as ui_draw_list draws it, without being shortened
 bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 
-// The splash (ui_splash.c): a wolf over a red disc, NATE DOG stenciled on a plate under it, board and version and the
-// owner's two boot text lines (empty: left out) small along the top. No longer at start-up: ui_draw_splash draws it
-// whole for the stub entry, while the flashing tools have the radio, and for the screen that shows it. Its animated
-// form stays for the simulator: ui_draw_splash_start draws it whole, the plate still clean, ui_splash_walk(1..
-// UI_SPLASH_STEPS) draws the plate's damage as it is when each step of 125 ms begins, ui_draw_static draws a frame of
-// TV static, and ui_splash_frame(t) draws it as it is t ms into UI_SPLASH_MS (the holes, a glitch halfway, the picture
-// breaking up at the end)
-// At start-up: the ring (BEEP_RING) on a black screen for UI_RING_MS, then Home; ui_draw_ring draws the screen, with a
-// red CALL sign in its middle while ui_ring_call(t) says a burst of the ring sounds, t ms in
-#define UI_RING_MS	1000u
-void ui_draw_ring(bool call);
-bool ui_ring_call(uint32_t t_ms);
-#define UI_SPLASH_STEPS	22
-#define UI_SPLASH_MS	2750u
-void ui_draw_static(uint32_t frame);
-void ui_splash_frame(uint32_t t_ms);
-void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);
-void ui_draw_splash_start(const char *board_name, const char *version, const char *line1, const char *line2);
-void ui_splash_walk(int step);
-// What sets the damage (where in its letter each shot lands, how the paint chips and cracks round it, the time
-// between shots): call before the splash starts with a number that differs from one start to the next; the same
-// number draws the same damage. The holes themselves are all one size
-void ui_splash_seed(uint32_t seed);
+// The radio's name and version, then up to two lines (empty or NULL: left out), centered on a plain screen. The stub
+// entry shows it while the flashing tools have the radio, and the backlight tests draw it
+void ui_draw_id_screen(const char *board_name, const char *version, const char *line1, const char *line2);
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_HOME_INFO
 // Home's rows for someone outdoors, under its activity lines (ui_navigate.c, docs/spec/ui.md 2.7): a weather

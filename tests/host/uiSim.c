@@ -57,12 +57,7 @@
 
 // Screens for the gallery: a name and the script that reaches it from Home (zone 0, channel 3, a DMR channel)
 static const struct { const char *name, *script; } gallery[] = {
-	{ "boot_ring", "ring" },	// before the static: the ring, a red CALL sign flashing up with each burst
-	{ "boot_static", "static" },	// the static before it, while the radio plays its noise
-	{ "boot", "splash" },
-	{ "boot_glitch", "splash:t1355" },	// the glitch halfway
-	{ "boot_glitch_end", "splash:t2740" },	// the picture breaking up at the end
-	{ "stub_entry", "splash:loader" },	// while the flashing tools have the radio (web flasher)
+	{ "stub_entry", "banner" },	// while the flashing tools have the radio (web flasher)
 	{ "home_dmr", "" },
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },
 	{ "home_reply", "call:9991234,91,g" },

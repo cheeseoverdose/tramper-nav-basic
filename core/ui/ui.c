@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 The Tramper Nav Basic Authors
-// The UI task: the start-up ring, the frame pacing, the backlight, and the glue between the RTOS and the UI's behavior in
+// The UI task: the start-up sound, the frame pacing, the backlight, and the glue between the RTOS and the UI's behavior in
 // ui_app.c (which the host simulator runs without an RTOS). Reads the radio view and posts requests; never touches
 // the radio hardware.
 //
@@ -35,8 +35,6 @@
 // Every word here is RAM on all radios: raise it only by what the check shows
 #define UI_TASK_STACK_WORDS	516
 
-// A frame of the ring at most every STATIC_FRAME_MS
-#define STATIC_FRAME_MS		40
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
 // Keys still waiting put a redraw off, so a burst of keys costs one: a changed list repaints most of a large panel
 // (a full frame of a 240x320 panel driven a byte at a time is near 0.2 s). Not longer than this, so the screen keeps
@@ -110,40 +108,16 @@ static void ui_task(void *arg)
 	bool have_fb = gfx_init(board.display);
 	input_event_t ev;
 
-	if (have_fb) {
+	if (have_fb)
 		ui_layout_init();
-		gfx_frame_begin();
-		ui_draw_ring(false);
-		gfx_flush();
-	}
 	ui_app_init();
 	set_backlight(ui_app_brightness());
-	// First an old phone's ring on a black screen, a red CALL sign flashing up with each of its two bursts (drawn only
-	// when it comes or goes). Without a display, none: the boot sound alone
-	if (have_fb)
-		ui_svc_beep(UI_BEEP_RING);
-	uint32_t ring_t0 = hal_millis();
-	bool call_shown = false;
-	for (uint32_t t = 0; have_fb && t < UI_RING_MS; t = hal_millis() - ring_t0) {
-		uint32_t frame_t0 = hal_millis();
-		bool call = ui_ring_call(t);
-		if (call != call_shown) {
-			gfx_frame_begin();
-			ui_draw_ring(call);
-			gfx_flush();
-			call_shown = call;
-		}
-		uint32_t spent = hal_millis() - frame_t0;
-		if (spent < STATIC_FRAME_MS)
-			vTaskDelay(pdMS_TO_TICKS(STATIC_FRAME_MS - spent));
-	}
-	// Then straight to Home: the zip and the ding sound as it first shows (below). Without a display, at once
+	// Straight to Home: the zip and the ding sound as it first shows (below). Without a display, at once
 	bool booted = !have_fb;
 	if (booted)
 		ui_svc_beep(UI_BEEP_BOOT);
-	gfx_tint(0);	// the ring's tint (night2) ends with it
 	while (input_next(&ev, 0))
-		;	// keys pressed during the ring are dropped
+		;	// keys pressed while the radio started are dropped
 	radio_get_view(&view);
 	ui_app_status(&status);
 

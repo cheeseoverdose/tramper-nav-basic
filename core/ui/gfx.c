@@ -35,8 +35,7 @@ static uint16_t pal_used;		// bit n: entry n drawn since the last gfx_clear
 static color_t last_color;		// the last lookup, for runs of one color (text is drawn pixel by pixel)
 static uint8_t last_index = 0xFFu;	// 0xFF: none
 static uint8_t scan_q8;			// gfx_scanlines: the odd panel rows' brightness in 256ths, 0 off
-static color_t tint_ink;		// gfx_tint: 0 off
-static color_t pal_out[16], pal_scan[16];	// pal_sent as the panel shows it (tinted), and at scan_q8 for those rows
+static color_t pal_scan[16];		// pal_sent at scan_q8, for the odd panel rows
 
 static inline void put4(uint8_t *row, int x, uint8_t i)
 {
@@ -147,39 +146,12 @@ void gfx_scanlines(uint8_t q8)
 #endif
 }
 
-void gfx_tint(color_t ink)
-{
-#if GFX_INDEXED
-	if (ink != tint_ink) {
-		tint_ink = ink;
-		all_dirty = insets_dirty = true;
-	}
-#else
-	(void)ink;
-#endif
-}
-
-#if GFX_INDEXED
-// A color as a palette panel shows it: its lightness in the tint's color
-static color_t shown(color_t c)
-{
-	if (tint_ink == 0)
-		return c;
-	unsigned r = c >> 11, g = (c >> 5) & 0x3Fu, b = c & 0x1Fu;
-	unsigned l = (((r << 3) | (r >> 2)) * 77u + ((g << 2) | (g >> 4)) * 150u + ((b << 3) | (b >> 2)) * 29u) >> 8;
-	return gfx_mix(tint_ink, 0, l + (l >> 7));	// 0..256
-}
-#endif
-
 color_t gfx_shown_pixel(int x, int y)
 {
 	color_t c = gfx_get_pixel(x, y);
 #if GFX_INDEXED
-	if (bpp == 4) {
-		c = shown(c);
-		if (scan_q8 != 0 && ((y + oy + fy) & 1))
-			c = gfx_mix(c, 0, scan_q8);
-	}
+	if (bpp == 4 && scan_q8 != 0 && ((y + oy + fy) & 1))
+		c = gfx_mix(c, 0, scan_q8);
 #endif
 	return c;
 }
@@ -238,7 +210,6 @@ bool gfx_init(const hal_display_t *disp)
 	pal_reset(0);		// the frame buffer starts as zeros
 	pal_n_sent = 0;
 	scan_q8 = 0;
-	tint_ink = 0;
 #endif
 	all_dirty = true;
 	return true;
@@ -1120,12 +1091,12 @@ static void send(int y0, int y1)
 #if GFX_INDEXED
 	if (bpp == 4) {
 		if (scan_q8 == 0) {
-			display->flush_indexed(fb_words, pal_out, (uint16_t)y0, (uint16_t)y1);
+			display->flush_indexed(fb_words, pal_sent, (uint16_t)y0, (uint16_t)y1);
 			return;
 		}
 		// Scan lines: a row at a time, the odd panel rows through the dimmed palette
 		for (int y = y0; y < y1; y++)
-			display->flush_indexed(fb_words, ((y + fy) & 1) ? pal_scan : pal_out, (uint16_t)y, (uint16_t)(y + 1));
+			display->flush_indexed(fb_words, ((y + fy) & 1) ? pal_scan : pal_sent, (uint16_t)y, (uint16_t)(y + 1));
 		return;
 	}
 #endif
@@ -1143,21 +1114,15 @@ void gfx_flush(void)
 				all_dirty = true;
 		memcpy(pal_sent, pal, sizeof pal);
 		pal_n_sent = pal_n;
-		for (int i = 0; i < pal_n; i++) {
-			pal_out[i] = shown(pal[i]);
-			pal_scan[i] = gfx_mix(pal_out[i], 0, scan_q8);
-		}
+		for (int i = 0; i < pal_n; i++)
+			pal_scan[i] = gfx_mix(pal[i], 0, scan_q8);
 	}
 #endif
 	// The insets of a safe-area frame buffer: painted with the first frame and when the background changed, not with
 	// every frame the palette made all_dirty (entry 0, their color, only changes with the background). Every panel row
 	// has some of them (the left and right ones), so a copy elsewhere gets every row again
 	if (fb_safe && (insets_dirty || margin != margin_sent)) {
-#if GFX_INDEXED
-		display->fill_insets(shown(margin));
-#else
 		display->fill_insets(margin);
-#endif
 		margin_sent = margin;
 		insets_dirty = false;
 #if CONFIG_NET_WEBCTL
