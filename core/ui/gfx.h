@@ -83,11 +83,13 @@ void gfx_rows_mark_all(void);		// a new reader: every row
 #endif
 // q8/256 of a over b, per channel
 color_t gfx_mix(color_t a, color_t b, unsigned q8);
-// Scan lines, a theme's look of an old screen (ui_theme_set): every other panel row at q8/256 of its brightness, put
-// on as the rows go to the panel (0: off). A palette frame buffer (bpp 4) only: another panel shows the rows as drawn.
-// The frame buffer, gfx_get_pixel and the screen captures keep the colors as drawn; gfx_shown_pixel is a pixel as
-// the panel shows it (the UI gallery's pictures)
+// Scan lines, night2's look of an old screen (ui_theme_set, CONFIG_NIGHT2): every other panel row at q8/256 of its
+// brightness, put on as the rows go to the panel (0: off). A palette frame buffer (bpp 4) only: another panel shows the
+// rows as drawn. The frame buffer, gfx_get_pixel and the screen captures keep the colors as drawn; gfx_shown_pixel is
+// a pixel as the panel shows it (the UI gallery's pictures; as drawn in an image without night2)
+#if CONFIG_NIGHT2
 void gfx_scanlines(uint8_t q8);
+#endif
 color_t gfx_shown_pixel(int x, int y);
 void gfx_fill(int x, int y, int w, int h, color_t c);
 void gfx_clear(color_t c);

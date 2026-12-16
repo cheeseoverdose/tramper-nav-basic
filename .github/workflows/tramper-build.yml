@@ -6,7 +6,8 @@
 # warnings, the stack check, the size report), again with each of CONFIG_NAVIGATE, CONFIG_NAV_BASEMAP, CONFIG_NAV_NZ,
 # CONFIG_NAV_TOPO and CONFIG_HOME_INFO off, once with the range simulator set aside (CONFIG_BALLISTICS_SIM and
 # CONFIG_BALLISTICS_SHOTGUN, in the basemap's room), and the host tests of navigation, the map's height grids and
-# their loader, the UI and the ballistics solver. The other boards in the tree are RadioFoundry's: not built here.
+# their loader, the UI and the ballistics solver. The night2 theme, set aside (CONFIG_NIGHT2), builds in the maximal
+# configuration. The other boards in the tree are RadioFoundry's: not built here.
 # The image is the artifact tramper-nav-basic-firmware, rfoundry_dm32.bin: install it with the RadioFoundry web
 # installer's "Build it yourself" (Firmware file). It is also in the log, base64 between
 # "FIRMWARE-BEGIN <file> <bytes> <sha256>" and "FIRMWARE-END <file>", for where the artifact can't be downloaded.
@@ -189,11 +190,11 @@ jobs:
             rm -rf "$dir"
           done
 
-      - name: Host tests (navigation, the height grids, the UI, the ballistics solver, D-STAR, SSTV)
+      - name: Host tests (navigation, the height grids, the UI, the ballistics solver, D-STAR, SSTV, the settings)
         run: |
           make -C tests/host -j"$(nproc)" navigateTest basemapTest keyassignTest gfxTest ballisticsTest uiFlowTest \
             uiFlowTestCalc uiFlowTestNoColor uiSim dstarTest topoTest topoTool cpsSimTopo sstvTest aprsRadioTestSstv \
-            sstvTxTest weatherTest aprsRadioTestWx dlNavTest navSim aprsRadioTestPkt
+            sstvTxTest weatherTest aprsRadioTestWx dlNavTest navSim aprsRadioTestPkt settingsTest settingsTestNoNight2
           cd tests/host
           ./navigateTest
           ./topoTest | tail -1
@@ -216,6 +217,8 @@ jobs:
           ./uiFlowTest | tail -3
           ./uiFlowTestCalc | tail -1  # the calculator alone, as the radio ships it (no range simulator, no shotgun)
           ./uiFlowTestNoColor | tail -1  # without New Zealand's clock and grid, contour lines and Home's rows, among others
+          ./settingsTest | tail -1
+          ./settingsTestNoNight2 | tail -1  # the settings as the radio ships: a stored night2 theme reads as dark
           ./uiSim --layout | tail -1
 
       - name: The image

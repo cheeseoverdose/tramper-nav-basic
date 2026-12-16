@@ -159,7 +159,8 @@ it fits. The radio keeps this setting across power off. It keeps **Settings > Di
 ## Night2's Home
 
 In the **Night2 (green)** theme (**Settings > Display > Theme**), a radio with a 240 x 320 screen shows Home as an
-instrument panel. The other themes, and Large text, keep the Home above.
+instrument panel. The other themes, and Large text, keep the Home above. Images built without the theme don't have
+it ([Radio reference](23-radios.md)).
 
 | Part | What it shows |
 |---|---|

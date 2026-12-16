@@ -809,10 +809,11 @@ uiFlowTest: uiFlowTest.c $(UIDEPS)
 # simulator, no scope models (the turrets' unit and click), no shotgun. And as a radio whose host link is a serial
 # cable: without hotspot mode (CONFIG_HOTSPOT=n: no Hotspot row in Tools, its 3 opens nothing, none in Settings >
 # Connections) and with PPP instead of the USB network adapter (CONFIG_NET_PPP=y, CONFIG_USB_NETWORK=n: no USB network
-# row, its 4 opens nothing; the status strip shows the PPP link)
+# row, its 4 opens nothing; the status strip shows the PPP link). Without the night2 theme and its Home
+# (CONFIG_NIGHT2=n, CONFIG_HOME_PANEL=n): Theme ends at Night
 uiFlowTestCalc: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) $(OUTDOOR) $(WEATHER) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_HOTSPOT=0 \
-		-DCONFIG_USB_NETWORK=0 -DCONFIG_NET_PPP=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+		-DCONFIG_USB_NETWORK=0 -DCONFIG_NET_PPP=1 -DCONFIG_NIGHT2=0 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
 # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
@@ -1550,9 +1551,15 @@ TESTS   += settingsTest
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
+# The same in an image without the night2 theme (CONFIG_NIGHT2=n): a stored night2 reads as dark, night is the last
+TESTS   += settingsTestNoNight2
+settingsTestNoNight2: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_NIGHT2=0 -o $@ settingsTest.c $(STORE)
+
 run: run-settings
-run-settings: settingsTest spiNorTest spiNandTest nandSectorsTest
+run-settings: settingsTest settingsTestNoNight2 spiNorTest spiNandTest nandSectorsTest
 	./settingsTest
+	./settingsTestNoNight2
 	./spiNorTest
 	./spiNandTest
 	./nandSectorsTest

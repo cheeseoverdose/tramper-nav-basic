@@ -405,6 +405,7 @@ reused, so a board with such a panel keeps `CONFIG_LANG_ZH` unsupported until a 
 
 In the night2 theme (5) a display with room for it (`CONFIG_HOME_PANEL`; three channels at least under the rest, as on
 the 240 x 320 class) shows Home as an instrument panel. The other themes, and Large text, keep the Home of section 1.
+An image without the theme (`CONFIG_NIGHT2`, section 5) has neither.
 
 | Part | What |
 |---|---|
@@ -668,7 +669,8 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | `CONFIG_GPS_SKY` | = GPS and APRS | Tools > Position is a page of text instead of the GPS screen (2.3) and the satellite sentences aren't read (about 5.2 KB, 176 B of RAM) |
 | `CONFIG_LANG_ES` | y | Spanish is listed dimmed in Settings > Display > Language (2.5); without any language the lookup and the fonts' Latin-1 glyphs are left out |
 | `CONFIG_UI_COLOR` | y (n on a board with a monochrome panel) | Settings > Display has no Theme, Highlight color or Filled status bar row and the screen keeps the dark theme's colors (about 600 B). For radios whose only screen is monochrome |
-| `CONFIG_HOME_PANEL` | n (a board's config.mk turns it on) | night2 keeps the Home of section 1 (2.6). Needs `CONFIG_UI_COLOR`; unsupported on a panel under 220 px wide |
+| `CONFIG_NIGHT2` | n (a board's config.mk turns it on) | Theme ends at Night: no night2, so no scan lines (`gfx_scanlines`), corner marks or titles between rules; a stored night2 reads as dark ([settings-store.md](settings-store.md)). Needs `CONFIG_UI_COLOR` |
+| `CONFIG_HOME_PANEL` | n (a board's config.mk turns it on) | night2 keeps the Home of section 1 (2.6). Needs `CONFIG_UI_COLOR` and `CONFIG_NIGHT2`; unsupported on a panel under 220 px wide |
 | `CONFIG_HOME_INFO` | n (a board's config.mk turns it on) | Home has no rows for someone outdoors (2.7). Needs `CONFIG_NAVIGATE` |
 | `CONFIG_NAV_TOPO` | n (a board's config.mk turns it on) | The map has no contour lines and the navigation settings no Contour lines row (navigate.md 9). Needs `CONFIG_NAV_NZ` |
 
@@ -786,7 +788,7 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
 - Freq trim (Advanced, the last row: Up from the top) is shown only on a radio whose board has `hal_radio_t.ref_trim`
   (`UI_FEAT_REF_TRIM`). The row shows the trim in ppm and opens the Freq Trim page (`freq-trim`, section 2).
 - Voice prompts are dimmed ("Voice prompts aren't built yet: no recorded speech").
-- Theme switches the color palette (dark, light, high contrast, night, night2). Night is four shades of pure red on black
+- Theme switches the color palette (dark, light, high contrast, night, and night2 in an image with `CONFIG_NIGHT2`). Night is four shades of pure red on black
   (red 255, 176, 112, 56; green and blue 0), for eyes adapted to the dark: the meanings other themes give hues take
   brightness and their word instead (P5). Text, TX, warnings, the focus and the filled strip are the brightest red,
   with black text on them; RX, privacy and secondary text the next; separators and dimmed rows the third; the darkest

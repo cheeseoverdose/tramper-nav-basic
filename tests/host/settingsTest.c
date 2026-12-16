@@ -765,6 +765,7 @@ static void test_crash_bits(void)
 	CHECK(!(s.updown_home & 0x80));		// bit 7 stays free
 	s.theme = 0xFF;				// bits 0-1 have no out-of-range value: 3 is the night theme
 	CHECK(settings_theme(&s) == 3);
+#if CONFIG_NIGHT2
 	// Night2 is night with theme_ext's bit: the crash contact in the theme byte stays, and an older reader of bits
 	// 0-1 sees night. Any other theme clears the bit
 	settings_set_crash_contact(&s, 1000);
@@ -778,6 +779,20 @@ static void test_crash_bits(void)
 	settings_set_theme(&s, 4);
 	settings_set_theme(&s, 1);
 	CHECK(settings_theme(&s) == 1 && s.theme_ext == 0);
+#else
+	// An image without night2 (CONFIG_NIGHT2=n): a night2 stored by one with it reads as dark, the default; night is
+	// the last theme, and setting one clears the bit. The crash contact in the theme byte stays
+	settings_set_crash_contact(&s, 1000);
+	s.theme = (uint8_t)((s.theme & ~SETTINGS_SMALL_MASK) | 3u);
+	s.theme_ext = SETTINGS_THEME_NIGHT2;
+	CHECK(settings_theme(&s) == 0 && settings_crash_contact(&s) == 1000);
+	settings_set_theme(&s, 4);		// past the last: night
+	CHECK(settings_theme(&s) == 3 && s.theme_ext == 0 && settings_crash_contact(&s) == 1000);
+	settings_set_theme(&s, 9);
+	CHECK(settings_theme(&s) == 3);
+	settings_set_theme(&s, 1);
+	CHECK(settings_theme(&s) == 1 && s.theme_ext == 0);
+#endif
 	s.theme_ext = SETTINGS_THEME_NIGHT2;	// the bit with another theme: that theme
 	CHECK(settings_theme(&s) == 1);
 }

@@ -573,6 +573,7 @@ static int contrast100(color_t a, color_t b)
 	return (int)((hi + 0.05) / (lo + 0.05) * 100.0);
 }
 
+#if CONFIG_NIGHT2
 // Night2: green text that reads on its background, the highlight colors kept (the text in the color, on a dark shade
 // of it in corner marks), scan lines on a palette panel only and off in the other themes
 static void test_night2(void)
@@ -629,6 +630,7 @@ static void test_night2(void)
 	ui_theme_set(UI_THEME_DARK);
 	gfx_init(&disp);
 }
+#endif
 
 static void test_big_text(void)
 {
@@ -1036,7 +1038,9 @@ int main(void)
 	test_big_text();
 	test_hc_strip_white();
 	test_night_palette();
+#if CONFIG_NIGHT2
 	test_night2();
+#endif
 
 	printf(fails ? "# FAILED gfxTest: %d\n" : "# PASSED gfxTest\n", fails);
 	return fails != 0;

@@ -199,9 +199,10 @@ extern ui_colors_t ui_col;
 // on black, for eyes adapted to the dark: it has no highlight color of its own choosing. Night2 is an old green
 // screen: shades of phosphor green on black, every other row a little darker (gfx_scanlines), the focus a dark shade
 // of the highlight color inside corner marks (ui_draw_focus) and the titles between rules; the highlight colors, the
-// filled strip and the colors that carry meaning (TX, RX, warnings, the map) stay
+// filled strip and the colors that carry meaning (TX, RX, warnings, the map) stay. An image without it (CONFIG_NIGHT2)
+// keeps its number: asked for, it is the dark theme
 enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_NIGHT2, UI_THEME_COUNT };
-// After ui_layout_init; a value out of range is the dark theme
+// After ui_layout_init; a value out of range is the dark theme, and so is night2 in an image without it
 void ui_theme_set(uint8_t theme);
 uint8_t ui_theme_get(void);
 // Color displays (Settings > Display): the highlight color (UI_ACCENT_*, ui_svc.h) for list and tile focus and Home's
@@ -213,8 +214,10 @@ void ui_strip_set(bool filled);
 // the color for its text. A fill of the highlight color, or in night2 a dark shade of it inside corner marks of it,
 // the text the color itself
 color_t ui_draw_focus(int x, int y, int w, int h, bool edit);
+#if CONFIG_NIGHT2
 // Night2's corner marks on x, y, w x h: an L of c in each corner (the focus, a panel's frame)
 void ui_corner_marks(int x, int y, int w, int h, color_t c);
+#endif
 
 // Pick fonts and place the regions; call after gfx_init
 void ui_layout_init(void);

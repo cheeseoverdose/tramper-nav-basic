@@ -2168,14 +2168,21 @@ static const flow_t flows_k[] = {
 	{ "S highlight color red (the first after Default)", "", "ok 7 2 down down down ok", "set61=1", 7, false },
 	{ "S filled status bar off (on by default)", "", "ok 7 2 down down down down ok", "set62=0", 8, false },
 	{ "S theme night", "", "ok 7 2 down down ok ok ok", "set7=3", 8, false },
+#if CONFIG_NIGHT2
 	{ "S theme night2, the last", "", "ok 7 2 down down ok ok ok ok", "set7=4 shows=Night2_(green)", 9, false },
+#else
+	// An image without night2: night is the last theme, the next step Dark again
+	{ "S no night2: after Night, Dark", "", "ok 7 2 down down ok ok ok ok", "set7=0 shows=Dark hides=Night2", 9, false },
+#endif
 	// Night shows red only: its highlight is its own red, so the row is dimmed and says why
 	{ "S night: the highlight color is red only", "theme:night ok 7 2 down down down", "ok",
 	  "toast=Night_theme set61=0", 1, false },
+#if CONFIG_NIGHT2
 	// Night2 keeps the highlight colors and the filled strip
 	{ "S night2: the highlight colors stay", "theme:night2 ok 7 2 down down down", "ok", "set61=1 hides=Night_theme", 1,
 	  false },
 	{ "S night2: the filled status bar goes off", "theme:night2 ok 7 2 down down down down", "ok", "set62=0", 1, false },
+#endif
 #else
 	// Built without CONFIG_UI_COLOR: Display has no color rows; the third row is Large text
 	{ "S no color rows in this build", "", "ok 7 2", "hides=Theme hides=Highlight hides=Filled", 3, false },

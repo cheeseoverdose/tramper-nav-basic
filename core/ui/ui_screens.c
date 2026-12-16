@@ -39,6 +39,8 @@ static bool ui_strip_fill;
 #define NIGHT2_HINT	RGB565(0, 40, 16)
 #define NIGHT2_STRIP	RGB565(168, 232, 184)
 #define NIGHT2_SCAN	200u
+// Night2 is on the screen: never in an image without it (CONFIG_NIGHT2), so its drawing is left out there
+#define NIGHT2_SHOWN	(CONFIG_NIGHT2 && ui_theme == UI_THEME_NIGHT2)
 
 // The highlight color over the theme's own (Settings > Display), one shade per color for both the filled status strip
 // (reverse video: the color as background, text and icons black) and the focus highlight (black text), so the two
@@ -85,7 +87,7 @@ static void accent_apply(void)
 	color_t c = acc[a];
 	if (a == UI_ACCENT_DEFAULT && ui_theme == UI_THEME_HIGH_CONTRAST)
 		c = RGB565(255, 255, 255);	// high contrast has no gray: its default strip is white
-	if (a == UI_ACCENT_DEFAULT && ui_theme == UI_THEME_NIGHT2)
+	if (a == UI_ACCENT_DEFAULT && NIGHT2_SHOWN)
 		c = NIGHT2_STRIP;		// night2's: a pale green, apart from the RX pill's
 	ui_col.strip_bg = c;
 	ui_col.strip_warn = warn[a];
@@ -94,7 +96,7 @@ static void accent_apply(void)
 		ui_col.focus_fg = RGB565(0, 0, 0);
 		ui_col.chnum = ui_theme == UI_THEME_LIGHT ? ui_col.fg : c;	// light shades don't read as digits on white
 	}
-	if (ui_theme == UI_THEME_NIGHT2)
+	if (NIGHT2_SHOWN)
 		ui_col.focus_fg = ui_col.focus;	// on a dark shade of it (ui_draw_focus)
 }
 
@@ -108,10 +110,12 @@ static void accent_apply(void)
 
 void ui_theme_set(uint8_t theme)
 {
-	if (!CONFIG_UI_COLOR || theme >= UI_THEME_COUNT)
-		theme = UI_THEME_DARK;	// without color settings: the dark theme only
+	if (!CONFIG_UI_COLOR || theme >= UI_THEME_COUNT || (!CONFIG_NIGHT2 && theme == UI_THEME_NIGHT2))
+		theme = UI_THEME_DARK;	// without color settings the dark theme only, and night2 without it
 	ui_theme = theme;
+#if CONFIG_NIGHT2
 	gfx_scanlines(theme == UI_THEME_NIGHT2 ? NIGHT2_SCAN : 0);
+#endif
 	if (gfx_bpp() == 1)
 		return;		// ink on paper whatever the theme
 	ui_col.pill_fg = RGB565(255, 255, 255);
@@ -143,7 +147,7 @@ void ui_theme_set(uint8_t theme)
 		ui_col.focus = RGB565(64, 128, 232);
 		ui_col.hint_bg = RGB565(224, 224, 224);
 		ui_col.priv = RGB565(0, 72, 200);
-	} else if (theme == UI_THEME_NIGHT2) {
+	} else if (CONFIG_NIGHT2 && theme == UI_THEME_NIGHT2) {
 		// Night2: green on black, the idle pill dark green with a bright word
 		ui_col.bg = NIGHT2_BG;
 		ui_col.fg = ui_col.focus = NIGHT2_FG;
@@ -207,16 +211,19 @@ void ui_strip_set(bool filled)
 color_t ui_draw_focus(int x, int y, int w, int h, bool edit)
 {
 	color_t c = edit ? ui_col.warn : ui_col.focus;
-	if (ui_theme != UI_THEME_NIGHT2 || gfx_bpp() == 1) {
-		gfx_fill(x, y, w, h, c);
-		return gfx_bpp() == 1 ? ui_col.bg : edit ? ui_col.pill_dark_fg : ui_col.focus_fg;
+#if CONFIG_NIGHT2
+	if (ui_theme == UI_THEME_NIGHT2 && gfx_bpp() != 1) {
+		// A fifth of the color over the background, and its corner marks
+		gfx_fill(x, y, w, h, gfx_mix(c, ui_col.bg, 52));
+		ui_corner_marks(x, y, w, h, c);
+		return c;
 	}
-	// A fifth of the color over the background, and its corner marks
-	gfx_fill(x, y, w, h, gfx_mix(c, ui_col.bg, 52));
-	ui_corner_marks(x, y, w, h, c);
-	return c;
+#endif
+	gfx_fill(x, y, w, h, c);
+	return gfx_bpp() == 1 ? ui_col.bg : edit ? ui_col.pill_dark_fg : ui_col.focus_fg;
 }
 
+#if CONFIG_NIGHT2
 void ui_corner_marks(int x, int y, int w, int h, color_t c)
 {
 	// An L in each corner: an eighth of the width across (at most 10 pixels), a third of the height down
@@ -229,6 +236,7 @@ void ui_corner_marks(int x, int y, int w, int h, color_t c)
 		gfx_vline(x + w - 1, vy, b, c);
 	}
 }
+#endif
 
 void ui_layout_init(void)
 {
@@ -657,7 +665,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	gfx_fill(0, y, w, f->h + 2, ui_col.bg);
 	int tl = ui_draw_title(f, 0, y + 1, w, prefix, name, ui_col.fg);
 	gfx_hline(0, y + f->h + 1, w, ui_col.line);
-	if (ui_theme == UI_THEME_NIGHT2 && tl > f->w + 2) {
+	if (NIGHT2_SHOWN && tl > f->w + 2) {
 		int ry = y + 1 + f->h / 2;
 		gfx_hline(1, ry, tl - f->w - 1, ui_col.line);
 		gfx_hline(w - tl + f->w, ry, tl - f->w - 1, ui_col.line);
@@ -864,7 +872,7 @@ void ui_draw_hint(const char *text, bool toast)
 		return;
 	}
 	gfx_fill(0, L->hint_y, w, gfx_height() - L->hint_y, bg);
-	if (gfx_bpp() == 1 || ui_theme == UI_THEME_NIGHT2)
+	if (gfx_bpp() == 1 || NIGHT2_SHOWN)
 		gfx_hline(0, L->hint_y, w, ui_col.line);
 	// The longest alternate whose groups fit side by side (or the shortest there is)
 	char form[64], left[64], right[24];

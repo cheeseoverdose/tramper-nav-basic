@@ -204,9 +204,12 @@ CONFIG_LANG_DEFAULT_ZH ?= n
 # color screen settings: theme, highlight color, filled status bar (off: the dark theme only; for radios whose only
 # screen is monochrome)
 CONFIG_UI_COLOR ?= y
+# the night2 theme (Settings > Display > Theme, docs/spec/ui.md 2.6): phosphor green on black with scan lines, corner
+# marks around the focus and titles between rules. Needs UI_COLOR; off unless a board's config.mk turns it on
+CONFIG_NIGHT2 ?= n
 # night2's Home (docs/spec/ui.md 2.6): the frequency as an LCD readout in a panel with RX, TX and MON lamps and a bar
 # for the signal or the power level, the zone's channels under it, frequency and name; in dual watch a panel for each
-# channel. Needs UI_COLOR and a panel 220 px wide; off unless a board's config.mk turns it on
+# channel. Needs NIGHT2 and a panel 220 px wide; off unless a board's config.mk turns it on
 CONFIG_HOME_PANEL ?= n
 # the Settings menu on the radio (off: settings keep their stored values and are set with qdmr; docs/spec/ui.md)
 CONFIG_UI_SETTINGS ?= y
@@ -413,7 +416,7 @@ CONFIG_PACKET ?= n
 
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR HOME_PANEL UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR NIGHT2 HOME_PANEL UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
 	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE NAVIGATE NAV_BASEMAP NAV_NZ NAV_TOPO HOME_INFO KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER DSTAR AIR_RAW MBE2400 BALLISTICS BALLISTICS_SIM BALLISTICS_SHOTGUN WEATHER SSTV PACKET
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
@@ -425,6 +428,11 @@ PANEL_W := $(shell sed -n 's/^gallery = "\([0-9][0-9]*\)x.*/\1/p' boards/$(BOARD
 ifneq ($(shell test "0$(PANEL_W)" -ge 220 && echo y),y)
 BOARD_UNSUPPORTED += FONT_BIG	# the 9x18 font is drawn only on panels 220 px and wider
 BOARD_UNSUPPORTED += HOME_PANEL	# night2's Home needs a panel 220 px wide
+endif
+# Night2 is a color theme: unsupported where the colors are (a monochrome panel, or none; its Home is already, the
+# panel being narrow)
+ifneq ($(filter UI_COLOR,$(BOARD_UNSUPPORTED)),)
+BOARD_UNSUPPORTED += NIGHT2	# a color theme: the panel has no colors
 endif
 
 # Dependencies
@@ -441,7 +449,8 @@ $(if $(and $(call feature_on,LANG_DEFAULT_FR),$(if $(call feature_on,LANG_FR),,x
 $(if $(and $(call feature_on,LANG_DEFAULT_ZH),$(if $(call feature_on,LANG_ZH),,x)),$(error CONFIG_LANG_DEFAULT_ZH=y needs CONFIG_LANG_ZH=y))
 $(if $(and $(call feature_on,DMR_AES),$(if $(call feature_on,DMR_PRIVACY),,x)),$(error CONFIG_DMR_AES=y needs CONFIG_DMR_PRIVACY=y))
 $(if $(and $(call feature_on,CJK_GLYPHS),$(if $(call feature_on,LANG_ZH),,x)),$(error CONFIG_CJK_GLYPHS=y needs CONFIG_LANG_ZH=y))
-$(if $(and $(call feature_on,HOME_PANEL),$(if $(call feature_on,UI_COLOR),,x)),$(error CONFIG_HOME_PANEL=y needs CONFIG_UI_COLOR=y))
+$(if $(and $(call feature_on,NIGHT2),$(if $(call feature_on,UI_COLOR),,x)),$(error CONFIG_NIGHT2=y needs CONFIG_UI_COLOR=y))
+$(foreach f,UI_COLOR NIGHT2,$(if $(and $(call feature_on,HOME_PANEL),$(if $(call feature_on,$(f)),,x)),$(error CONFIG_HOME_PANEL=y needs CONFIG_$(f)=y)))
 $(if $(and $(call feature_on,BALLISTICS),$(if $(call feature_on,UI_COLOR),,x)),$(error CONFIG_BALLISTICS=y needs CONFIG_UI_COLOR=y))
 $(foreach f,BALLISTICS_SIM BALLISTICS_SHOTGUN,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,BALLISTICS),,x)),$(error CONFIG_$(f)=y needs CONFIG_BALLISTICS=y)))
 $(foreach f,APRS_RX UI_COLOR,$(if $(and $(call feature_on,SSTV),$(if $(call feature_on,$(f)),,x)),$(error CONFIG_SSTV=y needs CONFIG_$(f)=y)))

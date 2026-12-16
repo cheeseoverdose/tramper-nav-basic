@@ -34,8 +34,10 @@ static uint8_t pal_n, pal_n_sent;	// entries set
 static uint16_t pal_used;		// bit n: entry n drawn since the last gfx_clear
 static color_t last_color;		// the last lookup, for runs of one color (text is drawn pixel by pixel)
 static uint8_t last_index = 0xFFu;	// 0xFF: none
+#if CONFIG_NIGHT2
 static uint8_t scan_q8;			// gfx_scanlines: the odd panel rows' brightness in 256ths, 0 off
 static color_t pal_scan[16];		// pal_sent at scan_q8, for the odd panel rows
+#endif
 
 static inline void put4(uint8_t *row, int x, uint8_t i)
 {
@@ -134,6 +136,7 @@ color_t gfx_mix(color_t a, color_t b, unsigned q8)
 	return (color_t)(r << 11 | g << 5 | bl);
 }
 
+#if CONFIG_NIGHT2
 void gfx_scanlines(uint8_t q8)
 {
 #if GFX_INDEXED
@@ -145,11 +148,12 @@ void gfx_scanlines(uint8_t q8)
 	(void)q8;
 #endif
 }
+#endif
 
 color_t gfx_shown_pixel(int x, int y)
 {
 	color_t c = gfx_get_pixel(x, y);
-#if GFX_INDEXED
+#if GFX_INDEXED && CONFIG_NIGHT2
 	if (bpp == 4 && scan_q8 != 0 && ((y + oy + fy) & 1))
 		c = gfx_mix(c, 0, scan_q8);
 #endif
@@ -209,7 +213,9 @@ bool gfx_init(const hal_display_t *disp)
 #if GFX_INDEXED
 	pal_reset(0);		// the frame buffer starts as zeros
 	pal_n_sent = 0;
+#if CONFIG_NIGHT2
 	scan_q8 = 0;
+#endif
 #endif
 	all_dirty = true;
 	return true;
@@ -1090,13 +1096,16 @@ static void send(int y0, int y1)
 {
 #if GFX_INDEXED
 	if (bpp == 4) {
-		if (scan_q8 == 0) {
-			display->flush_indexed(fb_words, pal_sent, (uint16_t)y0, (uint16_t)y1);
+#if CONFIG_NIGHT2
+		if (scan_q8 != 0) {
+			// Scan lines: a row at a time, the odd panel rows through the dimmed palette
+			for (int y = y0; y < y1; y++)
+				display->flush_indexed(fb_words, ((y + fy) & 1) ? pal_scan : pal_sent, (uint16_t)y,
+						       (uint16_t)(y + 1));
 			return;
 		}
-		// Scan lines: a row at a time, the odd panel rows through the dimmed palette
-		for (int y = y0; y < y1; y++)
-			display->flush_indexed(fb_words, ((y + fy) & 1) ? pal_scan : pal_sent, (uint16_t)y, (uint16_t)(y + 1));
+#endif
+		display->flush_indexed(fb_words, pal_sent, (uint16_t)y0, (uint16_t)y1);
 		return;
 	}
 #endif
@@ -1114,8 +1123,10 @@ void gfx_flush(void)
 				all_dirty = true;
 		memcpy(pal_sent, pal, sizeof pal);
 		pal_n_sent = pal_n;
+#if CONFIG_NIGHT2
 		for (int i = 0; i < pal_n; i++)
 			pal_scan[i] = gfx_mix(pal[i], 0, scan_q8);
+#endif
 	}
 #endif
 	// The insets of a safe-area frame buffer: painted with the first frame and when the background changed, not with

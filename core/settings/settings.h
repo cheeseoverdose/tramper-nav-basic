@@ -371,21 +371,24 @@ static inline void settings_set_aprs_cp_ssid(settings_t *s, uint8_t ssid_plus_1)
 #define SETTINGS_SMALL_MASK	0x03u
 #define SETTINGS_HOME_LABEL_FIRST	0x80u
 // theme_ext bit 0: theme 3 is night2 (green), not night (red). The themes are numbered 0..4 (settings_theme); firmware
-// from before night2 reads it as night
+// from before night2 reads it as night, and an image without night2 (CONFIG_NIGHT2=n) as dark, the default
 #define SETTINGS_THEME_NIGHT2	0x01u
 #define SETTINGS_THEMES		5u
 // Each reader has an _of form that takes the field's value, for a caller that read just that field (SETTINGS_FIELD)
 static inline uint8_t settings_theme_of(uint8_t theme, uint8_t theme_ext)
 {
 	uint8_t t = theme & SETTINGS_SMALL_MASK;
-	return t == 3u && (theme_ext & SETTINGS_THEME_NIGHT2) ? 4u : t;
+	if (t == 3u && (theme_ext & SETTINGS_THEME_NIGHT2))
+		return CONFIG_NIGHT2 ? 4u : 0u;
+	return t;
 }
 static inline uint8_t settings_theme(const settings_t *s) { return settings_theme_of(s->theme, s->theme_ext); }
-// Theme t (0..4, past it the last) into both fields
+// Theme t (0..4, past it the last the image has: night without night2) into both fields
 static inline void settings_set_theme(settings_t *s, uint8_t t)
 {
-	if (t >= SETTINGS_THEMES)
-		t = SETTINGS_THEMES - 1u;
+	uint8_t last = CONFIG_NIGHT2 ? SETTINGS_THEMES - 1u : 3u;
+	if (t > last)
+		t = last;
 	s->theme = (uint8_t)((s->theme & ~SETTINGS_SMALL_MASK) | (t > 3u ? 3u : t));
 	s->theme_ext = (uint8_t)(t == 4u ? s->theme_ext | SETTINGS_THEME_NIGHT2 : s->theme_ext & ~SETTINGS_THEME_NIGHT2);
 }

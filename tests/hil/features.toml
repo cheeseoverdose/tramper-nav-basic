@@ -199,6 +199,11 @@ spec = "docs/spec/ui.md"
 switch = "VOLUME_BAR"
 spec = "docs/spec/radio-features.md"
 
+[feature.night2]
+switch = "NIGHT2"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_screens.c", "core/ui/gfx.c"]
+
 [feature.home_panel]
 switch = "HOME_PANEL"
 spec = "docs/spec/ui.md"
