@@ -265,6 +265,19 @@ uint16_t navigate_wpt_each(bool (*fn)(const nav_wpt_t *w, void *ctx), void *ctx)
 uint32_t navigate_track_each(uint32_t max, bool (*fn)(const nav_point_t *p, void *ctx), void *ctx);
 // The oldest point of the track (Back to start); false when the track is empty
 bool navigate_track_oldest(nav_point_t *out);
+// A track point's place in the log: its sector's sequence and its slot there. A point logged later has a later place,
+// also after a clear or a trim, so a copy of the track asks for the points after the last place it has
+typedef struct {
+	uint32_t seq;
+	uint16_t idx;
+} nav_track_at_t;
+// The places of the track's oldest and newest points; false when the track is empty
+bool navigate_track_ends(nav_track_at_t *oldest, nav_track_at_t *newest);
+// Track points after a place, oldest first, at most max, until fn returns false. From the oldest point when the place
+// is NULL or not one the track holds (the points after it trimmed, cleared or come round over, or a place it never
+// had): *from_oldest says so. Returns how many it gave
+uint32_t navigate_track_after(const nav_track_at_t *after, uint32_t max, bool *from_oldest,
+			      bool (*fn)(const nav_point_t *p, const nav_track_at_t *at, void *ctx), void *ctx);
 bool navigate_course_find(uint16_t number, nav_course_t *out);
 // The course in a slot a read gave; false when it isn't one now
 bool navigate_course_at(uint16_t slot, nav_course_t *out);

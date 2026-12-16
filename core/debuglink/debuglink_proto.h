@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The debug link's commands and their operations (docs/spec/debuglink.md 3). The framing, the reply status and the
 // commands the stub entry shares (PING, VERSION, STUB) are in dl_frame.h.
 #ifndef DEBUGLINK_PROTO_H
@@ -42,7 +43,29 @@ enum {
 	DL_CMD_SATELLITE	= 0x26,	// selected satellite TLE records (debuglink_satellite.c; CONFIG_SATELLITE_TLE, 3.30)
 	DL_CMD_DETOUR		= 0x27,	// temporary settings a deadline reverts (CONFIG_DEBUGLINK_DMRIP; dl_dmrip.h, 7.4)
 	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
+	DL_CMD_NAV		= 0x29,	// what the navigation keeps, read: state, track, waypoints, courses (debuglink_nav.c, 3.31)
 };
+
+// DL_CMD_NAV operations (first payload byte; docs/spec/debuglink.md 3.31). Little endian
+enum {
+	DL_NAV_OP_INFO = 0,	// -> the state, the fix, the trip, the track's ends
+	DL_NAV_OP_TRACK = 1,	// after seq u32 + idx u16 (DL_NAV_NONE: from the oldest), max u8 -> flags, count, last place, points
+	DL_NAV_OP_WPTS = 2,	// from slot u16 -> next slot u16, count u8, waypoints
+	DL_NAV_OP_COURSES = 3,	// from slot u16 -> next slot u16, count u8, courses
+};
+#define DL_NAV_VERSION		1u
+#define DL_NAV_NONE		0xFFFFFFFFu	// no place (TRACK from the oldest, INFO's ends of an empty track), no fix age
+#define DL_NAV_SLOT_END		0xFFFFu		// WPTS, COURSES: none left
+#define DL_NAV_PT_SIZE		15u		// a track point in a TRACK reply
+// INFO's flags
+#define DL_NAV_READY		0x01u		// the navigation area is there
+#define DL_NAV_FIX		0x02u		// a fix under 5 s old
+#define DL_NAV_RECORDING	0x04u		// Record tracks on
+#define DL_NAV_LOCK		0x08u		// the GPS lock the track log waits for
+#define DL_NAV_MOVING		0x10u
+// TRACK's flags
+#define DL_NAV_FROM_OLDEST	0x01u		// the place asked for isn't held: the points start at the oldest
+#define DL_NAV_MORE		0x02u		// newer points follow these
 
 // DL_CMD_DMRIP operations (first payload byte; docs/spec/debuglink.md 7.5)
 #define DL_DMRIP_OP_STATUS	0u	// -> port u16, key source u8 (0 none, 1 chip UID, 2 set), counters ( 7.5)

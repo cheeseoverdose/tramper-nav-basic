@@ -440,22 +440,45 @@ uint32_t navigate_track_each(uint32_t max, bool (*fn)(const nav_point_t *p, void
 	return n;
 }
 
-bool navigate_track_oldest(nav_point_t *out)
+// The track as a reader takes it: the sector being filled, its sequence and used slots, and the track's start
+typedef struct {
+	uint32_t sec, seq, used, start;
+} trk_snap_t;
+
+static bool trk_snap(trk_snap_t *s)
 {
 	LOCK();
 	bool ok = st.ready && st.have_cur;
-	uint32_t sec = st.cur, seq = st.cur_seq, start = st.start_seq;
+	s->sec = st.cur;
+	s->seq = st.cur_seq;
+	s->used = st.cur_idx;
+	s->start = st.start_seq;
 	UNLOCK();
-	if (!ok || seq < start)
-		return false;
-	// Back through the headers to the oldest sector of the track, then its first good point
+	return ok && s->seq >= s->start;
+}
+
+// Back through the headers from the sector being filled to the track's oldest sector: its ring index and sequence
+static void trk_oldest_sec(const trk_snap_t *t, uint32_t *sec, uint32_t *seq)
+{
+	*sec = t->sec;
+	*seq = t->seq;
 	for (uint32_t k = 1; k < st.trk_sectors; k++) {
-		uint32_t s, prev = trk_prev(sec);
-		if (seq == 0 || seq - 1u < start || !trk_header(prev, &s) || s != seq - 1u)
+		uint32_t s, prev = trk_prev(*sec);
+		if (*seq == 0 || *seq - 1u < t->start || !trk_header(prev, &s) || s != *seq - 1u)
 			break;
-		sec = prev;
-		seq = s;
+		*sec = prev;
+		*seq = s;
 	}
+}
+
+bool navigate_track_oldest(nav_point_t *out)
+{
+	trk_snap_t t;
+	if (!trk_snap(&t))
+		return false;
+	// The oldest sector of the track, then its first good point
+	uint32_t sec, seq;
+	trk_oldest_sec(&t, &sec, &seq);
 	for (uint32_t tries = 0; tries < st.trk_sectors; tries++) {
 		uint8_t buf[16 * PT_SIZE];
 		for (uint32_t lo = 0; lo < PTS_PER_SECTOR; lo += 16u) {
@@ -470,11 +493,94 @@ bool navigate_track_oldest(nav_point_t *out)
 			}
 		}
 		// a sector of nothing readable: the next newer one
-		if (sec == st.cur)
+		if (sec == t.sec)
 			return false;
 		sec = (sec + 1u) % st.trk_sectors;
 	}
 	return false;
+}
+
+static int at_cmp(const nav_track_at_t *a, const nav_track_at_t *b)
+{
+	if (a->seq != b->seq)
+		return a->seq < b->seq ? -1 : 1;
+	return a->idx < b->idx ? -1 : a->idx > b->idx ? 1 : 0;
+}
+
+// The places of the oldest and newest points of a snapshot; false when it holds none
+static bool trk_ends(const trk_snap_t *t, nav_track_at_t *oldest, nav_track_at_t *newest)
+{
+	uint32_t sec, seq;
+	trk_oldest_sec(t, &sec, &seq);
+	if (t->used > 0) {
+		newest->seq = t->seq;
+		newest->idx = (uint16_t)(t->used - 1u);
+	} else if (seq < t->seq) {
+		newest->seq = t->seq - 1u;	// a sector just opened, its first point not written yet
+		newest->idx = (uint16_t)(PTS_PER_SECTOR - 1u);
+	} else {
+		return false;
+	}
+	oldest->seq = seq;
+	oldest->idx = 0;
+	return true;
+}
+
+bool navigate_track_ends(nav_track_at_t *oldest, nav_track_at_t *newest)
+{
+	trk_snap_t t;
+	return trk_snap(&t) && trk_ends(&t, oldest, newest);
+}
+
+uint32_t navigate_track_after(const nav_track_at_t *after, uint32_t max, bool *from_oldest,
+			      bool (*fn)(const nav_point_t *p, const nav_track_at_t *at, void *ctx), void *ctx)
+{
+	trk_snap_t t;
+	nav_track_at_t old, last;
+	*from_oldest = true;
+	if (!trk_snap(&t) || !trk_ends(&t, &old, &last))
+		return 0;
+	nav_track_at_t at = old;
+	if (after != NULL && at_cmp(after, &old) >= 0 && at_cmp(after, &last) <= 0) {
+		*from_oldest = false;
+		if (at_cmp(after, &last) == 0)
+			return 0;
+		at = *after;
+		if (++at.idx >= PTS_PER_SECTOR) {
+			at.seq++;
+			at.idx = 0;
+		}
+	}
+	// The ring's sector for the place: the snapshot's sector, back by the sequences between them
+	uint32_t sec = (t.sec + st.trk_sectors - (t.seq - at.seq) % st.trk_sectors) % st.trk_sectors, s;
+	if (at.seq != t.seq && (!trk_header(sec, &s) || s != at.seq))
+		return 0;
+	uint32_t n = 0;
+	uint8_t buf[8 * PT_SIZE];
+	while (n < max) {
+		uint32_t used = at.seq == t.seq ? t.used : PTS_PER_SECTOR;
+		while (at.idx < used && n < max) {
+			uint32_t k = used - at.idx < 8u ? used - at.idx : 8u;
+			if (!f_read(trk_addr(sec) + PT_HDR + at.idx * PT_SIZE, buf, k * PT_SIZE))
+				return n;
+			for (uint32_t i = 0; i < k && n < max; i++, at.idx++) {
+				nav_point_t p;
+				if (!pt_decode(&buf[i * PT_SIZE], &p))
+					continue;
+				n++;
+				if (!fn(&p, &at, ctx))
+					return n;
+			}
+		}
+		if (at.seq == t.seq)
+			break;
+		at.seq++;
+		at.idx = 0;
+		sec = (sec + 1u) % st.trk_sectors;
+		if (!trk_header(sec, &s) || s != at.seq)
+			break;	// the ring came round onto it while this read
+	}
+	return n;
 }
 
 // --- Other stations heard on APRS (2.5): a ring as the track's, of their own sectors ---

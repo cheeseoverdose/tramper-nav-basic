@@ -89,6 +89,11 @@ course (2.3): numbers are given again, and the next new waypoint must not join a
 | 14 | 1 | Flags: `0x7E`, bit 0 set on the first point of a segment |
 | 15 | 1 | Check: `0x5A` plus bytes 0 to 14 |
 
+A point's place is its sector's sequence (the sector header's) and its slot. Sectors are opened in sequence and filled
+slot by slot, and a clear or a trim moves the track's start on to a later sequence, so a point logged later always has
+a later place: `navigate_track_after` reads the points after one, oldest first, and the debug link copies the track
+that way ([debuglink.md](debuglink.md) 3.31). `navigate_track_ends` gives the oldest point's place and the newest's.
+
 ### 2.3 Course slot (128 bytes)
 
 | Offset | Size | Field |

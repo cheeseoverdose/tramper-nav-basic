@@ -1560,6 +1560,27 @@ TESTS   += topoTest
 TOPOT   := $(CORE)/navigate/topo.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c topo_enc.c
 TOPOH   := $(wildcard $(CORE)/navigate/topo*.h) topo_enc.h
 TOPOD   := -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_TOPO=1
+# The debug link's navigation copy (core/debuglink/debuglink_nav.c, docs/spec/debuglink.md 3.31) on the navigation core
+TESTS   += dlNavTest
+DLNAVT  := $(CORE)/debuglink/debuglink_nav.c $(NAVT)
+dlNavTest: dlNavTest.c $(DLNAVT) $(wildcard $(CORE)/navigate/*.h) $(CORE)/debuglink/debuglink.h \
+	   $(CORE)/debuglink/debuglink_proto.h sim/sim_flash.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -o $@ dlNavTest.c $(DLNAVT) -lm
+
+# A simulated radio's debug link with that command (sim/navSim.c), and tools/rfoundry_debug.py copying from it
+# (sim/navCopyTest.py): run when python3 is there
+TESTS   += navSim
+NAVSIM  := sim/navSim.c $(CORE)/debuglink/dl_frame.c $(DLNAVT)
+navSim: $(NAVSIM) $(wildcard $(CORE)/navigate/*.h $(CORE)/debuglink/*.h) sim/sim_flash.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Isim -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -o $@ $(NAVSIM) -lm
+
+run: run-dlnav
+run-dlnav: dlNavTest navSim
+	./dlNavTest
+	@if command -v python3 > /dev/null; then python3 sim/navCopyTest.py ./navSim; \
+	else echo "# navCopyTest: skipped (no python3)"; fi
+.PHONY: run-dlnav
+
 topoTest: topoTest.c $(TOPOT) $(TOPOH)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow $(TOPOD) -o $@ topoTest.c $(TOPOT) -lm
 TOPOB   := $(CORE)/navigate/topo.c $(CORE)/navigate/basemap.c $(CORE)/navigate/basemap_data.c

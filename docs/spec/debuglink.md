@@ -120,6 +120,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x26` | SATELLITE | operation u8 + arguments (3.30); `CONFIG_SATELLITE_TLE` builds only | capability, inventory, or transaction result (3.30) |
 | `0x27` | DETOUR | operation u8 + arguments (7.4); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the deadline, the detour's state, or none (7.4) |
 | `0x28` | DMRIP | operation u8 + arguments (7.5); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the transport's state, or none (7.5) |
+| `0x29` | NAV | operation u8 + arguments (3.31); `CONFIG_NAVIGATE` builds, else status 4 | the navigation's state, track points, waypoints or courses (3.31) |
 
 ### 3.1 VERSION
 
@@ -1095,6 +1096,47 @@ board map has a dedicated satellite area. It has no raw-address access. The oper
 capacity and atomic commit behavior are specified in [satellite.md](satellite.md) 6. The command returns
 `DL_ST_UNAVAILABLE` when the feature or usable area is absent.
 
+### 3.31 NAV
+
+What the navigation keeps ([navigate.md](navigate.md)), read by a computer that copies it: the state and the fix now,
+the track, the waypoints and the courses. Read only. Without `CONFIG_NAVIGATE`, `DL_ST_UNAVAILABLE`; without the
+navigation area, INFO answers (without the ready flag) and the rest are unavailable.
+
+| Operation | Request after the operation | Reply after the status |
+|---|---|---|
+| 0 INFO | none | version u8 (1), flags u8, waypoints u16, courses u8, track points u32, capacity u32, the oldest point's place and the newest's (seq u32 + slot u16 each; seq `0xFFFFFFFF`: an empty track), the fix (below), the time zone i8, the trip (below): 78 bytes |
+| 1 TRACK | after: seq u32 + slot u16 (seq `0xFFFFFFFF`: from the oldest), max u8 (0: as many as fit) | flags u8, count u8, the last point's place (seq u32 + slot u16), count points of 15 bytes |
+| 2 WPTS | from slot u16 | next slot u16 (`0xFFFF`: none left), count u8, count waypoints |
+| 3 COURSES | from slot u16 | next slot u16 (`0xFFFF`: none left), count u8, count courses |
+
+INFO's flags: 1 the navigation area is there, 2 a fix under 5 s old, 4 **Record tracks** on, 8 the GPS lock the track
+log waits for ([navigate.md](navigate.md) 3), 16 moving. The fix is the last one since start-up, fresh or not: latitude
+i32 and longitude i32 (10^-7 degree), altitude i16 (m, `INT16_MIN` none), time u32 (seconds since 2000-01-01 UTC, 0
+unknown), speed u16 (km/h, `0xFFFF` unknown), course u16 (`0xFFFF` none), HDOP x10 u16, satellites u8, mode u8 (2, 3;
+0 unknown), its age u32 (ms; `0xFFFFFFFF`: no fix since start-up). The time zone is the clock's offset from UTC at the
+fix's time in quarter hours (`0x7F`: none set, in a build without New Zealand's clock). The trip: odometer u32 (m),
+moving u32 and stopped u32 (s), top speed u16 (km/h), highest i16 and lowest i16 (m), ascent u32 and descent u32 (m),
+as the trip computer shows them.
+
+A track point's place is its sector's sequence and its slot ([navigate.md](navigate.md) 2.2). A point logged later
+always has a later place, also after a clear or a trim, so a copy keeps the last place it has and asks for the points
+after it: only new points come. TRACK gives the points after the place, oldest first, as many as `max` and the reply
+hold (67), skipping slots that don't read back. A point: latitude i32, longitude i32, time u32, altitude i16, flags u8
+(1: the first point of a segment, no line joins it to the point before). Its flags: 1 the place isn't one the track
+holds (the points after it trimmed, cleared or written over by the ring coming round, or a place it never had: another
+radio's, a formatted area), so the points start at the oldest one; 2 newer points follow these. With nothing to give,
+the place comes back unchanged, or as none after a clear.
+
+WPTS and COURSES list what is stored, in slot order, a reply's worth from a slot; a list that changes between replies
+can miss or repeat an item. A waypoint: number u16, symbol u8 (0 none, 1 a target, 2 the place a shot was taken
+from), latitude i32, longitude i32, altitude i16, time marked u32, the name's length u8 and the name (at most 10
+characters, no terminator). A course: number u16, the name's length u8 and the name, the waypoints in it u8 and their
+numbers u16, start to end (a course holds waypoint numbers: [navigate.md](navigate.md) 2.3).
+
+`rfoundry_debug.py nav` prints INFO; `rfoundry_debug.py nav gpx -o FILE` copies everything into a GPX file (the track
+as segments, the waypoints, each course as a route). `tests/host/dlNavTest.c` checks the replies against the
+navigation's own readers.
+
 ## 4. Safety
 
 - PTT: a firmware time-out on every injected PTT (10 s maximum); the host tool refuses longer holds; the radio
@@ -1112,6 +1154,7 @@ capacity and atomic commit behavior are specified in [satellite.md](satellite.md
   and ends in a restart (3.22).
 - HWOPT SET is refused while transmitting (3.25).
 - SUPPORT only reads, and HASH reads at most 32 KB of program flash per request (3.29).
+- NAV only reads, and is never answered over the air (3.31, 7.3): the track is where its owner has been.
 - AIR (bench builds only) keys the transmitter only through the radio core, which applies its transmit checks and the
   lowest power level; without the core's hook TX_KEY is unavailable (3.28).
 - REBOOT needs the chip UID's low word as a token, is refused while transmitting, and the ROM DFU mode is refused
@@ -1208,7 +1251,7 @@ by anyone in range.
 |---|---|
 | Taken | PING, VERSION, GET_DIAG, RESET_COUNTERS, SCREENSHOT, GET_LOG, GET_VIEW, IDDB, DETOUR, DMRIP STATUS; the RADIO operations that leave the radio on the link's channel, mode, color code and slot, able to answer, change nothing later transmissions carry, and store nothing but the volume: power (7), squelch (8), FM tones (10), monitor (11), reply cancel (13), hotspot exit (14), the talk target (15-18), BEEP, VIBRATE, VOLUME (on a radio without a knob the step is stored, as from the UI), voice capture (41), and SETTING 32 (zone share offers); a CHIP_REG read of an RF chip; AUDIO_PROBE status and register read |
 | Only as an item of a detour (7.4) | The RADIO operations that move the link and that the detour undoes (channel, zone, VFO, frequency, step, bandwidth, clear, the DMR fields, VFO copy, P25 and NXDN settings), BEEP too (a beep while the radio is keyed and can't hear the link), PTT; a CHIP_REG write of an RF chip and an AUDIO_PROBE register write, for a level in the detour's mode: the return enters the home mode, which sets its registers again |
-| Never | INFO_CHIP (the UID gives the default key, 7.2), READ_MEM (the windows hold the codec on a codec-merged image), KEY, DMRIP KEY, the RADIO operations that move the radio by themselves, transmit or set the PA (scan, roaming, tone burst, DTMF, privacy, the test TX limit, PA drive and key-up), the voice test signal (33), the USB and PPP operations (25-28), SETTING 29, 31 and 35 (mic gain, encode options, reference trim: they last until a restart and change later transmissions), SETTING for a stored id outside a detour, CHIP_REG for the SoC (DL_CHIP_SOC), the other AUDIO_PROBE operations, CODEPLUG, CPKV, STORAGE, HWOPT, T3, DMR_DATA, APRS, SNMP, SPLIT, AIR, REBOOT, STUB, CRASH, WATCHDOG, RX2, and any command not listed |
+| Never | INFO_CHIP (the UID gives the default key, 7.2), READ_MEM (the windows hold the codec on a codec-merged image), KEY, DMRIP KEY, the RADIO operations that move the radio by themselves, transmit or set the PA (scan, roaming, tone burst, DTMF, privacy, the test TX limit, PA drive and key-up), the voice test signal (33), the USB and PPP operations (25-28), SETTING 29, 31 and 35 (mic gain, encode options, reference trim: they last until a restart and change later transmissions), SETTING for a stored id outside a detour, CHIP_REG for the SoC (DL_CHIP_SOC), the other AUDIO_PROBE operations, CODEPLUG, CPKV, STORAGE, HWOPT, T3, DMR_DATA, APRS, SNMP, SPLIT, AIR, REBOOT, STUB, CRASH, WATCHDOG, RX2, NAV, and any command not listed |
 
 A refused command answers status 7. The air can't restart the radio, so nothing it asks may last until a restart:
 writes no deadline undoes (flash, codeplug, stored keys, the SoC's registers) are refused even inside a detour, and

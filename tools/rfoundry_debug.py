@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 The Tramper Nav Basic Authors
 """rfoundry_debug: talk to a radio's USB debug link (docs/spec/debuglink.md). Command line tool and Python module
 (tests/hil uses the DebugLink class).
 
@@ -56,6 +57,8 @@
     rfoundry_debug.py detour run SECONDS STEP...     temporary changes the radio reverts by itself after SECONDS
                                                 (1..300): STEP is "radio OP ARG...", "wait MS" or "ptt S"
     rfoundry_debug.py detour status [--wait]|extend SECONDS|return
+    rfoundry_debug.py nav [info]                     what the navigation keeps: points, waypoints, courses, the fix now
+    rfoundry_debug.py nav gpx -o FILE.gpx            copy the track, waypoints and courses into a GPX file
     rfoundry_debug.py dmrip status|learn|key HEX|key uid   the over-the-air transport; learn (over the cable)
                                                 keeps the radio's key for its DMR ID in the key file
     rfoundry_debug.py split view                     the split duplex view (role, epoch, offset, buffers, underruns, CACH)
@@ -132,6 +135,13 @@ RX2_OP_INFO, RX2_OP_BRIDGE, RX2_OP_RESTART = range(3)
 RX2_TOKEN = 0x47445242              # 'BRDG'
 RX2_FLAGS = {1: "present", 2: "up", 4: "bridge", 8: "restart"}
 IDDB = 0x1F                         # the DMR ID database: format, records, an ID looked up (docs/spec/debuglink.md 3.23)
+NAV = 0x29                          # what the navigation keeps, read (CONFIG_NAVIGATE; docs/spec/debuglink.md 3.31)
+NAV_INFO, NAV_TRACK, NAV_WPTS, NAV_COURSES = range(4)
+NAV_NONE = 0xFFFFFFFF
+NAV_SLOT_END = 0xFFFF
+NAV_FLAGS = {0x01: "ready", 0x02: "fix", 0x04: "recording", 0x08: "lock", 0x10: "moving"}
+NAV_FROM_OLDEST, NAV_MORE = 0x01, 0x02
+NAV_EPOCH = 946684800               # the radio's times count from 2000-01-01 UTC
 CHIP_REG = 0x20                     # an RF chip or SoC register read or written (docs/spec/debuglink.md 3.24)
 DETOUR = 0x27                       # temporary changes under a deadline (CONFIG_DEBUGLINK_DMRIP; debuglink.md 7.4)
 DMRIP = 0x28                        # the over-the-air transport: status, key (debuglink.md 7.5)
@@ -358,7 +368,7 @@ def find_cables():
 
 
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
-READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+READ_ONLY = {"nav": None, "detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
@@ -428,6 +438,114 @@ class UdpPort:
 
     def close(self):
         self.sock.close()
+
+
+def nav_time(t):
+    return None if t == 0 else t + NAV_EPOCH
+
+
+def nav_alt(a):
+    return None if a == -32768 else a
+
+
+def decode_nav_info(d):
+    """A NAV INFO reply's payload after the status (docs/spec/debuglink.md 3.31)"""
+    (version, flags, wpts, courses, points, capacity, o_seq, o_idx, n_seq, n_idx, lat, lon, alt, t, kmh, course,
+     hdop10, sats, mode, age, zone, odo, moving_s, stopped_s, max_kmh, alt_max, alt_min, ascent, descent) = \
+        struct.unpack_from("<BBHBIIIHIHiihIHHHBBIbIIIHhhII", d, 0)
+    return {"version": version, "flags": [n for b, n in NAV_FLAGS.items() if flags & b], "waypoints": wpts,
+            "courses": courses, "points": points, "capacity": capacity,
+            "oldest": None if o_seq == NAV_NONE else (o_seq, o_idx),
+            "newest": None if n_seq == NAV_NONE else (n_seq, n_idx),
+            "fix": None if age == NAV_NONE else {
+                "lat": lat / 1e7, "lon": lon / 1e7, "alt": nav_alt(alt), "time": nav_time(t),
+                "speed_kmh": None if kmh == 0xFFFF else kmh, "course": None if course == 0xFFFF else course,
+                "hdop": hdop10 / 10 if hdop10 else None, "sats": sats or None, "mode": mode or None, "age_ms": age},
+            "zone_min": None if zone == 0x7F else zone * 15,
+            "trip": {"odo_m": odo, "moving_s": moving_s, "stopped_s": stopped_s, "max_kmh": max_kmh,
+                     "alt_max": nav_alt(alt_max), "alt_min": nav_alt(alt_min), "ascent_m": ascent,
+                     "descent_m": descent}}
+
+
+def decode_nav_point(d, at):
+    lat, lon, t, alt, flags = struct.unpack_from("<iiIhB", d, at)
+    return {"lat": lat / 1e7, "lon": lon / 1e7, "time": nav_time(t), "alt": nav_alt(alt), "seg": bool(flags & 1)}
+
+
+def decode_nav_wpt(d, at):
+    number, symbol, lat, lon, alt, t, n = struct.unpack_from("<HBiihIB", d, at)
+    name = d[at + 18:at + 18 + n].decode("latin-1")
+    return {"number": number, "name": name, "lat": lat / 1e7, "lon": lon / 1e7, "alt": nav_alt(alt),
+            "time": nav_time(t), "symbol": symbol}, at + 18 + n
+
+
+def decode_nav_course(d, at):
+    number, n = struct.unpack_from("<HB", d, at)
+    name = d[at + 3:at + 3 + n].decode("latin-1")
+    count = d[at + 3 + n]
+    points = list(struct.unpack_from(f"<{count}H", d, at + 4 + n))
+    return {"number": number, "name": name, "points": points}, at + 4 + n + 2 * count
+
+
+def nav_gpx(points, waypoints, courses, creator="rfoundry_debug"):
+    """A GPX 1.1 document: the track (a segment at each segment start), the waypoints, each course as a route"""
+    from xml.sax.saxutils import escape
+
+    def when(t):
+        return f"<time>{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t))}</time>" if t else ""
+
+    def ele(a):
+        return f"<ele>{a}</ele>" if a is not None else ""
+
+    out = ['<?xml version="1.0" encoding="UTF-8"?>',
+           f'<gpx version="1.1" creator="{escape(creator)}" xmlns="http://www.topografix.com/GPX/1/1">']
+    by_number = {w["number"]: w for w in waypoints}
+    for w in waypoints:
+        sym = {1: "<sym>Target</sym>", 2: "<sym>Shot</sym>"}.get(w["symbol"], "")
+        out.append(f'<wpt lat="{w["lat"]:.7f}" lon="{w["lon"]:.7f}">{ele(w["alt"])}{when(w["time"])}'
+                   f'<name>{escape(w["name"])}</name>{sym}</wpt>')
+    for c in courses:
+        out.append(f'<rte><name>{escape(c["name"])}</name>')
+        for n in c["points"]:
+            w = by_number.get(n)
+            if w:
+                out.append(f'<rtept lat="{w["lat"]:.7f}" lon="{w["lon"]:.7f}">{ele(w["alt"])}'
+                           f'<name>{escape(w["name"])}</name></rtept>')
+        out.append('</rte>')
+    if points:
+        out.append('<trk><name>Track</name><trkseg>')
+        for i, p in enumerate(points):
+            if p["seg"] and i > 0:
+                out.append('</trkseg><trkseg>')
+            out.append(f'<trkpt lat="{p["lat"]:.7f}" lon="{p["lon"]:.7f}">{ele(p["alt"])}{when(p["time"])}</trkpt>')
+        out.append('</trkseg></trk>')
+    out.append('</gpx>')
+    return "\n".join(out) + "\n"
+
+
+def cmd_nav(link, a):
+    if a.op == "gpx":
+        if not a.out:
+            print("rfoundry_debug: nav gpx needs -o FILE.gpx", file=sys.stderr)
+            return 2
+        pts, _ = link.nav_track_all(progress=lambda n: print(f"\r{n} points", end="", file=sys.stderr))
+        print(file=sys.stderr)
+        wpts, courses = link.nav_waypoints(), link.nav_courses()
+        with open(a.out, "w", encoding="utf-8") as f:
+            f.write(nav_gpx(pts, wpts, courses))
+        print(f"{a.out}: {len(pts)} track points, {len(wpts)} waypoints, {len(courses)} courses")
+        return 0
+    i = link.nav_info()
+    print(f"nav.flags={','.join(i['flags']) or 'none'}")
+    print(f"nav.points={i['points']} of {i['capacity']}  waypoints={i['waypoints']}  courses={i['courses']}")
+    fx = i["fix"]
+    if fx:
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(fx["time"])) if fx["time"] else "no time"
+        print(f"nav.fix={fx['lat']:.6f},{fx['lon']:.6f} alt={fx['alt']} {stamp} age={fx['age_ms'] / 1000:.1f}s")
+    t = i["trip"]
+    print(f"nav.trip={t['odo_m'] / 1000:.2f} km  moving {t['moving_s'] // 60} min  up {t['ascent_m']} m  "
+          f"down {t['descent_m']} m  top {t['max_kmh']} km/h")
+    return 0
 
 
 class DebugLink:
@@ -864,6 +982,51 @@ class DebugLink:
     def iddb(self, dmr_id=0):
         """The DMR ID database as the radio sees it, and the text it shows for dmr_id: {format, records, found, text}"""
         return decode_iddb(self.request(IDDB, struct.pack("<I", dmr_id))[1])
+
+    # What the navigation keeps (docs/spec/debuglink.md 3.31): read only
+    def nav_info(self):
+        """The navigation's state: counts, the track's ends, the fix now, the time zone, the trip (dict)"""
+        return decode_nav_info(self.request(NAV, bytes([NAV_INFO]))[1])
+
+    def nav_track(self, after=None, max_points=0):
+        """Track points after a place (seq, slot), oldest first: (points, last place, from_oldest, more). A point is
+        a dict: lat, lon (degrees), time (Unix seconds), alt (m or None), seg (the first of a segment)"""
+        seq, idx = after if after is not None else (NAV_NONE, 0xFFFF)
+        d = self.request(NAV, struct.pack("<BIHB", NAV_TRACK, seq, idx, max_points))[1]
+        flags, count, last_seq, last_idx = struct.unpack_from("<BBIH", d, 0)
+        pts = [decode_nav_point(d, 8 + 15 * i) for i in range(count)]
+        last = None if last_seq == NAV_NONE else (last_seq, last_idx)
+        return pts, last, bool(flags & NAV_FROM_OLDEST), bool(flags & NAV_MORE)
+
+    def nav_track_all(self, after=None, progress=None):
+        """Every track point after a place (None: all of them), page by page: (points, last place)"""
+        pts, last = [], after
+        while True:
+            got, last, _, more = self.nav_track(last)
+            pts += got
+            if progress:
+                progress(len(pts))
+            if not more:
+                return pts, last
+
+    def _nav_list(self, op, decode):
+        items, slot = [], 0
+        while slot != NAV_SLOT_END:
+            d = self.request(NAV, struct.pack("<BH", op, slot))[1]
+            slot, count = struct.unpack_from("<HB", d, 0)
+            at = 3
+            for _ in range(count):
+                item, at = decode(d, at)
+                items.append(item)
+        return items
+
+    def nav_waypoints(self):
+        """Every waypoint: dicts of number, name, lat, lon, alt, time (Unix seconds, or None), symbol"""
+        return self._nav_list(NAV_WPTS, decode_nav_wpt)
+
+    def nav_courses(self):
+        """Every course: dicts of number, name, points (waypoint numbers, start to end)"""
+        return self._nav_list(NAV_COURSES, decode_nav_course)
 
     # A Tier III trunked system (docs/spec/debuglink.md 3.26): stage it with t3_reset, t3_system, t3_ctrl, t3_chan,
     # t3_tg (t3_site, t3_plan), then t3_start. State: the t3 view section
@@ -3284,6 +3447,10 @@ def main(argv=None):
     p = sub.add_parser("iddb", help="the DMR ID database: its format and records, and the text for each ID given "
                        "(docs/spec/debuglink.md 3.23)")
     p.add_argument("ids", nargs="*", type=int)
+    p = sub.add_parser("nav", help="what the navigation keeps: info, or a GPX copy of the track, waypoints and courses "
+                       "(docs/spec/debuglink.md 3.31)")
+    p.add_argument("op", nargs="?", choices=["info", "gpx"], default="info")
+    p.add_argument("-o", "--out")
     p = sub.add_parser("reg", help="a register: read, or write then read back. CHIP is the board's RF chip number "
                        "(its hardware page) or soc for the SoC's own, REG then a 32-bit address "
                        "(docs/spec/debuglink.md 3.24)")
@@ -3415,6 +3582,8 @@ def main(argv=None):
                     link.t3(a.op)
                 for k, v in link.view(sections=["t3", "t3_svc", "t3_roam", "t3_msg", "t3_ra"]).items():
                     print(f"{k}={v}")
+            elif a.cmd == "nav":
+                return cmd_nav(link, a)
             elif a.cmd == "iddb":
                 d = link.iddb()
                 print(f"format={d['format'] or 'none'} records={d['records']}")
