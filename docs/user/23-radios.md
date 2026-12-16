@@ -479,8 +479,10 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
 
 ### What the DM-32UV lacks
 
-- Left out of the Tramper Nav Basic image, to make room for navigation, the night2 home screen and the ballistics
-  calculator: DMR Tier III trunking, hotspot mode with split duplex (Tools has no Hotspot row and Settings >
+- Set aside in the Tramper Nav Basic image: the **Night2 (green)** theme and its Home. They stay in the source
+  (`CONFIG_NIGHT2=y` brings them back); a radio set to Night2 starts in Dark.
+- Left out of the Tramper Nav Basic image, to make room for navigation and the ballistics calculator: DMR Tier III
+  trunking, hotspot mode with split duplex (Tools has no Hotspot row and Settings >
   Connections no **Hotspot allowed**), the satellite predictor, and the services on the network over the programming
   cable: the front panel page, rigctld, KISS, APRS-IS, mDNS, TFTP, SNMP and the control station. The network itself is
   in: a computer running pppd on the cable reaches other radios over DMR data

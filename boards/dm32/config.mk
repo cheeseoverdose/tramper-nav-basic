@@ -17,8 +17,11 @@ CONFIG_FONT_XL ?= y
 CONFIG_FONT_AA ?= y
 # FONT_BIG needs FONT_AA: off with it
 CONFIG_FONT_BIG ?= $(CONFIG_FONT_AA)
-# Tramper Nav Basic: night2's Home, the LCD readout and the zone's channels (docs/spec/ui.md 2.6)
-CONFIG_HOME_PANEL ?= y
+# Tramper Nav Basic: the night2 theme and its Home (the LCD readout and the zone's channels, docs/spec/ui.md 2.6) are
+# set aside, in the tree and off here, about 6.5 KB of code space. CONFIG_NIGHT2=y brings back both; ci's maximal
+# configuration keeps building them
+CONFIG_NIGHT2 ?= n
+CONFIG_HOME_PANEL ?= $(CONFIG_NIGHT2)
 # The bezel hides the panel's edges, in panel pixels: text 6 px from the left or right edge was still clipped on the
 # radio, so 10 px left and right (the 8 px measured on the right leaves no more 8 px columns), 5 px top and bottom
 CONFIG_DISPLAY_INSET_LEFT ?= 10
@@ -67,7 +70,7 @@ CONFIG_SSTV ?= y
 CONFIG_PACKET ?= y
 # Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
 CONFIG_LANG_ES ?= n
-# Tramper Nav Basic: off for the night2 home screen and the ballistics calculator: DMR Tier III trunking, the hotspot
+# Tramper Nav Basic: off for navigation's room and the ballistics calculator: DMR Tier III trunking, the hotspot
 # with split duplex (its Tools row and its Settings row go with it), and the satellite predictor. CPS, the debug link,
 # the iGate and SFR stay; P25 with its trunking and NXDN are back (the range simulator set aside made the room)
 CONFIG_DMR_TRUNK ?= n

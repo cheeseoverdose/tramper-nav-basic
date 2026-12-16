@@ -78,7 +78,8 @@ is `tools/bringup.py list --radio <id>`.
 | `zone_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ |
 | `contact_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ |
 | `volume_bar` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `home_panel` | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ |
+| `night2` | off | off | ✕ | off | off | off | ✕ | ✕ |
+| `home_panel` | off | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `talkaround` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `volume_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `key_assign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -277,7 +278,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `LANG_DEFAULT_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_DEFAULT_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ○ | ✕ |
 | `UI_COLOR` | ● | ● | ✕ | ● | ● | ● | ✕ | ✕ |
-| `HOME_PANEL` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ |
+| `NIGHT2` | ○ | ○ | ✕ | ○ | ○ | ○ | ✕ | ✕ |
+| `HOME_PANEL` | ○ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `UI_SETTINGS` | ● | ● | ● | ● | ● | ● | ● | ✕ |
 | `SCAN` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DUAL_WATCH` | ● | ● | ● | ● | ● | ● | ● | ✕ |
@@ -514,10 +516,11 @@ and the hotspot off. Until every codec window moved into sector 11 it was 475,13
 The DM-32UV has 880 KB of code space, so RAM limits it: 165,612 bytes above the stock codec's RAM window and 27,868
 below it (RAM_LO). Its network is PPP on the programming cable (`NET_PPP`), with the IP gateway and every service,
 `TCP_CONNS=3`. Tramper Nav Basic keeps PPP and the gateway but leaves the services on them off, with DMR trunking, the
-hotspot and the satellite predictor, to make room for navigation, the night2 home screen and the ballistics calculator,
-and leaves them out of the radio's maximal build too (`boards/dm32/config.mk`); the figures below are from before that.
-Its default image leaves about 7 KB of the code space and 34 KB of main RAM free (`tools/ci.sh` prints both), so there
-the code space runs out first. It fits because the state the core marks `RFOUNDRY_CPU_RAM` lives
+hotspot and the satellite predictor, to make room for navigation and the ballistics calculator, and leaves them out of
+the radio's maximal build too (`boards/dm32/config.mk`); the figures below are from before that. It sets the night2
+theme and its Home aside as well (`NIGHT2`, about 6.5 KB; the maximal build keeps them). Its default image leaves
+about 13 KB of the code space and 35 KB of main RAM free (`tools/ci.sh` prints both), so there the code space runs out
+first. It fits because the state the core marks `RFOUNDRY_CPU_RAM` lives
 in RAM_LO ([hardware-dm32.md](spec/hardware-dm32.md) 17.1). Measured with csky-elf GCC 14 (bytes of the image, RAM
 of the linker's regions; the RTOS heap, 40 KB with every task stack, is inside the used part):
 
