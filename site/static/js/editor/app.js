@@ -650,7 +650,13 @@ async function connect() {
 	}
 	if (S.conn) return S.conn;
 	let stream, cable = false;
-	if (S.sim) {
+	const host = hostLink();
+	if (host) {
+		// the page's host has the radio on its own cable (hostLink): no port to choose, no Web Serial
+		stream = await host.open();
+		cable = true;
+		diag.note("host link", { name: host.name });
+	} else if (S.sim) {
 		// #sim-compact: firmware that reads a format C ID database; &release=vYY.M: a radio that runs that release;
 		// &git_time=N: a build of a commit from that time (Unix seconds)
 		const hash = location.hash;
@@ -701,6 +707,15 @@ async function connect() {
 		await tr.close();
 		throw e;
 	}
+}
+
+// A link to the radio that the page's host gives (window.RFOUNDRY_HOST_LINK): a computer beside the radio, such as a
+// Raspberry Pi on its programming cable, serving this page with a script that sets it before the editor starts. It is
+// { name, open() }: open resolves to a stream as SerialStream offers it (buf, clear, take, write, close, lost), carried
+// by the host to its cable. With one the editor needs no Web Serial and asks for no port. Null without
+function hostLink() {
+	const l = globalThis.RFOUNDRY_HOST_LINK;
+	return l && typeof l.open === "function" ? l : null;
 }
 
 // The radio as radios.json has it, its codeplug's room cut to what this one says it has (transport.js end), so the ID
@@ -1261,7 +1276,7 @@ async function start() {
 		refresh();
 		say(t("editor.draft_restored", { time: fmtDate(new Date(draft.at), { dateStyle: "medium", timeStyle: "short" }) }), "info");
 	} else load(empty(), "codeplug");
-	if (!serialSupported() && !S.sim) say(t("editor.no_serial"), "info");
+	if (!serialSupported() && !S.sim && !hostLink()) say(t("editor.no_serial"), "info");
 	if (S.sim) say(t("editor.sim"), "info");
 }
 

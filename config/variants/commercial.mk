@@ -12,3 +12,8 @@ CONFIG_HOTSPOT ?= n
 CONFIG_APRS ?= n
 # Satellite tracking is an amateur-radio feature
 CONFIG_SATELLITE_TLE ?= n
+# Tramper Nav Basic's SSTV pictures and packet radio are amateur modes on APRS's receive path, and its weather input
+# takes APRS weather stations too: they go with APRS
+CONFIG_SSTV ?= n
+CONFIG_PACKET ?= n
+CONFIG_WEATHER ?= n

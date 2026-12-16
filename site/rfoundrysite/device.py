@@ -58,6 +58,13 @@ def attr(tag, name):
 	return float(m.group(1))
 
 
+def first_screen(gallery):
+	"""The screen a radio starts on, in a gallery: the boot screen, or Home where there is none (a start-up that goes
+	straight to Home)"""
+	d = repo.path("docs", "ux", "screens", gallery)
+	return os.path.join(d, "boot.png" if os.path.isfile(os.path.join(d, "boot.png")) else "home_fm.png")
+
+
 def render(radio, label, look=None):
 	"""{"frame": the drawing with its screen black, "geometry": where the screen and the keys are} (boot() puts a
 	screen in it). geometry: {"viewbox": [x, y, w, h], "screen": {x, y, w, h} in viewBox units,
@@ -65,7 +72,7 @@ def render(radio, label, look=None):
 	as percentages, for each key the drawing shows}, so any screenshot can be laid over the frame (data/radios.json,
 	the radio pages) and the flasher can mark a key (radiotop.js). Without a display, screen and screen_pct are None."""
 	screen = has_display(radio)
-	with open(repo.path("docs", "ux", "screens", radio["gallery"], "boot.png"), "rb") as f:
+	with open(first_screen(radio["gallery"]), "rb") as f:
 		png = f.read()
 	# a look (board.toml looks): the same radio in another body, drawn in <id>-<look>.svg, with the same keys
 	src = repo.path("site", "static", "img", "radios", "src", radio["id"] + ("-" + look if look else "") + ".svg")
