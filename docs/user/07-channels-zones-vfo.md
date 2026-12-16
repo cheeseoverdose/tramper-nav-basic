@@ -6,6 +6,11 @@
 A **channel** is a saved frequency with its mode (FM, DMR, or P25 and NXDN where the radio runs them) and settings. A **zone** is a named list of channels.
 The **VFO** tunes any frequency by hand. Channels and zones come from the codeplug ([Programming the radio](04-programming.md)).
 
+Firmware can be built without the Zones list ([Radio reference](23-radios.md) says which). Its main menu's **4** is
+Weather, or nothing, and it has no zone screens: the zone keys and Find change the zone, **Channels** goes to any
+channel, a typed frequency opens the VFO, and the zones are set up on a computer. Zone editing and sharing need the
+list, so they aren't in it either.
+
 ## Changing the channel
 
 - Turn the channel knob, or press **Up** or **Down** on Home, to step through the zone's channels.
@@ -231,6 +236,9 @@ restart.
 1. **OK**, **4** (Zones). The VFO is the first row.
 2. Press **OK**. Home shows the frequency large, and the radio says "VFO: type a frequency".
 
+Without the Zones list, type the frequency on Home: Find's first row is **Tune VFO to** it (for example **1** **4**
+**6** **5** **2** **0**, "Tune VFO to 146.520"). Press **OK** on it. Or copy the channel to the VFO (below).
+
 On a radio with a **VFO/MR** key, press it instead: it goes between the channel and the VFO. **Settings > Keys** can
 give any side key the same job, "VFO/Channel", on a press or a hold.
 
@@ -448,7 +456,8 @@ squelch and the group (when a contact has that group; else group 1).
 ### Leaving the VFO
 
 Press **OK**, **4**, then **OK** on the VFO row again ("Back to channels"). Or pick a zone or channel. A **VFO/MR** key
-or a side key set to "VFO/Channel" goes back to the channel you came from.
+or a side key set to "VFO/Channel" goes back to the channel you came from. Without the Zones list: **Next zone** or
+**Previous zone**, **#** on a channel in **Channels**, or a channel or zone found by name.
 
 ## Air band and FM broadcast
 

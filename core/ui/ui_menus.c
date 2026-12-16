@@ -103,9 +103,19 @@ void item_num_set(ui_item_t *it, uint16_t n)
 
 // Ballistics (with CONFIG_BALLISTICS) after Settings: the hunter's calculator on the main menu, not under Tools. Then
 // Navigation (with CONFIG_NAVIGATE): the pages a tramper opens most, one key from the menu; Tools keeps its row for
-// them too. Each has its number in every build
+// them too. Each has its number in every build. Row 4 is Zones; a build without the Zones list (CONFIG_ZONE_LIST=n)
+// has Weather there (CONFIG_WEATHER; then not under Tools), else no row 4
 enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS,
 	HUB_BALLISTICS, HUB_NAVIGATION };
+#define HUB_ROW4	(CONFIG_ZONE_LIST || CONFIG_WEATHER)	// row 4 is there: Zones, or Weather
+#define HUB_WEATHER	(!CONFIG_ZONE_LIST && CONFIG_WEATHER)	// Weather is row 4
+#if CONFIG_ZONE_LIST
+#define HUB_ROW4_NAME	TRN(TITLE_ZONES, "Zones")
+#define HUB_ROW4_SCR	SCR_ZONES
+#else
+#define HUB_ROW4_NAME	TRN(TOOLS_ROW_WEATHER, "Weather")
+#define HUB_ROW4_SCR	SCR_WEATHER	// never opened without CONFIG_WEATHER: the row isn't there
+#endif
 
 static bool hub_has_last(void)
 {
@@ -114,19 +124,22 @@ static bool hub_has_last(void)
 
 static uint16_t hub_count(void)
 {
-	return (uint16_t)((hub_has_last() ? 8 : 7) + (CONFIG_BALLISTICS ? 1 : 0) + (CONFIG_NAVIGATE ? 1 : 0));
+	return (uint16_t)((hub_has_last() ? 8 : 7) - (HUB_ROW4 ? 0 : 1) + (CONFIG_BALLISTICS ? 1 : 0) +
+			  (CONFIG_NAVIGATE ? 1 : 0));
 }
 
 static uint8_t hub_entry(uint16_t i)
 {
 	uint8_t e = (uint8_t)(hub_has_last() ? i : i + 1u);
+	if (!HUB_ROW4 && e >= HUB_ZONES)
+		e++;			// no row 4
 	return !CONFIG_BALLISTICS && e >= HUB_BALLISTICS ? (uint8_t)(e + 1u) : e;	// without Ballistics: no row 8
 }
 
 static void hub_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
-		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
+		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), HUB_ROW4_NAME,
 		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings"),
 		TRX(HUB_ROW_BALLISTICS, "Ballistics"), TRN(NAV_TITLE_NAVIGATION, "Navigation") };
 	uint8_t e = hub_entry(i);
@@ -138,7 +151,7 @@ static void hub_item(uint16_t i, ui_item_t *it)
 		sb_u32(&b, ui_st.unread, 1);
 		sb_str(&b, TR(HUB_VALUE_NEW, " new"));
 		it->flags |= UI_ITEM_WARN;
-	} else if (e == HUB_ZONES) {
+	} else if (CONFIG_ZONE_LIST && e == HUB_ZONES) {
 		// The zone (or VFO), left out where it doesn't fit beside the label (an empty last alternate)
 		sb_str(&b, TEXT_ALT_OPEN);
 		sb_str(&b, ui_view()->vfo ? "VFO" : ui_view()->zone_name);
@@ -150,7 +163,7 @@ static void hub_item(uint16_t i, ui_item_t *it)
 
 static void hub_select(uint16_t i, bool hold)
 {
-	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, SCR_ZONES, SCR_CHANNELS,
+	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, HUB_ROW4_SCR, SCR_CHANNELS,
 				       SCR_TOOLS, SCR_SETTINGS, SCR_BALL };
 	(void)hold;
 	uint8_t e = hub_entry(i);
@@ -1244,7 +1257,9 @@ static const ui_scr_def_t recent_screen = {
 };
 
 // ======================= Channels: VFO, the zones; a zone's channels =======================
+// The hub's Zones list and a zone's list: CONFIG_ZONE_LIST (the zone editor and zone sharing start here, so they need it)
 
+#if CONFIG_ZONE_LIST
 #define CH_VFO	((CONFIG_VFO_FM || CONFIG_VFO_DMR) ? 1u : 0u)	// raw row 0 is the VFO when it is built
 
 static bool chans_is_vfo(uint16_t raw) { return (CONFIG_VFO_FM || CONFIG_VFO_DMR) && raw == 0; }
@@ -1386,6 +1401,7 @@ static const ui_scr_def_t channels_screen = {
 	.enter = chans_enter,
 	.filter = &(const ui_filter_def_t){ .raw_count = chans_raw_count, .raw_label = chans_raw_label },
 };
+#endif	// CONFIG_ZONE_LIST
 
 // Whether ch runs P25: a stored P25 channel, or a plain one in P25 for now (the VFO)
 static bool ced_is_p25(const channel_t *ch)
@@ -1494,6 +1510,7 @@ static bool sb_channel_row(sbuf_t *b, uint16_t num, const channel_t *ch)
 	return true;
 }
 
+#if CONFIG_ZONE_LIST
 static zone_t zone_cache;
 static uint16_t zone_cached = 0xFFFF;
 
@@ -1703,6 +1720,7 @@ static const char *zone_title(void)
 {
 	return zone_of_frame()->name;
 }
+#endif	// CONFIG_ZONE_LIST
 
 #if CONFIG_ZONE_SHARE || CONFIG_CONTACT_EDIT
 // The toast text of Share To's sending and of the contact editor, one buffer as one toast shows at a time (the toast
@@ -2131,6 +2149,7 @@ static bool offer_waiting(void)
 }
 #endif
 
+#if CONFIG_ZONE_LIST
 #if CONFIG_ZONE_EDIT
 #define ZONE_HINT	TRN(ZONE_HINT_CHANNELS_EDIT, TEXT_ALT_OPEN "OK go  # edit  0-9 find" TEXT_ALT_NEXT "OK go  # edit" TEXT_ALT_CLOSE)
 #define ZONE_CONTEXT	zone_context
@@ -2149,6 +2168,7 @@ static const ui_scr_def_t zone_screen = {
 	.title = zone_title, .enter = zone_enter,
 	.filter = &(const ui_filter_def_t){ .raw_count = zone_raw_count, .raw_label = zone_raw_label },
 };
+#endif	// CONFIG_ZONE_LIST
 
 #if CONFIG_ZONE_WRITE
 // Zone indexes moved (zone_edit.h): the stack's zone screens follow them. Zones keeps its focus on the same zone, a
@@ -3023,6 +3043,8 @@ static void ced_build(void)
 			continue;
 		if ((r == CE_ZONES || r == CE_GO || r == CE_SHARE || r == CE_SAVE_NEW) && fresh)
 			continue;
+		if (r == CE_ZONES && !CONFIG_ZONE_LIST)
+			continue;	// no zone screens: the zones are the Codeplug Editor's
 		if (r == CE_SHARE && !CONFIG_ZONE_SHARE)
 			continue;
 		if ((r == CE_SAVE && !(changed || fresh)) || ((r == CE_SAVE || r == CE_SAVE_NEW) && !edit))
@@ -3090,6 +3112,7 @@ static const char *chinfo_title(void)
 	return ced_ch.name[0] != 0 ? ced_ch.name : TR(CHAN_TITLE_NEW, "New Channel");
 }
 
+#if CONFIG_ZONE_LIST
 static zone_t chz_z;	// a zone read to find a channel in it (the Zones row, the channel editor's Zones)
 
 // The zones holding the channel, as much as fits: "Fav, Local, Ga" / "Fav +2" / "3 zones" (text alternates)
@@ -3130,6 +3153,7 @@ static void sb_chinfo_zones(sbuf_t *b, uint16_t num)
 	sb_str(b, found == 1 ? TR(CHAN_UNIT_ZONE, " zone") : TR(CHAN_UNIT_ZONES, " zones"));
 	sb_str(b, TEXT_ALT_CLOSE);
 }
+#endif
 
 static void sb_onoff(sbuf_t *b, bool on)
 {
@@ -3398,9 +3422,11 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	case CE_ECO:
 		sb_onoff(&b, !ch->no_eco);
 		break;
+#if CONFIG_ZONE_LIST
 	case CE_ZONES:
 		sb_chinfo_zones(&b, ced_num);
 		break;
+#endif
 	default:
 		break;
 	}
@@ -3884,7 +3910,7 @@ static void chinfo_select(uint16_t i, bool hold)
 	case CE_NUMBER: ui_toast(TR(CHAN_TOAST_NUMBER_IS_FIXED, "Save as new channel to use another number")); break;
 #if CONFIG_ZONE_EDIT
 	case CE_ZONES: ui_push(SCR_CHZONES, ced_num); break;
-#else
+#elif CONFIG_ZONE_LIST
 	case CE_ZONES: ui_toast(TR(CHAN_TOAST_ZONES_USE_QDMR, "Zones: change them with qdmr for now")); break;
 #endif
 	case CE_GO:
@@ -5974,7 +6000,9 @@ static const ui_scr_def_t bl_test_screen = {
 #endif
 
 // ======================= Roaming (Tools > Roaming, docs/spec/dmr-roaming.md 6.2) =======================
+// Tramper Nav Basic: only in a build with roaming (CONFIG_DMR_ROAMING); without it Tools has no Roaming row
 
+#if CONFIG_DMR_ROAMING
 enum { RM_ZONE, RM_NOW, RM_LOCK, RM_SURVEY, RM_BEACON, RM_LEN, RM_PROBE, RM_COUNT };
 
 #if CONFIG_DMR_ROAMING
@@ -6198,6 +6226,7 @@ static const ui_scr_def_t roam_screen = {
 	.hint = TRN(HINT_1_7_PICK_BACK, "1-7 pick  Back"),
 	.count = roam_count, .item = roam_item, .select = roam_select, .body = roam_body,
 };
+#endif	// CONFIG_DMR_ROAMING
 
 // ======================= Crash log (Settings > Advanced, docs/spec/crash-log.md) =======================
 // arg 0: from the menu (the record, the report's settings); arg 1: the prompt after the restart ("After a crash:
@@ -6483,11 +6512,12 @@ void ui_crash_tick(uint32_t now_ms)
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, one without satellite skips 9, one without
-// the hotspot skips 3, and one without the USB network adapter skips 4.
+// the hotspot skips 3, one without the USB network adapter skips 4, and one without roaming skips 6.
 // Tramper Nav Basic: Navigation is 9 (also OK on Position, and a side key) and Satellite 0. The zone offer, shown only
 // while another radio's zone waits, has the 0 in a build without satellite, else no digit (its banner opens it too). A
 // build without navigation keeps the numbers above: Satellite 9, the offer 0. Ballistics (the hunter's calculator)
-// comes after them with no digit, then Weather (CONFIG_WEATHER) and SSTV (CONFIG_SSTV), also with none
+// comes after them with no digit, then Weather (CONFIG_WEATHER; on the main menu instead in a build without the Zones
+// list) with none, and SSTV (CONFIG_SSTV): 3 in a build without the hotspot, else none
 enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_NAVIGATE, T_SATELLITE, T_BALLISTICS,
 	T_WEATHER, T_SSTV, T_ZONE_OFFER, T_COUNT };
 
@@ -6500,7 +6530,7 @@ static uint16_t tool_number(uint16_t i)
 	case T_ZONE_OFFER: return CONFIG_NAVIGATE && CONFIG_SATELLITE_TLE ? 0u : 10u;
 	case T_BALLISTICS: return 0u;
 	case T_WEATHER: return 0u;
-	case T_SSTV: return 0u;
+	case T_SSTV: return CONFIG_HOTSPOT ? 0u : 3u;	// the hotspot's 3 where it isn't built
 	default: return (uint16_t)(i + 1u);
 	}
 }
@@ -6514,7 +6544,8 @@ static bool tool_shown(uint16_t i)
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
 	       (i != T_NAVIGATE || CONFIG_NAVIGATE) && i != T_BALLISTICS &&	// Ballistics is on the main menu
-	       (i != T_WEATHER || CONFIG_WEATHER) && (i != T_SSTV || CONFIG_SSTV) && (i != T_HOTSPOT || CONFIG_HOTSPOT) &&
+	       (i != T_WEATHER || (CONFIG_WEATHER && !HUB_WEATHER)) && (i != T_SSTV || CONFIG_SSTV) &&
+	       (i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_ROAM || CONFIG_DMR_ROAMING) &&
 	       (i != T_USB_NET || USB_NET_UI);
 }
 
@@ -6555,12 +6586,16 @@ static const char *tools_hint(void)
 	return hint;
 }
 
-// The tool on list row `row`
+// The tool on list row `row`: the numbered ones in keypad order (1-9, then 0), then those without a number in the
+// enum's order. The enum is in number order but for SSTV, whose 3 (tool_number) comes after the rest
 static uint16_t tools_row(uint16_t row)
 {
-	for (uint16_t i = 0; i < T_COUNT; i++) {
-		if (tool_shown(i) && row-- == 0)
-			return i;
+	for (uint16_t num = 1; num <= 11u; num++) {	// 10: the 0 key; 11: no number
+		for (uint16_t i = 0; i < T_COUNT; i++) {
+			uint16_t n = tool_number(i);
+			if ((n == 0 ? 11u : n) == num && tool_shown(i) && row-- == 0)
+				return i;
+		}
 	}
 	return T_COUNT;
 }
@@ -6656,7 +6691,9 @@ static void tools_select(uint16_t row, bool hold)
 	case T_USB_NET: ui_push(SCR_INFO, INFO_USB_NET); break;
 	case T_SFR: ui_push(SCR_INFO, INFO_SFR); break;
 	case T_DIAG: ui_push(SCR_DIAG, 0); break;
+#if CONFIG_DMR_ROAMING
 	case T_ROAM: ui_push(SCR_ROAM, 0); break;
+#endif
 	case T_APRS: ui_push(SCR_APRS, 0); break;
 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
@@ -8396,14 +8433,20 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_FIND] = &ui_find_screen, [SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
 	[SCR_MESSAGES] = &messages_screen, [SCR_MESSAGE] = &message_screen, [SCR_COMPOSE] = &compose_screen,
 	[SCR_MESSAGE_READ] = &message_read_screen,
-	[SCR_RECENT] = &recent_screen, [SCR_ZONES] = &channels_screen, [SCR_ZONE] = &zone_screen,
+	[SCR_RECENT] = &recent_screen,
+#if CONFIG_ZONE_LIST
+	[SCR_ZONES] = &channels_screen, [SCR_ZONE] = &zone_screen,
+#endif
 	[SCR_TOOLS] = &tools_screen, [SCR_SETTINGS] = &settings_screen, [SCR_GROUP] = &group_screen,
 	[SCR_PICKER] = &picker_screen, [SCR_INFO] = &info_screen, [SCR_CONFIRM] = &confirm_screen,
 #if CONFIG_DMR_TRUNK
 	[SCR_INCOMING_CALL] = &incoming_call_screen,
 #endif
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
-	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
+#if CONFIG_DMR_ROAMING
+	[SCR_ROAM] = &roam_screen,
+#endif
+	[SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
 	[SCR_ABOUT] = &about_screen,
 #if CONFIG_POSITION

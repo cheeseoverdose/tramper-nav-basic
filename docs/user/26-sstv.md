@@ -11,7 +11,8 @@ while the radio listens, **TX** filled while it sends. The full description is i
 ## Receiving a picture
 
 1. Pick the FM channel or VFO frequency the other station sends on.
-2. Open Tools > SSTV (the last row, unless a shared zone is waiting; Up from the top of Tools gets there).
+2. Open Tools > SSTV: **OK**, **6**, **3** on a radio built without the hotspot. With the hotspot SSTV has no number:
+   it is the last row, unless a shared zone is waiting, and Up from the top of Tools gets there.
 3. Turn the volume up until the Audio bar moves when a signal comes in. The radio's squelch must open for the picture.
 4. When a picture starts, its mode and line count show under it. When it ends, the line reads `done` (or `lost` if the
    signal stopped partway). The picture stays until the next one starts.

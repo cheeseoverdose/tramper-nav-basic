@@ -207,7 +207,7 @@ off while a meter is plugged in: the meter needs no setting, and with KISS off t
 the meter does (on some radios both at once can hang the port until the radio is turned off).
 
 The radio also reads the weather that APRS weather stations send (and other radios like this one, in their comment).
-Without a meter, the nearest station within 30 km heard in the last 30 minutes gives Home, **Tools > Weather** and the
+Without a meter, the nearest station within 30 km heard in the last 30 minutes gives Home, the **Weather** page and the
 calculator their reading (your own callsign's stations count at any distance). Which stations count (all, only your own
 callsign's, none) is set on the calculator's Weather page ([Ballistics](25-ballistics.md)). Your beacons never pass a
 station's weather on.

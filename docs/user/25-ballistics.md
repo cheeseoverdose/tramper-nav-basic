@@ -62,7 +62,8 @@ a station's. The details are in [the weather spec](../spec/weather.md).
 
 ### Tools > Weather
 
-**Tools > Weather** (after Ballistics, no number) shows the reading alone: temperature, humidity, dew point, the sea
+**Tools > Weather** (after Ballistics, no number; on a radio built without the Zones list it is the main menu's **4**
+instead: **OK**, **4**) shows the reading alone: temperature, humidity, dew point, the sea
 level pressure (Baro), the pressure where you are, the wind, where it comes from (Cable, or the station's callsign with
 how far and which way it is, "ZL1ABC-13 4.2 km NE") and how old it is.
 

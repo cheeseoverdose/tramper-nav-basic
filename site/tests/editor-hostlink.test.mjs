@@ -19,7 +19,7 @@ function run(globals) {
 			made.push(this);
 		}
 
-		async identify() { return { radio: { id: "dm32" }, probe: { board: "DM-32UV" } }; }
+		async identify() { return { radio: { id: "testradio" }, probe: { board: "Test radio" } }; }
 
 		async close() {}
 	}

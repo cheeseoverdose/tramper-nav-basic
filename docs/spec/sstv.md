@@ -92,7 +92,8 @@ The sender's clock may be off: the syncs keep the lines straight (tested at +-30
 
 ## 5. Screen
 
-Tools > SSTV (no digit, after Weather). `SF_FIELD`.
+Tools > SSTV: 3 in a build without the hotspot (`CONFIG_HOTSPOT`), whose number it takes, else no digit and the last
+row. `SF_FIELD`.
 
 | Region | Content |
 |---|---|

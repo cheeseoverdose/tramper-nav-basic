@@ -66,8 +66,9 @@ CONFIG_VOICE_CAPTURE ?= n
 # (needs DMR and USB_NETWORK or NET_PPP; core/hostlink/hostlink_net.c)
 CONFIG_DMR_IP_GATEWAY ?= $(if $(and $(filter y,$(CONFIG_DMR)),$(filter y,$(CONFIG_USB_NETWORK) $(CONFIG_NET_PPP))),y,n)
 # zone and channel sharing over DMR data: "Share zone to..." and offers of zones from other radios, imported only when
-# the user accepts (needs DMR; core/dmr/zoneShare*.c, docs/spec/zone-share.md)
-CONFIG_ZONE_SHARE ?= $(CONFIG_DMR)
+# the user accepts (needs DMR and ZONE_LIST, whose zone screens share a zone and take an offer in; core/dmr/zoneShare*.c,
+# docs/spec/zone-share.md)
+CONFIG_ZONE_SHARE ?= $(if $(and $(filter y,$(CONFIG_DMR)),$(filter y,$(CONFIG_ZONE_LIST))),y,n)
 # compressed UDP/IPv4 headers on transmit (SAP 3, ETSI TS 102 361-3 5.6 / 7.2): UDP packets whose header fits the
 # compression rules go with a 5 to 9 octet header instead of 28 (needs DMR; docs/spec/dmr-data.md 11)
 CONFIG_DMR_UDP_COMPRESS ?= $(CONFIG_DMR)
@@ -224,12 +225,16 @@ CONFIG_KEY_ASSIGN ?= y
 # the hub's Channels list: every codeplug channel by number, and a channel's settings (read only; core/ui/ui_menus.c,
 # docs/spec/ui.md 2)
 CONFIG_CHANNEL_LIST ?= y
+# the hub's Zones list: the VFO and the zones to go to, a zone's channels, the channel editor's Zones row
+# (core/ui/ui_menus.c, docs/spec/ui.md 2). Off: the zone keys still step the zones, Find goes to one by name and
+# Channels to any channel in one; the hub's row 4 is Weather where the build has it
+CONFIG_ZONE_LIST ?= y
 # editing a channel on the radio, New channel from current settings, keypad text entry (docs/spec/ui.md 2.1): with
 # the Channels list
 CONFIG_CHANNEL_EDIT ?= $(CONFIG_CHANNEL_LIST)
 # the zone editor in a zone's list: add, move, copy here, remove channels; rename, copy, delete zones (docs/spec/ui.md
-# 2.2): with the channel editor
-CONFIG_ZONE_EDIT ?= $(CONFIG_CHANNEL_EDIT)
+# 2.2): with the channel editor and the Zones list
+CONFIG_ZONE_EDIT ?= $(if $(and $(filter y,$(CONFIG_CHANNEL_EDIT)),$(filter y,$(CONFIG_ZONE_LIST))),y,n)
 # the volume bar over the screen when a knob the MCU reads turns (docs/spec/radio-features.md 4.2)
 CONFIG_VOLUME_BAR ?= y
 # the contact editor: a new contact from Find, a call's actions or a typed number, its name, ID, type and timeslot
@@ -417,7 +422,7 @@ CONFIG_PACKET ?= n
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR NIGHT2 HOME_PANEL UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE NAVIGATE NAV_BASEMAP NAV_NZ NAV_TOPO HOME_INFO KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER DSTAR AIR_RAW MBE2400 BALLISTICS BALLISTICS_SIM BALLISTICS_SHOTGUN WEATHER SSTV PACKET
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE NAVIGATE NAV_BASEMAP NAV_NZ NAV_TOPO HOME_INFO KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_LIST ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER DSTAR AIR_RAW MBE2400 BALLISTICS BALLISTICS_SIM BALLISTICS_SHOTGUN WEATHER SSTV PACKET
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -466,8 +471,13 @@ ifneq ($(call feature_on,CHANNEL_EDIT),)
   endif
 endif
 ifneq ($(call feature_on,ZONE_EDIT),)
-  ifeq ($(call feature_on,CHANNEL_EDIT),)
-    $(error CONFIG_ZONE_EDIT=y needs CONFIG_CHANNEL_EDIT=y)
+  ifeq ($(and $(call feature_on,CHANNEL_EDIT),$(call feature_on,ZONE_LIST)),)
+    $(error CONFIG_ZONE_EDIT=y needs CONFIG_CHANNEL_EDIT=y and CONFIG_ZONE_LIST=y)
+  endif
+endif
+ifneq ($(call feature_on,ZONE_SHARE),)
+  ifeq ($(call feature_on,ZONE_LIST),)
+    $(error CONFIG_ZONE_SHARE=y needs CONFIG_ZONE_LIST=y)
   endif
 endif
 ifneq ($(call feature_on,CONTACT_EDIT),)

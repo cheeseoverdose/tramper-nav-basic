@@ -79,6 +79,22 @@ typedef struct {
 #define TOOLS_OFFER	"ok 6 0"
 #define TOOLS_OFFER_N	3
 #endif
+// Into the VFO: the Zones list's VFO row (OK 4, Up from the zone in use, OK) where the build has the list
+// (CONFIG_ZONE_LIST), else its frequency typed on Home, Find's first row: Tune VFO to 146.520 (the VFO's own frequency
+// in the simulator). Out of it again: the same row, else a side key set to VFO/Channel
+#if CONFIG_ZONE_LIST
+#define TO_ZONE_1	"ok 4 down ok"	// the second zone: by the Zones list, else a key that steps the zone
+#define INTO_VFO	"ok 4 up ok"
+#define INTO_VFO_N	4
+#define LEAVE_VFO	"ok 4 ok"
+#define LEAVE_VFO_N	3
+#else
+#define TO_ZONE_1	"zone+"
+#define INTO_VFO	"1 4 6 5 2 0 ok"
+#define INTO_VFO_N	7
+#define LEAVE_VFO	"vfokey"
+#define LEAVE_VFO_N	1
+#endif
 // Navigation's pages turn with Left / Right, and with the knob on a radio without them (NEXT, PREV)
 #define NAV_PAGE_FLOWS(NEXT, PREV) \
 	{ "Nav the elevation page: back one from the map", "ok 6 2 ok", PREV, "screen=nav shows=Ascent shows=Descent", \
@@ -137,33 +153,50 @@ typedef struct {
 
 static const flow_t flows[] = {
 #if CONFIG_SSTV
-	// SSTV (ui_sstv.c, docs/spec/sstv.md 5): Tools' last row, no digit. The simulator's picture is Martin 1 at line 150
-	{ "SSTV opens from Tools", "", "ok 6 up ok", "screen=sstv shows=Martin_1 shows=150/256 shows=Audio", 4, false },
-	{ "SSTV Back: Tools, on SSTV", "ok 6 up ok", "back", "screen=tools focus=SSTV", 1, false },
-	{ "SSTV OK: the next picture, the screen stays", "ok 6 up ok", "ok", "screen=sstv shows=Martin_1", 1, false },
+	// SSTV (ui_sstv.c, docs/spec/sstv.md 5): Tools' 3 in a build without the hotspot, else its last row, no digit. The
+	// simulator's picture is Martin 1 at line 150
+#if CONFIG_HOTSPOT
+#define TOOLS_SSTV	"ok 6 up ok"
+#define TOOLS_SSTV_N	4
+#else
+#define TOOLS_SSTV	"ok 6 3"
+#define TOOLS_SSTV_N	3
+#endif
+	{ "SSTV opens from Tools", "", TOOLS_SSTV, "screen=sstv shows=Martin_1 shows=150/256 shows=Audio", TOOLS_SSTV_N,
+	  false },
+	{ "SSTV Back: Tools, on SSTV", TOOLS_SSTV, "back", "screen=tools focus=SSTV", 1, false },
+	{ "SSTV OK: the next picture, the screen stays", TOOLS_SSTV, "ok", "screen=sstv shows=Martin_1", 1, false },
 #endif
 #if CONFIG_WEATHER
-	// Tools > Weather (ui_weather.c, docs/spec/weather.md 3.3): above SSTV, no digit. The reading alone: the
-	// instrument's on the cable (12 s old, Boston's 43 m without a fix: the station pressure, no Baro), an APRS
-	// station's, or none
-#if CONFIG_SSTV
+	// Weather (ui_weather.c, docs/spec/weather.md 3.3): the main menu's 4 in a build without the Zones list, else Tools'
+	// row above SSTV, no digit (WX_FROM: where Back goes). The reading alone: the instrument's on the cable (12 s old,
+	// Boston's 43 m without a fix: the station pressure, no Baro), an APRS station's, or none
+#if !CONFIG_ZONE_LIST
+#define TOOLS_WX	"ok 4 "
+#define TOOLS_WX_N	2
+#define WX_FROM		"screen=hub"
+#elif CONFIG_SSTV
 #define TOOLS_WX	"ok 6 up up ok "
+#define TOOLS_WX_N	5
+#define WX_FROM		"screen=tools"
 #else
 #define TOOLS_WX	"ok 6 up ok "
+#define TOOLS_WX_N	5
+#define WX_FROM		"screen=tools"
 #endif
-	{ "Weather opens from Tools: no reading", "", TOOLS_WX, "screen=weather shows=No_weather_reading", 5, false },
+	{ "Weather opens: no reading", "", TOOLS_WX, "screen=weather shows=No_weather_reading", TOOLS_WX_N, false },
 	{ "Weather: the cable's reading", "wx:live", TOOLS_WX,
-	  "screen=weather shows=22.6\xb0" "C shows=59% shows=14.3\xb0" "C hides=Baro", 5, false },
+	  "screen=weather shows=22.6\xb0" "C shows=59% shows=14.3\xb0" "C hides=Baro", TOOLS_WX_N, false },
 	// Up from the top: the list's end, where it comes from and how old it is
 	{ "Weather: the cable's, how old", "wx:live " TOOLS_WX, "up", "screen=weather shows=1012.1 shows=Cable shows=12s "
 	  "hides=Wind", 1, false },
 	{ "Weather: an APRS station's", "wx:aprs", TOOLS_WX,
-	  "screen=weather shows=15.0\xb0" "C shows=50%", 5, false },
+	  "screen=weather shows=15.0\xb0" "C shows=50%", TOOLS_WX_N, false },
 	{ "Weather: an APRS station's, which and how old", "wx:aprs " TOOLS_WX, "up",
 	  "screen=weather shows=Q2WX-13 shows=9m shows=SW_1.8_m/s hides=Cable", 1, false },
 	{ "Weather: the cable's first while it is taken", "wx:live wx:aprs " TOOLS_WX, "up",
 	  "screen=weather shows=Cable hides=Q2WX-13", 1, false },
-	{ "Weather Back: Tools, on Weather", TOOLS_WX, "back", "screen=tools focus=Weather", 1, false },
+	{ "Weather Back: where it came from, on Weather", TOOLS_WX, "back", WX_FROM " focus=Weather", 1, false },
 #endif
 #if CONFIG_BALLISTICS
 	{ "Ballistics opens from the main menu", "", BALL, "screen=ballistics", 2, false },
@@ -763,7 +796,16 @@ static const flow_t flows[] = {
 	{ "1 no USB network in Tools", "", "ok 6", "screen=tools shows=Position hides=USB", 2, false },
 	{ "1 no USB network: 4 opens nothing", "", "ok 6 4", "screen=tools depth=2", 3, false },
 #endif
+#if CONFIG_ZONE_LIST
 	{ "2 zone 2 positions away", "", "ok 4 down down ok", "zone=2 screen=home", 5, false },
+#else
+	// No Zones list: a key that steps the zone (Left / Right on Home where the radio has them, flows_mono)
+	{ "2 zone 2 positions away", "", "zone+ zone+", "zone=2 screen=home", 2, false },
+	{ "2 no Zones list: the menu's 4 is Weather", "", "ok", "screen=hub hides=Zones", 1, false },
+#if CONFIG_CHANNEL_LIST
+	{ "2 no Zones list: Find's Channels is the Channels list", "", "2 4 2 6 6 ok", "screen=channels", 6, false },
+#endif
+#endif
 	{ "3 one-shot TG, 2nd in picker", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
 	{ "3 one-shot typed TG 3100", "", "3 1 0 0 ptt", "txid=3100 txpriv=0", 5, false },
 	{ "3 permanent TG", "", "tt down long:ok", "talk=91 writes=1", 4, true },
@@ -1027,8 +1069,10 @@ static const flow_t flows[] = {
 	  "dual=1 sel=B apos=3 bpos=7", 0, false },
 	{ "11 dual watch: a channel for B from the debug link", "quick 7 ctx 3 5 ok", "dlsel:b wait:200 dlpos:7 wait:1000",
 	  "dual=1 sel=B apos=3 bpos=7", 0, false },
+#if CONFIG_ZONE_LIST
 	{ "11 dual watch: Zones menu sets the selected", "quick 7 ctx 3 5 ok", "ok 4 down ok wait:1000",
 	  "dual=1 sel=A azone=1 apos=1 bzone=0 bpos=5", 4, false },
+#endif
 #if CONFIG_HOTSPOT
 	{ "11 dual watch: after hotspot mode", "quick 7 ctx 3 5 ok", "hotspot:on wait:1000 hotspot:off wait:1000",
 	  "dual=1 sel=A apos=3 bpos=5", 0, false },
@@ -1203,13 +1247,13 @@ static const flow_t flows[] = {
 	  true },
 	{ "E save as new takes the next free number", "ok 5 ok up ok", "ok", "toast=Saved_as_channel_42 writes=2", 1, true },
 	{ "E the new channel is in the list", "ok 5 up up up ok long:ok", "back up", "focus=41_COUNTY_DMR_2", 2, true },
-	{ "E new from the VFO is named by its frequency", "ok 4 up ok", "ok 5 ok", "shows=146.520 shows=41", 3, false },
+	{ "E new from the VFO is named by its frequency", INTO_VFO, "ok 5 ok", "shows=146.520 shows=41", 3, false },
 #endif
 #if CONFIG_CHANNEL_LIST
 	{ "C go to it from the list", "ok 5 down", "ctx", "screen=home pos=4", 1, false },
 #endif
-	{ "12 into the VFO", "", "ok 4 up ok", "vfo=1 screen=home", 4, false },
-	{ "12 446.000 in the VFO", "ok 4 up ok", "4 4 6 0 0 0 ok", "freq=446000000", 7, false },
+	{ "12 into the VFO", "", INTO_VFO, "vfo=1 screen=home", INTO_VFO_N, false },
+	{ "12 446.000 in the VFO", INTO_VFO, "4 4 6 0 0 0 ok", "freq=446000000", 7, false },
 	{ "13 lock", "", "long:quick", "locked=1", 1, false },
 	{ "13 unlock", "long:quick", "long:quick", "locked=0", 1, false },
 	{ "14 GPS details", "", "ok 6 2", "screen=gps", 3, false },
@@ -1218,15 +1262,19 @@ static const flow_t flows[] = {
 #else
 	// A build without hotspot mode lists it nowhere: no Tools row (its 3 opens nothing), no Settings > Connections row
 	{ "15 no hotspot in Tools", "", "ok 6", "screen=tools shows=Position hides=Hotspot", 2, false },
+#if CONFIG_SSTV
+	{ "15 no hotspot: its 3 is SSTV", "", "ok 6 3", "screen=sstv", 3, false },
+#else
 	{ "15 no hotspot: 3 opens nothing", "", "ok 6 3", "screen=tools depth=2", 3, false },
+#endif
 	{ "15 no hotspot in Connections", "", "ok 7 6", "screen=group shows=Answer_radio_checks hides=Hotspot", 3, false },
 #endif
 #if CONFIG_SFR && CONFIG_VFO_DMR
 	// Tools > Single-freq repeater in the VFO sets its role (docs/spec/sfr.md 4): SELECT steps Role and Inbound slot
-	{ "15 VFO SFR page", "ok 4 up ok", "ok 6 5", "screen=info focus=Role shows=Off", 3, false },
-	{ "15 VFO SFR role: User, then TS2", "ok 4 up ok ok 6 5", "ok down ok", "screen=info shows=User shows=TS2", 3,
+	{ "15 VFO SFR page", INTO_VFO, "ok 6 5", "screen=info focus=Role shows=Off", 3, false },
+	{ "15 VFO SFR role: User, then TS2", INTO_VFO " ok 6 5", "ok down ok", "screen=info shows=User shows=TS2", 3,
 	  false },
-	{ "15 VFO SFR slot needs a role", "ok 4 up ok ok 6 5", "down ok", "toast=Pick_a_role_first", 2, false },
+	{ "15 VFO SFR slot needs a role", INTO_VFO " ok 6 5", "down ok", "toast=Pick_a_role_first", 2, false },
 #endif
 #if CONFIG_HOTSPOT
 	{ "15 stop hotspot", "hotspot:on", "ok", "hotspot=0", 2, false },
@@ -1234,36 +1282,36 @@ static const flow_t flows[] = {
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode
 	// The VFO's TX freq tile (5 on FM, 6 on DMR, where a channel has Monitor / Privacy): Up / Down walk the band's
 	// usual offsets out from Off; digits a TX frequency; a new RX in the same band keeps the offset
-	{ "18 VFO split: Up adds the repeater offset", "ok 4 up ok", "quick 5 up ok",
+	{ "18 VFO split: Up adds the repeater offset", INTO_VFO, "quick 5 up ok",
 	  "freq=146520000 txfreq=147120000 shows=+600k", 4, false },
-	{ "18 VFO split: Down from Off subtracts it", "ok 4 up ok", "quick 5 down ok", "txfreq=145920000", 4, false },
-	{ "18 VFO split: back to Off", "ok 4 up ok quick 5 up ok", "5 down ok", "txfreq=146520000 shows=Off", 3, false },
-	{ "18 VFO split: a typed TX frequency", "ok 4 up ok", "quick 5 1 4 7 0 0 ok", "freq=146520000 txfreq=147000000",
+	{ "18 VFO split: Down from Off subtracts it", INTO_VFO, "quick 5 down ok", "txfreq=145920000", 4, false },
+	{ "18 VFO split: back to Off", INTO_VFO " quick 5 up ok", "5 down ok", "txfreq=146520000 shows=Off", 3, false },
+	{ "18 VFO split: a typed TX frequency", INTO_VFO, "quick 5 1 4 7 0 0 ok", "freq=146520000 txfreq=147000000",
 	  8, false },
-	{ "18 VFO split: BACK takes a digit back", "ok 4 up ok quick 5 1 4 7", "back", "screen=quick shows=14", 1, false },
-	{ "18 VFO split: too few digits keep the editor", "ok 4 up ok quick 5 1 4", "ok",
+	{ "18 VFO split: BACK takes a digit back", INTO_VFO " quick 5 1 4 7", "back", "screen=quick shows=14", 1, false },
+	{ "18 VFO split: too few digits keep the editor", INTO_VFO " quick 5 1 4", "ok",
 	  "screen=quick toast=Type_at_least txfreq=146520000", 1, false },
-	{ "18 VFO split: a new RX keeps the offset", "ok 4 up ok quick 5 up ok back", "1 4 6 0 0 0 ok",
+	{ "18 VFO split: a new RX keeps the offset", INTO_VFO " quick 5 up ok back", "1 4 6 0 0 0 ok",
 	  "freq=146000000 txfreq=146600000", 7, false },
-	{ "18 VFO split on 2 m: Up again 1 MHz", "ok 4 up ok", "quick 5 up up ok", "txfreq=147520000 shows=+1M", 5,
+	{ "18 VFO split on 2 m: Up again 1 MHz", INTO_VFO, "quick 5 up up ok", "txfreq=147520000 shows=+1M", 5,
 	  false },
-	{ "18 VFO split: the hint says Up/Dn and the digits", "ok 4 up ok", "quick 5", "shows=Up/Dn shows=0-9", 2,
+	{ "18 VFO split: the hint says Up/Dn and the digits", INTO_VFO, "quick 5", "shows=Up/Dn shows=0-9", 2,
 	  false },
-	{ "18 VFO split: the typed TX frequency whole in the hint", "ok 4 up ok", "quick 5 1 4 7 0 2",
+	{ "18 VFO split: the typed TX frequency whole in the hint", INTO_VFO, "quick 5 1 4 7 0 2",
 	  "shows=TX_147.02 shows=<TX>", 7, false },
-	{ "18 VFO split on 70 cm: Up 5 MHz first", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 up ok", "txfreq=451000000 shows=+5M", 4, false },
-	{ "18 VFO split on 70 cm: Up again 7.6 MHz", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 up up ok", "txfreq=453600000 shows=+7.6M", 5, false },
-	{ "18 VFO split on 70 cm: Down twice -7.6 MHz", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 down down ok", "txfreq=438400000", 5, false },
-	{ "18 VFO split on 70 cm: the line stops at 1.6 MHz", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 up up up up up ok",
+	{ "18 VFO split on 70 cm: Up 5 MHz first", INTO_VFO " 4 4 6 0 0 0 0 ok", "quick 5 up ok", "txfreq=451000000 shows=+5M", 4, false },
+	{ "18 VFO split on 70 cm: Up again 7.6 MHz", INTO_VFO " 4 4 6 0 0 0 0 ok", "quick 5 up up ok", "txfreq=453600000 shows=+7.6M", 5, false },
+	{ "18 VFO split on 70 cm: Down twice -7.6 MHz", INTO_VFO " 4 4 6 0 0 0 0 ok", "quick 5 down down ok", "txfreq=438400000", 5, false },
+	{ "18 VFO split on 70 cm: the line stops at 1.6 MHz", INTO_VFO " 4 4 6 0 0 0 0 ok", "quick 5 up up up up up ok",
 	  "txfreq=447600000 shows=+1.6M", 8, false },
-	{ "18 VFO split: a typed TX goes to the usual offset its way", "ok 4 up ok 4 4 6 0 0 0 0 ok quick 5 4 4 7 0 0 0 0 ok", "5 down ok",
+	{ "18 VFO split: a typed TX goes to the usual offset its way", INTO_VFO " 4 4 6 0 0 0 0 ok quick 5 4 4 7 0 0 0 0 ok", "5 down ok",
 	  "txfreq=441000000", 3, false },
-	{ "18 VFO split: a new RX in another band is simplex", "ok 4 up ok quick 5 up ok back", "4 4 6 0 0 0 0 ok",
+	{ "18 VFO split: a new RX in another band is simplex", INTO_VFO " quick 5 up ok back", "4 4 6 0 0 0 0 ok",
 	  "freq=446000000 txfreq=446000000", 8, false },
-	{ "18 VFO split: Home digits start fresh after Split", "ok 4 up ok quick 5 1 4 7 long:back", "1 4 6 0 0 0 ok",
+	{ "18 VFO split: Home digits start fresh after Split", INTO_VFO " quick 5 1 4 7 long:back", "1 4 6 0 0 0 ok",
 	  "freq=146000000", 7, false },
-	{ "18 VFO split on DMR: tile 6", "ok 4 up ok quick 4", "6 up ok", "mode=dmr txfreq=147120000", 3, false },
-	{ "18 VFO split: transmitting shows the TX frequency", "ok 4 up ok quick 5 up ok back", "pttdown",
+	{ "18 VFO split on DMR: tile 6", INTO_VFO " quick 4", "6 up ok", "mode=dmr txfreq=147120000", 3, false },
+	{ "18 VFO split: transmitting shows the TX frequency", INTO_VFO " quick 5 up ok back", "pttdown",
 	  "shows=147.120", 1, false },
 	{ "18 a channel keeps Monitor", "down", "quick 5", "hides=TX_freq hides=TXFreq txfreq=147660000", 2, false },
 	{ "18 Copy to VFO from a DMR channel", "", "quick 4", "vfo=1 mode=dmr screen=home toast=Copied_to_VFO temporary=0",
@@ -1274,8 +1322,8 @@ static const flow_t flows[] = {
 	  2, false },
 	{ "18 Copy to VFO: the talk target goes along", "tt down ok", "quick 4", "vfo=1 talk=91 temporary=0", 2,
 	  false },
-	{ "18 Copy to VFO: the channel is unchanged", "quick 3 7 ok back quick 4", "ok 4 ok", "vfo=0 cc=1 temporary=0",
-	  3, false },
+	{ "18 Copy to VFO: the channel is unchanged", "quick 3 7 ok back quick 4", LEAVE_VFO, "vfo=0 cc=1 temporary=0",
+	  LEAVE_VFO_N, false },
 	{ "18 Copy to VFO writes no codeplug", "quick 3 7 ok back", "quick 4", "writes=0", 2, false },
 	{ "19 hear all latched", "", "quick 5", "hearall=1", 2, false },
 	{ "19 hear all off on BACK", "quick 5 back", "back", "hearall=0", 1, false },
@@ -1299,7 +1347,7 @@ static const flow_t flows[] = {
 	  "writes=0 toast=Old_codeplug_kept", 3, false },
 	{ "20 foreign codeplug: after Use anyway a save writes", "foreign quick 2 long:ok down down ok", "long:ok",
 	  "writes=1", 1, true },
-	{ "20 VFO Quick save explains itself", "ok 4 up ok", "quick 1 long:ok",
+	{ "20 VFO Quick save explains itself", INTO_VFO, "quick 1 long:ok",
 	  "vfo=1 toast=VFO_settings_save_automatically writes=0", 3, false },
 	// Settings the radio core acts on reach it (ui_svc_apply), key presses ask for a key beep
 	{ "S TX timeout to the radio", "", "ok 7 3 down ok", "radio_tot=300", 5, false },
@@ -1309,17 +1357,23 @@ static const flow_t flows[] = {
 	{ "S long press time to input", "", "ok 7 8 ok up ok", "longpress=700", 6, false },
 	{ "S auto lock after 30 s", "ok 7 9 ok long:back", "wait:31000", "locked=1", 0, false },
 	{ "S auto lock waits for keys", "ok 7 4 down down ok long:back", "wait:20000 up wait:20000", "locked=0", 1, false },
-	// DMR repeater roaming (docs/spec/dmr-roaming.md 6.2): Tools 8
+#if CONFIG_DMR_ROAMING
+	// DMR repeater roaming (docs/spec/dmr-roaming.md 6.2): Tools 6
 	{ "R roaming on for this zone", "", "ok 6 6 1", "roamzone=1 roam=1 toast=Roaming_on_for", 4, false },
 	{ "R roaming off again", "ok 6 6 1", "1", "roamzone=0 roam=0 toast=Roaming_off", 1, false },
 	{ "R roam now", "ok 6 6 1 long:back", "ok 6 6 2", "roams=1 screen=home toast=Moved_to", 4, false },
 	{ "R lock to this site", "ok 6 6 1", "3", "roam=3 toast=Locked_to", 1, false },
 	{ "R roam now ends the lock", "ok 6 6 1 3", "2", "roam=1 roams=1", 1, false },
-	{ "R not on the VFO", "ok 4 up ok", "ok 6 6 1", "roamzone=0 toast=Roaming_works", 4, false },
+	{ "R not on the VFO", INTO_VFO, "ok 6 6 1", "roamzone=0 toast=Roaming_works", 4, false },
 	// The survey and beacon rows (set33 survey, set34 beacon interval, set36 wake probe): radio-wide, OK cycles
 	{ "R site survey per site", "", "ok 6 6 4", "set33=2", 4, false },
 	{ "R beacon interval", "", "ok 6 6 5", "set34=120 toast=Must_match", 4, false },
 	{ "R wake probe on", "", "ok 6 6 7", "set36=1 toast=Wake_probe_on", 4, false },
+#else
+	// A build without roaming lists it nowhere: no Tools row, its 6 opens nothing
+	{ "R no roaming in Tools", "", "ok 6", "screen=tools shows=Diagnostics hides=Roaming", 2, false },
+	{ "R no roaming: 6 opens nothing", "", "ok 6 6", "screen=tools depth=2", 3, false },
+#endif
 	{ "T22 Home and undo", "quick 2 back ok 6", "long:back back", "screen=home temporary=0", 2, false },
 	// Settings that act now (uifix). set<N> = ui_setting_t N: 7 theme, 31 privacy key type, 32 privacy key
 	{ "S PTT on when locked (default)", "long:quick", "ptt", "tx=1 pttblock=0", 1, false },
@@ -1418,10 +1472,10 @@ static const flow_t flows[] = {
 #endif
 	{ "S number typed", "", "ok 7 3 down down ok 3 ok", "sq=5 set12=3", 8, false },
 	{ "S voice prompts not built", "ok 7 1 down down down down down down down down down", "ok", "toast=Voice_prompts", 1, false },
-	{ "S mode tile in the VFO", "ok 4 up ok", "quick 4", "toast=VFO:_DMR mode=dmr temporary=0 vfo=1", 2, false },
+	{ "S mode tile in the VFO", INTO_VFO, "quick 4", "toast=VFO:_DMR mode=dmr temporary=0 vfo=1", 2, false },
 	{ "S Copy to VFO key", "", "copykey", "vfo=1 screen=home toast=Copied_to_VFO", 1, false },
 	{ "S Copy to VFO key, long press", "", "long:copykey", "vfo=1 toast=Copied_to_VFO", 1, false },
-	{ "S Copy to VFO key in the VFO", "ok 4 up ok", "copykey", "vfo=1 toast=Already_in_VFO", 1, false },
+	{ "S Copy to VFO key in the VFO", INTO_VFO, "copykey", "vfo=1 toast=Already_in_VFO", 1, false },
 	{ "S Copy to VFO: tile 4 in the VFO is Mode", "copykey", "quick 4", "toast=VFO:_FM mode=fm vfo=1", 2, false },
 	{ "S VFO/MR key: channel to VFO and back", "", "vfokey vfokey", "vfo=0 toast=Back_to_channels", 2, false },
 	{ "S VFO/MR key: into the VFO", "", "vfokey", "vfo=1", 1, false },
@@ -1452,28 +1506,28 @@ static const flow_t flows[] = {
 #endif
 	// Quick settings in the FM VFO: tile 8 is Width, as on a channel
 	{ "Q FM VFO: Width on 8", "vfokey", "quick 8", "toast=Bandwidth", 2, false },
-	{ "S VFO mode back to FM", "ok 4 up ok quick 4 back", "quick 4", "toast=VFO:_FM mode=fm temporary=0", 2, false },
+	{ "S VFO mode back to FM", INTO_VFO " quick 4 back", "quick 4", "toast=VFO:_FM mode=fm temporary=0", 2, false },
 	// A radio that runs P25: the mode tile goes FM, DMR, P25, FM
-	{ "S VFO mode: DMR to P25", "p25 ok 4 up ok quick 4 back", "quick 4", "toast=VFO:_P25 mode=p25 temporary=0 vfo=1",
+	{ "S VFO mode: DMR to P25", "p25 " INTO_VFO " quick 4 back", "quick 4", "toast=VFO:_P25 mode=p25 temporary=0 vfo=1",
 	  2, false },
-	{ "S VFO mode: P25 back to FM", "p25 ok 4 up ok quick 4 back quick 4 back", "quick 4",
+	{ "S VFO mode: P25 back to FM", "p25 " INTO_VFO " quick 4 back quick 4 back", "quick 4",
 	  "toast=VFO:_FM mode=fm temporary=0", 2, false },
 	// NXDN: after DMR where the radio has no P25, after P25 where it has both; then FM
-	{ "S VFO mode: DMR to NXDN", "nxdn ok 4 up ok quick 4 back", "quick 4", "toast=VFO:_NXDN mode=nxdn temporary=0 vfo=1",
+	{ "S VFO mode: DMR to NXDN", "nxdn " INTO_VFO " quick 4 back", "quick 4", "toast=VFO:_NXDN mode=nxdn temporary=0 vfo=1",
 	  2, false },
-	{ "S VFO mode: P25 to NXDN", "p25 nxdn ok 4 up ok quick 4 back quick 4 back", "quick 4", "toast=VFO:_NXDN mode=nxdn",
+	{ "S VFO mode: P25 to NXDN", "p25 nxdn " INTO_VFO " quick 4 back quick 4 back", "quick 4", "toast=VFO:_NXDN mode=nxdn",
 	  2, false },
-	{ "S VFO mode: NXDN back to FM", "nxdn ok 4 up ok quick 4 back quick 4 back", "quick 4", "toast=VFO:_FM mode=fm", 2,
+	{ "S VFO mode: NXDN back to FM", "nxdn " INTO_VFO " quick 4 back quick 4 back", "quick 4", "toast=VFO:_FM mode=fm", 2,
 	  false },
-	{ "S VFO mode: P25 shows on the strip", "p25 ok 4 up ok quick 4 back quick 4 back", "", "mode=p25 screen=home shows=P25",
+	{ "S VFO mode: P25 shows on the strip", "p25 " INTO_VFO " quick 4 back quick 4 back", "", "mode=p25 screen=home shows=P25",
 	  0, false },
-	{ "S VFO DMR: color code 7", "ok 4 up ok quick 4 back", "quick 3 7 ok", "cc=7 temporary=0", 4, false },
-	{ "S VFO DMR: timeslot 2", "ok 4 up ok quick 4 back", "quick 2 back", "ts=2 temporary=0", 3, false },
-	{ "S VFO DMR: talk to a typed TG", "ok 4 up ok quick 4 back", "quick 8 down ok 3 1 0 0 ok", "talk=3100 temporary=0",
+	{ "S VFO DMR: color code 7", INTO_VFO " quick 4 back", "quick 3 7 ok", "cc=7 temporary=0", 4, false },
+	{ "S VFO DMR: timeslot 2", INTO_VFO " quick 4 back", "quick 2 back", "ts=2 temporary=0", 3, false },
+	{ "S VFO DMR: talk to a typed TG", INTO_VFO " quick 4 back", "quick 8 down ok 3 1 0 0 ok", "talk=3100 temporary=0",
 	  9, false },
-	{ "S VFO DMR: the mode stays across a channel", "ok 4 up ok quick 4 back ok 4 ok", "ok 4 up ok", "mode=dmr vfo=1", 4,
+	{ "S VFO DMR: the mode stays across a channel", INTO_VFO " quick 4 back " LEAVE_VFO, INTO_VFO, "mode=dmr vfo=1", INTO_VFO_N,
 	  false },
-	{ "S scan in the VFO: the band", "ok 4 up ok", "ok 6 1", "toast=Scanning_the_band scanning=1", 3, false },
+	{ "S scan in the VFO: the band", INTO_VFO, "ok 6 1", "toast=Scanning_the_band scanning=1", 3, false },
 	{ "S scan on a channel: the zone", "", "ok 6 1", "toast=Scanning_this_zone scanning=1", 3, false },
 #if CONFIG_USB_NETWORK
 	{ "S USB network on", "", "ok 6 4 ok", "usbnet=1 toast=USB_is_a_network screen=home", 4, false },
@@ -1484,9 +1538,11 @@ static const flow_t flows[] = {
 	{ "A APRS page", "", "ok 6 8", "screen=aprs", 3, false },
 #if CONFIG_DMR_TRUNK
 	// Trunked channels (dmr-trunking.md 12.4): "t3" makes channel 3 a channel of "County" and 5 one of "Metro", not set up
+#if CONFIG_ZONE_LIST
 	{ "T a trunked channel names its system in the zone", "t3", "ok 4 ctx", "screen=zone shows=County", 3, false },
 	{ "T a channel without its system is locked out", "t3 ok 4 ctx", "down down ok",
 	  "screen=zone focus=05_Metro_DMR toast=System_not_set_up", 3, false },
+#endif
 	{ "T Home on a trunked channel: the system and Ready", "t3 dlpos:3", "", "screen=home shows=County shows=Ready hides=CC",
 	  0, false },
 	{ "T incoming private call shows caller and answer prompt", "t3 dlpos:3", "t3ring:101125",
@@ -1686,7 +1742,8 @@ static const flow_t flows[] = {
 	{ "T DMR voice: still TALKING", "", "pttdown", "shows=TALKING hides=SENDING", 1, false },
 	{ "T after the transmission a digit opens Find again", "down pttdown pttup", "5", "screen=find", 1, false },
 	{ "T a transmission without PTT (beacon) leaves the digits alone", "down autotx", "5", "screen=find", 1, false },
-	{ "T a refused transmission (RX only) leaves the digits alone", "ok 4 down ok up up up up up up up up pttdown", "5", "zone=1 pos=9 screen=find", 1, false },
+	{ "T a refused transmission (RX only) leaves the digits alone", TO_ZONE_1 " up up up up up up up up pttdown", "5",
+	  "zone=1 pos=9 screen=find", 1, false },
 #if CONFIG_ZONE_EDIT
 	// The zone editor (task-flows.md 23-26, ui.md 2.2). The radio is on channel 3, position 3 of zone 0 "Local
 	// repeaters" (channels 1-16); a zone's list is "Add channel", the channels, "Zone options"
@@ -1836,7 +1893,8 @@ static const flow_t home_panel_flows[] = {
 	{ "Night2 Home: receiving FM, the signal", "theme:night2 down down down fmrx", "", "shows=Receiving shows=dBm", 0,
 	  false },
 	// The VFO: no channel highlighted, the zone still listed
-	{ "Night2 Home: the VFO", "theme:night2", "ok 4 up ok", "vfo=1 shows=VFO shows=Local_repeaters hides=3/16", 4, false },
+	{ "Night2 Home: the VFO", "theme:night2", INTO_VFO, "vfo=1 shows=VFO shows=Local_repeaters hides=3/16", INTO_VFO_N,
+	  false },
 	// Dual watch: a panel for each channel, A over B, and the selected channel's zone
 	{ "Night2 Home: dual watch", "theme:night2", "quick 7 ctx 3 5 ok wait:3000",
 	  "dual=1 shows=COUNTY_DMR shows=Metro_DMR shows=Local_repeaters shows=3/16 shows=Valley_rpt", 6, false },
@@ -2264,8 +2322,10 @@ static const flow_t flows_k[] = {
 	{ "C a long channel list finds one far down", "channels:full ok 5", "1 0 0 0", "screen=channels count=1", 4, false },
 	{ "C a long channel list keeps the first matches", "channels:full ok 5", "3 2 7",
 	  "screen=channels count=128 focus=41_Far_41", 3, false },
+#if CONFIG_ZONE_EDIT
 	{ "25 add channel: a long list to its end", "channels:full ok 4 ctx 2", "ok up", "screen=zpick focus=1024_Far_1024", 2,
 	  false },
+#endif
 	{ "K monitor key on DMR: digital monitor", "", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
 	{ "K monitor key on DMR, again: off", "mon", "mon", "hearall=0 toast=Digital_monitor_off", 1, false },
 	// Monitor toggle (KEYFN_MONITOR_TOGGLE) does what quick tile 5 does: FM latches the squelch open, DMR digital monitor
@@ -2378,7 +2438,9 @@ static const flow_t flows_f[] = {
 	{ "F next channel", "", "up", "pos=4", 1, false },
 	{ "F quick settings (long OK)", "", "long:ok", "screen=quick", 1, false },
 	{ "F last caller (Hub item 0)", CALLER, "ok ok ptt", "txid=91", 3, false },
+#if CONFIG_ZONE_LIST
 	{ "F zone", "", "ok down down down down ok down ok", "zone=1", 8, false },
+#endif
 	// A key set to key lock on a key map with no QUICK: long Back still unlocks as well
 	{ "F a key set to key lock", "", "lockkey", "locked=1 toast=Keys_locked", 1, false },
 	{ "F a key set to key lock, long", "", "long:lockkey", "locked=1", 1, false },
@@ -2882,7 +2944,7 @@ static void vfo_split_dmr_checks(void)
 	char err[300];
 	for (int g = 0; g < sim_geom_count; g++) {
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
-		bool ok = sim_run("ok 4 up ok quick 4 6 1 4 7 0 1 2 5 0 ok back", err, sizeof err);
+		bool ok = sim_run(INTO_VFO " quick 4 6 1 4 7 0 1 2 5 0 ok back", err, sizeof err);
 		if (ok)
 			ok = sim_run(ui_layout.zone_y >= 0 ? "expect:txfreq=147012500 expect:shows=VFO__TX_147.0125" :
 				     "expect:txfreq=147012500 expect:shows=+492.5k", err, sizeof err);
@@ -2926,7 +2988,11 @@ static void no_battery_checks(void)
 		// The board's hardware version warning: shown on the diagnostics page, and only when the board raises it
 		{ "Diagnostics: no version warning", "ok 6 7", "screen=diag hides=This_firmware" },
 		{ "Diagnostics: version warning", "variant ok 6 7", "screen=diag shows=This_firmware" },
+#if CONFIG_DMR_ROAMING
 		{ "Tools: Roaming is 6", "nobattery ok 6 6", "screen=roaming" },
+#else
+		{ "Tools: SFR is 5", "nobattery ok 6 5", "screen=info" },
+#endif
 		{ "Power settings with a battery", "ok 7 7", "shows=Battery_saver shows=Low_battery" },
 		{ "Power settings", "nobattery ok 7 7", "hides=Battery_saver hides=Low_battery shows=Auto_power_off" },
 		{ "Supply: no warning", "supply:9000 battery:14", "banner=none hides=%" },

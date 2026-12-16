@@ -187,6 +187,10 @@ spec = "docs/spec/ui.md"
 switch = "CHANNEL_EDIT"
 spec = "docs/spec/ui.md"
 
+[feature.zone_list]
+switch = "ZONE_LIST"
+spec = "docs/spec/ui.md"
+
 [feature.zone_edit]
 switch = "ZONE_EDIT"
 spec = "docs/spec/ui.md"

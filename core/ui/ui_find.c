@@ -28,7 +28,8 @@
 #define FIND_MAX	16
 
 // Places Find opens by name or synonym; the Tools pages hold settings of their own that aren't in Settings. The
-// synonyms are English search words, not shown
+// synonyms are English search words, not shown. Channels is the Zones list where it is built (its VFO row too), else the
+// Channels list
 static const struct {
 	tr_id_t name;
 	const char *syn;
@@ -36,10 +37,17 @@ static const struct {
 } places[] = {
 	{ TRN(TITLE_CONTACTS, "Contacts"), NULL, SCR_CONTACTS }, { TRN(TITLE_MESSAGES, "Messages"), NULL,
 		SCR_MESSAGES },
-	{ TRN(TITLE_RECENT, "Recent"), NULL, SCR_RECENT }, { TRN(TITLE_CHANNELS, "Channels"), NULL, SCR_ZONES },
-		{ TRN(TITLE_TOOLS, "Tools"), NULL, SCR_TOOLS },
+	{ TRN(TITLE_RECENT, "Recent"), NULL, SCR_RECENT },
+#if CONFIG_ZONE_LIST
+	{ TRN(TITLE_CHANNELS, "Channels"), NULL, SCR_ZONES },
+#elif CONFIG_CHANNEL_LIST
+	{ TRN(TITLE_CHANNELS, "Channels"), NULL, SCR_CHANNELS },
+#endif
+	{ TRN(TITLE_TOOLS, "Tools"), NULL, SCR_TOOLS },
 	{ TRN(TITLE_SETTINGS, "Settings"), NULL, SCR_SETTINGS },
+#if CONFIG_ZONE_LIST
 	{ TRX(WORD_VFO, "VFO"), NULL, SCR_ZONES },
+#endif
 #if CONFIG_DMR_ROAMING
 	{ TRN(TITLE_ROAMING, "Roaming"), "roam site survey beacon interval length wake probe lock", SCR_ROAM },
 #endif

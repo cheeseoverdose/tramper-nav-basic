@@ -70,6 +70,13 @@ CONFIG_SSTV ?= y
 CONFIG_PACKET ?= y
 # Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
 CONFIG_LANG_ES ?= n
+# Tramper Nav Basic: no Zones list on the main menu, and with it the zone editor and zone sharing; Weather has its row
+# (4) there. Zones stay in the codeplug: Left and Right on Home step them, Find goes to one by name, Channels (5) goes
+# to any channel in one, and the Codeplug Editor sets them up
+CONFIG_ZONE_LIST ?= n
+# Tramper Nav Basic: no DMR repeater roaming (Tools > Roaming goes with it). Single-frequency repeater (SFR) stays, for
+# DMR where there are no repeaters
+CONFIG_DMR_ROAMING ?= n
 # Tramper Nav Basic: off for navigation's room and the ballistics calculator: DMR Tier III trunking, the hotspot
 # with split duplex (its Tools row and its Settings row go with it), and the satellite predictor. CPS, the debug link,
 # the iGate and SFR stay; P25 with its trunking and NXDN are back (the range simulator set aside made the room)

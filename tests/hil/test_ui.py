@@ -168,19 +168,23 @@ def test_recent_from_the_hub(home):
 
 
 @pytest.mark.feature("channel_list")
+@pytest.mark.feature("zone_list", optional=True)
 @pytest.mark.needs_switch("CHANNEL_LIST")
 def test_zones_and_channels_lists(home):
-    """Hub 4 lists the VFO and the zones, hub 5 every channel by number; OK on a channel opens its settings page."""
+    """Hub 4 lists the VFO and the zones (a build with the Zones list, CONFIG_ZONE_LIST; without it 4 is another row
+    or none), hub 5 every channel by number; OK on a channel opens its settings page."""
     r = home
-    if "CHANNEL_LIST" not in r.features():
+    feats = r.features()
+    if "CHANNEL_LIST" not in feats:
         skip("not_built", "built without CONFIG_CHANNEL_LIST: no Zones or Channels list")
     r.press("ok")
     wait_screen(r, "hub")
-    r.press("4")
-    s = wait_screen(r, "zones", "Zones on 4")
-    assert as_int(s.get("ui.count")) >= 2, s			# the VFO and at least one zone
-    r.press("back")
-    wait_screen(r, "hub")
+    if "ZONE_LIST" in feats:
+        r.press("4")
+        s = wait_screen(r, "zones", "Zones on 4")
+        assert as_int(s.get("ui.count")) >= 2, s		# the VFO and at least one zone
+        r.press("back")
+        wait_screen(r, "hub")
     r.press("5")
     s = wait_screen(r, "channels", "Channels on 5")
     if as_int(s.get("ui.count")) == 0:
@@ -710,6 +714,8 @@ def test_zone_editor_moves_a_channel(home):
     last channel) writes the zone off the UI task (storage.job_busy, zone.edits one more, zone.edit_last 0), the menu
     stays open and the radio stays on its channel at the new position; the opposite move puts the zone back."""
     r = home
+    if "ZONE_LIST" not in r.features():
+        skip("not_built", "built without CONFIG_ZONE_LIST, and so without CONFIG_ZONE_EDIT")
     c = r.core()
     num, pos, size = as_int(c.get("channel_number")), as_int(c.get("zone_pos")), as_int(c.get("zone_size"))
     if num == 0 or size < 2:

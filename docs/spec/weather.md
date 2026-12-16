@@ -153,7 +153,8 @@ the dope chart) without saving anything: the profile didn't change.
 
 ### 3.3 Tools > Weather
 
-The reading alone (`core/ui/ui_weather.c`, `SCR_WEATHER`), after Ballistics in Tools with no digit: a row for each
+The reading alone (`core/ui/ui_weather.c`, `SCR_WEATHER`), after Ballistics in Tools with no digit. A build without
+the Zones list (`CONFIG_ZONE_LIST`) has it on the main menu instead, as its 4, and not in Tools. A row for each
 value it has, Temperature, Humidity, Dew point, Baro (sea level), Station pressure (where the radio is), Wind ("SW
 1.8 m/s"), then **From** (Cable, or the station's call with how far and which way, "ZL1ABC-13 4.2 km NE", the call alone
 where that doesn't fit) and **Updated** (its age, in the warning color at Home's ages, 3.1). "No weather reading"

@@ -481,6 +481,13 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
 
 - Set aside in the Tramper Nav Basic image: the **Night2 (green)** theme and its Home. They stay in the source
   (`CONFIG_NIGHT2=y` brings them back); a radio set to Night2 starts in Dark.
+- Left out of the Tramper Nav Basic image to tidy the menus: the **Zones** list, and with it the zone editor and zone
+  sharing (`CONFIG_ZONE_LIST`), and DMR repeater **roaming** (`CONFIG_DMR_ROAMING`). The main menu is 1 Contacts,
+  2 Messages, 3 Recent, 4 Weather, 5 Channels, 6 Tools, 7 Settings, 8 Ballistics, 9 Navigation. Tools is 1 Scan,
+  2 Position, 3 SSTV, 5 Single-freq repeater, 7 Diagnostics, 8 APRS, 9 Navigation. Zones stay in the codeplug: **Left**
+  and **Right** on Home step them, Find goes to one by name, Channels' **#** goes to any channel in one, and the Codeplug
+  Editor sets them up. The VFO opens from a frequency typed on Home (Find's **Tune VFO to** row) or **\***, **4** (To
+  VFO), and **Left** or **Right** leaves it. Single-frequency repeater stays.
 - Left out of the Tramper Nav Basic image, to make room for navigation and the ballistics calculator: DMR Tier III
   trunking, hotspot mode with split duplex (Tools has no Hotspot row and Settings >
   Connections no **Hotspot allowed**), the satellite predictor, and the services on the network over the programming
@@ -493,8 +500,8 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
   host-fed voice call, 5 minutes keyed within 60 Hz; the receive half's slot labels). As the receive half of a pair
   with a DM-1801 Pro transmitting, it labeled a subscriber's calls with the right slot in 29 of 31 sessions; the other
   two aren't explained yet. Not tried as the transmit half of a pair.
-- Not checked on this radio yet: emergency, basic privacy, talker alias, text and data messages, roaming and scan.
-  They are built in and host tested.
+- Not checked on this radio yet: emergency, basic privacy, talker alias, text and data messages and scan. They are
+  built in and host tested.
 - No USB. The serial port is on the programming cable: programming and the debug link run there, and in a build with
   them, hotspot mode and the network (PPP,
   [USB network](15-usb-network.md#network-over-the-programming-cable-ppp)). USB network mode isn't available, and

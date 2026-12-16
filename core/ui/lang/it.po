@@ -1578,14 +1578,19 @@ msgid "Up Down page  Back"
 msgstr "Su Giù pagina  Indietro"
 
 #: core/ui/ui_menus.c
-msgctxt "HUB_ROW_LAST_CALLER"
-msgid "Last caller"
-msgstr "Ultimo chiamante"
-
-#: core/ui/ui_menus.c
 msgctxt "TITLE_ZONES"
 msgid "Zones"
 msgstr "Zone"
+
+#: core/ui/ui_menus.c core/ui/ui_weather.c
+msgctxt "TOOLS_ROW_WEATHER"
+msgid "Weather"
+msgstr "Meteo"
+
+#: core/ui/ui_menus.c
+msgctxt "HUB_ROW_LAST_CALLER"
+msgid "Last caller"
+msgstr "Ultimo chiamante"
 
 #: core/ui/ui_menus.c core/ui/ui_navigate.c
 msgctxt "NAV_TITLE_NAVIGATION"
@@ -3636,11 +3641,6 @@ msgstr "Ripetitore freq. unica"
 msgctxt "TITLE_DIAGNOSTICS"
 msgid "Diagnostics"
 msgstr "Diagnostica"
-
-#: core/ui/ui_menus.c core/ui/ui_weather.c
-msgctxt "TOOLS_ROW_WEATHER"
-msgid "Weather"
-msgstr "Meteo"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
