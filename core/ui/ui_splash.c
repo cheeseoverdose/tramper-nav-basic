@@ -3,13 +3,13 @@
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The boot splash: an 8-bit gray wolf facing the viewer, snarling, over a dark red disc, and NATE DOG stenciled in yellow
 // on a steel plate along the bottom, on an old CRT: a dark raster line every third row, the corners rounded off. At
-// start-up a phone's ring comes first, on a black screen that flashes up a red CALL sign with each burst
-// (ui_draw_ring), then TV static (ui_draw_static) while the radio plays its noise, then the splash for two and three
-// quarter seconds (ui.c: ui_splash_frame), whole from its first frame: the plate takes its bullet holes one at a time
-// from left to right, each chipping the paint down to bare metal, while the radio plays a zip and a ding (BEEP_BOOT);
-// halfway the picture glitches for a moment, and at the end it breaks up. Between those only the new holes are drawn,
-// so the frames cost little. Above the wolf, small: board and version, and the owner's two boot text lines when the
-// codeplug has them.
+// start-up only the phone's ring shows, on a black screen that flashes up a red CALL sign with each burst
+// (ui_draw_ring), then Home (ui.c); the splash shows while the flashing tools have the radio (the stub entry). Its
+// animated form is kept for the simulator: TV static (ui_draw_static), then the splash for two and three quarter
+// seconds (ui_splash_frame), whole from its first frame: the plate takes its bullet holes one at a time from left to
+// right, each chipping the paint down to bare metal; halfway the picture glitches for a moment, and at the end it
+// breaks up. Between those only the new holes are drawn, so the frames cost little. Above the wolf, small: board and
+// version, and the owner's two boot text lines when the codeplug has them.
 //
 // The wolf is an original 64 x 64 picture with its outline, kept as runs of its left half and mirrored; its fur gets
 // a grizzle (an ordered mix with the next darker tone) as it is drawn, so the halves don't look alike. It is drawn at

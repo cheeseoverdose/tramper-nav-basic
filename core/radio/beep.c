@@ -44,10 +44,9 @@ static const beep_seg_t p_system_back[] = { { 1000, 60 }, { 0, 60 }, { 1400, 60 
 static const beep_seg_t p_call_alert[] = { { 1400, 40 }, { 1100, 40 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
 					   { 1100, 40 }, { 0, 200 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
 					   { 1100, 40 }, { 1400, 40 }, { 1100, 40 } };
-// Power-up, after the ring (p_ring): the radio coming on. Static (the screen shows it too, ui.c), a pause, then a quick
-// zip up from 1 to 3.1 kHz into a bright D6 ding that rings out (1.25 s)
-static const beep_seg_t p_boot[] = { { BEEP_HZ_NOISE, 750 }, { 0, 250 }, { 1000 | BEEP_HZ_GLIDE, 150 }, { 3100, 0 },
-				     { 1175 | BEEP_HZ_DING, 600 } };
+// Power-up, once Home is on the screen after the ring (p_ring): the radio ready. A quick zip up from 1 to 3.1 kHz into
+// a bright D6 ding that rings out (0.75 s)
+static const beep_seg_t p_boot[] = { { 1000 | BEEP_HZ_GLIDE, 150 }, { 3100, 0 }, { 1175 | BEEP_HZ_DING, 600 } };
 // The scope simulator (core/ui/ui_scope.c): a rifle shot, the noise's brightness falling from 3.8 kHz as it fades
 // (300 ms); a 12 inch gong and a full-size silhouette plate ringing (the bigger plate lower and longer); a spray can
 static const beep_seg_t p_shot[] = { { 3800 | BEEP_HZ_BURST, 300 }, { 0, 0 } };

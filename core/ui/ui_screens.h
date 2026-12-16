@@ -268,15 +268,15 @@ int ui_list_rows(const ui_list_t *l);
 // The list's body fits above its rows as ui_draw_list draws it, without being shortened
 bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 
-// The boot screen (ui_splash.c): a wolf over a red disc, NATE DOG stenciled on a plate under it, board and version
-// and the owner's two boot text lines (empty: left out) small along the top. ui_draw_splash draws it whole; at
-// start-up ui_draw_splash_start draws it whole too, the plate still clean, and ui_splash_walk(1..UI_SPLASH_STEPS)
-// draws the plate's damage as it is when each step of 125 ms begins (the bullet holes going in from left to right).
-// Before it, ui_draw_static draws a frame of TV static, a new pattern for each frame number. At start-up the splash
-// shows UI_SPLASH_MS: ui_splash_frame(t) draws it as it is t ms in (the holes, a glitch halfway, the picture breaking
-// up at the end), drawing only what changed since the last frame
-// Before the static: the ring (BEEP_RING) on a black screen for UI_RING_MS; ui_draw_ring draws the screen, with a red CALL
-// sign in its middle while ui_ring_call(t) says a burst of the ring sounds, t ms in
+// The splash (ui_splash.c): a wolf over a red disc, NATE DOG stenciled on a plate under it, board and version and the
+// owner's two boot text lines (empty: left out) small along the top. No longer at start-up: ui_draw_splash draws it
+// whole for the stub entry, while the flashing tools have the radio, and for the screen that shows it. Its animated
+// form stays for the simulator: ui_draw_splash_start draws it whole, the plate still clean, ui_splash_walk(1..
+// UI_SPLASH_STEPS) draws the plate's damage as it is when each step of 125 ms begins, ui_draw_static draws a frame of
+// TV static, and ui_splash_frame(t) draws it as it is t ms into UI_SPLASH_MS (the holes, a glitch halfway, the picture
+// breaking up at the end)
+// At start-up: the ring (BEEP_RING) on a black screen for UI_RING_MS, then Home; ui_draw_ring draws the screen, with a
+// red CALL sign in its middle while ui_ring_call(t) says a burst of the ring sounds, t ms in
 #define UI_RING_MS	1000u
 void ui_draw_ring(bool call);
 bool ui_ring_call(uint32_t t_ms);

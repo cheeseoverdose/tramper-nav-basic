@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 The Tramper Nav Basic Authors
-// The UI task: boot splash, the frame pacing, the backlight, and the glue between the RTOS and the UI's behavior in
+// The UI task: the start-up ring, the frame pacing, the backlight, and the glue between the RTOS and the UI's behavior in
 // ui_app.c (which the host simulator runs without an RTOS). Reads the radio view and posts requests; never touches
 // the radio hardware.
 //
@@ -35,9 +35,7 @@
 // Every word here is RAM on all radios: raise it only by what the check shows
 #define UI_TASK_STACK_WORDS	516
 
-// The static before the splash, as long as the boot sound's noise (BEEP_BOOT: 750 ms) and the few blocks it takes to
-// reach the speaker; a frame of it, of the ring before it or of the splash at most every STATIC_FRAME_MS
-#define BOOT_STATIC_MS		800
+// A frame of the ring at most every STATIC_FRAME_MS
 #define STATIC_FRAME_MS		40
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
 // Keys still waiting put a redraw off, so a burst of keys costs one: a changed list repaints most of a large panel
@@ -112,10 +110,8 @@ static void ui_task(void *arg)
 	bool have_fb = gfx_init(board.display);
 	input_event_t ev;
 
-	char line1[17] = "", line2[17] = "";
 	if (have_fb) {
 		ui_layout_init();
-		ui_svc_boot_text(line1, line2);
 		gfx_frame_begin();
 		ui_draw_ring(false);
 		gfx_flush();
@@ -127,7 +123,6 @@ static void ui_task(void *arg)
 	if (have_fb)
 		ui_svc_beep(UI_BEEP_RING);
 	uint32_t ring_t0 = hal_millis();
-	uint32_t splash_seed = hal_micros();
 	bool call_shown = false;
 	for (uint32_t t = 0; have_fb && t < UI_RING_MS; t = hal_millis() - ring_t0) {
 		uint32_t frame_t0 = hal_millis();
@@ -138,50 +133,17 @@ static void ui_task(void *arg)
 			gfx_flush();
 			call_shown = call;
 		}
-		splash_seed = splash_seed * 31u + hal_micros();
 		uint32_t spent = hal_millis() - frame_t0;
 		if (spent < STATIC_FRAME_MS)
 			vTaskDelay(pdMS_TO_TICKS(STATIC_FRAME_MS - spent));
 	}
-	ui_svc_beep(UI_BEEP_BOOT);	// static noise, then a zip and a ding under the splash (Tone volume 0: none)
-	// TV static while the noise plays, then the splash, the release name when this is one (v26.11), else the commit
-	uint32_t static_t0 = hal_millis();
-	for (uint32_t f = 1; have_fb && hal_millis() - static_t0 < BOOT_STATIC_MS; f++) {
-		uint32_t frame_t0 = hal_millis();
-		gfx_frame_begin();
-		ui_draw_static(f);
-		gfx_flush();
-		// The damage on the splash's plate differs from start to start: its seed is each frame's time to the
-		// microsecond, which the other tasks starting up and what comes in from outside (the GPS, the receiver)
-		// all move a little
-		splash_seed = splash_seed * 31u + hal_micros();
-		uint32_t spent = hal_millis() - frame_t0;
-		if (spent < STATIC_FRAME_MS)
-			vTaskDelay(pdMS_TO_TICKS(STATIC_FRAME_MS - spent));
-	}
-	if (have_fb) {
-		ui_splash_seed(splash_seed);
-		gfx_frame_begin();
-		ui_draw_splash_start(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
-		gfx_flush();
-	}
-	// The splash's two and three quarter seconds: the bullet holes go into the plate one at a time, a glitch halfway,
-	// the picture breaking up at the end (ui_splash.c)
-	uint32_t splash_t0 = hal_millis();
-	for (uint32_t t = 0; t < UI_SPLASH_MS; t = hal_millis() - splash_t0) {
-		uint32_t frame_t0 = hal_millis();
-		if (have_fb) {
-			gfx_frame_begin();
-			ui_splash_frame(t);
-			gfx_flush();
-		}
-		uint32_t spent = hal_millis() - frame_t0;
-		if (spent < STATIC_FRAME_MS)
-			vTaskDelay(pdMS_TO_TICKS(STATIC_FRAME_MS - spent));
-	}
-	gfx_tint(0);	// the splash's tint (night2) ends with it
+	// Then straight to Home: the zip and the ding sound as it first shows (below). Without a display, at once
+	bool booted = !have_fb;
+	if (booted)
+		ui_svc_beep(UI_BEEP_BOOT);
+	gfx_tint(0);	// the ring's tint (night2) ends with it
 	while (input_next(&ev, 0))
-		;	// keys pressed during the splash are dropped
+		;	// keys pressed during the ring are dropped
 	radio_get_view(&view);
 	ui_app_status(&status);
 
@@ -241,6 +203,10 @@ static void ui_task(void *arg)
 			gfx_frame_begin();
 			ui_app_draw();
 			gfx_flush();
+			if (!booted) {
+				booted = true;
+				ui_svc_beep(UI_BEEP_BOOT);	// Home is up: the radio is ready (Tone volume 0: none)
+			}
 		} else if (!have_fb) {
 			dirty = false;
 		}

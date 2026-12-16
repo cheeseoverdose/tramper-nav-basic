@@ -333,7 +333,7 @@ static void test_voices(void)
 	const beep_seg_t *key;
 	CHECK(beep_pattern(BEEP_KEY, &key) == 1 && (key[0].hz & BEEP_HZ_PULSE) != 0 && key[0].ms == 98);
 
-	// the power-up after the ring: noise first, then a slide into a ding; 1.75 s
+	// the power-up as Home shows after the ring: a slide into a ding; 0.75 s
 	const beep_seg_t *boot;
 	uint8_t n = beep_pattern(BEEP_BOOT, &boot);
 	uint32_t ms = 0;
@@ -343,7 +343,7 @@ static void test_voices(void)
 		slide = slide || (boot[i].hz & BEEP_HZ_GLIDE) != 0;
 		rings = rings || (boot[i].hz & BEEP_HZ_DING) != 0;
 	}
-	CHECK(n <= BEEP_SEGS_MAX && boot[0].hz == BEEP_HZ_NOISE && slide && rings && ms == 1750);
+	CHECK(n <= BEEP_SEGS_MAX && (boot[0].hz & BEEP_HZ_GLIDE) != 0 && slide && rings && ms == 750);
 }
 
 int main(void)

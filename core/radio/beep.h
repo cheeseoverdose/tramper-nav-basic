@@ -34,7 +34,7 @@ typedef enum {
 	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
-	BEEP_BOOT,		// power-up: static, then a zip and a ding under the splash (the UI asks for it)
+	BEEP_BOOT,		// power-up: a zip and a ding as Home first shows (the UI asks for it)
 	BEEP_SHOT,		// a rifle shot: a burst of noise whose pitch and level fall away (the scope simulator)
 	BEEP_GONG,		// a small steel plate struck: a clank, then the plate rings (the simulator's gong)
 	BEEP_GONG_BIG,		// a big steel plate: lower, and it rings longer (the simulator's silhouette)
