@@ -106,7 +106,8 @@ MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH LANG_IT LANG_DEFAULT_IT LANG_FR LANG_DEF
 # and the switches turned off above, with what follows them
 MAXIMAL_SKIP += DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW HOTSPOT \
 	HOTSPOT_SPLIT SATELLITE_TLE NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL \
-	NET_APRSIS MDNS TFTP TFTP_IDDB DMR_CONTROL_STATION SNMP BALLISTICS_SIM BALLISTICS_SHOTGUN
+	NET_APRSIS MDNS TFTP TFTP_IDDB DMR_CONTROL_STATION SNMP BALLISTICS_SIM BALLISTICS_SHOTGUN \
+	ZONE_LIST ZONE_EDIT ZONE_SHARE DMR_ROAMING
 # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not
 # written, unconfirmed"): off by default, and off in ci's maximal configuration too
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
