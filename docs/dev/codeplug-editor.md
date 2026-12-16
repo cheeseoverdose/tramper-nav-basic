@@ -85,6 +85,16 @@ several radios.
 A browser can't reach the radio's UDP port or its http server (see USB network mode above), so for a radio in USB
 network mode the editor saves `codeplug.bin` for `tftp put` instead.
 
+### Host link
+
+A computer beside the radio can serve the editor with its own link to the radio: a script on the page sets
+`window.RFOUNDRY_HOST_LINK` to `{ name, open() }` before the editor starts, and `open()` resolves to a stream as
+`SerialStream` offers it (`buf`, filled as bytes come; `clear()`, `take(n)`, `async write(data)`, `async close()`,
+`lost`), carried by that computer to its own cable. `connect()` then takes that stream as a programming cable's
+(`cable`: the longer timeouts) and asks for no port, so the page needs no Web Serial (Safari on a phone works). A
+stream that reports `lost` is opened again at the next read or write. Without the setting nothing changes. The
+editor's tests: `site/tests/editor-hostlink.test.mjs`.
+
 A radio that lists `CPS_FAST` in its features is read and written with the fast protocol (`fastlink.js`) on the
 same port: SUMS compares 4 KB blocks by CRC, so a read with a cached image moves only blocks that differ, and a
 write sends only changed blocks, LZ4 coded. The codeplug goes in one staged session when it fits the staging area.

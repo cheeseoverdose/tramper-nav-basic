@@ -36,6 +36,10 @@ server: files, the codeplug and your RadioID API key stay on your computer.
    changed. It shows how many bytes and about how long it takes, then writes and verifies them. The radio loads the
    new codeplug without restarting.
 
+A computer beside the radio can also serve the editor with its own link to the radio (a Raspberry Pi on the
+programming cable, for one). **Read from Radio** then reads through it: there is no port to choose, and any browser
+works, a phone's included.
+
 After a read, the editor says when a newer RadioFoundry release is out for the radio, and what it adds to reading and
 writing (faster transfers, the compact ID database). **Update Firmware** opens the [web installer's Update](02-installing.md#updating-radiofoundry)
 in a new tab and lets go of the radio's port, so the installer can connect. The codeplug and settings stay on the radio
