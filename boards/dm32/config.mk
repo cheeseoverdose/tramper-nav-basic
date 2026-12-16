@@ -17,7 +17,7 @@ CONFIG_FONT_AA ?= y
 # FONT_BIG needs FONT_AA: off with it
 CONFIG_FONT_BIG ?= $(CONFIG_FONT_AA)
 # Tramper Nav Basic: night2's Home, the LCD readout and the zone's channels (docs/spec/ui.md 2.6)
-CONFIG_HOME_PANEL ?= y
+CONFIG_HOME_PANEL ?= n
 # The bezel hides the panel's edges, in panel pixels: text 6 px from the left or right edge was still clipped on the
 # radio, so 10 px left and right (the 8 px measured on the right leaves no more 8 px columns), 5 px top and bottom
 CONFIG_DISPLAY_INSET_LEFT ?= 10
@@ -73,7 +73,12 @@ CONFIG_LANG_ES ?= n
 CONFIG_DMR_TRUNK ?= n
 CONFIG_HOTSPOT ?= n
 CONFIG_SATELLITE_TLE ?= n
-CONFIG_NET_PPP ?= n
+CONFIG_NET_PPP ?= y
+CONFIG_NET_TCP ?= n
+CONFIG_MDNS ?= n
+CONFIG_TFTP ?= n
+CONFIG_DMR_CONTROL_STATION ?= n
+CONFIG_SNMP ?= n
 # The platform's three TCP connections; a fourth costs about 1.4 KB of main RAM. ci's maximal configuration has
 # every switch but USB and USB_NETWORK (platform/hrc7000/config.mk), and NAND_STORAGE (below), and keeps about
 # 520 B free
@@ -84,7 +89,7 @@ BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (d
 MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH LANG_IT LANG_DEFAULT_IT LANG_FR LANG_DEFAULT_FR LANG_ES LANG_DEFAULT_ES
 # and the switches turned off above, with what follows them
 MAXIMAL_SKIP += DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW HOTSPOT \
-	HOTSPOT_SPLIT SATELLITE_TLE NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL \
+	HOTSPOT_SPLIT SATELLITE_TLE NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL \
 	NET_APRSIS MDNS TFTP TFTP_IDDB DMR_CONTROL_STATION SNMP BALLISTICS_SIM BALLISTICS_SHOTGUN
 # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not
 # written, unconfirmed"): off by default, and off in ci's maximal configuration too

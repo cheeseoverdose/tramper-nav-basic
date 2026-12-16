@@ -491,6 +491,11 @@ build() {
 	fi
 	bin=$target.bin
 	bytes=$(wc -c < "$bin" | tr -d ' ')
+	# --print-memory-usage's RAM line: the main RAM region, the RTOS heap's fixed array in it; what is left over
+	set -- $(grep -E '^ *RAM:' "$log" | head -1)
+	ram_used=$(tobytes "${2:-}" "${3:-}"); ram_size=$(tobytes "${4:-}" "${5:-}")
+	ram_free=""
+	if [ -n "$ram_size" ] && [ -n "$ram_used" ]; then ram_free=", $((ram_size - ram_used)) bytes of RAM free"; fi
 	# --print-memory-usage: "FLASH:  123024 B  336 KB  35.76%" (the app region, codec sectors excluded)
 	set -- $(grep -E '^ *FLASH:' "$log" | head -1)
 	used=$(tobytes "${2:-}" "${3:-}"); size=$(tobytes "${4:-}" "${5:-}")
@@ -509,7 +514,7 @@ build() {
 		delta=$((bytes - default_bytes))
 	fi
 	echo "| $b | $name | $bytes | $delta | $free | $pct % |" >> "$REPORT"
-	ok "$b $name: $bytes bytes, $free bytes free in the app region"
+	ok "$b $name: $bytes bytes, $free bytes free in the app region$ram_free"
 	# a tree that failed (warnings, stack check) stays for debugging
 	if [ "${RFOUNDRY_CI_PRUNE:-1}" != 0 ] && [ "$FAILED" = "$failed_before" ]; then
 		cp "$bin" "$dir.bin" && rm -rf "$dir"
