@@ -41,6 +41,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
 | Send via | AFSK (on FM), DMR, or both |
 | KISS on USB | The radio works as a KISS TNC for APRS programs on the computer |
 | Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign |
+| Weather | With a weather meter on the programming port (firmware built with the weather input): Comment (the default) puts its reading at the start of your beacons' comment, "22.6C 59% 1017hPa"; WX station also sends weather reports while you stand still; Off sends no weather. See Weather below |
 | SSID | The number after your callsign (`N0ABC-9`): 0 to 15, 7 by default. **OK** steps up, holding **OK** steps down; 0 sends the callsign alone. See SSID below. Dimmed on radios that can't send APRS over the air |
 
 A firmware built with only one way to send APRS shows only the rows for it. With APRS over DMR only there is no
@@ -182,6 +183,30 @@ seconds, so there are three pages.
 
 "No GPS, or it is off" means the radio has no GPS or **Settings > Location > GPS** is off. A first fix outdoors takes
 from a few seconds to a few minutes; indoors there may be none.
+
+## Weather
+
+Firmware built with the weather input reads a weather meter plugged into the programming port (for a meter that
+talks only Bluetooth, through a small adapter that reads it and passes the readings on). The calculator uses the
+reading ([Ballistics](25-ballistics.md)), and so can your beacons, set by the **Weather** row (also on the
+calculator's Weather page, as **Send weather**):
+
+- **Comment**: each beacon's comment starts with the temperature, humidity and sea level pressure, then your own
+  comment. The pressure needs your position's height (the fixed position's, or the GPS's); without one it is left out.
+- **WX station**: as Comment, and once you have stood still for 3 minutes, a beacon also sends a weather report,
+  at most every 5 minutes, from your callsign with SSID 13 (`N0ABC-13`), the SSID APRS uses for weather stations. It
+  goes in the same transmission as the beacon. APRS maps show it with the weather symbol and its temperature,
+  humidity and pressure. With your own SSID set to 13 the beacon itself is the weather report.
+- **Off**: no weather in your beacons.
+
+A reading more than 10 minutes old isn't sent. The weather goes out over FM only, not over DMR. Leave **KISS on USB**
+off while a meter is plugged in: the meter needs no setting, and with KISS off the radio never sends on the port while
+the meter does (on some radios both at once can hang the port until the radio is turned off).
+
+The radio also reads the weather that APRS weather stations send (and other radios like this one, in their comment).
+Without a meter, the nearest station heard in the last 30 minutes gives Home, **Tools > Weather** and the calculator
+their reading. Which stations count (all, only your own callsign's, none) is set on the calculator's Weather page
+([Ballistics](25-ballistics.md)). Your beacons never pass a station's weather on.
 
 ## With a computer (KISS and iGate)
 

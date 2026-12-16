@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // Inside the APRS engine: what aprs.c (the engine: settings, beacon triggers, the view) and aprs_ax25.c (everything
 // AX.25: frames, AFSK jobs, messages, KISS, receive; CONFIG_APRS_AFSK) share. One state block, aprs_s: the radio task
 // changes it in aprs_tick / aprs_rf_* / aprs_rx_*, other tasks through the any-task calls; every access is under
@@ -36,6 +37,10 @@ typedef struct {
 	uint32_t now;
 	bool dmr_due;		// a digital beacon to send (outside the lock)
 	uint32_t good_ms;	// the GPS fix has been good since (0: it isn't)
+#if CONFIG_WEATHER
+	uint32_t still_ms;	// we have stood still since (0: moving, or no position)
+	uint32_t wx_ms;		// our last weather report (0: none yet)
+#endif
 	bool reload;
 	aprs_view_t v;
 #if CONFIG_APRS_AFSK
@@ -116,6 +121,13 @@ static inline uint16_t aprs_kmh_to_kn(uint16_t kmh)
 // be saved into it
 void aprs_cfg_store_defaults(settings_t *s);
 
+#if CONFIG_WEATHER
+// The weather service's sources (weather.h): the settings' and our callsign, after either changed (outside the lock)
+void aprs_wx_sources(void);
+#else
+static inline void aprs_wx_sources(void) {}
+#endif
+
 // --- What the engine asks of the AX.25 half; nothing when it isn't built ---
 #if CONFIG_APRS_AFSK
 // Start-up, after aprs_s was cleared (no lock)
@@ -141,7 +153,7 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms);
 #endif
 #else
 static inline void aprs_ax25_init(uint32_t now_ms) { (void)now_ms; }
-static inline void aprs_ax25_identity(void) {}
+static inline void aprs_ax25_identity(void) { aprs_wx_sources(); }
 static inline void aprs_ax25_poll(uint32_t now_ms) { (void)now_ms; }
 static inline void aprs_ax25_tick(uint32_t now_ms) { (void)now_ms; }
 static inline bool aprs_ax25_beacon(const position_fix_t *f, bool rf) { (void)f; (void)rf; return false; }

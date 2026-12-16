@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 The Tramper Nav Basic Authors -->
 
 # APRS
 
@@ -132,6 +133,8 @@ with the DMR backend alone.
   awaiting acknowledgment. `aprs_send_message` refuses a message when the RF path is blocked.
 - Path: none, WIDE1-1, WIDE1-1,WIDE2-1 (the default), WIDE2-1, WIDE2-2. Set on the APRS page (section 10), over the
   debug link, or in the codeplug's APRS record (section 11).
+- Weather (`CONFIG_WEATHER`): a weather instrument's reading at the start of the position's comment, or a weather
+  report from our callsign with SSID 13 beside the beacon while we stand still ([weather.md](weather.md) 4).
 
 ### 4.1.1 Arithmetic
 
@@ -159,7 +162,9 @@ model per character. `0` is no radio: the host tests build without a board. The 
 
 Positions (plain, compressed, with and without timestamps), Mic-E (the destination field's latitude and message bits,
 longitude, speed and course from the information field), objects, items, status, messages, third-party packets,
-queries, weather and telemetry recognized by type (not decoded further).
+queries, weather and telemetry recognized by type. With `CONFIG_WEATHER` a weather report's fields, and a radio's
+comment with the weather as our beacons write it, are read for the weather service (`aprs_parse_weather`,
+[weather.md](weather.md) 2.1); telemetry is not decoded further.
 
 Third-party packets (`}SRC>DST,PATH:info`, how an iGate puts APRS-IS traffic on RF): a message or ack inside one is
 handled as from SRC (`aprs_ax25.c`, `third_party_in`). It is kept, matched to our pending message and acked under SRC; the
@@ -390,6 +395,9 @@ With Tools > APRS > KISS on USB, the host link claims KISS frames (0xC0) and `$`
 UDP port 3334 in USB network mode, where the host port runs over the network). The host link's TNC mode
 (`HOSTLINK_TNC`) holds while frames flow and ends after 30 s idle, like the hotspot and CPS modes.
 
+With `CONFIG_WEATHER` a `$` line is claimed with KISS on USB off too, for a weather instrument; with KISS off the port
+takes weather sentences only, and drops what else comes until the mode ends ([weather.md](weather.md) 2).
+
 Port 0 only. DATA frames are checked (section 3) and queued for RF; TXDELAY, PERSIST and SLOTTIME are accepted and
 ignored (the engine's own CSMA applies); SetHardware 'G' carries an APRS-IS line, 'N' an NMEA sentence. To the host:
 received frames (RX builds) as KISS DATA, and lines for APRS-IS as SetHardware 'G'.
@@ -440,9 +448,11 @@ heard (RX builds: the list, most recent first, dimmed when heard through a digip
 its distance and compass point from ours, `position_now` as DMR GPS Info uses it, "14.5 km NE" by `sb_range`,
 left out first when the row is too narrow, and nothing without a position on either side; that row's age is the
 position's, `pos_ms`, else the last packet's. An object's or item's position is not stored as its sender's; a
-station's position is dropped at 24 h, `STATION_POS_MS`, so its age never wraps). On a radio without
-`board.afsk`, Power, Path and SSID are dimmed, and so is Frequency unless the build receives APRS. SSID (the last
-row, so the rows above keep their digits): 0-15, OK steps up and wraps 15 to 0, a long OK steps down.
+station's position is dropped at 24 h, `STATION_POS_MS`, so its age never wraps), Mute APRS audio (section 5),
+Weather (`CONFIG_WEATHER`: Comment, Off, WX station; OK steps to the next and wraps; [weather.md](weather.md) 4). On a
+radio without `board.afsk`, Power, Path, Weather and SSID are dimmed, and so is Frequency unless the build receives
+APRS. SSID (the last row, so the rows above keep their digits): 0-15, OK steps up and wraps 15 to 0, a long OK steps
+down.
 
 The page shows the rows the build has:
 
@@ -490,7 +500,9 @@ debug link (`rfoundry_debug.py aprs set`) and later by qdmr through the native c
 (TX, SmartBeaconing, compressed, after PTT, boot, KISS, narrow, RX), `aprs_flags2` (iGate, iGate TX, messaging, UDT,
 to APRS-IS, mute), `aprs_region`, `aprs_ssid`, `aprs_freq_hz`, `aprs_dmr_dst`, `aprs_interval_s`, `aprs_distance_m`,
 `aprs_symbol`, `aprs_path`, `aprs_level`, `aprs_power` (0 = the radio's current level, n = the board's level n - 1),
-`aprs_txdelay`, `aprs_misc` bits 0-3 (via, digipeater). The position fields in the same record (`aprs_lat`,
+`aprs_txdelay`, `aprs_misc` bits 0-3 (via, digipeater), `aprs_wx` (the weather in our beacons: 0 comment, 1 off,
+2 WX station; [weather.md](weather.md) 5), `wx_src` (which weather readings the radio takes: the instrument's, APRS
+stations'; [weather.md](weather.md) 5). The position fields in the same record (`aprs_lat`,
 `aprs_lon`, `aprs_alt_m`, `aprs_pos_src`, the DMR GPS Info flag, `aprs_misc` bits 4-7) are the position service's
 ([position.md](position.md) 5): APRS never changes them, and its save keeps them. The codeplug's APRS record 1 (EEPROM 0x1588,
 64 bytes each) gives the SSID, path, symbol, comment, frequency and ambiguity when present; its fixed position
@@ -544,7 +556,8 @@ writes `aprs_test_44k1.wav` with three frames) and `aprsRadioTest` (the engine w
 air decoded back, the minimum interval, CSMA on a busy channel, PTT cutting a transmission, the not-amateur block,
 manual and after-PTT triggers, KISS and NMEA from the host, messages with acks, the station list, digipeating and
 the iGate both ways, the DMR position source, a packet as AFSK audio through the PCM stream into the station list
-only on the APRS frequency). `usrpNetTest` checks the stream's APRS ring. `tests/host/aprs_wav_check.sh` feeds the WAV to Direwolf's `atest`
+only on the APRS frequency); `aprsRadioTestWx` is `aprsRadioTest` built with `CONFIG_WEATHER` and adds the
+weather in our beacons ([weather.md](weather.md) 6). `usrpNetTest` checks the stream's APRS ring. `tests/host/aprs_wav_check.sh` feeds the WAV to Direwolf's `atest`
 when it is installed (a black-box check).
 
 HIL (opt-in, `tests/hil/test_aprs.py`, README there): `--allow-rf --allow-service-stop --aprs-call CALL` (a licensed

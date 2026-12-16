@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 The Tramper Nav Basic Authors
 # DM-32UV feature defaults (config/features.mk lists them all). 880 KB of code space before the codec slot, so RAM is
 # the limit: 211,456 B below the codec's RAM window (boards/dm32/memory.ld, docs/spec/hardware-dm32.md 17.1), the
 # RTOS heap's 33 KB among them (freertos_board.h). Every feature the radio has hardware and glue for is on but those
@@ -54,6 +55,12 @@ CONFIG_NAV_TOPO ?= $(CONFIG_NAV_NZ)
 CONFIG_BALLISTICS ?= y
 CONFIG_BALLISTICS_SIM ?= n
 CONFIG_BALLISTICS_SHOTGUN ?= n
+# Tramper Nav Basic: the air from a weather instrument on the programming cable's jack (docs/spec/weather.md): a
+# Kestrel DROP through a bridge, for the calculator and the APRS beacons
+CONFIG_WEATHER ?= y
+# Tramper Nav Basic: SSTV pictures on the FM channel (Tools > SSTV), in gray. Its decoder and queue take about 1 KB
+# from the RTOS heap only while the screen is open, as APRS's receive ring does; the static RAM it adds is a few bytes
+CONFIG_SSTV ?= y
 # Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
 CONFIG_LANG_ES ?= n
 # Tramper Nav Basic: off for the night2 home screen and the ballistics calculator: DMR Tier III trunking, the hotspot

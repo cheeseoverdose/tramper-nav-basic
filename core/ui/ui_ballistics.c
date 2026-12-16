@@ -15,6 +15,11 @@
 #include "ballistics/ammo.h"
 #include "navigate/nav_geo.h"
 #include "gfx.h"
+#if CONFIG_WEATHER
+#include "ui_svc_aprs.h"
+#include "weather/weather.h"
+#include "board.h"
+#endif
 
 int16_t ball_p[BP_COUNT];
 
@@ -96,12 +101,16 @@ static const bp_def_t defs[BP_COUNT] = {
 	[BP_SHOTCALL] = { TRX(BALL_ROW_SHOTCALL, "Eliminator X under"), 0, 5000, 1000, 50, 0, K_NUM, " ft-lb" },
 	[BP_FLAGS] = { TRX(BALL_ROW_FLAGS, "Wind flags"), 0, FL_COUNT - 1, FL_HALF, 1, 0, K_ENUM, "" },
 	[BP_RIDER] = { TRX(BALL_ROW_RIDER, "Reptilian"), 0, RD_COUNT - 1, RD_NONE, 1, 0, K_ENUM, "" },
+	[BP_WSRC] = { TRX(BALL_ROW_WEATHER_FROM, "Weather from"), 0, 1, 1, 1, 0, K_ENUM, "" },
 };
 
 static const tr_id_t on_off[2] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_ON, "On") };
 static const tr_id_t drag_names[2] = { TRX(BALL_VALUE_G1, "G1"), TRX(BALL_VALUE_G7, "G7") };
 static const tr_id_t hand_names[2] = { TRX(BALL_VALUE_RIGHT, "Right"), TRX(BALL_VALUE_LEFT, "Left") };
 static const tr_id_t psrc_names[2] = { TRX(BALL_VALUE_ALTITUDE, "Altitude"), TRX(BALL_VALUE_STATION, "Station") };
+#if CONFIG_WEATHER
+static const tr_id_t wsrc_names[2] = { TRX(BALL_VALUE_TYPED, "Typed"), TRX(BALL_VALUE_SENSOR, "Sensor") };
+#endif
 static const tr_id_t unit_names[2] = { TRX(BALL_VALUE_MRAD, "MRAD"), TRX(BALL_VALUE_MOA, "MOA") };
 static const tr_id_t click_mil[3] = { TRX(BALL_VALUE_CLICK_MIL_TENTH, "0.1 mil"),
 	TRX(BALL_VALUE_CLICK_MIL_HALF, "0.05 mil"), TRX(BALL_VALUE_CLICK_MIL_BIG, "0.2 mil") };
@@ -313,6 +322,26 @@ static int32_t press_at(int32_t alt_m)
 	return p[i] + ((int32_t)p[i + 1] - p[i]) * f / 250;
 }
 
+// The weather sensor's reading when the profile takes the weather from it and one is there (docs/spec/weather.md 3)
+static bool sensor(ui_weather_t *w)
+{
+#if CONFIG_WEATHER
+	return ball_p[BP_WSRC] != 0 && ui_svc_weather(w);
+#else
+	(void)w;
+	return false;
+#endif
+}
+
+// Where a reading comes from: "Cable" (the instrument on the programming port), or the APRS station's call
+static void source_text(sbuf_t *b, const ui_weather_t *w)
+{
+	if (w->from == UI_WX_APRS)
+		sb_str(b, w->call);
+	else
+		sb_str(b, tr(TRX(BALL_VALUE_CABLE, "Cable")));
+}
+
 void ball_inputs(ball_rifle_t *r, ball_env_t *e)
 {
 	memset(r, 0, sizeof *r);
@@ -346,6 +375,16 @@ void ball_inputs(ball_rifle_t *r, ball_env_t *e)
 	e->temp_c10 = (int16_t)(ball_p[BP_TEMP] * 10);
 	e->press_hpa10 = (uint16_t)(ball_p[BP_PSRC] ? ball_p[BP_PRESS] : press_at(ball_p[BP_ALT]));
 	e->rh = (uint8_t)ball_p[BP_RH];
+	ui_weather_t w;
+	if (sensor(&w)) {
+		// What the sensor reads in place of the typed values, kept in the solver's range
+		if (w.temp_c10 != INT16_MIN)
+			e->temp_c10 = clamp16(w.temp_c10, -400, 600);
+		if (w.press_hpa10 != 0)
+			e->press_hpa10 = (uint16_t)clamp16(w.press_hpa10, 3000, 11000);
+		if (w.rh10 != 0xFFFFu)
+			e->rh = (uint8_t)((w.rh10 > 1000u ? 1000u : w.rh10 + 5u) / 10u);
+	}
 	e->incline_d10 = (int16_t)(ball_p[BP_INCL] * 10);
 	e->zones = (uint8_t)ball_p[BP_ZONES];
 	for (uint8_t z = 0; z < e->zones && z < BALL_ZONES; z++) {
@@ -771,7 +810,7 @@ const ui_scr_def_t ui_ball_pick_screen = {
 
 enum {
 	RW_RIFLE = 0x80, RW_WEATHER, RW_WIND, RW_SCOPE, RW_DOPE, RW_SIM, RW_MARK, RW_FROM_MAP, RW_GPS_ALT, RW_SHOW,
-	RW_CORI,
+	RW_CORI, RW_SENSOR, RW_WX_HOST, RW_WX_APRS, RW_WX_SEND,
 };
 
 // The main page: what changes shot to shot first (the range), the set-up pages, the chart, then the extras
@@ -792,7 +831,14 @@ static const uint8_t rows_rifle[] = { BP_GUN, BP_CAL, BP_LOAD, BP_BC, BP_DRAG, B
 	BP_TWIST, BP_TWHAND, BP_BLEN, BP_BDIA, BP_TSENS, BP_MVTEMP };
 static const uint8_t rows_pistol[] = { BP_GUN, BP_CAL, BP_LOAD, BP_BC, BP_DRAG, BP_MV, BP_WEIGHT, BP_SIGHT, BP_ZERO,
 	BP_TSENS, BP_MVTEMP };
+#if CONFIG_WEATHER
+// Where the weather comes from and what the sensor reads first, then which readings the radio takes (the instrument on
+// the cable, APRS stations') and whether our beacons send it: the typed values under them are what is used without one
+static const uint8_t rows_weather[] = { BP_WSRC, RW_SENSOR, RW_WX_HOST, RW_WX_APRS, RW_WX_SEND, BP_TEMP, BP_PSRC, BP_ALT,
+	BP_PRESS, BP_RH, RW_GPS_ALT };
+#else
 static const uint8_t rows_weather[] = { BP_TEMP, BP_PSRC, BP_ALT, BP_PRESS, BP_RH, RW_GPS_ALT };
+#endif
 static const uint8_t rows_cori[] = { BP_CORI, BP_BEAR, BP_LAT };
 static const uint8_t rows_wind[] = { BP_ZONES, BP_W1S, BP_W1D, BP_W1U, BP_W2S, BP_W2D, BP_W2U, BP_W3S, BP_W3D };
 #if CONFIG_BALLISTICS_SIM
@@ -859,20 +905,6 @@ static uint16_t rows_count(void)
 static uint8_t ed_id = 0xFF;
 static int32_t ed_v;
 static bool ed_typed;
-
-static void sb_fixed(sbuf_t *b, int32_t v, uint8_t dec)
-{
-	static const uint16_t p10[4] = { 1, 10, 100, 1000 };
-	if (v < 0) {
-		sb_chr(b, '-');
-		v = -v;
-	}
-	sb_u32(b, (uint32_t)v / p10[dec], 1);
-	if (dec > 0) {
-		sb_chr(b, '.');
-		sb_u32(b, (uint32_t)v % p10[dec], dec);
-	}
-}
 
 // A product's name, then shorter where the row has less room: without the maker's first word, then its next two
 // words, then nothing (font.h's text alternates)
@@ -946,6 +978,17 @@ static void value_text(sbuf_t *b, uint8_t id, int32_t v)
 	case BP_PSRC:
 		sb_str(b, tr(psrc_names[v & 1]));
 		return;
+#if CONFIG_WEATHER
+	case BP_WSRC: {
+		// Sensor with a reading: where it comes from
+		ui_weather_t w;
+		if ((v & 1) && ui_svc_weather(&w))
+			source_text(b, &w);
+		else
+			sb_str(b, tr(wsrc_names[v & 1]));
+		return;
+	}
+#endif
 	case BP_CUNIT:
 		sb_str(b, tr(unit_names[v & 1]));
 		return;
@@ -1031,6 +1074,13 @@ static void mag_clamp(void)
 static bool row_dim(uint8_t id)
 {
 	bool custom_scope = !CONFIG_BALLISTICS_SIM || ball_p[BP_SCOPE] >= OPT_SCOPES;	// without models, always
+	ui_weather_t w;
+	if ((id == BP_TEMP || id == BP_PSRC || id == BP_ALT || id == BP_PRESS || id == BP_RH) && sensor(&w)) {
+		// a typed value the sensor's reading replaces now
+		if ((id == BP_TEMP && w.temp_c10 != INT16_MIN) || (id == BP_RH && w.rh10 != 0xFFFFu) ||
+		    (id != BP_TEMP && id != BP_RH && w.press_hpa10 != 0))
+			return true;
+	}
 	switch (id) {
 	case BP_BEAR:
 		return !ball_p[BP_CORI];
@@ -1113,8 +1163,17 @@ static void rows_item(uint16_t i, ui_item_t *it)
 		sb_str(&b, tr(TRX(BALL_ROW_FIREARM, "Firearm")));
 		value_text(&vb, BP_LOAD, 0);
 		break;
-	case RW_WEATHER:
+	case RW_WEATHER: {
 		sb_str(&b, tr(TRX(BALL_ROW_WEATHER, "Weather")));
+		ui_weather_t w;
+		if (sensor(&w) && w.temp_c10 != INT16_MIN) {
+			// the sensor's, and where it comes from: "Cable, 22.6°C", "ZL1ABC-13, 15.0°C"
+			source_text(&vb, &w);
+			sb_str(&vb, ", ");
+			sb_fixed(&vb, w.temp_c10, 1);
+			sb_str(&vb, DEG "C");
+			break;
+		}
 		value_text(&vb, BP_TEMP, ball_p[BP_TEMP]);
 		sb_str(&vb, ", ");
 		if (ball_p[BP_PSRC]) {
@@ -1123,6 +1182,83 @@ static void rows_item(uint16_t i, ui_item_t *it)
 			value_text(&vb, BP_ALT, ball_p[BP_ALT]);
 		}
 		break;
+	}
+#if CONFIG_WEATHER
+	case RW_SENSOR: {
+		// What the sensor reads, "22.6° 59% 1012hPa", or that it reads nothing, as the row's whole text (under
+		// Weather from, it needs no name: with one it doesn't fit a row). OK does nothing
+		ui_weather_t w;
+		if (!ui_svc_weather(&w)) {
+			sb_str(&b, tr(TRX(BALL_VALUE_NO_READING, "No reading")));
+			it->flags |= UI_ITEM_DIM;
+			break;
+		}
+		const char *sep = "";
+		if (w.temp_c10 != INT16_MIN) {
+			sb_fixed(&b, w.temp_c10, 1);
+			sb_str(&b, DEG);
+			sep = " ";
+		}
+		if (w.rh10 != 0xFFFFu) {
+			sb_str(&b, sep);
+			sb_u32(&b, (w.rh10 + 5u) / 10u, 1);
+			sb_str(&b, "%");
+			sep = " ";
+		}
+		if (w.press_hpa10 != 0) {
+			sb_str(&b, sep);
+			sb_u32(&b, (w.press_hpa10 + 5u) / 10u, 1);
+			sb_str(&b, "hPa");
+		}
+		if (!ball_p[BP_WSRC])
+			it->flags |= UI_ITEM_DIM;	// read, not used
+		break;
+	}
+	case RW_WX_HOST: {
+		// The instrument on the programming cable's readings (a bridge's): taken, and used first while fresh
+		aprs_cfg_t c;
+		ui_svc_aprs_cfg(&c);
+		sb_str(&b, tr(TRX(BALL_ROW_CABLE_WEATHER, "Cable weather")));
+		sb_str(&vb, tr(on_off[c.wx_host ? 1 : 0]));
+		break;
+	}
+	case RW_WX_APRS: {
+		// APRS stations' weather: any station's, our callsign's (any SSID), none
+		aprs_cfg_t c;
+		ui_svc_aprs_cfg(&c);
+		sb_str(&b, tr(TRX(BALL_ROW_APRS_WEATHER, "APRS weather")));
+		if (c.wx_heard == WEATHER_APRS_OFF) {
+			sb_str(&vb, tr(on_off[0]));
+		} else if (c.wx_heard == WEATHER_APRS_MINE) {
+			aprs_view_t v;
+			if (ui_svc_aprs_view(&v) && v.call[0] != '\0') {
+				char *dash = strchr(v.call, '-');
+				if (dash != NULL)
+					*dash = '\0';	// the callsign without our SSID: any of ours counts
+				sb_str(&vb, v.call);
+			} else {
+				sb_str(&vb, tr(TRX(BALL_VALUE_MINE, "Mine")));
+			}
+		} else {
+			sb_str(&vb, tr(TRX(BALL_VALUE_ALL, "All")));
+		}
+		break;
+	}
+	case RW_WX_SEND: {
+		// The weather in our APRS beacons: the APRS page's Weather row, here beside the other weather settings.
+		// Dimmed where nothing goes out over the air (no APRS tones)
+		aprs_cfg_t c;
+		ui_svc_aprs_cfg(&c);
+		sb_str(&b, tr(TRX(BALL_ROW_SEND_WEATHER, "Send weather")));
+		if (board.afsk == NULL || board.afsk->tx_start == NULL) {
+			it->flags |= UI_ITEM_DIM;
+			break;
+		}
+		sb_str(&vb, c.wx == APRS_WX_OFF ? TR(VALUE_OFF, "Off") : c.wx == APRS_WX_STATION ?
+			TR(APRS_VALUE_WX_STATION, "WX station") : TR(APRS_VALUE_WX_COMMENT, "Comment"));
+		break;
+	}
+#endif
 	case RW_WIND:
 		sb_str(&b, tr(TRX(BALL_ROW_WIND, "Wind")));
 		if (ball_p[BP_W1S] == 0 && ball_p[BP_ZONES] == 1) {
@@ -1364,6 +1500,31 @@ static void rows_select(uint16_t i, bool hold)
 	case RW_SHOW:
 		ui_push(SCR_BALL_DOPE, 0);
 		break;
+#if CONFIG_WEATHER
+	case RW_WX_HOST:
+	case RW_WX_APRS:
+	case RW_WX_SEND: {
+		// Stored with APRS's settings: Home, Tools > Weather, the beacons and every profile go by them
+		aprs_cfg_t c;
+		ui_svc_aprs_cfg(&c);
+		if (id == RW_WX_HOST) {
+			c.wx_host = !c.wx_host;
+		} else if (id == RW_WX_APRS) {
+			c.wx_heard = (uint8_t)((c.wx_heard + 1u) % WEATHER_APRS_COUNT);	// all, ours, none
+		} else if (board.afsk == NULL || board.afsk->tx_start == NULL) {
+			ui_toast(TR(APRS_WHY_NO_TONES, "No APRS tones on this radio; DMR positions work."));
+			break;
+		} else {
+			// Only what our beacons carry: it never turns them on (Tools > APRS does) and sends nothing itself
+			c.wx = (uint8_t)((c.wx + 1u) % APRS_WX_COUNT);	// comment, off, the weather station
+			if (!c.tx_on && c.wx != APRS_WX_OFF)
+				ui_toast(tr(TRX(BALL_TOAST_BEACONS_OFF, "Sent only with APRS beacons on")));
+		}
+		ui_svc_aprs_set_cfg(&c);
+		ui_dirty();
+		break;
+	}
+#endif
 	case RW_GPS_ALT: {
 		ui_position_t pos;
 		if (ui_svc_position(&pos) && pos.fix && pos.alt_ok) {
@@ -1665,6 +1826,17 @@ bool ui_ballistics_tick(uint32_t now)
 	bool here = scr == SCR_BALL || scr == SCR_BALL_RIFLE || scr == SCR_BALL_WEATHER || scr == SCR_BALL_WIND ||
 		    scr == SCR_BALL_SCOPE || scr == SCR_BALL_DOPESET || scr == SCR_BALL_DOPE || scr == SCR_SCOPE ||
 		    scr == SCR_SCOPE_MENU || scr == SCR_BALL_PICK || scr == SCR_BALL_CORI;
+#if CONFIG_WEATHER
+	// A new reading from the sensor, or none any more: the solutions again (nothing to save: the profile didn't change)
+	static uint32_t wx_serial;
+	ui_weather_t w;
+	uint32_t ws = sensor(&w) ? w.serial | 0x80000000u : 0;	// 0: typed values
+	if (ws != wx_serial) {
+		wx_serial = ws;
+		serial++;
+		dirty = here;
+	}
+#endif
 	if (here && solved_serial != serial) {
 		solve_main();
 		if (scr == SCR_BALL_DOPE || dope_want)

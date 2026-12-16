@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // Small text builders for the UI (no printf: less flash and stack)
 #ifndef UI_FMT_H
 #define UI_FMT_H
@@ -23,6 +24,8 @@ void sb_chr(sbuf_t *b, char c);
 // Unsigned decimal with at least min_digits digits (zero padded)
 void sb_u32(sbuf_t *b, uint32_t v, int min_digits);
 void sb_i32(sbuf_t *b, int32_t v);
+// A number in 10^-dec units (dec 0..3) as a decimal: sb_fixed(b, -35, 1) is "-3.5"
+void sb_fixed(sbuf_t *b, int32_t v, uint8_t dec);
 // Upper-case hex, exactly digits digits (a P25 NAC: 293, F7E)
 void sb_hex(sbuf_t *b, uint32_t v, int digits);
 // MHz with 3 decimals, more (up to 5) when the frequency needs them: 146.520, 446.00625

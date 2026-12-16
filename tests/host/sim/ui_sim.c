@@ -72,6 +72,9 @@
 //                       a walk's track, eight waypoints, two courses
 //   nav:at:LAT,LON,ALT  the same walk about another place (1e-7 degree, meters; put it first)
 //   nav:notime          no fix since the radio was switched on: no clock yet (with gps:search)
+//   wx:live|old|off     a weather instrument on the host port sends a reading (22.6 C, 1012.1 hPa, 59 %), the last
+//                       one 150 s ago, or none (and no station's)
+//   wx:aprs             an APRS weather station heard: Q2WX-13, 4.2 km NE, 15.0 C, 9 minutes ago
 //   topo:<file>         the map's height grids (CONFIG_NAV_TOPO): a data flash that holds this file (tools/gen_topo.py
 //                       makes one; tests/data/topo has a small one), until the next reset
 //   static              the boot static before the splash, frame 1 (static:N frame N; last in a script)
@@ -107,6 +110,7 @@
 #include "hotspot/hotspot.h"
 #include "stubentry/stub_entry.h"
 #include "ui/ui_svc_aprs.h"
+#include "weather/weather.h"
 #include "codeplug/codeplug_tag.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
@@ -562,6 +566,7 @@ static void aprs_sim_reset(void)
 	aprs_sim.cfg.ssid = 7;
 	aprs_sim.cfg.path = APRS_PATH_WIDE1_WIDE2;
 	aprs_sim.cfg.level = 50;
+	aprs_sim.cfg.wx_host = true;	// the weather sources' defaults: the instrument, any station's (aprs_cfg_default)
 }
 bool ui_svc_aprs_view(aprs_view_t *v)
 {
@@ -2403,6 +2408,50 @@ static const hal_gps_t sim_gps_hal;	// every hook NULL: fitted, always on
 static int32_t sim_lat = 423601000, sim_lon = -710589000;
 static int16_t sim_alt = 43;
 
+// A weather instrument on the host port (the "wx" token): a reading 12 s old, or 150 s (wx:old). Its station
+// pressure suits the GPS's height: 1012.1 hPa at Boston's 43 m, 887.5 at Whakapapa's 1120 m (nav:nz). The sea level
+// pressure needs that height, a fix: 1017.3 hPa at Boston, 1015.3 at Whakapapa. And an APRS weather station heard
+// (wx:aprs): Q2WX-13 4.2 km north-east, 15.0 C, 1013.0 hPa at sea level, 9 minutes ago. The instrument's reading wins
+// while the settings take it (Cable weather), then the station's while they take any station's (APRS weather: All)
+static bool sim_wx, sim_wx_aprs;
+static uint32_t sim_wx_serial, sim_wx_age_s;
+
+bool ui_svc_weather(ui_weather_t *out)
+{
+	bool host = sim_wx && aprs_sim.cfg.wx_host, aprs = sim_wx_aprs && aprs_sim.cfg.wx_heard == WEATHER_APRS_ALL;
+	if (!host && !aprs) {
+		return false;
+	}
+	memset(out, 0, sizeof *out);
+	bool high = sim_alt > 500;
+	out->serial = sim_wx_serial + (aprs_sim.cfg.wx_host ? 0u : 1000u) + aprs_sim.cfg.wx_heard * 2000u;
+	out->dist_m = UINT32_MAX;
+	if (host) {
+		out->from = UI_WX_HOST;
+		out->temp_c10 = 226;
+		out->press_hpa10 = high ? 8875 : 10121;
+		out->baro_hpa10 = sim_gps != SIM_GPS_FIX ? 0 : high ? 10153 : 10173;
+		out->rh10 = 594;
+		out->dew_c10 = 143;
+		out->wind_from = out->wind_dms = 0xFFFFu;
+		out->age_s = sim_wx_age_s;
+		return true;
+	}
+	out->from = UI_WX_APRS;
+	strcpy(out->call, "Q2WX-13");
+	out->dist_m = 4200;
+	out->bearing = 45;
+	out->temp_c10 = 150;
+	out->baro_hpa10 = 10130;
+	out->press_hpa10 = high ? 8857 : 10078;		// at the radio's height
+	out->rh10 = 500;
+	out->dew_c10 = INT16_MIN;
+	out->wind_from = 220;
+	out->wind_dms = 18;
+	out->age_s = 540;
+	return true;
+}
+
 bool ui_svc_position(ui_position_t *out)
 {
 	memset(out, 0, sizeof(*out));
@@ -2420,6 +2469,88 @@ bool ui_svc_position(ui_position_t *out)
 	out->utc_hms = 123519;
 	return true;
 }
+
+#if CONFIG_SSTV
+// SSTV (ui_sstv.c): a Martin 1 picture of hills under the sun, received to line 150 of 256. Each status call (the start
+// of every draw) hands the rows out again from the top: the simulator draws every frame from black
+static uint16_t sim_sstv_w, sim_sstv_next;
+static uint8_t sim_sstv_px[SSTV_W_MAX / 2];
+
+bool ui_svc_sstv_open(uint16_t out_w)
+{
+	sim_sstv_w = out_w;
+	return true;
+}
+
+void ui_svc_sstv_close(void)
+{
+	sim_sstv_w = 0;
+}
+
+void ui_svc_sstv_status(sstv_rx_status_t *s)
+{
+	memset(s, 0, sizeof *s);
+	s->state = SSTV_RX_PICTURE;
+	s->mode = SSTV_MARTIN1;
+	s->picture = 1;
+	s->lines = 150;
+	s->lines_total = 256;
+	s->level = 62;
+	sim_sstv_next = 0;
+}
+
+// A smooth wave, -64..64 over a period of 256 (two parabolas: no libm in the UI builds)
+static int sim_wave(unsigned t)
+{
+	int u = (int)(t & 127u) - 64, v = 64 - u * u / 64;
+	return (t & 128u) ? -v : v;
+}
+
+// Gray 0-255 of the picture at x, y of w x h
+static unsigned sim_sstv_gray(unsigned x, unsigned y, unsigned w, unsigned h)
+{
+	unsigned fx = x * 256u / w, fy = y * 256u / h;
+	// Two ridges, the far one lighter; the sun upper right; a sky lighter toward the horizon
+	unsigned far = (unsigned)(130 + sim_wave(fx * 2u) / 3 + sim_wave(fx * 5u + 40u) / 8);
+	unsigned near = (unsigned)(185 + sim_wave(fx * 3u / 2u + 90u) / 3 + sim_wave(fx * 7u) / 12);
+	int dx = (int)fx - 190, dy = (int)fy - 70;
+	if (dx * dx + dy * dy < 22 * 22)
+		return 250u;
+	if (fy >= near)
+		return 40u + (fy - near) / 4u;
+	if (fy >= far)
+		return 105u;
+	return 150u + fy * 2u / 3u;
+}
+
+const uint8_t *ui_svc_sstv_row(uint16_t *row)
+{
+	static const uint8_t bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+	uint16_t rows = sstv_rows(SSTV_MARTIN1, sim_sstv_w), done = (uint16_t)(150u * rows / 256u);
+	if (sim_sstv_w == 0 || sim_sstv_next >= done)
+		return NULL;
+	uint16_t y = sim_sstv_next;
+	for (uint16_t x = 0; x < sim_sstv_w; x += 2) {
+		uint8_t q[2];
+		for (unsigned k = 0; k < 2; k++) {
+			unsigned v = sim_sstv_gray(x + k, y, sim_sstv_w, rows);
+			q[k] = (uint8_t)((v * 15u + bayer[y & 3u][(x + k) & 3u] * 16u + 8u) / 255u);
+		}
+		sim_sstv_px[x / 2u] = (uint8_t)(q[0] << 4 | q[1]);
+	}
+	*row = y;
+	return sim_sstv_px;
+}
+
+void ui_svc_sstv_row_done(void)
+{
+	sim_sstv_next++;
+}
+
+void ui_svc_sstv_restart(void)
+{
+}
+#endif
 
 #if CONFIG_NAVIGATE
 // Navigation (ui_navigate.c): a morning's walk from the south-west to where ui_svc_position puts the radio, walking
@@ -3369,6 +3500,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.caps = maps[map].caps;
 	board.gps = NULL;
 	sim_gps = SIM_GPS_NONE;
+	sim_wx = sim_wx_aprs = false;
 	board.bands = bands;
 	board.band_count = sizeof bands / sizeof bands[0];
 	board.power_count = sizeof power_names / sizeof power_names[0];
@@ -3922,6 +4054,11 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "pos_lon") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LON));
 	else if (strcmp(key, "pos_dmrgps") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_DMR_CALLS));
 	else if (strcmp(key, "aprs_kiss") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.kiss);
+	else if (strcmp(key, "wx_host") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.wx_host);
+	else if (strcmp(key, "wx_heard") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.wx_heard);	// WEATHER_APRS_*
+	else if (strcmp(key, "aprs_on") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.tx_on);	// automatic beacons
+	else if (strcmp(key, "aprs_sent") == 0) snprintf(got, sizeof got, "%u", (unsigned)aprs_sim.sent);	// Send now
+	else if (strcmp(key, "aprs_wx") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.wx);
 #if CONFIG_DMR_ROAMING
 	else if (strcmp(key, "roam") == 0) snprintf(got, sizeof got, "%u", view.roam.state);	// RROAM_STATE_*
 	else if (strcmp(key, "roamzone") == 0) snprintf(got, sizeof got, "%u", view.roam.zone_on);
@@ -4626,6 +4763,19 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "nobattery") == 0) {
 		board.caps |= CAP_NO_BATTERY;
+		advance(1100);
+		return true;
+	}
+	if (strcmp(t, "wx") == 0 && arg != NULL) {
+		if (strcmp(arg, "aprs") == 0) {
+			sim_wx_aprs = true;	// a station heard, beside the instrument or not
+		} else {
+			sim_wx = strcmp(arg, "live") == 0 || strcmp(arg, "old") == 0;
+			sim_wx_age_s = strcmp(arg, "old") == 0 ? 150 : 12;
+			if (strcmp(arg, "off") == 0)
+				sim_wx_aprs = false;
+		}
+		sim_wx_serial++;
 		advance(1100);
 		return true;
 	}

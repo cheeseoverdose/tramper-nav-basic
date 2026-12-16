@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The radio core's state machine: channel / zone / VFO selection, software squelch, PTT checks and the TX timer,
 // and the everyday features around them (docs/spec/radio-features.md): scan, busy channel lockout, roger beep and
 // 1750 Hz burst, VOX, beeps, the battery monitor and receiver battery saving.
@@ -89,8 +90,12 @@ static void cw_cancel(radio_sm_t *sm);
 #if CONFIG_APRS_AFSK
 #include "aprs/afsk.h"			// AFSK_BAUD, the tones
 #endif
+#include "sstv/sstv_rx.h"		// SSTV receive while its screen is open (sstv_rx_wanted: inline off)
 #if CONFIG_POSITION
 #include "position/position.h"		// our position for DMR GPS Info and LRRP (docs/spec/position.md)
+#endif
+#if CONFIG_WEATHER
+#include "weather/weather.h"		// the air from a weather instrument (docs/spec/weather.md)
 #endif
 
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
@@ -1046,6 +1051,11 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	// the next tune: the channel was left with no engine, and PTT refused ("NO TX") until a retune or power cycle
 	if (aprs_rx_listening() && !(sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == aprs_rx_freq())) {
 		aprs_rx_release();
+	}
+#endif
+#if CONFIG_SSTV
+	if (sstv_rx_listening() && sm->view.ch.mode != RADIO_MODE_FM) {
+		sstv_rx_release();	// the same for SSTV, which listens on any FM channel
 	}
 #endif
 	if (radio_listen_band(sm->view.ch.rx_hz)) {
@@ -6224,7 +6234,7 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_APRS_AFSK
 	r.can_rf = aprs_can_start(sm);
 	r.fm_rx = sm->aprs_phase == APRS_RF_OFF && sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot &&
-		  sm->view.state != RS_TX;
+		  sm->view.state != RS_TX && !sstv_rx_wanted();	// the SSTV screen takes the receive audio
 	r.rx_hz = sm->view.ch.rx_hz;
 #endif
 #if CONFIG_DMR
@@ -6237,6 +6247,18 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
 		aprs_rf_start(sm, now_ms);
 	}
 #endif
+}
+#endif
+
+#if CONFIG_SSTV
+// SSTV receive while its screen is open (docs/spec/sstv.md 4): on FM, receiving, with no APRS transmission on
+static void sstv_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	bool fm_rx = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && sm->view.state != RS_TX;
+#if CONFIG_APRS_AFSK
+	fm_rx = fm_rx && sm->aprs_phase == APRS_RF_OFF;
+#endif
+	sstv_rx_service(fm_rx, now_ms);
 }
 #endif
 
@@ -8606,6 +8628,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	position_init();
 	position_load(&st);
 #endif
+#if CONFIG_WEATHER
+	weather_init();
+#endif
 
 	memset(sm, 0, sizeof(*sm));
 #if CONFIG_DMR_AES
@@ -9826,6 +9851,9 @@ static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
 		return false;	// a sleeping receiver misses packets
 	}
 #endif
+	if (sstv_rx_listening()) {
+		return false;	// ... and tears a picture's lines
+	}
 #if CONFIG_SCAN
 	if (scan_on(&sm->scan)) {
 		return false;
@@ -10067,6 +10095,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_APRS
 	aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
+#endif
+#if CONFIG_SSTV
+	sstv_poll(sm, now_ms);	// after APRS: in the poll the screen opens, APRS lets go of the receive audio first
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it

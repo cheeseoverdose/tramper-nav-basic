@@ -424,7 +424,9 @@ while a signal comes in.
 ### 2.7 Home's rows for someone outdoors
 
 With `CONFIG_HOME_INFO`, Home (section 1) has up to four rows above the hint row while the radio's GPS is on: a label
-at the left, dim, and its value at the right. A rule parts them from the activity lines, which keep to the room above.
+at the left, dim, and its value at the right. With `CONFIG_WEATHER`, a weather instrument's reading adds up to three
+more above them while it sends (the weather rows below), GPS or not. A rule parts them from the activity lines, which
+keep to the room above, and another parts the weather's rows from the GPS's.
 Night2's Home (2.6), Large text and dual watch keep their own layouts and have no rows. The rows come from
 `ui_home_info_h` and `ui_home_info_draw` in `ui_navigate.c`, with the navigation view's fix, clock and settings.
 
@@ -441,8 +443,19 @@ Night2's Home (2.6), Large text and dual watch keep their own layouts and have n
 | No fix since the radio was switched on | `No GPS fix yet`, and under it Sats with the satellites the receiver sees (`14 seen`, with `CONFIG_GPS_SKY`) |
 | The fix lost (older than 5 s) | The clock runs on. The place and the height stay, in the warning color, and the place's label gives way to the fix's age (`3m ago`) |
 
+| Weather row | Value |
+|---|---|
+| Temperature | `22.6°C`; `Temp` where the long label doesn't fit |
+| Humidity | `59%` |
+| Baro | The pressure reduced to sea level at the position's height (GPS, host or fixed), `1015.3 hPa`, as weather maps give it. Without a height: Station pressure (or Pressure), the instrument's own reading |
+
+Each weather row is there when the reading has its value. A reading a minute old (the instrument sends every few
+seconds) turns the three to the warning color, and the first label gives way to its age (`2m ago`), as the place's does
+for a lost fix; at 10 minutes the rows go ([weather.md](weather.md) 3.1).
+
 The rows take as much of the activity area as leaves room for the meter's line and the caller's line above them.
-Where four don't fit, the first that do are shown; where two don't fit, none are (the 160 px and 128 px classes).
+The weather's come first; of the GPS's, where four don't fit, the first that do are shown; where two don't fit, none
+are (the 160 px and 128 px classes).
 A label that would leave less than a character's gap before its value is left out. Home is drawn again every
 second, so the clock and the position follow the fix.
 

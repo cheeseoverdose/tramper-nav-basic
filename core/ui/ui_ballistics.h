@@ -28,6 +28,7 @@ enum {
 	BP_SHOT, BP_PAYLOAD, BP_SHOTMAT, BP_SHELL, BP_CHOKE,	// SHOT_*, g, lead or steel, 2 3/4 or 3 in, CHOKE_*
 	BP_FLAGS,	// the simulator's wind flags: FL_*
 	BP_RIDER,	// the reptilian aboard a vehicle: RD_*
+	BP_WSRC,	// the weather from: typed (0) or the sensor on the host port while it reads (1; CONFIG_WEATHER)
 	BP_COUNT
 };
 

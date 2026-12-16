@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 /*
  * Host tests for the APRS protocol layers (core/aprs, docs/spec/aprs.md 13): the AX.25 FCS and addresses, HDLC bit
  * stuffing and NRZI, AFSK modulation into demodulation with noise, tilt and clock error, APRS positions (uncompressed,
@@ -1484,10 +1485,12 @@ static void test_parse_fuzz(void)
 		"Q0TEST>APRS:)AID #2!4903.50N/07201.75WA",
 		"Q0TEST>APRS:}W1AW>APRS,TCPIP,Q0TEST*:>third party",
 		"Q0TEST>APRS:@092345z4903.50N/07201.75W_220/004g005t077",
+		"Q0TEST>APRS:_10090556c220s004g005t-07r000p000P000h00b09900wRSW",
+		"Q0TEST>APRS:!4903.50N/07201.75W[/A=000121 22.6C 59% 1017hPa test",
 	};
-	uint8_t seeds[8][AX25_FRAME_MAX];
-	size_t seedLen[8];
-	for (int i = 0; i < 8; i++) {
+	uint8_t seeds[10][AX25_FRAME_MAX];
+	size_t seedLen[10];
+	for (int i = 0; i < 10; i++) {
 		seedLen[i] = make_frame(lines[i], seeds[i], sizeof(seeds[i]));
 	}
 	fuzz_t f;
@@ -1495,7 +1498,7 @@ static void test_parse_fuzz(void)
 	long iters = fuzz_iters(50000), decoded = 0, parsed = 0, bad = 0;
 	uint8_t buf[AX25_FRAME_MAX + 64];
 	for (long i = 0; i < iters; i++) {
-		int s = (int)fuzz_below(&f, 8);
+		int s = (int)fuzz_below(&f, 10);
 		memcpy(buf, seeds[s], seedLen[s]);
 		int n = fuzz_mutate(&f, buf, (int)seedLen[s], (int)sizeof(buf));
 		uint8_t *q = fuzz_exact(buf, n);
@@ -1520,6 +1523,10 @@ static void test_parse_fuzz(void)
 				if (p.name[APRS_NAME_MAX] != '\0' || p.addressee[APRS_ADDRESSEE_LEN] != '\0' || p.msgno[APRS_MSGNO_MAX] != '\0') {
 					bad++;
 				}
+				aprs_wx_report_t w;	// reads only inside the info field (the sanitizer's exact copy)
+				if (aprs_parse_weather(&p, &w) && w.rh10 != 0xFFFFu && w.rh10 > 1000) {
+					bad++;
+				}
 			}
 			free(info);
 		}
@@ -1527,6 +1534,167 @@ static void test_parse_fuzz(void)
 	}
 	CHECK(bad == 0 && decoded > iters / 10, "fuzz: %ld bad, %ld decoded", bad, decoded);
 	printf("# aprs fuzz: %ld frames, %ld decoded, %ld parsed\n", iters, decoded, parsed);
+}
+
+// A weather station's report (APRS101 chapter 12): the chapter's example without its rain fields, then the unknowns,
+// the signs and the limits. And the weather as a beacon's comment
+static void test_weather_build(void)
+{
+	char out[128];
+	aprs_wx_report_t w;
+	memset(&w, 0, sizeof(w));
+	w.lat = 490583333;	// 49 03.50 N
+	w.lon = -720291667;	// 072 01.75 W
+	w.wind_from = 220;
+	w.wind_mph = 4;
+	w.gust_mph = 5;
+	w.temp_c10 = 250;	// 77 F
+	w.rh10 = 500;
+	w.baro_hpa10 = 9900;
+	size_t n = aprs_build_weather(&w, out, sizeof(out));
+	CHECK(strcmp(out, "!4903.50N/07201.75W_220/004g005t077h50b09900") == 0 && n == strlen(out), "chapter 12 %s", out);
+	// Unknown wind and gust as dots; humidity and pressure left out; a comment after
+	w.wind_from = APRS_COURSE_NONE;
+	w.wind_mph = APRS_SPEED_NONE;
+	w.gust_mph = APRS_SPEED_NONE;
+	w.rh10 = 0xFFFFu;
+	w.baro_hpa10 = 0;
+	w.comment = "Kestrel";
+	aprs_build_weather(&w, out, sizeof(out));
+	CHECK(strcmp(out, "!4903.50N/07201.75W_.../...g...t077Kestrel") == 0, "unknowns %s", out);
+	// North is 360; below 0 F two digits after the sign; 100 % is "00", under 1 % is "01"; no temperature: dots
+	w.comment = NULL;
+	w.wind_from = 0;
+	w.wind_mph = 12;
+	w.temp_c10 = -200;	// -4 F
+	w.rh10 = 1000;
+	aprs_build_weather(&w, out, sizeof(out));
+	CHECK(strcmp(out, "!4903.50N/07201.75W_360/012g...t-04h00") == 0, "north, frost, saturated %s", out);
+	w.temp_c10 = -178;	// -0.04 F rounds to -0: "000"
+	w.rh10 = 2;
+	aprs_build_weather(&w, out, sizeof(out));
+	CHECK(strcmp(out, "!4903.50N/07201.75W_360/012g...t000h01") == 0, "minus nothing, dry %s", out);
+	w.temp_c10 = INT16_MIN;
+	w.rh10 = 0xFFFFu;
+	w.baro_hpa10 = 10165;
+	aprs_build_weather(&w, out, sizeof(out));
+	CHECK(strcmp(out, "!4903.50N/07201.75W_360/012g...t...b10165") == 0, "no temperature %s", out);
+	// The limits: -99 F, 999 mph
+	w.temp_c10 = -900;	// -130 F
+	w.wind_mph = 1500;
+	aprs_build_weather(&w, out, sizeof(out));
+	CHECK(strcmp(out, "!4903.50N/07201.75W_360/999g...t-99b10165") == 0, "limits %s", out);
+	// Too small: nothing
+	CHECK(aprs_build_weather(&w, out, 20) == 0 && out[0] == '\0', "too small");
+
+	// The comment: what is known, then the rest; cut rather than refused
+	n = aprs_build_wx_text(226, 594, 10165, "On the hill", out, sizeof(out));
+	CHECK(strcmp(out, "22.6C 59% 1017hPa On the hill") == 0 && n == strlen(out), "comment %s", out);
+	aprs_build_wx_text(-35, 0xFFFFu, 0, NULL, out, sizeof(out));
+	CHECK(strcmp(out, "-3.5C") == 0, "frost %s", out);
+	aprs_build_wx_text(-5, 1000, 0, "", out, sizeof(out));
+	CHECK(strcmp(out, "-0.5C 100%") == 0, "just below %s", out);
+	aprs_build_wx_text(INT16_MIN, 0xFFFFu, 9876, "x", out, sizeof(out));
+	CHECK(strcmp(out, "988hPa x") == 0, "pressure alone %s", out);
+	aprs_build_wx_text(INT16_MIN, 0xFFFFu, 0, "just this", out, sizeof(out));
+	CHECK(strcmp(out, "just this") == 0, "nothing known %s", out);
+	n = aprs_build_wx_text(226, 594, 10165, "On the hill", out, 12);
+	CHECK(strcmp(out, "22.6C 59% 1") == 0 && n == 11, "cut %s", out);
+	out[0] = 'z';
+	CHECK(aprs_build_wx_text(226, 594, 10165, NULL, out, 0) == 0 && out[0] == 'z', "no room");
+}
+
+// A heard weather report's fields (APRS101 chapter 12): positionless, with a position and "DDD/SSS", compressed, with
+// a timestamp; the unknowns, the signs and the limits; our own reports and comments read back; what isn't weather
+static bool wx_of(const char *tnc2, aprs_wx_report_t *w)
+{
+	uint8_t frame[AX25_FRAME_MAX];
+	size_t n = make_frame(tnc2, frame, sizeof(frame));
+	ax25_frame_t f;
+	aprs_parsed_t p;
+	return n != 0 && ax25_decode(frame, n, &f) && aprs_parse(&f.dst, f.info, f.info_len, &p) &&
+	       aprs_parse_weather(&p, w);
+}
+
+static void test_weather_parse(void)
+{
+	aprs_wx_report_t w;
+	// Chapter 12's positionless example: wind 220 at 4 mph, gust 5, 77 F, 50 %, 990.0 hPa
+	CHECK(wx_of("Q0TEST>APRS:_10090556c220s004g005t077r000p000P000h50b09900wRSW", &w) && w.wind_from == 220 &&
+	      w.wind_mph == 4 && w.gust_mph == 5 && w.temp_c10 == 250 && w.rh10 == 500 && w.baro_hpa10 == 9900,
+	      "positionless %u %u %u %d %u %u", w.wind_from, w.wind_mph, w.gust_mph, w.temp_c10, w.rh10, w.baro_hpa10);
+	// With a position: the wind in "DDD/SSS", then "s" is the snow
+	CHECK(wx_of("Q0TEST>APRS:!4903.50N/07201.75W_220/004g005t077r000p000P000s012h50b09900wRSW", &w) &&
+	      w.wind_from == 220 && w.wind_mph == 4 && w.temp_c10 == 250 && w.rh10 == 500 && w.baro_hpa10 == 9900,
+	      "position %u %u %d", w.wind_from, w.wind_mph, w.temp_c10);
+	CHECK(wx_of("Q0TEST>APRS:@092345z4903.50N/07201.75W_090/000g000t-07h00b10165", &w) && w.wind_from == 90 &&
+	      w.wind_mph == 0 && w.temp_c10 == -217 && w.rh10 == 1000 && w.baro_hpa10 == 10165,
+	      "timestamped, -7 F, 100 %%: %d %u", w.temp_c10, w.rh10);
+	// Unknowns: dots or spaces; the report still counts with one of temperature, humidity and pressure
+	CHECK(wx_of("Q0TEST>APRS:!4903.50N/07201.75W_.../...g...t...h  b10165", &w) &&
+	      w.wind_from == APRS_COURSE_NONE && w.wind_mph == APRS_SPEED_NONE && w.temp_c10 == INT16_MIN &&
+	      w.rh10 == 0xFFFFu && w.baro_hpa10 == 10165, "unknowns");
+	CHECK(!wx_of("Q0TEST>APRS:!4903.50N/07201.75W_220/004g005t...", &w) && w.wind_from == 220,
+	      "wind alone isn't weather we use");
+	// A malformed field ends the fields; what came before stays
+	CHECK(!wx_of("Q0TEST>APRS:_10090556c220s004t07xh50", &w) && w.temp_c10 == INT16_MIN && w.wind_mph == 4 &&
+	      w.rh10 == 0xFFFFu, "a malformed temperature ends the fields");
+	CHECK(wx_of("Q0TEST>APRS:_10090556c220s004t077h5x", &w) && w.temp_c10 == 250 && w.rh10 == 0xFFFFu,
+	      "malformed humidity after a good temperature");
+	// Out of range: not taken
+	CHECK(!wx_of("Q0TEST>APRS:_10090556t...b05000", &w), "a pressure no sea level has");
+	CHECK(wx_of("Q0TEST>APRS:_10090556t-99", &w) && w.temp_c10 == -728, "-99 F: %d", w.temp_c10);
+	// A timestamp must be there
+	CHECK(!wx_of("Q0TEST>APRS:_1009c220s004t077", &w), "a short timestamp");
+	// Our own report read back
+	aprs_wx_report_t b;
+	memset(&b, 0, sizeof(b));
+	b.lat = 490583333;
+	b.lon = -720291667;
+	b.wind_from = APRS_COURSE_NONE;
+	b.wind_mph = APRS_SPEED_NONE;
+	b.gust_mph = APRS_SPEED_NONE;
+	b.temp_c10 = 226;	// 73 F
+	b.rh10 = 594;
+	b.baro_hpa10 = 10165;
+	char info[96], line[128];
+	aprs_build_weather(&b, info, sizeof(info));
+	snprintf(line, sizeof line, "Q0TEST-13>APRS:%s", info);
+	CHECK(wx_of(line, &w) && w.temp_c10 == 228 && w.rh10 == 590 && w.baro_hpa10 == 10165 &&
+	      w.wind_from == APRS_COURSE_NONE && w.gust_mph == APRS_SPEED_NONE, "ours back: %d %u", w.temp_c10, w.rh10);
+	// Compressed: the wind is the course and speed bytes (knots)
+	aprs_report_t r;
+	memset(&r, 0, sizeof(r));
+	r.pos.lat = 490583333;
+	r.pos.lon = -720291667;
+	r.pos.course = 220;
+	r.pos.speed_kn = 10;
+	r.pos.alt_m = APRS_ALT_NONE;
+	r.pos.sym_table = '/';
+	r.pos.sym_code = '_';
+	r.compressed = true;
+	r.comment = "g015t050h80";
+	aprs_build_position(&r, info, sizeof(info));
+	snprintf(line, sizeof line, "Q0TEST>APRS:%s", info);
+	CHECK(wx_of(line, &w) && w.wind_from == 220 && w.wind_mph >= 11 && w.wind_mph <= 12 && w.gust_mph == 15 &&
+	      w.temp_c10 == 100 && w.rh10 == 800, "compressed %u %u %d", w.wind_from, w.wind_mph, w.temp_c10);
+	// A radio's comment, as aprs_build_wx_text writes it, after a height or not
+	CHECK(wx_of("Q1TST-7>APRS:!4903.50N/07201.75W[/A=000121 22.6C 59% 1017hPa RadioFoundry test", &w) &&
+	      w.temp_c10 == 226 && w.rh10 == 590 && w.baro_hpa10 == 10170 && w.wind_from == APRS_COURSE_NONE,
+	      "comment after a height %d %u %u", w.temp_c10, w.rh10, w.baro_hpa10);
+	CHECK(wx_of("Q1TST-7>APRS:!4903.50N/07201.75W[-3.5C", &w) && w.temp_c10 == -35 && w.rh10 == 0xFFFFu &&
+	      w.baro_hpa10 == 0, "frost alone");
+	CHECK(wx_of("Q1TST-7>APRS:=4903.50N/07201.75W[988hPa x", &w) && w.baro_hpa10 == 9880 && w.temp_c10 == INT16_MIN,
+	      "pressure alone");
+	CHECK(wx_of("Q1TST-7>APRS:!4903.50N/07201.75W[22.6C 59% RadioFoundry", &w) && w.rh10 == 590, "no height");
+	// Comments that only look a little like it
+	CHECK(!wx_of("Q1TST-7>APRS:!4903.50N/07201.75W[59% chance of rain", &w), "humidity alone isn't enough");
+	CHECK(!wx_of("Q1TST-7>APRS:!4903.50N/07201.75W[22.6Celsius", &w), "a word after the C");
+	CHECK(!wx_of("Q1TST-7>APRS:!4903.50N/07201.75W[22C", &w), "no tenths");
+	CHECK(!wx_of("Q1TST-7>APRS:!4903.50N/07201.75W[Tramping 22.6C", &w), "not at the start");
+	CHECK(!wx_of("Q1TST-7>APRS:!4903.50N/07201.75W[500hPa", &w), "a pressure no sea level has");
+	CHECK(!wx_of("Q0TEST>APRS:>status 22.6C", &w), "a status isn't a position");
+	CHECK(!wx_of("Q0TEST>APRS::Q0TEST-7 :22.6C{12", &w), "nor a message");
 }
 
 int main(int argc, char **argv)
@@ -1556,6 +1724,8 @@ int main(int argc, char **argv)
 	test_hdlc();
 	test_afsk();
 	test_position_build();
+	test_weather_build();
+	test_weather_parse();
 	test_position_parse();
 	test_mice();
 	test_messages();

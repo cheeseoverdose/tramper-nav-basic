@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The radio's own settings, kept across power cycles (docs/spec/settings-store.md): where the radio was (zone,
 // channel, VFO), the VFO's settings and the user's preferences. Stored as versioned records appended to a ring of
 // flash sectors (board.flash->map settings area): a record is valid only once its commit word is programmed, so a
@@ -257,10 +258,15 @@ typedef struct {
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
 	uint8_t theme_ext;		// SETTINGS_THEME_* bits (was reserved11[0]: 0 = as before)
-	uint8_t reserved11;		// 0 (was reserved11[1])
+	uint8_t aprs_wx;		// APRS: the weather in our beacons, SETTINGS_APRS_WX_* (aprs.md 11; was reserved11[1]:
+					// 0, an older record, puts it in the comment, which adds nothing without an instrument)
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	// Where the radio's weather comes from, SETTINGS_WX_* (weather.md 2; appended: 0, an older record, takes the
+	// instrument on the host port and any APRS station's)
+	uint8_t wx_src;
+	uint8_t reserved12[3];
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
@@ -509,6 +515,14 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
 // aprs_misc bit 7: the position service's settings are set (core/position: aprs_lat, aprs_lon, aprs_alt_m,
 // aprs_pos_src, the ambiguity and SETTINGS_APRS2_DMR_GPS). They are also taken when aprs_stored is 1
 #define SETTINGS_APRS_MISC_POSITION	0x80u
+// settings_t.aprs_wx: the weather from an instrument on the host port in our beacons (docs/spec/weather.md 4)
+#define SETTINGS_APRS_WX_COMMENT	0u	// in the position report's comment
+#define SETTINGS_APRS_WX_OFF		1u	// not at all
+#define SETTINGS_APRS_WX_STATION	2u	// in the comment, and a weather report from SSID 13 while we stand still
+// settings_t.wx_src: which readings the radio takes (docs/spec/weather.md 2)
+#define SETTINGS_WX_NO_HOST		0x01u	// set: not the instrument's on the host port
+#define SETTINGS_WX_HEARD_SHIFT		1u	// bits 1-2: APRS stations' weather, 0 any, 1 our callsign's, 2 none
+#define SETTINGS_WX_HEARD_MASK		0x06u
 
 typedef enum {
 	SETTINGS_RAM,		// no flash: defaults, nothing saved

@@ -978,6 +978,11 @@ msgid "Mute APRS audio"
 msgstr "Couper son APRS"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_WEATHER"
+msgid "Weather"
+msgstr "Météo"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA sur USB"
@@ -991,6 +996,16 @@ msgstr "Activé"
 msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "Selon canal"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_VALUE_WX_STATION"
+msgid "WX station"
+msgstr "Station WX"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_VALUE_WX_COMMENT"
+msgid "Comment"
+msgstr "Commentaire"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_SENDING_POSITION"
@@ -1027,7 +1042,7 @@ msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "Entendu"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c core/ui/ui_weather.c
 msgctxt "HINT_BACK"
 msgid "Back"
 msgstr "Retour"
@@ -3592,6 +3607,11 @@ msgctxt "TITLE_DIAGNOSTICS"
 msgid "Diagnostics"
 msgstr "Diagnostics"
 
+#: core/ui/ui_menus.c core/ui/ui_weather.c
+msgctxt "TOOLS_ROW_WEATHER"
+msgid "Weather"
+msgstr "Météo"
+
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
@@ -4866,6 +4886,26 @@ msgstr "Coucher du soleil"
 msgctxt "NAV_VALUE_ALL_DAY"
 msgid "All day"
 msgstr "Toute la journée"
+
+#: core/ui/ui_navigate.c core/ui/ui_weather.c
+msgctxt "WX_LABEL_TEMPERATURE"
+msgid "{Temperature|Temp}"
+msgstr "{Température|Temp}"
+
+#: core/ui/ui_navigate.c core/ui/ui_weather.c
+msgctxt "WX_LABEL_HUMIDITY"
+msgid "Humidity"
+msgstr "Humidité"
+
+#: core/ui/ui_navigate.c core/ui/ui_weather.c
+msgctxt "WX_LABEL_BARO"
+msgid "Baro"
+msgstr "Baro"
+
+#: core/ui/ui_navigate.c core/ui/ui_weather.c
+msgctxt "WX_LABEL_STATION"
+msgid "{Station pressure|Pressure}"
+msgstr "{Pression station|Pression}"
 
 #: core/ui/ui_navigate.c
 msgctxt "WORD_TIME"
@@ -6761,3 +6801,33 @@ msgstr "Zone non lue radio"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "L'offre a expiré"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_LABEL_DEW_POINT"
+msgid "Dew point"
+msgstr "Point de rosée"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_LABEL_WIND"
+msgid "Wind"
+msgstr "Vent"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_LABEL_FROM"
+msgid "From"
+msgstr "Source"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_VALUE_CABLE"
+msgid "Cable"
+msgstr "Câble"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_LABEL_UPDATED"
+msgid "Updated"
+msgstr "Mis à jour"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_EMPTY"
+msgid "No weather reading"
+msgstr "Aucune mesure météo"

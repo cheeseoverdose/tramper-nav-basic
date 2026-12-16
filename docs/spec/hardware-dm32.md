@@ -585,6 +585,17 @@ line. So, as `drivers/input/sharedptt` describes, no new press starts while the 
 at a flagged character after its own break and bounce (`SHARED_PTT_SETTLE_MS`). The diag line `ue N` counts the
 flagged characters.
 
+**A weather instrument on the cable's line (not yet tried on a radio).** A bridge that sends weather sentences to the
+host port ([weather.md](weather.md) 2) drives the host-to-radio line through an NPN transistor's open collector, never
+from its own supply: the bridge's UART TX, inverted, through 10 kΩ to the base, 100 kΩ from base to emitter, the
+emitter to the bridge's ground and the cable's ground, the collector to the host-to-radio line. The radio's own pull-up
+holds the line high, so a bridge that is off, starting or between lines can't press PTT, and a sentence of about 70
+bytes every few seconds passes the shared PTT gate above as host data. The pull-up's strength isn't measured, so the
+bridge helps it: 4.7 kΩ and a small Schottky diode from its 3.3 V to the collector, for clean rising edges at 115200
+baud; the diode keeps a bridge that is off from pulling the line down through its dead supply. The usual K1 wiring puts the host-to-radio line
+on the 3.5 mm plug's sleeve and ground on the 2.5 mm plug's sleeve (the two shorted together are PTT): check a cable
+with a meter before cutting it. KISS on USB stays off, so the radio never answers on the line (gotchas 16.5).
+
 ### 6.3 Rotary encoder
 
 A = GPIO 0x27, B = 0x26, inputs with GPIO B interrupts (vector 46). On every change of B: direction = −1 if A == B

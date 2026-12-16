@@ -82,6 +82,12 @@ extern const ui_scr_def_t ui_scope_screen, ui_scope_menu_screen;	// ui_scope.c, 
 #endif
 #endif
 #endif
+#if CONFIG_SSTV
+extern const ui_scr_def_t ui_sstv_screen;	// ui_sstv.c
+#endif
+#if CONFIG_WEATHER
+extern const ui_scr_def_t ui_weather_screen;	// ui_weather.c
+#endif
 
 static void item_num(ui_item_t *it, uint16_t n)
 {
@@ -6461,9 +6467,9 @@ void ui_crash_tick(uint32_t now_ms)
 // Tramper Nav Basic: Navigation is 9 (also OK on Position, and a side key) and Satellite 0. The zone offer, shown only
 // while another radio's zone waits, has the 0 in a build without satellite, else no digit (its banner opens it too). A
 // build without navigation keeps the numbers above: Satellite 9, the offer 0. Ballistics (the hunter's calculator)
-// comes after them with no digit
+// comes after them with no digit, then Weather (CONFIG_WEATHER) and SSTV (CONFIG_SSTV), also with none
 enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_NAVIGATE, T_SATELLITE, T_BALLISTICS,
-	T_ZONE_OFFER, T_COUNT };
+	T_WEATHER, T_SSTV, T_ZONE_OFFER, T_COUNT };
 
 // A tool's number on the keypad (10: 0; 0: none)
 static uint16_t tool_number(uint16_t i)
@@ -6473,6 +6479,8 @@ static uint16_t tool_number(uint16_t i)
 	case T_SATELLITE: return CONFIG_NAVIGATE ? 10u : 9u;
 	case T_ZONE_OFFER: return CONFIG_NAVIGATE && CONFIG_SATELLITE_TLE ? 0u : 10u;
 	case T_BALLISTICS: return 0u;
+	case T_WEATHER: return 0u;
+	case T_SSTV: return 0u;
 	default: return (uint16_t)(i + 1u);
 	}
 }
@@ -6485,7 +6493,8 @@ static bool tool_shown(uint16_t i)
 		return offer_waiting();	// only while another radio's zone waits
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
-	       (i != T_NAVIGATE || CONFIG_NAVIGATE) && i != T_BALLISTICS;	// Ballistics is on the main menu
+	       (i != T_NAVIGATE || CONFIG_NAVIGATE) && i != T_BALLISTICS &&	// Ballistics is on the main menu
+	       (i != T_WEATHER || CONFIG_WEATHER) && (i != T_SSTV || CONFIG_SSTV);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -6541,8 +6550,8 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(NAV_TITLE_NAVIGATION, "Navigation"), TRN(SATELLITE_2, "Satellite"),
-					 TRX(TOOLS_ROW_BALLISTICS, "Ballistics"),
-					 TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
+					 TRX(TOOLS_ROW_BALLISTICS, "Ballistics"), TRN(TOOLS_ROW_WEATHER, "Weather"),
+					 TRX(TOOLS_ROW_SSTV, "SSTV"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
@@ -6639,6 +6648,12 @@ static void tools_select(uint16_t row, bool hold)
 #endif
 #if CONFIG_BALLISTICS
 	case T_BALLISTICS: ui_push(SCR_BALL, 0); break;
+#endif
+#if CONFIG_SSTV
+	case T_SSTV: ui_push(SCR_SSTV, 0); break;
+#endif
+#if CONFIG_WEATHER
+	case T_WEATHER: ui_push(SCR_WEATHER, 0); break;
 #endif
 	default: break;
 	}
@@ -8451,5 +8466,11 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_SCOPE] = &ui_scope_screen, [SCR_SCOPE_MENU] = &ui_scope_menu_screen,
 #endif
 	[SCR_BALL_CORI] = &ui_ball_cori_screen,
+#endif
+#if CONFIG_SSTV
+	[SCR_SSTV] = &ui_sstv_screen,
+#endif
+#if CONFIG_WEATHER
+	[SCR_WEATHER] = &ui_weather_screen,
 #endif
 };

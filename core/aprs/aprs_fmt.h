@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // APRS information fields (APRS Protocol Reference 1.0.1, chapters 5-14, and the 1.1 / 1.2 addenda; docs/spec/aprs.md
 // 5): our position reports (uncompressed and compressed, symbol, course / speed, altitude, comment, ambiguity),
 // status, messages and acks built; positions (uncompressed, compressed, Mic-E, objects, items), status and messages
@@ -43,6 +44,25 @@ typedef struct {
 
 // The information field of a position report; returns the length (0 if it doesn't fit)
 size_t aprs_build_position(const aprs_report_t *r, char *out, size_t max);
+// A weather station's report (APRS Protocol Reference 1.0.1 chapter 12, a complete weather report with a position, no
+// timestamp): "!DDMM.mmN/DDDMM.mmE_ddd/sssgGGGtTTThHHbBBBBB" and the comment. Wind, gust and temperature are always
+// there, as dots when unknown; humidity and pressure only when known
+typedef struct {
+	int32_t lat, lon;	// 1e-7 degree
+	uint16_t wind_from;	// degrees 0..359 the wind comes from, APRS_COURSE_NONE unknown
+	uint16_t wind_mph;	// APRS_SPEED_NONE unknown
+	uint16_t gust_mph;	// APRS_SPEED_NONE unknown
+	int16_t temp_c10;	// 0.1 C, INT16_MIN unknown (sent in whole degrees F)
+	uint16_t rh10;		// 0.1 %, 0xFFFF unknown
+	uint16_t baro_hpa10;	// reduced to sea level, 0.1 hPa (tenths of a millibar), 0 unknown
+	const char *comment;	// NULL or "" for none; cut at APRS_COMMENT_MAX
+} aprs_wx_report_t;
+size_t aprs_build_weather(const aprs_wx_report_t *w, char *out, size_t max);
+// The weather as a position report's comment: "22.6C 59% 1016hPa" (temperature, humidity and the sea level pressure,
+// each only when known: INT16_MIN, 0xFFFF, 0), then a space and the rest of the comment when there is one, cut at
+// max - 1 characters. Returns the length
+size_t aprs_build_wx_text(int16_t temp_c10, uint16_t rh10, uint16_t baro_hpa10, const char *rest, char *out,
+			  size_t max);
 // ">text"
 size_t aprs_build_status(const char *text, char *out, size_t max);
 // ":ADDRESSEE:text{msgno" (msgno NULL or "" for an unacknowledged message)
@@ -75,6 +95,13 @@ typedef struct {
 // Parse an information field. dst is the frame's destination (Mic-E carries latitude there). False only when the
 // field is empty; unknown types come back as APRS_T_UNKNOWN / APRS_T_OTHER
 bool aprs_parse(const ax25_addr_t *dst, const uint8_t *info, size_t n, aprs_parsed_t *p);
+
+// The weather in a heard packet (wind, gust, temperature, humidity and the sea level pressure; lat / lon and comment
+// left alone): a weather station's report (APRS Protocol Reference 1.0.1 chapter 12: positionless "_MMDDHHMMc...s...",
+// or a position with the weather symbol and "DDD/SSS" or compressed wind) or a position report whose comment starts
+// with the weather as aprs_build_wx_text writes it (after any "/A=" height). True when it has a temperature, humidity
+// or pressure
+bool aprs_parse_weather(const aprs_parsed_t *p, aprs_wx_report_t *w);
 
 // --- Geometry ---
 

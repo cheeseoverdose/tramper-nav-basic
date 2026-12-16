@@ -28,6 +28,9 @@
 #if CONFIG_NXDN
 #include "nxdn/nxdn_codeplug.h"
 #endif
+#if CONFIG_SSTV
+#include "sstv/sstv_rx.h"
+#endif
 
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
 // radio_get_view and reads it before returning: nothing may hold it across a call into another service
@@ -262,6 +265,27 @@ typedef struct {
 	uint32_t utc_hms;	// hhmmss, 0xFFFFFFFF unknown
 } ui_position_t;
 bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off)
+// The air where the radio is (core/weather, ui_svc_weather.c; docs/spec/weather.md), for the ballistic calculator,
+// Home and Tools > Weather: the instrument's on the host port while it is taken and fresh, else the nearest APRS
+// station's the settings take. False: no fresh reading, or not in this build
+enum { UI_WX_HOST = 1, UI_WX_APRS = 2 };
+typedef struct {
+	int16_t temp_c10;	// 0.1 C, INT16_MIN unknown
+	uint16_t press_hpa10;	// station pressure where the radio is, 0.1 hPa, 0 unknown
+	uint16_t baro_hpa10;	// sea level: the APRS station's own, or the instrument's reduced at the position's
+				// height (0 without one); 0.1 hPa, 0 unknown
+	uint16_t rh10;		// relative humidity, 0.1 %, 0xFFFF unknown
+	int16_t dew_c10;	// dew point, 0.1 C, INT16_MIN unknown
+	uint16_t wind_from;	// degrees true, 0xFFFF unknown
+	uint16_t wind_dms;	// 0.1 m/s, 0xFFFF unknown
+	uint32_t age_s;		// since it arrived
+	uint32_t serial;	// moves with every reading and with the settings
+	uint8_t from;		// UI_WX_HOST, UI_WX_APRS
+	char call[10];		// UI_WX_APRS: the station, with its SSID
+	uint32_t dist_m;	// UI_WX_APRS: how far it is, UINT32_MAX unknown
+	uint16_t bearing;	// UI_WX_APRS: which way, degrees 0..359 (with the distance)
+} ui_weather_t;
+bool ui_svc_weather(ui_weather_t *out);
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
 #endif
@@ -325,6 +349,17 @@ bool ui_svc_satellite_view(radio_satellite_view_t *view);
 bool ui_svc_satellite_path(satellite_path_view_t *path);
 bool ui_svc_satellite_replace(uint8_t index, const satellite_tle_lines_t *lines);
 bool ui_svc_satellite_update_busy(void);
+#endif
+#if CONFIG_SSTV
+// SSTV receive (ui_svc_sstv.c over core/sstv/sstv_rx.h; the screen is ui_sstv.c): open the receiver for rows out_w
+// wide (false: no memory yet, try again), close it, what it is doing, the oldest row waiting (NULL: none; out_w / 2
+// bytes of 4-bit gray, high nibble left) and that row taken, the next picture in place of this one
+bool ui_svc_sstv_open(uint16_t out_w);
+void ui_svc_sstv_close(void);
+void ui_svc_sstv_status(sstv_rx_status_t *s);
+const uint8_t *ui_svc_sstv_row(uint16_t *row);
+void ui_svc_sstv_row_done(void);
+void ui_svc_sstv_restart(void);
 #endif
 // The radio's GPS for the status strip: none, or one with Settings > Location > GPS off or on, however it was set
 enum { UI_GPS_POWER_NONE, UI_GPS_POWER_OFF, UI_GPS_POWER_ON };

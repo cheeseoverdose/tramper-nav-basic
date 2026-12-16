@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // APRS on FM (aprs.h, aprs_int.h): everything AX.25. Who we are (the callsign), the frame queue and the AFSK jobs the
 // radio core sends, our packets (position, status, messages with acks), the KISS TNC and APRS-IS lines on the host
 // port, and receive (the demodulator, station list, messages to us, digipeater, iGate). Built with CONFIG_APRS_AFSK;
@@ -15,6 +16,9 @@
 #include "usbaudio/audio_mux.h"
 #endif
 #include "settings/settings.h"
+#if CONFIG_WEATHER
+#include "weather/weather.h"
+#endif
 
 #define TAIL_FLAGS	3
 #define MIN_FLAGS	8
@@ -306,6 +310,7 @@ void aprs_ax25_identity(void)
 	aprs_changed();
 	bool writing = aprs_s.cp_writing;
 	UNLOCK();
+	aprs_wx_sources();	// "only our callsign's" weather follows the callsign
 	aprs_s.ident_ms = aprs_s.now;
 	if (writing) {
 		return;		// the serial stays unseen: the next service tick looks again, after the job
@@ -394,8 +399,8 @@ static bool q_refused(uint8_t kind)
 	return false;
 }
 
-// Queue an AX.25 UI frame from us (lock held); path: a comma list or "" / NULL
-static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t n)
+// Queue an AX.25 UI frame from us (lock held) with SSID ssid; path: a comma list or "" / NULL
+static bool queue_frame_ssid(uint8_t kind, uint8_t ssid, const char *path, const char *info, size_t n)
 {
 	if (!aprs_s.me_ok) {
 		return false;
@@ -408,6 +413,7 @@ static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t
 	ax25_addr_parse(APRS_TOCALL, sizeof(APRS_TOCALL) - 1u, &f.dst);
 	f.dst.h = true;		// command (AX.25 2.2 6.1.2: C bit set in the destination, clear in the source)
 	f.src = aprs_s.me;
+	f.src.ssid = ssid;
 	f.src.h = false;
 	while (path != NULL && *path != '\0' && f.ndigi < AX25_MAX_DIGIS) {
 		const char *e = strchr(path, ',');
@@ -428,6 +434,12 @@ static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t
 	}
 	q_commit(len, kind);
 	return true;
+}
+
+// Queue an AX.25 UI frame from us, our own SSID (lock held)
+static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t n)
+{
+	return queue_frame_ssid(kind, aprs_s.me.ssid, path, info, n);
 }
 
 // Raw frame (digipeated, from the host) into the queue (lock held)
@@ -533,6 +545,29 @@ static void own_to_is(const char *info, size_t n)
 
 // --- Beacons (lock held) ---
 
+#if CONFIG_WEATHER
+// The pressure a weather report gives: reduced to sea level at the position's height (none without one)
+static uint16_t wx_baro(const weather_t *w, const position_fix_t *f)
+{
+	return w->press_hpa10 != 0 && f->alt_m != POSITION_ALT_NONE ? weather_sea_level(w->press_hpa10, f->alt_m) : 0;
+}
+
+// Our beacon's comment: the weather from the host port's instrument first when there is a fresh reading and the
+// setting wants it ("22.6C 59% 1016hPa", docs/spec/weather.md 4), then the codeplug's comment
+static const char *beacon_comment(const position_fix_t *f, char *buf, size_t max)
+{
+	weather_t w;
+	if (aprs_s.cfg.wx == APRS_WX_OFF || !weather_local(&w, aprs_s.now)) {
+		return aprs_s.comment;
+	}
+	// After a height's "/A=000121" a space: its six digits would run into the temperature
+	size_t sp = f->alt_m != POSITION_ALT_NONE ? 1u : 0u;
+	buf[0] = ' ';
+	aprs_build_wx_text(w.temp_c10, w.rh10, wx_baro(&w, f), aprs_s.comment, buf + sp, max - sp);
+	return buf;
+}
+#endif
+
 static size_t build_beacon(const position_fix_t *f)
 {
 	aprs_report_t r;
@@ -547,9 +582,44 @@ static size_t build_beacon(const position_fix_t *f)
 	r.compressed = aprs_s.cfg.compressed;
 	r.messaging = aprs_s.cfg.messaging;
 	r.ambiguity = aprs_s.cfg.compressed ? 0 : position_ambiguity();
+#if CONFIG_WEATHER
+	char comment[APRS_COMMENT_MAX + 1];
+	r.comment = beacon_comment(f, comment, sizeof(comment));
+#else
 	r.comment = aprs_s.comment;
+#endif
 	return aprs_build_position(&r, aprs_s.info, sizeof(aprs_s.info));
 }
+
+#if CONFIG_WEATHER
+// A weather report from our call with SSID 13 goes with a beacon on RF (lock held, docs/spec/weather.md 4): when the
+// setting asks for it, a fresh reading has a temperature, we have stood still for APRS_WX_STILL_S and the last one is
+// APRS_WX_MIN_S old. With our own SSID 13 the beacon is the report: the beacon's frame is built as one
+static bool wx_due(weather_t *w)
+{
+	uint32_t now = aprs_s.now;
+	return aprs_s.cfg.wx == APRS_WX_STATION && weather_local(w, now) && w->temp_c10 != WEATHER_TEMP_NONE &&
+	       aprs_s.still_ms != 0 && now - aprs_s.still_ms >= APRS_WX_STILL_S * 1000u &&
+	       (aprs_s.wx_ms == 0 || now - aprs_s.wx_ms >= APRS_WX_MIN_S * 1000u);
+}
+
+static size_t build_wx(const position_fix_t *f, const weather_t *w)
+{
+	aprs_wx_report_t r;
+	memset(&r, 0, sizeof(r));
+	r.lat = f->lat;
+	r.lon = f->lon;
+	r.wind_from = w->wind_from == WEATHER_U16_NONE || w->wind_dms == WEATHER_U16_NONE ? APRS_COURSE_NONE :
+		      w->wind_from;
+	r.wind_mph = w->wind_dms == WEATHER_U16_NONE ? APRS_SPEED_NONE :
+		     (uint16_t)(((uint32_t)w->wind_dms * 2237u + 5000u) / 10000u);	// 0.1 m/s to mph
+	r.gust_mph = APRS_SPEED_NONE;
+	r.temp_c10 = w->temp_c10;
+	r.rh10 = w->rh10;
+	r.baro_hpa10 = wx_baro(w, f);
+	return aprs_build_weather(&r, aprs_s.info, sizeof(aprs_s.info));
+}
+#endif
 
 static void note_info(size_t n)
 {
@@ -560,19 +630,36 @@ static void note_info(size_t n)
 
 bool aprs_ax25_beacon(const position_fix_t *f, bool rf)
 {
-	bool any = false;
+	bool any;
+#if CONFIG_WEATHER
+	weather_t w;
+	bool wx = rf && aprs_s.block == APRS_OK && wx_due(&w);
+	bool wx_own = wx && aprs_s.me.ssid == APRS_WX_SSID;	// we are the weather station: the beacon is the report
+	size_t n = wx_own ? build_wx(f, &w) : build_beacon(f);
+#else
 	size_t n = build_beacon(f);
+#endif
 	if (n == 0) {
 		return false;
 	}
 	note_info(n);
-	if (rf && aprs_s.block == APRS_OK && queue_frame(K_BEACON, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
-		any = true;
-	}
+	bool queued = rf && aprs_s.block == APRS_OK &&
+		      queue_frame(K_BEACON, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n);
+	any = queued;
 	if (aprs_s.cfg.to_is && aprs_s.cfg.kiss && aprs_s.me_ok) {
 		own_to_is(aprs_s.info, n);
 		any = true;
 	}
+#if CONFIG_WEATHER
+	// The weather report beside the beacon, in the same transmission (the queue holds two frames)
+	if (wx && (wx_own ? queued : ((n = build_wx(f, &w)) != 0 &&
+				      queue_frame_ssid(K_BEACON, APRS_WX_SSID, aprs_path_text(aprs_s.cfg.path),
+						       aprs_s.info, n)))) {
+		aprs_s.wx_ms = aprs_s.now != 0 ? aprs_s.now : 1;
+		aprs_s.v.wx_sent++;
+		any = true;
+	}
+#endif
 	return any;
 }
 
@@ -757,6 +844,47 @@ void aprs_set_heard_hook(void (*fn)(const char *call, int32_t lat, int32_t lon, 
 	heard_hook = fn;
 }
 
+#if CONFIG_WEATHER
+// A heard station's weather for the weather service (lock held, after station_update): its report, and where the
+// station is: the report's position, else the last one heard from it. Not our own reports from SSID 13 coming back
+// through a digipeater
+static bool wx_heard(const ax25_frame_t *f, const aprs_parsed_t *p, weather_report_t *r)
+{
+	aprs_wx_report_t w;
+	if (!aprs_parse_weather(p, &w)) {
+		return false;
+	}
+	if (aprs_s.me_ok && aprs_s.cfg.wx == APRS_WX_STATION && f->src.ssid == APRS_WX_SSID &&
+	    strcmp(f->src.call, aprs_s.me.call) == 0) {
+		return false;
+	}
+	char call[AX25_CALL_LEN + 4];
+	addr_text(&f->src, call);
+	memset(r, 0, sizeof(*r));
+	size_t k = strnlen(call, sizeof(r->call) - 1u);
+	memcpy(r->call, call, k);
+	r->alt_m = WEATHER_ALT_NONE;
+	const aprs_station_t *s = station_find(call);
+	if (p->has_pos) {
+		r->pos = true;
+		r->lat = p->pos.lat;
+		r->lon = p->pos.lon;
+		r->alt_m = p->pos.alt_m == APRS_ALT_NONE ? WEATHER_ALT_NONE : p->pos.alt_m;
+	} else if (s != NULL && s->has_pos) {
+		r->pos = true;
+		r->lat = s->lat;
+		r->lon = s->lon;
+	}
+	r->temp_c10 = w.temp_c10;	// both INT16_MIN when unknown
+	r->rh10 = w.rh10;
+	r->baro_hpa10 = w.baro_hpa10;
+	r->wind_from = w.wind_from == APRS_COURSE_NONE ? WEATHER_U16_NONE : w.wind_from;
+	r->wind_dms = w.wind_mph == APRS_SPEED_NONE ? WEATHER_U16_NONE :
+		      (uint16_t)(((uint32_t)w.wind_mph * 44704u + 5000u) / 10000u);	// mph to 0.1 m/s
+	return true;
+}
+#endif
+
 static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
 {
 	char call[AX25_CALL_LEN + 4];
@@ -936,6 +1064,10 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
 	}
 	aprs_parse(&f.dst, f.info, f.info_len, &p);
 	station_update(&f, &p);
+#if CONFIG_WEATHER
+	weather_report_t wr;
+	bool wx = wx_heard(&f, &p, &wr);
+#endif
 	if (p.type == APRS_T_MESSAGE && aprs_s.me_ok) {
 		message_in(&f, &p);
 	}
@@ -959,6 +1091,11 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
 	}
 	aprs_changed();
 	UNLOCK();
+#if CONFIG_WEATHER
+	if (wx) {
+		weather_aprs(&wr, now_ms);
+	}
+#endif
 }
 
 static void demod_frame(const uint8_t *frame, size_t n, void *ctx)

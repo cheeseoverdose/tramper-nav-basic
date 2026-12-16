@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // APRS information fields (aprs_fmt.h). Written from the APRS Protocol Reference 1.0.1: chapter 6 (time and position
 // formats), 7 (data extensions, altitude), 8 (position reports), 9 (compressed), 10 (Mic-E), 11 (objects and items),
 // 14 (messages), 16 (status); the 1.1 addendum for the reply-ack form of message numbers.
@@ -218,6 +219,113 @@ size_t aprs_build_position(const aprs_report_t *r, char *out, size_t max)
 	put_altitude(&o, p->alt_m);
 	put_s(&o, r->comment, APRS_COMMENT_MAX);
 	return finish(&o);
+}
+
+// A value of a weather field: digits wide, or dots when unknown
+static void put_wx(out_t *o, bool known, uint32_t v, uint8_t digits)
+{
+	if (!known) {
+		while (digits--) {
+			put_c(o, '.');
+		}
+		return;
+	}
+	uint32_t top = digits >= 5 ? 99999u : digits == 3 ? 999u : 99u;
+	put_u(o, v > top ? top : v, digits);
+}
+
+// 0.1 C to whole degrees F, rounded half away from zero
+static int32_t c10_to_f(int16_t c10)
+{
+	int32_t f100 = (int32_t)c10 * 18 + 3200;	// F x 100
+	return f100 >= 0 ? (f100 + 50) / 100 : -((-f100 + 50) / 100);
+}
+
+size_t aprs_build_weather(const aprs_wx_report_t *w, char *out, size_t max)
+{
+	out_t o = { out, 0, max, false };
+	put_c(&o, '!');
+	put_coord(&o, w->lat, false, 0);
+	put_c(&o, '/');
+	put_coord(&o, w->lon, true, 0);
+	put_c(&o, '_');
+	bool dir = w->wind_from != APRS_COURSE_NONE;
+	put_wx(&o, dir, dir && w->wind_from % 360u == 0 ? 360u : w->wind_from % 360u, 3);	// 360 north, as a course
+	put_c(&o, '/');
+	put_wx(&o, w->wind_mph != APRS_SPEED_NONE, w->wind_mph, 3);
+	put_c(&o, 'g');
+	put_wx(&o, w->gust_mph != APRS_SPEED_NONE, w->gust_mph, 3);
+	put_c(&o, 't');
+	if (w->temp_c10 == INT16_MIN) {
+		put_wx(&o, false, 0, 3);
+	} else {
+		int32_t f = c10_to_f(w->temp_c10);
+		if (f < 0) {
+			put_c(&o, '-');
+			put_u(&o, (uint32_t)(f < -99 ? 99 : -f), 2);
+		} else {
+			put_u(&o, (uint32_t)(f > 999 ? 999 : f), 3);
+		}
+	}
+	if (w->rh10 != 0xFFFFu) {
+		uint32_t h = (w->rh10 + 5u) / 10u;
+		h = h < 1u ? 1u : h > 100u ? 100u : h;
+		put_c(&o, 'h');
+		put_u(&o, h % 100u, 2);		// 100 % is "00"
+	}
+	if (w->baro_hpa10 != 0) {
+		put_c(&o, 'b');
+		put_wx(&o, true, w->baro_hpa10, 5);
+	}
+	put_s(&o, w->comment, APRS_COMMENT_MAX);
+	return finish(&o);
+}
+
+size_t aprs_build_wx_text(int16_t temp_c10, uint16_t rh10, uint16_t baro_hpa10, const char *rest, char *out,
+			  size_t max)
+{
+	if (max == 0) {
+		return 0;
+	}
+	out_t o = { out, 0, max, false };
+	bool any = false;
+	if (temp_c10 != INT16_MIN) {
+		uint32_t a = (uint32_t)(temp_c10 < 0 ? -(int32_t)temp_c10 : temp_c10);
+		if (temp_c10 < 0) {
+			put_c(&o, '-');
+		}
+		put_u(&o, a / 10u, 1);
+		put_c(&o, '.');
+		put_u(&o, a % 10u, 1);
+		put_c(&o, 'C');
+		any = true;
+	}
+	if (rh10 != 0xFFFFu) {
+		if (any) {
+			put_c(&o, ' ');
+		}
+		put_u(&o, (rh10 + 5u) / 10u > 100u ? 100u : (rh10 + 5u) / 10u, 1);
+		put_c(&o, '%');
+		any = true;
+	}
+	if (baro_hpa10 != 0) {
+		if (any) {
+			put_c(&o, ' ');
+		}
+		put_u(&o, (baro_hpa10 + 5u) / 10u, 1);
+		put_s(&o, "hPa", 3);
+		any = true;
+	}
+	if (rest != NULL && rest[0] != '\0') {
+		if (any) {
+			put_c(&o, ' ');
+		}
+		put_s(&o, rest, max);	// what doesn't fit is cut below
+	}
+	// Cut rather than refuse: the comment is what fits (finish() would drop it all)
+	o.full = false;
+	o.p[o.n] = '\0';
+	return o.n;
 }
 
 size_t aprs_build_status(const char *text, char *out, size_t max)
@@ -569,6 +677,192 @@ static void parse_message(const char *s, size_t n, aprs_parsed_t *p)
 		p->msgno[m] = '\0';
 		p->text_len = (uint16_t)(brace - t);
 	}
+}
+
+// A weather field's value: width characters, all '.' or ' ' when unknown (known false), digits otherwise, with a '-'
+// first where neg allows it. False when malformed
+static bool wx_value(const char *s, size_t n, size_t *i, uint8_t width, bool neg_ok, int32_t *v, bool *known)
+{
+	if (*i + width > n) {
+		return false;
+	}
+	const char *f = s + *i;
+	*i += width;
+	uint8_t blank = 0;
+	for (uint8_t k = 0; k < width; k++) {
+		blank += f[k] == '.' || f[k] == ' ';
+	}
+	*known = blank != width;
+	if (!*known) {
+		return true;
+	}
+	bool neg = neg_ok && f[0] == '-';
+	int32_t x = 0;
+	for (uint8_t k = neg ? 1u : 0u; k < width; k++) {
+		if (!digit(f[k])) {
+			return false;
+		}
+		x = x * 10 + (f[k] - '0');
+	}
+	*v = neg ? -x : x;
+	return true;
+}
+
+// Whole degrees F to 0.1 C, rounded half away from zero
+static int16_t f_to_c10(int32_t f)
+{
+	int32_t x = (f - 32) * 100;	// 0.1 C x 18
+	return (int16_t)(x >= 0 ? (x + 9) / 18 : -((-x + 9) / 18));
+}
+
+// The fields of chapter 12 from s[i]: each a letter and a value of its width, until one isn't known
+static void wx_fields(const char *s, size_t n, size_t i, aprs_wx_report_t *w)
+{
+	char prev = 0;
+	while (i < n) {
+		char key = s[i++];
+		int32_t v = 0;
+		bool known;
+		uint8_t width = key == 'h' ? 2u : key == 'b' ? 5u : 3u;
+		if (strchr("csgtrpPhbLl#", key) == NULL || key == '\0' ||
+		    !wx_value(s, n, &i, width, key == 't', &v, &known)) {
+			return;		// the rest is the software and unit type, or a comment
+		}
+		bool after_c = prev == 'c';
+		prev = key;
+		if (!known) {
+			continue;
+		}
+		switch (key) {
+		case 'c':
+			w->wind_from = (uint16_t)(v % 360);
+			break;
+		case 's':	// right after the direction it is the wind; after "DDD/SSS" it is the snow
+			if (after_c && w->wind_mph == APRS_SPEED_NONE) {
+				w->wind_mph = (uint16_t)v;
+			}
+			break;
+		case 'g':
+			w->gust_mph = (uint16_t)v;
+			break;
+		case 't':
+			if (v >= -99 && v <= 199) {
+				w->temp_c10 = f_to_c10(v);
+			}
+			break;
+		case 'h':
+			w->rh10 = (uint16_t)(v == 0 ? 1000 : v * 10);	// "00" is 100 %
+			break;
+		case 'b':
+			if (v >= 8000 && v <= 11000) {
+				w->baro_hpa10 = (uint16_t)v;
+			}
+			break;
+		default:
+			break;	// rain, light, the rain counter: not used
+		}
+	}
+}
+
+// Digits from s[*i] (at least one), the value
+static bool wx_digits(const char *s, size_t n, size_t *i, int32_t *v)
+{
+	size_t k = *i;
+	int32_t x = 0;
+	while (k < n && digit(s[k]) && k - *i < 5u) {
+		x = x * 10 + (s[k] - '0');
+		k++;
+	}
+	if (k == *i) {
+		return false;
+	}
+	*i = k;
+	*v = x;
+	return true;
+}
+
+// "22.6C 59% 1016hPa" at the start of a comment, after any "/A=001234 ": each part only when it is there, in that
+// order, and the temperature or the pressure (a lone "59%" is too common in comments to be the weather)
+static bool wx_comment(const char *s, size_t n, aprs_wx_report_t *w)
+{
+	size_t i = 0;
+	if (n >= 9 && s[0] == '/' && s[1] == 'A' && s[2] == '=') {
+		i = 9;
+		if (i < n && s[i] == ' ') {
+			i++;
+		}
+	}
+	int32_t v, d;
+	size_t k = i;
+	bool neg = k < n && s[k] == '-';
+	k += neg ? 1u : 0u;
+	if (wx_digits(s, n, &k, &v) && k + 2u < n && s[k] == '.' && digit(s[k + 1u]) && s[k + 2u] == 'C' &&
+	    (k + 3u == n || s[k + 3u] == ' ') && v <= 99) {
+		d = s[k + 1u] - '0';
+		w->temp_c10 = (int16_t)(neg ? -(v * 10 + d) : v * 10 + d);
+		i = k + 3u < n ? k + 4u : n;
+	}
+	k = i;
+	if (wx_digits(s, n, &k, &v) && k < n && s[k] == '%' && (k + 1u == n || s[k + 1u] == ' ') && v <= 100) {
+		w->rh10 = (uint16_t)(v * 10);
+		i = k + 1u < n ? k + 2u : n;
+	}
+	k = i;
+	if (wx_digits(s, n, &k, &v) && k + 3u <= n && memcmp(s + k, "hPa", 3) == 0 &&
+	    (k + 3u == n || s[k + 3u] == ' ') && v >= 800 && v <= 1100) {
+		w->baro_hpa10 = (uint16_t)(v * 10);
+	}
+	return w->temp_c10 != INT16_MIN || w->baro_hpa10 != 0;
+}
+
+bool aprs_parse_weather(const aprs_parsed_t *p, aprs_wx_report_t *w)
+{
+	w->wind_from = APRS_COURSE_NONE;
+	w->wind_mph = APRS_SPEED_NONE;
+	w->gust_mph = APRS_SPEED_NONE;
+	w->temp_c10 = INT16_MIN;
+	w->rh10 = 0xFFFFu;
+	w->baro_hpa10 = 0;
+	const char *s = p->text;
+	size_t n = s != NULL ? p->text_len : 0;
+	if (p->type == APRS_T_POSITION) {
+		return wx_comment(s, n, w);
+	}
+	if (p->type != APRS_T_WEATHER || n == 0) {
+		return false;
+	}
+	if (!p->has_pos) {	// "_MMDDHHMM" and the fields
+		if (n < 9 || s[0] != '_') {
+			return false;
+		}
+		for (size_t k = 1; k < 9; k++) {
+			if (!digit(s[k])) {
+				return false;
+			}
+		}
+		wx_fields(s, n, 9, w);
+	} else if (n >= 7 && s[3] == '/') {	// "DDD/SSS" after the position, then the fields
+		int32_t v;
+		bool known;
+		size_t i = 0;
+		if (wx_value(s, n, &i, 3, false, &v, &known) && known) {
+			w->wind_from = (uint16_t)(v % 360);
+		}
+		i = 4;
+		if (wx_value(s, n, &i, 3, false, &v, &known) && known) {
+			w->wind_mph = (uint16_t)v;
+		}
+		wx_fields(s, n, 7, w);
+	} else {	// compressed: the wind was the course and speed
+		if (p->pos.course != APRS_COURSE_NONE) {
+			w->wind_from = (uint16_t)(p->pos.course % 360u);
+		}
+		if (p->pos.speed_kn != APRS_SPEED_NONE) {
+			w->wind_mph = (uint16_t)(((uint32_t)p->pos.speed_kn * 115078u + 50000u) / 100000u);
+		}
+		wx_fields(s, n, 0, w);
+	}
+	return w->temp_c10 != INT16_MIN || w->rh10 != 0xFFFFu || w->baro_hpa10 != 0;
 }
 
 bool aprs_parse(const ax25_addr_t *dst, const uint8_t *info, size_t n, aprs_parsed_t *p)

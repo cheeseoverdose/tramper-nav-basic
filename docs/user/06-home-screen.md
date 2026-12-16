@@ -127,6 +127,26 @@ row, while the GPS is on. They need a screen with the room for them (240 x 320).
 <img src="../ux/screens/240x320i10x5/home_info_lost.png" width="220" alt="Home with the fix lost: the last position and its age">
 <img src="../ux/screens/240x320i10x5/home_info_no_fix.png" width="220" alt="Home with no GPS fix yet">
 
+### Weather
+
+Firmware built with the weather input shows the weather above those rows, with the GPS on or off: a weather meter's
+reading while the meter sends one on the programming cable (the Kestrel bridge, for example), else the nearest APRS
+weather station the radio has heard in the last 30 minutes. Which ones it takes is set on the calculator's Weather
+page ([Ballistics](25-ballistics.md)), and **Tools > Weather** shows the whole reading:
+
+<img src="../ux/screens/240x320i10x5/home_info_weather.png" width="220" alt="Home with the temperature, humidity and pressure over the GPS rows">
+
+| Row | Shows |
+|---|---|
+| Temperature | The air temperature |
+| Humidity | The relative humidity |
+| Baro | The pressure at sea level, as weather forecasts give it: the meter's worked out from the radio's height (GPS or fixed position), or what the APRS station sent. Without either the row is the pressure where you are, **Pressure** |
+
+An APRS station's reading has the station's callsign where "Temperature" goes, so you know whose air it is.
+
+If the meter stops sending, the rows turn to the warning color after a minute, with how long ago the reading came
+(`2m ago`), and go after 10 minutes (an APRS station's after 20 and 30 minutes); the next source's take their place.
+
 Large text, dual watch and Night2's Home keep their own layouts, without these rows.
 
 ## Large text

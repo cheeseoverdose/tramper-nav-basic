@@ -2216,23 +2216,59 @@ static void draw_trip(const nav_view_t *v, int y)
 }
 
 #if CONFIG_HOME_INFO
-// --- Home's rows for someone outdoors (docs/spec/ui.md 2.7): the time, where the radio is, how high, and the daylight
-// left, above the hint row while the GPS is on. Where fewer fit, the first of them ---
+// --- Home's rows for someone outdoors (docs/spec/ui.md 2.7), above the hint row: what a weather instrument on the host
+// port reads while it sends (CONFIG_WEATHER, docs/spec/weather.md 3.1), then the time, where the radio is, how high,
+// and the daylight left while the GPS is on. Where fewer fit, the weather's first, then the first of the GPS's ---
 
 enum { HI_TIME, HI_PLACE, HI_HEIGHT, HI_SUN, HI_COUNT };
+enum { HW_TEMP, HW_RH, HW_BARO, HW_COUNT };
 #define HI_GAP	4	// above the rows: the line that parts them from the activity lines, and its margins
+#define HW_OLD_S	60	// a reading this old (the instrument sends every few seconds): in the warning color, with its age
+#define HW_OLD_APRS_S	(20 * 60)	// an APRS station's (it reports every 5 to 15 minutes)
+
+// What ui_home_info_h found, for ui_home_info_draw right after it: the weather's rows and the GPS's, and the reading
+// they show
+static int hw_n, hg_n;
+#if CONFIG_WEATHER
+static ui_weather_t hw;
+#endif
+
+// The weather's rows now: one for each value the reading has
+static int hw_rows(void)
+{
+#if CONFIG_WEATHER
+	if (!ui_svc_weather(&hw))
+		return 0;
+	return (hw.temp_c10 != INT16_MIN) + (hw.rh10 != 0xFFFFu) + (hw.press_hpa10 != 0 || hw.baro_hpa10 != 0);
+#else
+	return 0;
+#endif
+}
+
+// The block's height: the rows, the line over them, and one between the weather's and the GPS's when both are there
+static int hi_height(int wx, int gps)
+{
+	return wx + gps > 0 ? (wx + gps) * ui_layout.small->h + HI_GAP * (wx > 0 && gps > 0 ? 2 : 1) : 0;
+}
 
 int ui_home_info_h(const ui_state_t *s, int room)
 {
-	if (s->gps != UI_GPS_SEARCH && s->gps != UI_GPS_FIX)
-		return 0;	// no GPS, or off: nothing to tell
-	int rows = (room - HI_GAP) / ui_layout.small->h;
-	if (rows < 2)
-		return 0;	// the time alone isn't worth the line
-	return (rows > HI_COUNT ? HI_COUNT : rows) * ui_layout.small->h + HI_GAP;
+	int fit = (room - HI_GAP) / ui_layout.small->h;
+	int wx = fit > 0 ? hw_rows() : 0;
+	hw_n = wx < fit ? wx : fit;
+	hg_n = 0;
+	if (s->gps == UI_GPS_SEARCH || s->gps == UI_GPS_FIX) {	// no GPS, or off: nothing to tell
+		hg_n = fit - hw_n > HI_COUNT ? HI_COUNT : fit - hw_n;
+		if (hg_n > 0 && hi_height(hw_n, hg_n) > room)
+			hg_n--;		// the line between the two takes a row's room
+		if (hg_n < 2)
+			hg_n = 0;	// the time alone isn't worth the line
+	}
+	return hi_height(hw_n, hg_n);
 }
 
-// One row: the value at the right, its label at the left where a character's gap stays between them
+// One row: the value at the right, its label at the left where a character's gap stays between them: the longest of
+// the label's alternates that fits there, or none
 static void hi_row(int y, const char *label, const char *value, color_t lc, color_t vc)
 {
 	const font_t *f = ui_layout.small;
@@ -2241,18 +2277,76 @@ static void hi_row(int y, const char *label, const char *value, color_t lc, colo
 	gfx_text_fit(f, value, w, fit, sizeof fit);
 	int vw = gfx_text_width(f, fit);
 	gfx_text(f, w - vw, y, fit, vc);
-	gfx_text_fit(f, label, w, fit, sizeof fit);	// the longest of the label's alternates
-	if (gfx_text_width(f, fit) + f->w <= w - vw)
-		gfx_text(f, 0, y, fit, lc);
+	bool more = true;
+	for (int level = 0; more; level++) {
+		gfx_text_alt(label, level, fit, sizeof fit, &more);
+		if (gfx_text_width(f, fit) + f->w <= w - vw) {
+			gfx_text(f, 0, y, fit, lc);
+			break;
+		}
+	}
 }
 
-// Its own frame: Home's other lines are drawn from the caller's without this one's view and texts under them
-__attribute__((noinline)) void ui_home_info_draw(const ui_state_t *s, int y, int h)
+#if CONFIG_WEATHER
+// The weather's rows: the temperature, the humidity, and the pressure reduced to sea level ("Baro", as weather maps
+// give it) where the position has a height or an APRS station gave it, else as the instrument reads it. An APRS
+// station's reading has the station's call where the first label goes. A reading HW_OLD_S old (an APRS station's
+// HW_OLD_APRS_S) is in the warning color, with its age there instead (as Place shows a fix it lost)
+static __attribute__((noinline)) void hw_draw(int y, int rows)
+{
+	bool aprs = hw.from == UI_WX_APRS;
+	bool old = hw.age_s >= (uint32_t)(aprs ? HW_OLD_APRS_S : HW_OLD_S);
+	color_t lc = old ? ui_col.warn : ui_col.dim, vc = old ? ui_col.warn : ui_col.fg;
+	char val[24], age[24];
+	bool first = true;
+	sbuf_t b;
+	for (int i = 0; i < HW_COUNT && rows > 0; i++) {
+		const char *name;
+		sb_init(&b, val, sizeof val);
+		switch (i) {
+		case HW_TEMP:
+			if (hw.temp_c10 == INT16_MIN)
+				continue;
+			name = TR(WX_LABEL_TEMPERATURE, TEXT_ALT_OPEN "Temperature" TEXT_ALT_NEXT "Temp" TEXT_ALT_CLOSE);
+			sb_fixed(&b, hw.temp_c10, 1);
+			sb_str(&b, "\xb0" "C");
+			break;
+		case HW_RH:
+			if (hw.rh10 == 0xFFFFu)
+				continue;
+			name = TR(WX_LABEL_HUMIDITY, "Humidity");
+			sb_u32(&b, (hw.rh10 + 5u) / 10u, 1);
+			sb_chr(&b, '%');
+			break;
+		default:
+			if (hw.press_hpa10 == 0 && hw.baro_hpa10 == 0)
+				continue;
+			name = hw.baro_hpa10 != 0 ? TR(WX_LABEL_BARO, "Baro") :
+			       TR(WX_LABEL_STATION, TEXT_ALT_OPEN "Station pressure" TEXT_ALT_NEXT "Pressure" TEXT_ALT_CLOSE);
+			sb_fixed(&b, hw.baro_hpa10 != 0 ? hw.baro_hpa10 : hw.press_hpa10, 1);
+			sb_str(&b, " hPa");
+			break;
+		}
+		if ((old || aprs) && first) {
+			sb_init(&b, age, sizeof age);
+			if (old)
+				sb_age(&b, hw.age_s * 1000u);
+			else
+				sb_str(&b, hw.call);
+			name = age;
+		}
+		first = false;
+		hi_row(y, name, val, lc, vc);
+		y += ui_layout.small->h;
+		rows--;
+	}
+}
+#endif
+
+// The GPS's rows, from y: the time, where, how high, the daylight
+static void hi_gps(const ui_state_t *s, int y, int rows)
 {
 	const font_t *f = ui_layout.small;
-	int rows = (h - HI_GAP) / f->h;
-	gfx_hline(0, y + 1, gfx_width(), ui_col.line);
-	y += HI_GAP;
 	nav_view_t v;
 	ui_svc_nav_view(&v);
 	char val[40], label[24];
@@ -2350,6 +2444,28 @@ __attribute__((noinline)) void ui_home_info_draw(const ui_state_t *s, int y, int
 		}
 		hi_row(y, name, val, lc, vc);
 	}
+}
+
+// Its own frame: Home's other lines are drawn from the caller's without this one's view and texts under them
+__attribute__((noinline)) void ui_home_info_draw(const ui_state_t *s, int y, int h)
+{
+	const font_t *f = ui_layout.small;
+	if (h != hi_height(hw_n, hg_n))
+		return;		// not the height ui_home_info_h gave just before
+	gfx_hline(0, y + 1, gfx_width(), ui_col.line);
+	y += HI_GAP;
+#if CONFIG_WEATHER
+	if (hw_n > 0) {
+		hw_draw(y, hw_n);
+		y += hw_n * f->h;
+		if (hg_n > 0) {
+			gfx_hline(0, y + 1, gfx_width(), ui_col.line);
+			y += HI_GAP;
+		}
+	}
+#endif
+	if (hg_n > 0)
+		hi_gps(s, y, hg_n);
 }
 #endif
 

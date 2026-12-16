@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The APRS engine (aprs.h): the settings, the beacon triggers and the view. What a beacon is sent with is a backend's:
 // AX.25 / AFSK on FM (aprs_ax25.c, CONFIG_APRS_AFSK) and position reports over DMR (aprs_dmr.c, CONFIG_APRS_DMR);
 // either works without the other. The state and its lock are in aprs_int.h. Settings and codeplug reads take the
@@ -9,6 +10,9 @@
 #include "aprs/aprs_dmr.h"
 #include "board.h"
 #include "settings/settings.h"
+#if CONFIG_WEATHER
+#include "weather/weather.h"
+#endif
 
 #define AUTO_MIN_S	30		// hard minimum between automatic beacons
 #define PTT_GAP_S	120		// "after PTT" only when the last beacon is older than this
@@ -46,6 +50,7 @@ void aprs_cfg_default(aprs_cfg_t *c)
 	c->via = APRS_VIA_RF;
 	c->dmr_dst = APRS_DMR_DST_DEFAULT;
 	c->rx_on = c->messaging;
+	c->wx_host = true;
 }
 
 static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
@@ -92,7 +97,14 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
 	if (c->digi > APRS_DIGI_WIDE) {
 		c->digi = APRS_DIGI_OFF;
 	}
+	c->wx = s->aprs_wx < APRS_WX_COUNT ? s->aprs_wx : APRS_WX_COMMENT;
+	c->wx_host = (s->wx_src & SETTINGS_WX_NO_HOST) == 0;
+	uint8_t heard = (uint8_t)((s->wx_src & SETTINGS_WX_HEARD_MASK) >> SETTINGS_WX_HEARD_SHIFT);
+	c->wx_heard = heard <= 2u ? heard : 0;
 }
+
+_Static_assert(APRS_WX_COMMENT == SETTINGS_APRS_WX_COMMENT && APRS_WX_OFF == SETTINGS_APRS_WX_OFF &&
+	       APRS_WX_STATION == SETTINGS_APRS_WX_STATION, "aprs_wx_t is the settings store's order");
 
 // The position settings share this block (the fixed position, the source, the ambiguity, the DMR GPS Info flag): the
 // position service's, written by it so a first save here leaves them set
@@ -122,6 +134,9 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
 	s->aprs_power = c->power;
 	s->aprs_txdelay = c->txdelay;
 	s->aprs_misc = (uint8_t)((s->aprs_misc & 0xF0u) | (c->via & 3u) | ((c->digi & 3u) << 2));
+	s->aprs_wx = c->wx;
+	s->wx_src = (uint8_t)((c->wx_host ? 0 : SETTINGS_WX_NO_HOST) |
+			      ((c->wx_heard <= 2u ? c->wx_heard : 0) << SETTINGS_WX_HEARD_SHIFT));
 	s->aprs_stored = 1;
 }
 
@@ -169,6 +184,23 @@ static void __attribute__((noinline)) load_cfg(void)
 	apply_cfg();
 	UNLOCK();
 }
+
+#if CONFIG_WEATHER
+void aprs_wx_sources(void)
+{
+	char call[AX25_CALL_LEN + 1] = "";
+	LOCK();
+	bool host = aprs_s.cfg.wx_host;
+	uint8_t heard = aprs_s.cfg.wx_heard;
+#if CONFIG_APRS_AFSK
+	if (aprs_s.me_ok) {
+		memcpy(call, aprs_s.me.call, sizeof(call));
+	}
+#endif
+	UNLOCK();
+	weather_set_sources(host, heard, call);
+}
+#endif
 
 static void reload_cfg(void)
 {
@@ -294,6 +326,14 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 	} else {
 		aprs_s.good_ms = 0;
 	}
+#if CONFIG_WEATHER
+	// Standing still, for a weather report (docs/spec/weather.md 4): a fixed position, or a speed known to be low
+	if (f == NULL || (src != POSITION_SRC_FIXED && f->speed_kmh > APRS_WX_STILL_KMH)) {
+		aprs_s.still_ms = 0;
+	} else if (aprs_s.still_ms == 0) {
+		aprs_s.still_ms = now_ms != 0 ? now_ms : 1;
+	}
+#endif
 	uint8_t why = aprs_beacon_due(&aprs_s.bc, &aprs_s.bcfg, &bp, now_ms);
 	if (!aprs_beacon_fix_ready(&aprs_s.bc, why, &bp, now_ms)) {
 		why = APRS_WHY_NONE;	// an automatic beacon waiting for a good fix (or none due)

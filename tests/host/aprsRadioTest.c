@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // APRS through the radio core (docs/spec/aprs.md 6, 7, 9): the engine (core/aprs/aprs.c) and radio_sm.c's APRS block
 // in an FM-only build, against a fake board with an AFSK transmitter whose tones are decoded back to AX.25 frames.
 // Defaults (nothing sent), the amateur and callsign rules, beacon triggers and the hard minimum, CSMA on a busy
@@ -24,6 +25,9 @@
 #include "fuzz.h"
 #include "ui/ui_svc_aprs.h"
 #include "ui/ui_svc.h"
+#if CONFIG_WEATHER
+#include "weather/weather.h"
+#endif
 
 static int failures;
 static int checks;
@@ -2609,6 +2613,12 @@ static void test_kiss_shared_decoder(void)
 	static const uint8_t cut[] = { 8, 9, KISS_FEND, KISS_CMD_TXDELAY, 7, KISS_FEND };
 	uint32_t t = 500000u;
 	uint32_t c0 = aprs_host_kiss_contended();
+	// The serial port's KISS bytes come with the KISS setting on (aprs_host_claims): with it off the port takes
+	// weather lines only (docs/spec/weather.md 2)
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.kiss = true;
+	aprs_set_cfg(&c, now);
 	aprs_host_kiss_end(APRS_KISS_SERIAL);
 	aprs_host_kiss_end(APRS_KISS_TCP);
 	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, head, sizeof(head), t) == 0);
@@ -2639,6 +2649,441 @@ static void test_kiss_shared_decoder(void)
 	aprs_host_kiss_end(APRS_KISS_TCP);
 }
 
+#if CONFIG_WEATHER
+// A weather instrument's line on the host port, its checksum worked out here (docs/spec/weather.md 2)
+static void wx_line(const char *body)
+{
+	char line[128];
+	unsigned sum = 0;
+	for (const char *c = body; *c; c++) {
+		sum ^= (unsigned char)*c;
+	}
+	snprintf(line, sizeof line, "$%s*%02X\r\n", body, sum);
+	CHECK(aprs_host_claims('$'));
+	aprs_host_feed((const uint8_t *)line, strlen(line), now);
+}
+
+#define WX_DROP	"WIMDA,29.887,I,1.0121,B,22.57,C,,C,59.39,,14.26,C,,T,,M,,N,,M"	// a Kestrel DROP D3's reading
+
+// The fixed position with a height, for the sea level pressure (37 m: /A=000121)
+static void wx_height(int16_t alt_m)
+{
+	position_cfg_t pc;
+	position_get_cfg(&pc);
+	pc.fix_alt_m = alt_m;
+	position_set_cfg(&pc, now);
+}
+
+static bool frame_is(int i, const char *want)
+{
+	bool ok = i < nframes && strcmp(frames[i], want) == 0;
+	if (!ok) {
+		printf("# frame %d: %s\n#  wanted: %s\n", i, i < nframes ? frames[i] : "(none)", want);
+	}
+	return ok;
+}
+
+// The port takes the instrument's lines with KISS off, and only those: no host position, no KISS frame. Our beacon's
+// comment gets the reading first, the pressure reduced to sea level at the position's height; with the setting off,
+// or the reading stale, the comment is the codeplug's alone
+static void test_weather_comment(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	wx_height(37);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	CHECK(!c.kiss && c.wx == APRS_WX_COMMENT);
+	CHECK(aprs_host_claims('$') && !aprs_host_claims(KISS_FEND));
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n";
+	aprs_host_feed((const uint8_t *)rmc, strlen(rmc), now);
+	wx_line(WX_DROP);
+	weather_t w;
+	CHECK(weather_local(&w, now) && w.press_hpa10 == 10121 && w.temp_c10 == 226 && w.rh10 == 594);
+	CHECK(wait_start(1, 65000));
+	wait_idle();
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.pos_src == POSITION_SRC_FIXED);		// the host's RMC wasn't taken: KISS is off
+	CHECK(nframes == 1);
+	CHECK(frame_is(0, "Q1TST-7>" APRS_TOCALL ",WIDE1-1,WIDE2-1:!4903.50N/07201.75W[/A=000121 22.6C 59% 1017hPa "
+		       "RadioFoundry test"));
+	CHECK(v.wx_sent == 0);
+	// Off: the codeplug's comment alone
+	c.wx = APRS_WX_OFF;
+	aprs_set_cfg(&c, now);
+	nframes = 0;
+	wx_line(WX_DROP);
+	CHECK(wait_start(2, 65000));
+	wait_idle();
+	CHECK(frame_is(0, "Q1TST-7>" APRS_TOCALL ",WIDE1-1,WIDE2-1:!4903.50N/07201.75W[/A=000121RadioFoundry test"));
+	// Back in the comment, then the reading goes stale: no weather in the comment
+	c.wx = APRS_WX_COMMENT;
+	aprs_set_cfg(&c, now);
+	run(WEATHER_STALE_MS);
+	nframes = 0;
+	int starts = hw.starts;
+	CHECK(wait_start(starts + 1, 65000));
+	wait_idle();
+	CHECK(frame_is(0, "Q1TST-7>" APRS_TOCALL ",WIDE1-1,WIDE2-1:!4903.50N/07201.75W[/A=000121RadioFoundry test"));
+	// Without a height: no pressure, and no space before the comment
+	wx_height(INT16_MIN);
+	wx_line(WX_DROP);
+	nframes = 0;
+	starts = hw.starts;
+	CHECK(wait_start(starts + 1, 65000));
+	wait_idle();
+	CHECK(frame_is(0, "Q1TST-7>" APRS_TOCALL ",WIDE1-1,WIDE2-1:!4903.50N/07201.75W[22.6C 59% RadioFoundry test"));
+	// The setting is stored
+	settings_t st;
+	settings_read(&st);
+	CHECK(st.aprs_wx == SETTINGS_APRS_WX_COMMENT);
+	c.wx = APRS_WX_STATION;
+	aprs_set_cfg(&c, now);
+	settings_read(&st);
+	CHECK(st.aprs_wx == SETTINGS_APRS_WX_STATION);
+	reload_settings();
+	aprs_get_cfg(&c);
+	CHECK(c.wx == APRS_WX_STATION);
+}
+
+// The weather station: once we have stood still for APRS_WX_STILL_S (a fixed position always stands), a beacon takes a
+// weather report from our call with SSID 13 along, in the same transmission, at most every APRS_WX_MIN_S. With our own
+// SSID 13 the beacon is the report
+static void test_weather_station(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	wx_height(37);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.wx = APRS_WX_STATION;
+	aprs_set_cfg(&c, now);
+	uint32_t start = now;
+	aprs_view_t v;
+	int reports = 0, starts = 0;
+	// Beacons every minute for 9 minutes, the instrument sending all along
+	for (int b = 1; b <= 9; b++) {
+		nframes = 0;
+		wx_line(WX_DROP);
+		CHECK(wait_start(++starts, 65000));
+		wait_idle();
+		bool report = false;
+		for (int i = 0; i < nframes; i++) {
+			report = report || strncmp(frames[i], "Q1TST-13>", 9) == 0;
+		}
+		if (report) {
+			reports++;
+			uint32_t at_s = (now - start) / 1000u;
+			CHECK(at_s >= APRS_WX_STILL_S);		// not before we have stood still long enough
+			CHECK(nframes == 2 && strncmp(frames[0], "Q1TST-7>", 8) == 0);	// with the beacon, after it
+			CHECK(frame_is(1, "Q1TST-13>" APRS_TOCALL ",WIDE1-1,WIDE2-1:!4903.50N/07201.75W_.../...g...t073h59b10165"));
+		} else {
+			CHECK(nframes == 1);
+		}
+	}
+	aprs_get_view(&v);
+	CHECK(reports == 2 && v.wx_sent == 2);	// at 3 min and 8 min (APRS_WX_MIN_S apart)
+	// No reading: no report (while it was fresh, the reports went on)
+	run(WEATHER_STALE_MS);
+	nframes = 0;
+	starts = hw.starts;
+	CHECK(wait_start(starts + 1, 65000));
+	wait_idle();
+	CHECK(nframes == 1);
+	// Our own SSID 13: the beacon is the report, one frame
+	aprs_get_view(&v);
+	uint32_t sent = v.wx_sent;
+	c.ssid = APRS_WX_SSID;
+	aprs_set_cfg(&c, now);
+	run(APRS_WX_MIN_S * 1000u);
+	wx_line(WX_DROP);
+	nframes = 0;
+	starts = hw.starts;
+	CHECK(wait_start(starts + 1, 65000));
+	wait_idle();
+	CHECK(nframes == 1);
+	CHECK(frame_is(0, "Q1TST-13>" APRS_TOCALL ",WIDE1-1,WIDE2-1:!4903.50N/07201.75W_.../...g...t073h59b10165"));
+	aprs_get_view(&v);
+	CHECK(v.wx_sent == sent + 1u);
+}
+#endif
+
+#if CONFIG_WEATHER && CONFIG_APRS_RX
+// Where the radio is for the weather service: the fixed position at 37 m
+static weather_here_t wx_here(void)
+{
+	weather_here_t h = { true, 490583333, -720291667, 37 };
+	return h;
+}
+
+// Heard weather (docs/spec/weather.md 2): a station's report reaches the weather service and is used while the
+// instrument isn't; the settings' sources (stored with APRS's); "ours" is our callsign with any SSID; our own report
+// from SSID 13 coming back isn't taken
+static void test_weather_heard(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(600, false);
+	wx_height(37);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	CHECK(c.wx_host && c.wx_heard == WEATHER_APRS_ALL);		// the defaults
+	weather_here_t here = wx_here();
+	weather_t w;
+	CHECK(!weather_get(&w, now, &here));
+	// 1.85 km north (one minute of latitude), then 12 km north, positionless after a position
+	rx_line("Q2WX-13>APRS,WIDE1-1:!4904.50N/07201.75W_220/004g005t077h50b10130wRSW");
+	CHECK(weather_get(&w, now, &here) && w.from == WEATHER_FROM_APRS && strcmp(w.call, "Q2WX-13") == 0 &&
+	      w.temp_c10 == 250 && w.rh10 == 500 && w.baro_hpa10 == 10130 && w.wind_from == 220 && w.wind_dms == 18);
+	CHECK(w.dist_m > 1800 && w.dist_m < 1900 && w.press_hpa10 == weather_station(10130, 37));
+	rx_line("Q3FAR>APRS:!4910.00N/07201.75W[");
+	rx_line("Q3FAR>APRS:_12161430c...s...g...t068h40b10120");
+	CHECK(weather_get(&w, now, &here) && strcmp(w.call, "Q2WX-13") == 0);		// the nearer
+	// The instrument, fresh, wins: it is where the radio is
+	wx_line(WX_DROP);
+	CHECK(weather_get(&w, now, &here) && w.from == WEATHER_FROM_HOST && w.temp_c10 == 226);
+	// The instrument not taken: the nearest station, and our beacons send no weather
+	c.wx_host = false;
+	aprs_set_cfg(&c, now);
+	CHECK(weather_get(&w, now, &here) && w.from == WEATHER_FROM_APRS && !weather_local(&w, now));
+	aprs_s.bc.last_ms = now - 600000u;
+	nframes = 0;
+	int starts = hw.starts;
+	CHECK(wait_start(starts + 1, 5000));
+	wait_idle();
+	CHECK(frame_is(0, "Q1TST-7>" APRS_TOCALL ",WIDE1-1,WIDE2-1:!4903.50N/07201.75W[/A=000121RadioFoundry test"));
+	// Only ours: neither is; one of ours from another SSID is, though farther
+	c.wx_heard = WEATHER_APRS_MINE;
+	aprs_set_cfg(&c, now);
+	CHECK(!weather_get(&w, now, &here));
+	rx_line("Q1TST-5>APRS:!4920.00N/07201.75W_.../...g...t059");
+	CHECK(weather_get(&w, now, &here) && strcmp(w.call, "Q1TST-5") == 0 && w.temp_c10 == 150);
+	// A callsign change follows: Q1TST-5 isn't ours any more
+	aprs_set_test_call("Q1NEW");
+	CHECK(!weather_get(&w, now, &here));
+	aprs_set_test_call("Q1TST");
+	CHECK(weather_get(&w, now, &here));
+	// None
+	c.wx_heard = WEATHER_APRS_OFF;
+	aprs_set_cfg(&c, now);
+	CHECK(!weather_get(&w, now, &here));
+	// Stored, and back after a reload
+	settings_t st;
+	settings_read(&st);
+	CHECK(st.wx_src == (SETTINGS_WX_NO_HOST | (2u << SETTINGS_WX_HEARD_SHIFT)));
+	reload_settings();
+	run(200);
+	aprs_get_cfg(&c);
+	CHECK(!c.wx_host && c.wx_heard == WEATHER_APRS_OFF && !weather_get(&w, now, &here));
+	// A record from before (0): the instrument and any station
+	settings_t *sp = settings_begin();
+	sp->wx_src = 0;
+	settings_end(now);
+	reload_settings();
+	run(200);
+	aprs_get_cfg(&c);
+	CHECK(c.wx_host && c.wx_heard == WEATHER_APRS_ALL);
+	CHECK(weather_get(&w, now, &here) && w.from == WEATHER_FROM_HOST);
+	// Our own weather report from SSID 13, back through a digipeater: not a station's weather, while we send them
+	c.wx_host = false;
+	c.wx = APRS_WX_STATION;
+	aprs_set_cfg(&c, now);
+	weather_init();
+	aprs_reload();
+	rx_line("Q1TST-13>APRS,Q9DIG*,WIDE2-1:!4903.50N/07201.75W_.../...g...t073h59b10165");
+	CHECK(!weather_get(&w, now, &here));
+	c.wx = APRS_WX_COMMENT;		// we don't send them: a station of ours with SSID 13 is someone else's radio
+	aprs_set_cfg(&c, now);
+	rx_line("Q1TST-13>APRS,Q9DIG*,WIDE2-1:!4903.50N/07201.75W_.../...g...t073h59b10165");
+	CHECK(weather_get(&w, now, &here) && strcmp(w.call, "Q1TST-13") == 0);
+	// Another radio's beacon with the weather in its comment
+	weather_init();
+	aprs_reload();
+	rx_line("Q4RAD-7>APRS:!4903.60N/07201.75W[/A=000121 21.0C 70% 1015hPa On the hill");
+	CHECK(weather_get(&w, now, &here) && strcmp(w.call, "Q4RAD-7") == 0 && w.temp_c10 == 210 && w.rh10 == 700 &&
+	      w.baro_hpa10 == 10150);
+}
+
+// The weather settings never start APRS: with automatic beacons off, every weather setting, a fresh reading and
+// stations heard for 12 minutes send nothing (no beacon, no report from SSID 13); turning beacons on in the APRS
+// settings is what does
+static void test_weather_no_beacons(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	fixed_position(490583333, -720291667);
+	wx_height(37);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	CHECK(!c.tx_on);
+	for (uint8_t wx = 0; wx < APRS_WX_COUNT; wx++) {
+		for (uint8_t heard = 0; heard < WEATHER_APRS_COUNT; heard++) {
+			c.wx = wx;
+			c.wx_heard = heard;
+			c.wx_host = (wx + heard) % 2u == 0;
+			aprs_set_cfg(&c, now);
+		}
+	}
+	c.wx = APRS_WX_STATION;
+	c.wx_host = true;
+	c.wx_heard = WEATHER_APRS_ALL;
+	aprs_set_cfg(&c, now);
+	nframes = 0;
+	int starts = hw.starts;
+	for (int i = 0; i < 12; i++) {		// past standing still and a report's interval, the reading fresh
+		wx_line(WX_DROP);
+		rx_line("Q2WX-13>APRS,WIDE1-1:!4904.50N/07201.75W_220/004g005t077h50b10130");
+		run(60000);
+	}
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(nframes == 0 && hw.starts == starts && v.wx_sent == 0);
+	aprs_get_cfg(&c);
+	CHECK(!c.tx_on);
+	// Beacons on, from the APRS settings: now they go, with the weather
+	c.tx_on = true;
+	c.interval_s = 60;
+	aprs_set_cfg(&c, now);
+	wx_line(WX_DROP);
+	CHECK(wait_start(starts + 1, 65000));
+	wait_idle();
+	CHECK(nframes >= 1 && strstr(frames[0], "22.6C") != NULL);
+}
+#endif
+
+#if CONFIG_SSTV
+// SSTV receive through the radio core (docs/spec/sstv.md 4): the screen opening takes the receive path (from APRS on
+// the APRS frequency), a picture's rows reach the queue, closing gives the path and the memory back
+#include <math.h>
+#include "sstv/sstv_rx.h"
+static int heap_allocs, heap_frees;
+void *pvPortMalloc(size_t n)
+{
+	heap_allocs++;
+	return malloc(n);
+}
+void vPortFree(void *p)
+{
+	heap_frees++;
+	free(p);
+}
+
+static struct {
+	int16_t s[160000];	// 20 s at 8 kHz
+	size_t n, pos;
+	double ph;
+	uint32_t at;		// the poll the last read was in
+	uint32_t given;		// samples given in it
+} sa;
+
+static void sa_tone(double hz, double ms)
+{
+	size_t k = (size_t)(ms * 8.0 + 0.5);
+	for (size_t i = 0; i < k && sa.n < sizeof sa.s / sizeof sa.s[0]; i++) {
+		sa.s[sa.n++] = (int16_t)(8000.0 * sin(sa.ph));
+		sa.ph += 2.0 * M_PI * hz / 8000.0;
+	}
+}
+
+// 200 samples a poll: the audio arrives in real time
+static uint16_t sa_read(int16_t *buf, uint16_t max)
+{
+	if (sa.at != now) {
+		sa.at = now;
+		sa.given = 0;
+	}
+	uint16_t k = 0;
+	while (k < max && sa.given < 200u && sa.pos < sa.n) {
+		buf[k++] = sa.s[sa.pos++];
+		sa.given++;
+	}
+	return k;
+}
+
+static void test_sstv(void)
+{
+	hal_afsk_t saved = fake_afsk;
+	fake_afsk = (hal_afsk_t){ .rx_rate_hz = 8000, .rx_start = b_rx_start, .rx_read = sa_read, .rx_stop = b_rx_stop };
+	memset(&brx, 0, sizeof(brx));
+	memset(&sa, 0, sizeof(sa));
+	reset();
+	run(200);
+	CHECK(!sstv_rx_listening() && brx.starts == 0);	// nothing listens until the screen opens
+	CHECK(sstv_rx_open(220));
+	CHECK(!sstv_rx_open(220));	// one at a time
+	run(50);
+	CHECK(sstv_rx_listening() && brx.starts == 1);
+	sstv_rx_status_t st;
+	sstv_rx_status(&st);
+	CHECK(st.state == SSTV_RX_LISTENING && st.mode == SSTV_MODES);
+
+	// Robot 36 (VIS 8): each line's left half black, its right half white
+	sa_tone(1500, 200);
+	sa_tone(1900, 300);
+	sa_tone(1200, 10);
+	sa_tone(1900, 300);
+	sa_tone(1200, 30);
+	for (int b = 0; b < 7; b++)
+		sa_tone((8 >> b) & 1 ? 1100 : 1300, 30);
+	sa_tone(1100, 30);	// parity: VIS 8 has one 1
+	sa_tone(1200, 30);
+	for (int y = 0; y < 40; y++) {
+		sa_tone(1200, 9);
+		sa_tone(1500, 3);
+		sa_tone(1500, 44);
+		sa_tone(2300, 44);
+		sa_tone(1500, 4.5);
+		sa_tone(1900, 1.5);
+		sa_tone(1900, 44);
+	}
+	int rows = 0, good = 0;
+	for (uint32_t t = 0; t < 7000; t += RADIO_POLL_MS) {
+		run(RADIO_POLL_MS);
+		uint16_t row;
+		const uint8_t *px;
+		while ((px = sstv_rx_row_peek(&row)) != NULL) {
+			rows++;
+			// 4-bit gray, two a byte: well inside each half
+			uint8_t left = px[20] >> 4, right = px[90] & 0x0Fu;
+			good += left <= 1u && right >= 14u;
+			sstv_rx_row_done();
+		}
+	}
+	sstv_rx_status(&st);
+	CHECK(st.mode == SSTV_ROBOT36 && st.state == SSTV_RX_PICTURE && st.picture == 1);
+	CHECK(st.lines >= 38 && st.lines <= 40 && st.lines_total == 240);
+	CHECK(rows >= 25 && good >= rows - 3);	// 40 lines give 27 rows of 165; the first few settle
+	CHECK(st.level > 20);
+
+	// Closing: the path and the memory go back
+	sstv_rx_close();
+	run(50);
+	CHECK(!sstv_rx_listening() && brx.stops == 1 && heap_allocs == 1 && heap_frees == 1);
+	CHECK(sstv_rx_row_peek(&(uint16_t){ 0 }) == NULL);
+
+	// On the APRS frequency APRS listens; the screen takes the path from it and gives it back
+	reset();
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	settings_init();
+	radio_sm_init(&sm, now);
+	strcpy(cp_name, "Q1TST");
+	configure(60, false);
+	run(200);
+	CHECK(aprs_rx_listening() && !sstv_rx_listening());
+	CHECK(sstv_rx_open(220));
+	run(50);
+	CHECK(!aprs_rx_listening() && sstv_rx_listening());
+	sstv_rx_close();
+	run(200);
+	CHECK(aprs_rx_listening() && !sstv_rx_listening() && heap_allocs == 2 && heap_frees == 2);
+	fake_afsk = saved;
+}
+#endif
+
+
 int main(void)
 {
 	test_defaults();
@@ -2659,6 +3104,14 @@ int main(void)
 	test_tx_power();
 	test_tx_power_own();
 	test_host_kiss_nmea();
+#if CONFIG_WEATHER
+	test_weather_comment();
+	test_weather_station();
+#if CONFIG_APRS_RX
+	test_weather_heard();
+	test_weather_no_beacons();
+#endif
+#endif
 	test_kiss_shared_decoder();
 	test_queue_pool();
 	test_messages();
@@ -2692,6 +3145,9 @@ int main(void)
 	test_rx_release_on_retune();
 	test_mute();
 	test_rx_board_only();
+#if CONFIG_SSTV
+	test_sstv();
+#endif
 	test_station_lookup();
 	test_station_range();
 	test_heard_hook();

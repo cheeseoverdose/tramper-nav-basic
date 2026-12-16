@@ -126,12 +126,84 @@ typedef struct {
 #define DOWN_MARK	"down down down down down down down down "
 #endif
 #define DOWN11		DOWN4 DOWN4 "down down down "
+// Tools > APRS's Weather row (CONFIG_WEATHER) sits above SSID: one more Up from the top to the rows over it
+#if CONFIG_WEATHER
+#define APRS_WX_UP	"up "
+#define APRS_WX_N	1
+#else
+#define APRS_WX_UP	""
+#define APRS_WX_N	0
+#endif
 
 static const flow_t flows[] = {
+#if CONFIG_SSTV
+	// SSTV (ui_sstv.c, docs/spec/sstv.md 5): Tools' last row, no digit. The simulator's picture is Martin 1 at line 150
+	{ "SSTV opens from Tools", "", "ok 6 up ok", "screen=sstv shows=Martin_1 shows=150/256 shows=Audio", 4, false },
+	{ "SSTV Back: Tools, on SSTV", "ok 6 up ok", "back", "screen=tools focus=SSTV", 1, false },
+	{ "SSTV OK: the next picture, the screen stays", "ok 6 up ok", "ok", "screen=sstv shows=Martin_1", 1, false },
+#endif
+#if CONFIG_WEATHER
+	// Tools > Weather (ui_weather.c, docs/spec/weather.md 3.3): above SSTV, no digit. The reading alone: the
+	// instrument's on the cable (12 s old, Boston's 43 m without a fix: the station pressure, no Baro), an APRS
+	// station's, or none
+#if CONFIG_SSTV
+#define TOOLS_WX	"ok 6 up up ok "
+#else
+#define TOOLS_WX	"ok 6 up ok "
+#endif
+	{ "Weather opens from Tools: no reading", "", TOOLS_WX, "screen=weather shows=No_weather_reading", 5, false },
+	{ "Weather: the cable's reading", "wx:live", TOOLS_WX,
+	  "screen=weather shows=22.6\xb0" "C shows=59% shows=14.3\xb0" "C hides=Baro", 5, false },
+	// Up from the top: the list's end, where it comes from and how old it is
+	{ "Weather: the cable's, how old", "wx:live " TOOLS_WX, "up", "screen=weather shows=1012.1 shows=Cable shows=12s "
+	  "hides=Wind", 1, false },
+	{ "Weather: an APRS station's", "wx:aprs", TOOLS_WX,
+	  "screen=weather shows=15.0\xb0" "C shows=50%", 5, false },
+	{ "Weather: an APRS station's, which and how old", "wx:aprs " TOOLS_WX, "up",
+	  "screen=weather shows=Q2WX-13 shows=9m shows=SW_1.8_m/s hides=Cable", 1, false },
+	{ "Weather: the cable's first while it is taken", "wx:live wx:aprs " TOOLS_WX, "up",
+	  "screen=weather shows=Cable hides=Q2WX-13", 1, false },
+	{ "Weather Back: Tools, on Weather", TOOLS_WX, "back", "screen=tools focus=Weather", 1, false },
+#endif
 #if CONFIG_BALLISTICS
 	{ "Ballistics opens from the main menu", "", BALL, "screen=ballistics", 2, false },
 	{ "Ballistics the rifle page", BALL, "2", "screen=ball-rifle", 1, false },
 	{ "Ballistics the weather page", BALL, "3", "screen=ball-weather", 1, false },
+#if CONFIG_WEATHER
+	// The weather from the sensor on the host port (docs/spec/weather.md 3): the page shows it, the main page uses it
+	{ "Ballistics the weather page: no sensor", BALL, "3", "screen=ball-weather shows=No_reading", 1, false },
+	{ "Ballistics the weather page: the sensor's reading", "wx:live " BALL, "3",
+	  "screen=ball-weather shows=22.6\xb0_59%_1012hPa", 1, false },
+	{ "Ballistics the main page: the sensor's weather", "wx:live " BALL, "down down",
+	  "screen=ballistics focus=Weather shows=Cable,_22.6", 2, false },
+	{ "Ballistics the weather typed: the sensor not used", "wx:live " BALL "3", "1 back",
+	  "screen=ballistics hides=Cable,_22.6", 2, true },
+	// Which readings the radio takes (stored with APRS's settings): the cable's, then any APRS station's
+	{ "Ballistics the weather page: the sources", "wx:live " BALL, "3",
+	  "screen=ball-weather shows=Cable_weather shows=APRS_weather shows=All", 1, false },
+	{ "Ballistics the cable's weather off: the station's", "wx:live wx:aprs " BALL "3", "3",
+	  "screen=ball-weather shows=Q2WX-13 shows=15.0\xb0_50%_1008hPa wx_host=0", 1, false },
+	{ "Ballistics the station's weather on the main page", "wx:live wx:aprs " BALL "3 3", "back",
+	  "screen=ballistics focus=Weather shows=Q2WX-13,_15.0", 1, false },
+	{ "Ballistics APRS weather: our callsign's only", "wx:aprs " BALL "3", "4",
+	  "screen=ball-weather shows=Q0SIM shows=No_reading", 1, false },
+	{ "Ballistics APRS weather: off", "wx:aprs " BALL "3", "4 4",
+	  "screen=ball-weather shows=No_reading hides=Q0SIM", 2, false },
+	{ "Ballistics APRS weather: all again", "wx:aprs " BALL "3", "4 4 4",
+	  "screen=ball-weather shows=All shows=Q2WX-13 wx_heard=0", 3, false },
+	// Whether our beacons send it: the APRS page's Weather row, the same setting (comment, off, the weather station)
+	{ "Ballistics Send weather: in the comment", "wx:live " BALL "3", "",
+	  "screen=ball-weather shows=Send_weather shows=Comment", 0, false },
+	{ "Ballistics Send weather: off, the APRS page's setting", "wx:live " BALL "3", "5",
+	  "screen=ball-weather shows=Send_weather aprs_wx=1", 1, false },
+	{ "Ballistics Send weather: the weather station", "wx:live " BALL "3", "down down down down ok ok wait:4000",
+	  "screen=ball-weather focus=Send_weather shows=WX_station aprs_wx=2", 6, false },
+	// None of the weather rows turns beacons on or sends anything: that is Tools > APRS's (Beacons, Send now)
+	{ "Ballistics weather rows never start APRS", "wx:live wx:aprs " BALL "3", "3 4 5 5 5 3 4 4",
+	  "screen=ball-weather aprs_on=0 aprs_sent=0", 8, false },
+	{ "Ballistics Send weather with beacons off: says so", "wx:live " BALL "3 5", "5",
+	  "screen=ball-weather toast=Sent_only_with_APRS_beacons_on aprs_on=0", 1, false },
+#endif
 	{ "Ballistics the wind page", BALL, "4", "screen=ball-wind", 1, false },
 	{ "Ballistics the scope page", BALL, "6", "screen=ball-scope", 1, false },
 #if CONFIG_BALLISTICS_SIM
@@ -1495,17 +1567,26 @@ static const flow_t flows[] = {
 	{ "G GPS signal page", "ok 6 2", "3", "shows=9_of_14_in_the_fix", 1, false },
 	{ "G GPS grid page", "ok 6 2", "4", "shows=FN42li", 1, false },
 	{ "G GPS pages wrap", "ok 6 2", "up down", "shows=Status", 2, false },
-	{ "A KISS on USB", "ok 6 8", "up up up up ok", "aprs_kiss=1", 5, false },
+	{ "A KISS on USB", "ok 6 8", "up up up up " APRS_WX_UP "ok", "aprs_kiss=1", 5 + APRS_WX_N, false },
 	// SSID: the last row (set once); OK steps up and wraps, a long OK steps back
 	{ "A SSID shows the default", "ok 6 8", "up", "focus=SSID shows=7 aprs_ssid=7", 1, false },
 	{ "A SSID: the next one", "ok 6 8 up", "ok ok", "aprs_ssid=9 shows=9", 2, false },
 	{ "A SSID: long OK steps back", "ok 6 8 up", "long:ok", "aprs_ssid=6", 1, false },
 	{ "A SSID wraps 15 to 0", "ok 6 8 up ok ok ok ok ok ok ok ok", "ok", "aprs_ssid=0", 1, false },
-	{ "A stations heard", "", "ok 6 8 up up up ok", "screen=aprs-heard count=2", 7, false },
-	{ "A station message survives a newer packet", "ok 6 8 up up up ok ok aprs:reorder", "ok",
+#if CONFIG_WEATHER
+	// Weather in our beacons: in the comment, then off, then a weather station's reports too, then back
+	{ "A weather in the comment by default", "ok 6 8", "up up", "focus=Weather shows=Comment aprs_wx=0", 2, false },
+	{ "A weather off", "ok 6 8 up up", "ok", "aprs_wx=1 shows=Off", 1, false },
+	{ "A weather station", "ok 6 8 up up", "ok ok", "aprs_wx=2 shows=WX_station", 2, false },
+	{ "A weather wraps to the comment", "ok 6 8 up up ok ok", "ok", "aprs_wx=0", 1, false },
+#endif
+	{ "A stations heard", "", "ok 6 8 up up up " APRS_WX_UP "ok", "screen=aprs-heard count=2", 7 + APRS_WX_N, false },
+	{ "A station message survives a newer packet", "ok 6 8 up up up " APRS_WX_UP "ok ok aprs:reorder", "ok",
 	  "screen=compose shows=Q4WABC-15", 1, false },
-	{ "A station opens its Message action", "ok 6 8 up up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
-	{ "A station Message fills its callsign", "ok 6 8 up up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
+	{ "A station opens its Message action", "ok 6 8 up up up " APRS_WX_UP "ok", "ok", "screen=aprs-station shows=Message", 1,
+	  false },
+	{ "A station Message fills its callsign", "ok 6 8 up up up " APRS_WX_UP "ok ok", "ok", "screen=compose shows=Q4WABC-15",
+	  1, false },
 	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
 	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },
 	{ "A new APRS message needs our callsign", "aprs:nocall ok 2", "", "hides=New_APRS_message", 0, false },
@@ -1794,6 +1875,27 @@ static const flow_t home_info_flows[] = {
 	// A time zone set is the clock's: UTC+14:00, an hour on from New Zealand's summer time
 	{ "Home info: the time zone set is the clock's", "nav:nz gps:fix ok 6 2 ok ctx 0 5 down ok long:back", "",
 	  "screen=home shows=13:06 hides=12:06", 0, false },
+#endif
+#if CONFIG_WEATHER
+	// A weather instrument on the host port (docs/spec/weather.md 3.1): its reading over the GPS's rows, the pressure
+	// at sea level ("Baro") from the fix's height
+	{ "Home info: the weather over the GPS's rows", "nav:nz gps:fix wx:live", "",
+	  "screen=home shows=Temperature shows=22.6\xb0" "C shows=Humidity shows=59% shows=Baro shows=1015.3_hPa "
+	  "shows=Grid shows=Daylight_left", 0, false },
+	// The GPS off: the rows are the weather's alone, and with no height the pressure is the station's (its label
+	// "Station pressure" where it fits, else "Pressure")
+	{ "Home info: the weather alone, the station pressure", "nav:nz gps:off wx:live", "",
+	  "screen=home shows=22.6\xb0" "C shows=ressure shows=887.5_hPa hides=Baro hides=Elevation", 0, false },
+	// A reading the instrument hasn't renewed for a while: how long ago, where its first label goes
+	{ "Home info: an old reading and its age", "nav:nz gps:fix wx:old", "",
+	  "screen=home shows=2m_ago shows=22.6\xb0" "C hides=Temperature", 0, false },
+	{ "Home info: the weather under the last call heard", "nav:nz gps:fix wx:live " CALLER, "",
+	  "screen=home shows=TG_91 shows=Baro shows=Daylight_left", 0, false },
+	{ "Home info: no reading, no weather rows", "nav:nz gps:fix", "", "screen=home hides=Temperature hides=Baro", 0,
+	  false },
+	// An APRS station's: its call where the first label goes, its sea level pressure
+	{ "Home info: an APRS station's weather, its call", "nav:nz gps:fix wx:aprs", "",
+	  "screen=home shows=Q2WX-13 shows=15.0\xb0" "C shows=Humidity shows=1013.0_hPa hides=Temperature", 0, false },
 #endif
 	// Under the activity lines, whatever they say
 	{ "Home info: under the last call heard", "nav:nz gps:fix " CALLER, "",
@@ -2651,7 +2753,7 @@ static void heard_checks(void)
 	for (int g = 0; g < sim_geom_count; g++) {
 		for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
 			sim_reset(&sim_geoms[g], SIM_MAP_K);
-			snprintf(buf, sizeof buf, "%sok 6 8 up up up ok expect:screen=aprs-heard expect:shows=Q4WABC-15 "
+			snprintf(buf, sizeof buf, "%sok 6 8 up up up " APRS_WX_UP "ok expect:screen=aprs-heard expect:shows=Q4WABC-15 "
 				 "expect:shows=QJ4XYZ expect:%s=14.5_km_NE", cases[i].setup,
 				 cases[i].range ? "shows" : "hides");
 			if (!sim_run(buf, err, sizeof err)) {
@@ -2663,7 +2765,7 @@ static void heard_checks(void)
 	// Packets without a position since the last one: the row's age is the position's (10 min), not the last
 	// packet's (1 min), so it says how old the range is
 	sim_reset(&sim_geoms[0], SIM_MAP_K);
-	if (!sim_run("wait:600000 ok 6 8 up up up ok expect:shows=14.5_km_NE expect:shows=10m expect:hides=1m", err,
+	if (!sim_run("wait:600000 ok 6 8 up up up " APRS_WX_UP "ok expect:shows=14.5_km_NE expect:shows=10m expect:hides=1m", err,
 		     sizeof err)) {
 		printf("FAIL stations heard position age [%s]: %s\n", sim_geoms[0].name, err);
 		fails++;
@@ -2671,7 +2773,7 @@ static void heard_checks(void)
 	// BVA on the row's width: a display too narrow for the call, the range and the age gives up the range, never
 	// the call (96 px: under 20 cells, the call and the range alone are 20)
 	sim_reset(sim_geom_find("96x64m"), SIM_MAP_K);
-	if (!sim_run("ok 6 8 up up up ok expect:screen=aprs-heard expect:shows=Q4WABC-15 expect:hides=km", err, sizeof err)) {
+	if (!sim_run("ok 6 8 up up up " APRS_WX_UP "ok expect:screen=aprs-heard expect:shows=Q4WABC-15 expect:hides=km", err, sizeof err)) {
 		printf("FAIL stations heard narrow [96x64m]: %s\n", err);
 		fails++;
 	}
@@ -2681,33 +2783,33 @@ static void heard_checks(void)
 static void station_checks(void)
 {
 	static const struct { const char *name, *script; } cases[] = {
-		{ "position", "wait:600000 ok 6 8 up up up ok ok expect:screen=aprs-station expect:count=10 "
+		{ "position", "wait:600000 ok 6 8 up up up " APRS_WX_UP "ok ok expect:screen=aprs-station expect:count=10 "
 		  "down expect:shows=14.5_km_NE down expect:shows=1m down expect:shows=Direct "
 		  "down expect:shows=10m down expect:shows=19_km/h down expect:shows=40 "
 		  "down expect:shows=/> down expect:shows=On_the_road down expect:focus=Packets expect:shows=3 "
 		  "ok expect:screen=aprs-station" },
-		{ "no local position", "aprs:nopos ok 6 8 up up up ok ok expect:count=8 down expect:shows=Heard" },
-		{ "no speed", "aprs:nospeed ok 6 8 up up up ok ok expect:count=7 down down down down expect:shows=/>" },
-		{ "no station position", "ok 6 8 up up up ok down ok expect:count=5 down down "
+		{ "no local position", "aprs:nopos ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=8 down expect:shows=Heard" },
+		{ "no speed", "aprs:nospeed ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=7 down down down down expect:shows=/>" },
+		{ "no station position", "ok 6 8 up up up " APRS_WX_UP "ok down ok expect:count=5 down down "
 		  "expect:shows=Via_digipeater down expect:shows=At_home down expect:shows=Packets" },
-		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up ok ok expect:count=8 "
+		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=8 "
 		  "down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
-		{ "course unknown", "aprs:courseunknown ok 6 8 up up up ok ok expect:count=8 "
+		{ "course unknown", "aprs:courseunknown ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=8 "
 		  "down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
-		{ "known zero motion", "aprs:zero ok 6 8 up up up ok ok expect:count=9 "
+		{ "known zero motion", "aprs:zero ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=9 "
 		  "down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
-		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up ok ok expect:count=9 "
+		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=9 "
 		  "down down expect:focus=Heard expect:shows=1m down expect:focus=Direct down expect:focus=Speed" },
-		{ "position lost while open", "wait:600000 ok 6 8 up up up ok ok aprs:stationnopos down "
+		{ "position lost while open", "wait:600000 ok 6 8 up up up " APRS_WX_UP "ok ok aprs:stationnopos down "
 		  "expect:count=6 expect:shows=Q4WABC-15 expect:focus=Heard expect:hides=km "
 		  "down expect:focus=Direct down expect:focus=Symbol" },
-		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up ok ok expect:count=7 "
+		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=7 "
 		  "up expect:focus=Packets up expect:focus=Course" },
-		{ "retained text", "aprs:longtext ok 6 8 up up up ok ok up up "
+		{ "retained text", "aprs:longtext ok 6 8 up up up " APRS_WX_UP "ok ok up up "
 		  "expect:focus=12345678901234567890123" },
-		{ "reordered detail", "ok 6 8 up up up ok ok aprs:reorder down expect:count=9 "
+		{ "reordered detail", "ok 6 8 up up up " APRS_WX_UP "ok ok aprs:reorder down expect:count=9 "
 		  "expect:shows=Q4WABC-15 expect:shows=14.5_km_NE up ok expect:screen=compose expect:shows=Q4WABC-15" },
-		{ "evicted", "ok 6 8 up up up ok ok aprs:evict down expect:count=2 expect:shows=No_longer_in_list "
+		{ "evicted", "ok 6 8 up up up " APRS_WX_UP "ok ok aprs:evict down expect:count=2 expect:shows=No_longer_in_list "
 		  "up ok expect:screen=compose expect:shows=Q4WABC-15" },
 	};
 	char err[300];

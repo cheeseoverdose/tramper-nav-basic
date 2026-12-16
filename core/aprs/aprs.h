@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The APRS engine (docs/spec/aprs.md): who we are, where we are, when to beacon, what to send, and what was heard.
 // It runs in the radio task (aprs_tick from radio_sm_poll); the radio core does the RF part of a transmission
 // (aprs_rf_*: CSMA on the APRS frequency, keying, back to the user's channel). The UI, the debug link and the host
@@ -50,6 +51,14 @@ typedef enum {
 } aprs_path_t;
 
 typedef enum { APRS_VIA_RF, APRS_VIA_DMR, APRS_VIA_BOTH, APRS_VIA_COUNT } aprs_via_t;
+// The weather from an instrument on the host port in our beacons (CONFIG_WEATHER, docs/spec/weather.md 4): in the
+// comment, not at all, or in the comment and a weather report from our call with SSID 13 while we stand still. The
+// order is the settings store's (settings_t.aprs_wx)
+typedef enum { APRS_WX_COMMENT, APRS_WX_OFF, APRS_WX_STATION, APRS_WX_COUNT } aprs_wx_t;
+#define APRS_WX_SSID		13		// a weather station's
+#define APRS_WX_STILL_KMH	3		// standing still: a speed at most this ...
+#define APRS_WX_STILL_S		180		// ... for this long, or a fixed position
+#define APRS_WX_MIN_S		300		// weather reports at most this often (they go with a beacon)
 
 typedef struct {
 	bool tx_on;		// automatic beacons (manual "send now" works without); off at every power-up, not stored
@@ -79,6 +88,9 @@ typedef struct {
 	bool igate_tx;		// APRS-IS -> RF
 	uint8_t digi;		// aprs_digi_mode_t
 	bool mute;		// the speaker stays off on the APRS frequency in FM; decoding goes on, Monitor plays it
+	uint8_t wx;		// aprs_wx_t: the weather in our beacons (CONFIG_WEATHER)
+	bool wx_host;		// the weather service takes the host port instrument's readings (CONFIG_WEATHER)
+	uint8_t wx_heard;	// and which APRS stations' weather: WEATHER_APRS_* (any, our callsign's, none)
 } aprs_cfg_t;	// where our position comes from and its ambiguity: the position service's settings (position.h)
 
 void aprs_cfg_default(aprs_cfg_t *c);
@@ -123,6 +135,7 @@ typedef struct {
 	uint32_t host_in, host_out, host_dropped;	// KISS frames from / to the host, host frames refused
 	uint32_t txq_dropped;	// frames the full RF transmit queue refused (any source; a message waits instead)
 	uint32_t igated, is_to_rf, digi_sent;
+	uint32_t wx_sent;	// weather reports from SSID 13 queued (CONFIG_WEATHER)
 	uint8_t stations, messages, unread;
 	bool rf_active;		// the radio is on the APRS frequency for us now
 	bool msg_pending;	// our message waiting for its ack / its next try

@@ -980,6 +980,11 @@ msgid "Mute APRS audio"
 msgstr "APRS静音"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_WEATHER"
+msgid "Weather"
+msgstr "天候"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "USB NMEA"
@@ -993,6 +998,16 @@ msgstr "开"
 msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "按信道"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_VALUE_WX_STATION"
+msgid "WX station"
+msgstr "WX站"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_VALUE_WX_COMMENT"
+msgid "Comment"
+msgstr "备注"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_SENDING_POSITION"
@@ -1029,7 +1044,7 @@ msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "收到"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c core/ui/ui_weather.c
 msgctxt "HINT_BACK"
 msgid "Back"
 msgstr "返回"
@@ -3594,6 +3609,11 @@ msgctxt "TITLE_DIAGNOSTICS"
 msgid "Diagnostics"
 msgstr "诊断"
 
+#: core/ui/ui_menus.c core/ui/ui_weather.c
+msgctxt "TOOLS_ROW_WEATHER"
+msgid "Weather"
+msgstr "天候"
+
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
@@ -4868,6 +4888,26 @@ msgstr "日入"
 msgctxt "NAV_VALUE_ALL_DAY"
 msgid "All day"
 msgstr "全天"
+
+#: core/ui/ui_navigate.c core/ui/ui_weather.c
+msgctxt "WX_LABEL_TEMPERATURE"
+msgid "{Temperature|Temp}"
+msgstr "{温度|温度}"
+
+#: core/ui/ui_navigate.c core/ui/ui_weather.c
+msgctxt "WX_LABEL_HUMIDITY"
+msgid "Humidity"
+msgstr "RH"
+
+#: core/ui/ui_navigate.c core/ui/ui_weather.c
+msgctxt "WX_LABEL_BARO"
+msgid "Baro"
+msgstr "Baro"
+
+#: core/ui/ui_navigate.c core/ui/ui_weather.c
+msgctxt "WX_LABEL_STATION"
+msgid "{Station pressure|Pressure}"
+msgstr "{Station pressure|Pressure}"
 
 #: core/ui/ui_navigate.c
 msgctxt "WORD_TIME"
@@ -6763,3 +6803,33 @@ msgstr "本机无法识别该区域"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "该邀请已失效"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_LABEL_DEW_POINT"
+msgid "Dew point"
+msgstr "Dew point"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_LABEL_WIND"
+msgid "Wind"
+msgstr "风"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_LABEL_FROM"
+msgid "From"
+msgstr "来源"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_VALUE_CABLE"
+msgid "Cable"
+msgstr "数据线"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_LABEL_UPDATED"
+msgid "Updated"
+msgstr "更新于"
+
+#: core/ui/ui_weather.c
+msgctxt "WX_EMPTY"
+msgid "No weather reading"
+msgstr "无读数"

@@ -328,6 +328,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `BALLISTICS` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `BALLISTICS_SIM` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `BALLISTICS_SHOTGUN` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `WEATHER` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) |
 <!-- end generated -->

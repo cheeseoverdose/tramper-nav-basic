@@ -48,6 +48,13 @@
 #define TOOLS_SAT	"ok 6 9"
 #endif
 
+// Tools' last rows: SSTV under Weather where it is built
+#if CONFIG_SSTV
+#define TOOLS_UP_SSTV	"up "
+#else
+#define TOOLS_UP_SSTV	""
+#endif
+
 // Screens for the gallery: a name and the script that reaches it from Home (zone 0, channel 3, a DMR channel)
 static const struct { const char *name, *script; } gallery[] = {
 	{ "boot_ring", "ring" },	// before the static: the ring, a red CALL sign flashing up with each burst
@@ -161,6 +168,14 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 #endif
 	{ "tools", "ok 6" },
+#if CONFIG_SSTV
+	{ "sstv", "ok 6 up ok" },	// Tools > SSTV: the simulator's picture, received to line 150
+#endif
+#if CONFIG_WEATHER
+	// Tools > Weather, above SSTV: the instrument's reading on the cable, and an APRS station's, how far and which way
+	{ "tools_weather", "wx:live ok 6 up " TOOLS_UP_SSTV "ok" },
+	{ "tools_weather_aprs", "nav:nz gps:fix wx:aprs ok 6 up " TOOLS_UP_SSTV "ok" },
+#endif
 #if CONFIG_SATELLITE_TLE
 	{ "satellite_passes", TOOLS_SAT },
 	{ "satellite", TOOLS_SAT " ok" },
@@ -174,6 +189,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_info", "nav:nz gps:fix" },
 	{ "home_info_lost", "nav:nz gps:search" },
 	{ "home_info_no_fix", "nav:nz gps:search nav:notime wait:1000" },
+	// ... and a weather instrument's reading over them (CONFIG_WEATHER): the station pressure with the GPS off
+	{ "home_info_weather", "nav:nz gps:fix wx:live" },
+	{ "home_weather_no_gps", "nav:nz gps:off wx:live" },
 	{ "position", "ok 6 2" },
 	{ "gps_sky", "ok 6 2 2" },
 	{ "gps_signal", "ok 6 2 3" },

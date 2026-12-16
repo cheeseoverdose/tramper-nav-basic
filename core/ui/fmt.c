@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // Small text builders for the UI
 #include "fmt.h"
 #include "font.h"
@@ -69,6 +70,21 @@ void sb_i32(sbuf_t *b, int32_t v)
 		sb_u32(b, (uint32_t)(-(int64_t)v), 1);
 	} else {
 		sb_u32(b, (uint32_t)v, 1);
+	}
+}
+
+void sb_fixed(sbuf_t *b, int32_t v, uint8_t dec)
+{
+	static const uint16_t p10[4] = { 1, 10, 100, 1000 };
+	uint32_t a = (uint32_t)(v < 0 ? -(int64_t)v : v);
+	if (dec > 3)
+		dec = 3;
+	if (v < 0)
+		sb_chr(b, '-');
+	sb_u32(b, a / p10[dec], 1);
+	if (dec > 0) {
+		sb_chr(b, '.');
+		sb_u32(b, a % p10[dec], dec);
 	}
 }
 

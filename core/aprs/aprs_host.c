@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // APRS on the host port (aprs_host.h)
 #include <string.h>
 #include "config.h"
@@ -12,6 +13,9 @@
 #endif
 #if CONFIG_HOSTLINK
 #include "hostlink/hostlink.h"
+#endif
+#if CONFIG_WEATHER
+#include "weather/weather.h"
 #endif
 
 // Without the AX.25 half (CONFIG_APRS_AFSK) there is no TNC: the port takes only NMEA lines, the position for
@@ -29,8 +33,14 @@ static char nmea[NMEA_LINE_MAX + 1];
 static uint8_t nmea_len;
 static bool nmea_on;		// collecting a '$' line
 
+// A weather instrument's '$' lines are taken with the KISS setting off too (docs/spec/weather.md 2): it needs no
+// setting, and with KISS off the radio sends nothing on the port while the instrument does (the shared PTT line latches
+// when both send at once, docs/spec/gotchas.md 16.5)
 bool aprs_host_claims(uint8_t b)
 {
+	if (CONFIG_WEATHER && b == '$') {
+		return true;
+	}
 #if CONFIG_APRS_AFSK
 	return aprs_host_enabled() && (b == KISS_FEND || b == '$');
 #else
@@ -132,6 +142,19 @@ uint32_t aprs_host_kiss_contended(void)
 }
 #endif
 
+// A whole '$' line: the weather's when it is a weather sentence, else the position's while the KISS setting is on
+static void nmea_line(const char *line, size_t n, uint32_t now_ms)
+{
+#if CONFIG_WEATHER
+	if (weather_nmea(line, n, now_ms)) {
+		return;
+	}
+#endif
+	if (aprs_host_enabled()) {
+		position_nmea(line, n, false, now_ms);
+	}
+}
+
 void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
 {
 	for (size_t i = 0; i < len; i++) {
@@ -147,7 +170,7 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
 		}
 		if (nmea_on) {
 			if (b == '\n' || b == '\r') {
-				position_nmea(nmea, nmea_len, false, now_ms);
+				nmea_line(nmea, nmea_len, now_ms);
 				nmea_on = false;
 			} else if (nmea_len < NMEA_LINE_MAX) {
 				nmea[nmea_len++] = (char)b;
@@ -157,7 +180,9 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
 			continue;
 		}
 #if CONFIG_APRS_AFSK
-		(void)kiss_byte(APRS_KISS_SERIAL, b, now_ms);
+		if (aprs_host_enabled()) {
+			(void)kiss_byte(APRS_KISS_SERIAL, b, now_ms);	// KISS off: the port is here for weather lines only
+		}
 #endif
 	}
 }

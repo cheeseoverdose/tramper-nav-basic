@@ -12,7 +12,7 @@ simulator also let you practice in a simulated riflescope (Go shoot). The full d
 |---|---|
 | Range | the target's distance, m: Up and Down move it 20 m, or type it exactly |
 | Firearm | its type first (pistol, rifle or shotgun), then the cartridge and the load (from the list, or your own BC, drag model, velocity in fps, weight), sight height, zero, powder temperature change, spin drift |
-| Weather | temperature, pressure or altitude (the GPS's when it has a fix), humidity |
+| Weather | temperature, pressure or altitude (the GPS's when it has a fix), humidity; or a weather meter's reading (see below) |
 | Wind | up to three zones along the way, each a speed and the clock direction it comes from |
 | Incline | up or down to the target |
 | Scope (Turrets without the simulator) | the scope and reticle, or your own: its unit and click |
@@ -25,6 +25,41 @@ The main page says what to dial for the range: "Up 1.4 mil = 14 clicks" and the 
 3 clicks", or "No wind to dial"), then the speed (fps) and energy (ft-lb) at the target. Past the turret's travel it
 says how far to hold over instead. To change a number, select it, type the digits or step it with Up and Down, and
 press OK; Back cancels. Up and Down go to the next whole step, so a typed 315 m goes up to 320 m and down to 300 m.
+
+### Weather from a weather meter or APRS
+
+Firmware built with the weather input can take the temperature, pressure and humidity from a weather meter plugged
+into the programming port (through a small adapter, for a meter that talks only Bluetooth), or from an APRS weather
+station the radio hears. The Weather page then starts with five rows:
+
+| Row | What it does |
+|---|---|
+| Weather from | Sensor (the default): the live reading, while there is one, takes the place of what you typed, and the row shows where it comes from: **Cable** (the meter) or the station's callsign. Typed: what you typed, always |
+| (the reading) | What it reads now, for example "22.6° 59% 1012hPa", or "No reading" |
+| Cable weather | On (the default): the meter's readings are used. Off: they aren't, anywhere |
+| APRS weather | All (the default): any APRS weather station's. Your callsign (as set in the radio, without the SSID): only your own stations', with any SSID, so a home station of yours counts. Off: none |
+| Send weather | Whether your APRS beacons carry the meter's reading: Comment (the default), Off, or WX station. The same setting as **Tools > APRS > Weather** ([APRS](13-aprs.md)) |
+
+With the meter connected and sending, its reading wins: it is where you are. Without it, the nearest weather station
+the radio heard in the last 30 minutes is used (the newest one when their places aren't known), its sea level
+pressure brought to your height. **Cable weather**, **APRS weather** and **Send weather** are the radio's settings,
+not the profile's: Home, **Tools > Weather** and your beacons go by them too.
+
+While a live reading is used, the typed rows it replaces are dimmed and keep their values for when it goes. The main
+page's Weather row says where it comes from, "Cable, 22.6°C" or "ZL1ABC-13, 15.0°C", and Home shows the reading too.
+A meter's reading more than 10 minutes old is not used, nor a station's more than 30 minutes old. The pressure used is
+the pressure where you are (station pressure), which is what the calculator needs: there is no altitude to set. Leave
+**KISS on USB** (Tools > APRS) off while a meter is plugged in. Your beacons only ever send the meter's reading, never
+a station's. The details are in [the weather spec](../spec/weather.md).
+
+### Tools > Weather
+
+**Tools > Weather** (after Ballistics, no number) shows the reading alone: temperature, humidity, dew point, the sea
+level pressure (Baro), the pressure where you are, the wind, where it comes from (Cable, or the station's callsign with
+how far and which way it is, "ZL1ABC-13 4.2 km NE") and how old it is.
+
+<img src="../ux/screens/240x320i10x5/tools_weather.png" width="220" alt="Tools > Weather with the meter's reading">
+<img src="../ux/screens/240x320i10x5/tools_weather_aprs.png" width="220" alt="Tools > Weather with an APRS station's reading">
 
 ## The simulator
 

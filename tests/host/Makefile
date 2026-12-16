@@ -474,6 +474,13 @@ APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_ke
 aprsRadioTest: $(APRSRT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -o $@ $(APRSRT) -lm
 
+# The same with SSTV receive (CONFIG_SSTV, docs/spec/sstv.md 4): its screen taking the receive path, from APRS too
+TESTS   += aprsRadioTestSstv
+aprsRadioTestSstv: $(APRSRT) $(CORE)/sstv/sstv.c $(CORE)/sstv/sstv_rx.c $(wildcard $(CORE)/radio/*.h) \
+		$(wildcard $(CORE)/aprs/*.h) $(wildcard $(CORE)/sstv/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/heap_rtos $(FMONLY) -DCONFIG_SSTV=1 -o $@ $(APRSRT) $(CORE)/sstv/sstv.c \
+		$(CORE)/sstv/sstv_rx.c -lm
+
 # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
 TESTS   += radioListenBandsTest
 AMTEST  := radioListenBandsTest.c $(filter-out radioFeaturesTest.c,$(RFTEST))
@@ -531,9 +538,10 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestSstv quadratureTest serialmicTest miclevelTest resampleTest \
           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
 	./aprsRadioTest
+	./aprsRadioTestSstv
 	./radioCoreTest
 	./radioCoreTestNoVfoDmr
 	./radioCoreTestNoAm
@@ -759,7 +767,8 @@ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c 
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c $(CORE)/ui/ui_ballistics.c $(CORE)/ui/ui_scope.c \
            $(CORE)/ballistics/ballistics.c $(CORE)/ballistics/optics.c $(CORE)/ballistics/ammo.c $(CORE)/ballistics/steel.c $(CORE)/ballistics/shot.c \
-           $(CORE)/ballistics/vehicle.c sim/ui_sim.c sim/ui_png.c
+           $(CORE)/ballistics/vehicle.c $(CORE)/ui/ui_sstv.c $(CORE)/sstv/sstv.c $(CORE)/ui/ui_weather.c sim/ui_sim.c \
+           sim/ui_png.c
 # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/MAINTAINERS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
@@ -769,28 +778,36 @@ UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS
 # The calculator's range simulator and shotgun: in the UI builds but uiFlowTestCalc's (the calculator alone, as the
 # DM-32UV ships it)
 BALLSIM := -DCONFIG_BALLISTICS_SIM=1 -DCONFIG_BALLISTICS_SHOTGUN=1
+# A weather instrument on the host port (CONFIG_WEATHER: the calculator's Weather from, the APRS page's Weather row):
+# in the UI builds but uiFlowTestNoColor's, which runs the flows without it
+WEATHER := -DCONFIG_WEATHER=1
 # New Zealand's clock and grid, the map's contour lines and Home's rows for someone outdoors (CONFIG_NAV_NZ,
 # CONFIG_NAV_TOPO, CONFIG_HOME_INFO): in the UI builds but uiFlowTestNoColor's, which builds and runs the flows with
 # all three off
 OUTDOOR := -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_TOPO=1 -DCONFIG_HOME_INFO=1
-UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/navigate/*.h $(CORE)/ballistics/*.h \
+# SSTV receive (CONFIG_SSTV, Tools > SSTV): in the builds with OUTDOOR, the DM-32UV's set; not in uiFlowTestNoColor's
+# (it needs a color display)
+OUTDOOR += -DCONFIG_SSTV=1
+UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/navigate/*.h $(CORE)/ballistics/*.h $(CORE)/sstv/*.h \
 	$(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiFlowTestCalc uiSim
 TESTS   += uiFlowTestSatellite
 
 uiFlowTest: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) $(BALLSIM) $(OUTDOOR) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) $(BALLSIM) $(OUTDOOR) $(WEATHER) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -o $@ \
+		uiFlowTest.c $(UIAPP) -lz
 
 # The flows with the ballistic calculator alone (CONFIG_BALLISTICS_SIM=n, CONFIG_BALLISTICS_SHOTGUN=n): no range
 # simulator, no scope models (the turrets' unit and click), no shotgun
 uiFlowTestCalc: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) $(OUTDOOR) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) $(OUTDOOR) $(WEATHER) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -o $@ uiFlowTest.c \
+		$(UIAPP) -lz
 
 # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
 # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
 # (CONFIG_BACKLIGHT_TEST=y, off in uiFlowTest): their screen, and the Advanced rows below it one further down; and
 # without privacy (CONFIG_DMR_PRIVACY=n): Settings > Privacy dimmed; and without air band receive
-# (CONFIG_AM_RX=n): no 8.33 kHz VFO step.
+# (CONFIG_AM_RX=n): no 8.33 kHz VFO step; and without a weather instrument (CONFIG_WEATHER=n): no Weather rows.
 # uiFlowTest has P25 and NXDN (CONFIG_P25, CONFIG_NXDN) and this one not: their home screen flows run in the first
 uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) $(BALLSIM) -DCONFIG_UI_COLOR=0 -DCONFIG_LANG_ES=0 -DCONFIG_BACKLIGHT_TEST=1 -DCONFIG_DMR_PRIVACY=0 \
@@ -798,13 +815,14 @@ uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 		uiFlowTest.c $(UIAPP) -lz
 
 uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) $(BALLSIM) $(OUTDOOR) -DCONFIG_SATELLITE_TLE=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) $(BALLSIM) $(OUTDOOR) $(WEATHER) -DCONFIG_SATELLITE_TLE=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # UI_LANG=<code> also builds that language in (CONFIG_LANG_<CODE>=1), so a gallery can render in a language that is
 # off by default: make -B uiSim UI_LANG=fr (docs/dev/translating.md). The CJK face compiles to nothing without Chinese
 UI_LANG_FLAG := $(if $(UI_LANG),-DCONFIG_LANG_$(shell echo '$(UI_LANG)' | tr a-z A-Z)=1)
 uiSim: uiSim.c $(UIDEPS) $(CJK)
-	$(CC) $(UIFLAGS) $(BALLSIM) $(OUTDOOR) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
+	$(CC) $(UIFLAGS) $(BALLSIM) $(OUTDOOR) $(WEATHER) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -o $@ uiSim.c $(UIAPP) \
+		$(CJK) -lz
 
 # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
 # commit's beeps for a before and after comparison. We copy that beep.h into out/beep/radio/ and put out/beep first on
@@ -1542,24 +1560,6 @@ run-navigate: navigateTest
 	./navigateTest
 .PHONY: run-navigate
 
-# The navigation map's built-in basemap (core/navigate/basemap.c, docs/spec/navigate.md 7) against its data
-TESTS   += basemapTest
-BMT     := $(CORE)/navigate/basemap.c $(CORE)/navigate/basemap_data.c $(CORE)/navigate/nav_geo.c
-basemapTest: basemapTest.c $(BMT) $(wildcard $(CORE)/navigate/*.h)
-	$(CC) $(CFLAGS) -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_BASEMAP=1 -o $@ basemapTest.c $(BMT) -lm
-
-run: run-basemap
-run-basemap: basemapTest
-	./basemapTest
-.PHONY: run-basemap
-
-# The height grid for the map's contour lines (core/navigate/topo.c, docs/spec/navigate.md 9) against its encoder, and
-# topoTool, which packs sheets of heights into the file the radio reads (tools/gen_topo.py runs it), reads a file
-# back with the radio's reader, and lists the built-in basemap's tracks and huts, where the fine grid is kept
-TESTS   += topoTest
-TOPOT   := $(CORE)/navigate/topo.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c topo_enc.c
-TOPOH   := $(wildcard $(CORE)/navigate/topo*.h) topo_enc.h
-TOPOD   := -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_TOPO=1
 # The debug link's navigation copy (core/debuglink/debuglink_nav.c, docs/spec/debuglink.md 3.31) on the navigation core
 TESTS   += dlNavTest
 DLNAVT  := $(CORE)/debuglink/debuglink_nav.c $(NAVT)
@@ -1581,6 +1581,24 @@ run-dlnav: dlNavTest navSim
 	else echo "# navCopyTest: skipped (no python3)"; fi
 .PHONY: run-dlnav
 
+# The navigation map's built-in basemap (core/navigate/basemap.c, docs/spec/navigate.md 7) against its data
+TESTS   += basemapTest
+BMT     := $(CORE)/navigate/basemap.c $(CORE)/navigate/basemap_data.c $(CORE)/navigate/nav_geo.c
+basemapTest: basemapTest.c $(BMT) $(wildcard $(CORE)/navigate/*.h)
+	$(CC) $(CFLAGS) -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_BASEMAP=1 -o $@ basemapTest.c $(BMT) -lm
+
+run: run-basemap
+run-basemap: basemapTest
+	./basemapTest
+.PHONY: run-basemap
+
+# The height grid for the map's contour lines (core/navigate/topo.c, docs/spec/navigate.md 9) against its encoder, and
+# topoTool, which packs sheets of heights into the file the radio reads (tools/gen_topo.py runs it), reads a file
+# back with the radio's reader, and lists the built-in basemap's tracks and huts, where the fine grid is kept
+TESTS   += topoTest
+TOPOT   := $(CORE)/navigate/topo.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c topo_enc.c
+TOPOH   := $(wildcard $(CORE)/navigate/topo*.h) topo_enc.h
+TOPOD   := -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_TOPO=1
 topoTest: topoTest.c $(TOPOT) $(TOPOH)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow $(TOPOD) -o $@ topoTest.c $(TOPOT) -lm
 TOPOB   := $(CORE)/navigate/topo.c $(CORE)/navigate/basemap.c $(CORE)/navigate/basemap_data.c
@@ -1636,6 +1654,34 @@ run: run-ballistics
 run-ballistics: ballisticsTest
 	./ballisticsTest
 .PHONY: run-ballistics
+
+# The air from a weather instrument on the host port (core/weather, docs/spec/weather.md): MDA sentences, freshness and
+# the sea level reduction (libm only for the reference); and APRS with it (aprsRadioTest with CONFIG_WEATHER): the '$'
+# lines the port takes with KISS off, our beacons' comment, the weather station's reports
+TESTS   += weatherTest aprsRadioTestWx
+weatherTest: weatherTest.c $(CORE)/weather/weather.c $(CORE)/weather/weather.h $(NMEALIB) $(CORE)/aprs/aprs_fmt.c
+	$(CC) $(CFLAGS) -Wshadow -DCONFIG_WEATHER=1 -o $@ weatherTest.c $(CORE)/weather/weather.c $(NMEALIB) \
+		$(CORE)/aprs/aprs_fmt.c -lm
+aprsRadioTestWx: $(APRSRT) $(CORE)/weather/weather.c $(CORE)/weather/weather.h $(wildcard $(CORE)/radio/*.h) \
+		 $(wildcard $(CORE)/aprs/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_WEATHER=1 -o $@ $(APRSRT) $(CORE)/weather/weather.c -lm
+
+run: run-weather
+run-weather: weatherTest aprsRadioTestWx
+	./weatherTest
+	./aprsRadioTestWx
+.PHONY: run-weather
+
+# SSTV receive (core/sstv, docs/spec/sstv.md): every mode from a transmitter written from the specifications, clean,
+# with the sender's clock off, noise, odd levels; a bad header, noise alone, a picture cut off. libm for the transmitter
+TESTS   += sstvTest
+sstvTest: sstvTest.c $(CORE)/sstv/sstv.c $(CORE)/sstv/sstv.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ sstvTest.c $(CORE)/sstv/sstv.c -lm
+
+run: run-sstv
+run-sstv: sstvTest
+	./sstvTest
+.PHONY: run-sstv
 
 TESTS   += satelliteStoreTest
 SAT_STORE := $(CORE)/debuglink/debuglink_satellite.c $(CORE)/satellite/store.c $(CORE)/satellite/orbit.c \

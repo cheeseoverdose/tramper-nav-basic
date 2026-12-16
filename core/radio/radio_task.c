@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 The Tramper Nav Basic Authors
 // The radio core's task: a request queue in front of the state machine (radio_sm.c), a status poll every
 // RADIO_POLL_MS, the DMR call stack every RADIO_TICK_MS, and a snapshot of the view that other tasks copy under a
 // mutex. It also implements the hotspot's radio operations (hotspot_radio_ops_t): they post requests and never wait,
@@ -28,6 +29,9 @@
 #endif
 #if CONFIG_POSITION
 #include "position/position.h"
+#endif
+#if CONFIG_WEATHER
+#include "weather/weather.h"
 #endif
 #if CONFIG_SATELLITE_TLE
 #include "satellite/service.h"
@@ -375,6 +379,9 @@ void radio_core_start(void)
 #endif
 #if CONFIG_POSITION
 	position_set_lock(copy_lock, copy_unlock);
+#endif
+#if CONFIG_WEATHER
+	weather_set_lock(copy_lock, copy_unlock);	// the host link task writes it, the UI and radio tasks read it
 #endif
 #if CONFIG_DMR_DATA_CORE
 	dmrDataServiceSetLock(data_lock, data_unlock);

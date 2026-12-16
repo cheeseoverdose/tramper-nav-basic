@@ -151,7 +151,7 @@ static void update_focus_target(void)
 		ui_svc_focus_target(0, false);
 }
 
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_SSTV
 // Screens from the top down to stack level `from` leave the stack: each runs its leave hook (the backlight tests give
 // the light back)
 static void left(uint8_t from)
@@ -2592,6 +2592,14 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 #endif
 #if CONFIG_BALLISTICS
 	if (ui_ballistics_tick(now_ms))
+		dirty = true;
+#endif
+#if CONFIG_SSTV
+	if (ui_sstv_tick())
+		dirty = true;
+#endif
+#if CONFIG_WEATHER
+	if (ui_weather_tick())
 		dirty = true;
 #endif
 #if CONFIG_DMR_TRUNK
