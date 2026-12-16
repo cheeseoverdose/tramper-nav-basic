@@ -108,7 +108,8 @@ personality is in use (`hostlink_network_mode()`): the gateway, the radio's serv
 UDP 3334 (`usb-network.md` 1), so `rfoundry_debug.py --port udp:<radio IP>`, MMDVMHost over UDP and the HTTP / SNMP / TFTP
 / mDNS services work as over the adapter. UDP serial bytes never reach PPP, whatever they start with. The view
 section `hotspot` shows `usb.network=1` and `usb.net_up` (IPCP open), section `net_link` the `ppp.*` keys; `hostlink`
-is the mode of the protocols over UDP.
+is the mode of the protocols over UDP. The status strip shows `IP` while PPP runs and the link arrows once IPCP is open
+([ui.md](ui.md), the strip's USB word).
 
 **Leaving** gives the port back to the serial protocols in idle mode; a hotspot session over UDP ends with the link,
 as when the USB personality switches.

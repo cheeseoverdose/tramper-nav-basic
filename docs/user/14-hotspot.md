@@ -7,7 +7,8 @@ connects the radio to a DMR network (BrandMeister, TGIF and others). The radio c
 nearby on one frequency. The radio speaks the MMDVM modem protocol over its serial port. On radios with USB this is
 the USB serial port. On radios without USB it is the programming cable ([Radio reference](23-radios.md)).
 
-Some radios leave hotspot mode out of their default image. On those radios **Tools > Hotspot** is dimmed. The
+Some radios leave hotspot mode out of their default image. On those radios the menus don't list it: Tools has no
+Hotspot row (its 3 opens nothing) and **Settings > Connections** no **Hotspot allowed**. The
 [Radio reference](23-radios.md) lists them and says where hotspot mode is verified.
 
 ## What you need

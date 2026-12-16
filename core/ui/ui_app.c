@@ -26,7 +26,7 @@
 #include "radio/tones.h"
 #include "config.h"
 #include "codeplug/codeplug_modes.h"	// CODEPLUG_KIND_NONE
-#if CONFIG_HOTSPOT || (CONFIG_USB_NETWORK && CONFIG_HOSTLINK)
+#if CONFIG_HOTSPOT || (CONFIG_USB_NETWORK && CONFIG_HOSTLINK) || (CONFIG_NET_PPP && CONFIG_HOSTLINK)
 #include "hostlink/hostlink.h"
 #endif
 #if CONFIG_HOTSPOT
@@ -2510,8 +2510,9 @@ static void hear_all_tick(const radio_view_t *v)
 
 // What the status strip says about USB (UI_USB_NET_*): IP while the network adapter waits for the computer, and
 // the link arrows beside it once the computer has brought it up (hal_netif_t.up, the debug link's usb.net_up). Both change without a key press
-// (a cable plugged in or out, an adapter the PC never set up going back to serial, usb-network.md 1)
-#if CONFIG_USB_NETWORK && CONFIG_HOSTLINK
+// (a cable plugged in or out, an adapter the PC never set up going back to serial, usb-network.md 1). A PPP link on
+// the serial host port the same way: IP while it negotiates, the arrows once IPv4 flows (ppp.md 4)
+#if UI_NET_LINK
 static uint8_t usb_net_state(void)
 {
 	if (!hostlink_network_mode())
@@ -2634,7 +2635,7 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 	}
 #endif
 
-#if CONFIG_USB_NETWORK && CONFIG_HOSTLINK
+#if UI_NET_LINK
 	uint8_t usb_net = usb_net_state();
 	if (usb_net != ui_st.usb_net) {
 		ui_st.usb_net = usb_net;

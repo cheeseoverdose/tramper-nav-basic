@@ -747,14 +747,22 @@ static const flow_t flows[] = {
 #endif
 #endif
 	// The status strip's USB word (#58): IP as a network adapter, with the link arrows once the computer has it up,
-	// none on serial
+	// none on serial. A build with PPP on the serial host port instead shows its link the same way (usbnet: the network
+	// personality)
 	{ "1 USB network: IP on the strip, no link arrows", "usbnet:on", "", "shows=IP nomarkafter=IP", 0, false },
 	{ "1 USB network brought up by the PC: the link arrows", "usbnet:up", "", "shows=IP markafter=IP", 0, false },
 	{ "1 USB serial again: no word", "usbnet:on", "usbnet:off", "hides=IP", 0, false },
 	{ "1 USB network: the PC brings the link up, the arrows appear", "usbnet:on", "usbnet:up", "markafter=IP", 0, false },
 	{ "1 USB network: the link goes down, the arrows go", "usbnet:up", "usbnet:on", "shows=IP nomarkafter=IP", 0, false },
 	{ "1 USB network: SCAN wins the strip's word", "usbnet:on", "ok 6 1", "scanning=1 shows=SCAN hides=IP", 3, false },
+#if CONFIG_USB_NETWORK
 	{ "1 USB network from Tools: IP", "", "ok 6 4 ok", "usbnet=1 shows=IP", 4, false },
+#else
+	// Without the adapter (PPP on the serial host port is the network personality: the flows above): no USB network row
+	// in Tools, and its 4 opens nothing
+	{ "1 no USB network in Tools", "", "ok 6", "screen=tools shows=Position hides=USB", 2, false },
+	{ "1 no USB network: 4 opens nothing", "", "ok 6 4", "screen=tools depth=2", 3, false },
+#endif
 	{ "2 zone 2 positions away", "", "ok 4 down down ok", "zone=2 screen=home", 5, false },
 	{ "3 one-shot TG, 2nd in picker", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
 	{ "3 one-shot typed TG 3100", "", "3 1 0 0 ptt", "txid=3100 txpriv=0", 5, false },
@@ -1021,8 +1029,10 @@ static const flow_t flows[] = {
 	  "dual=1 sel=B apos=3 bpos=7", 0, false },
 	{ "11 dual watch: Zones menu sets the selected", "quick 7 ctx 3 5 ok", "ok 4 down ok wait:1000",
 	  "dual=1 sel=A azone=1 apos=1 bzone=0 bpos=5", 4, false },
+#if CONFIG_HOTSPOT
 	{ "11 dual watch: after hotspot mode", "quick 7 ctx 3 5 ok", "hotspot:on wait:1000 hotspot:off wait:1000",
 	  "dual=1 sel=A apos=3 bpos=5", 0, false },
+#endif
 	{ "11 dual watch: a codeplug write", "quick 7 ctx 3 5 ok", "cpwrite wait:1000", "dual=1 sel=A apos=4 bpos=6 pos=4", 0,
 	  false },
 	{ "11 dual watch: B deleted", "quick 7 ctx 3 5 ok", "cpdel:5 wait:1000", "dual=0 pos=3 toast=Dual_watch_off:_on_COUNTY",
@@ -1203,7 +1213,14 @@ static const flow_t flows[] = {
 	{ "13 lock", "", "long:quick", "locked=1", 1, false },
 	{ "13 unlock", "long:quick", "long:quick", "locked=0", 1, false },
 	{ "14 GPS details", "", "ok 6 2", "screen=gps", 3, false },
+#if CONFIG_HOTSPOT
 	{ "15 hotspot page", "", "ok 6 3", "screen=info", 4, false },
+#else
+	// A build without hotspot mode lists it nowhere: no Tools row (its 3 opens nothing), no Settings > Connections row
+	{ "15 no hotspot in Tools", "", "ok 6", "screen=tools shows=Position hides=Hotspot", 2, false },
+	{ "15 no hotspot: 3 opens nothing", "", "ok 6 3", "screen=tools depth=2", 3, false },
+	{ "15 no hotspot in Connections", "", "ok 7 6", "screen=group shows=Answer_radio_checks hides=Hotspot", 3, false },
+#endif
 #if CONFIG_SFR && CONFIG_VFO_DMR
 	// Tools > Single-freq repeater in the VFO sets its role (docs/spec/sfr.md 4): SELECT steps Role and Inbound slot
 	{ "15 VFO SFR page", "ok 4 up ok", "ok 6 5", "screen=info focus=Role shows=Off", 3, false },
@@ -1211,7 +1228,9 @@ static const flow_t flows[] = {
 	  false },
 	{ "15 VFO SFR slot needs a role", "ok 4 up ok ok 6 5", "down ok", "toast=Pick_a_role_first", 2, false },
 #endif
+#if CONFIG_HOTSPOT
 	{ "15 stop hotspot", "hotspot:on", "ok", "hotspot=0", 2, false },
+#endif
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode
 	// The VFO's TX freq tile (5 on FM, 6 on DMR, where a channel has Monitor / Privacy): Up / Down walk the band's
 	// usual offsets out from Off; digits a TX frequency; a new RX in the same band keeps the offset
@@ -1456,8 +1475,10 @@ static const flow_t flows[] = {
 	  false },
 	{ "S scan in the VFO: the band", "ok 4 up ok", "ok 6 1", "toast=Scanning_the_band scanning=1", 3, false },
 	{ "S scan on a channel: the zone", "", "ok 6 1", "toast=Scanning_this_zone scanning=1", 3, false },
+#if CONFIG_USB_NETWORK
 	{ "S USB network on", "", "ok 6 4 ok", "usbnet=1 toast=USB_is_a_network screen=home", 4, false },
 	{ "S USB network off", "ok 6 4 ok", "ok 6 4 ok", "usbnet=0 toast=USB_is_a_serial", 4, false },
+#endif
 	{ "S message failed text", "", "", "screen=home", 0, false },
 	// APRS (docs/spec/aprs.md 10): Tools 9, one row each
 	{ "A APRS page", "", "ok 6 8", "screen=aprs", 3, false },
@@ -2257,8 +2278,10 @@ static const flow_t flows_k[] = {
 	{ "K talkaround key on a simplex channel", "", "splitkey", "split=0 toast=Not_used_here", 1, false },
 	{ "K talkaround key on DMR: no reverse", "down dlmode:dmr splitkey", "splitkey",
 	  "split=0 txhz=147660000 toast=RPT", 1, false },
+#if CONFIG_HOTSPOT
 	{ "K talkaround key in hotspot mode: the hotspot screen's", "down hotspot:on", "splitkey",
 	  "split=0 toast=Hotspot_on:_OK_stops_it screen=hotspot", 1, false },
+#endif
 	{ "K talkaround ends with BACK", "down splitkey wait:3000", "back", "split=0 txhz=147660000", 1, false },
 	{ "K talkaround ends with the channel", "down splitkey", "up down", "split=0 txhz=147660000", 2, false },
 	// Dual watch: the selected channel's, wherever the receiver is (ui_dual_view)

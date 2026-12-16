@@ -6,7 +6,8 @@ In USB network mode the radio is a USB network adapter for the computer. It rout
 DMR packet data. It serves a status page, rig control, KISS, TFTP and SNMP to the computer. It is in the images for
 radios with USB. IP over DMR to another radio is host-tested only. Which services have been checked on each radio is
 in the [Radio reference](23-radios.md). A build made without it (`CONFIG_DMR_IP_GATEWAY=n`) says "USB network: not in
-this build" in **Tools > USB network**.
+this build" in **Tools > USB network**. A build without the USB network adapter (a radio without USB) has no **USB
+network** row in Tools; its network, if it has one, is PPP on the programming cable ([below](#network-over-the-programming-cable-ppp)).
 
 ## Switching the radio to network mode
 
@@ -294,6 +295,7 @@ sudo tools/rfoundry_ppp.sh /dev/cu.usbserial-XXXX       # macOS
 ```
 
 The radio switches to PPP by itself when pppd starts. It gives the computer the same address as in USB network mode.
+The status line shows IP while PPP runs, with the up and down arrows after it once the link is up.
 The services above work the same, only slower (about 10 KB/s at 115200 baud). The front panel page works without its Listen button, and its screen takes up to a few seconds to update on a large color display. `sudo tools/rfoundry_ppp.sh --stop` hangs
 up, and the cable goes back to programming and the debug link. The details are in `docs/spec/ppp.md`.
 

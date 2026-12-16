@@ -806,10 +806,13 @@ uiFlowTest: uiFlowTest.c $(UIDEPS)
 		uiFlowTest.c $(UIAPP) -lz
 
 # The flows with the ballistic calculator alone (CONFIG_BALLISTICS_SIM=n, CONFIG_BALLISTICS_SHOTGUN=n): no range
-# simulator, no scope models (the turrets' unit and click), no shotgun
+# simulator, no scope models (the turrets' unit and click), no shotgun. And as a radio whose host link is a serial
+# cable: without hotspot mode (CONFIG_HOTSPOT=n: no Hotspot row in Tools, its 3 opens nothing, none in Settings >
+# Connections) and with PPP instead of the USB network adapter (CONFIG_NET_PPP=y, CONFIG_USB_NETWORK=n: no USB network
+# row, its 4 opens nothing; the status strip shows the PPP link)
 uiFlowTestCalc: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) $(OUTDOOR) $(WEATHER) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -o $@ uiFlowTest.c \
-		$(UIAPP) -lz
+	$(CC) $(UIFLAGS) $(OUTDOOR) $(WEATHER) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_HOTSPOT=0 \
+		-DCONFIG_USB_NETWORK=0 -DCONFIG_NET_PPP=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
 # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests

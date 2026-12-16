@@ -6482,7 +6482,8 @@ void ui_crash_tick(uint32_t now_ms)
 // ======================= Tools =======================
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
-// user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
+// user guide) is the same everywhere. A build without diagnostics skips 7, one without satellite skips 9, one without
+// the hotspot skips 3, and one without the USB network adapter skips 4.
 // Tramper Nav Basic: Navigation is 9 (also OK on Position, and a side key) and Satellite 0. The zone offer, shown only
 // while another radio's zone waits, has the 0 in a build without satellite, else no digit (its banner opens it too). A
 // build without navigation keeps the numbers above: Satellite 9, the offer 0. Ballistics (the hunter's calculator)
@@ -6513,7 +6514,8 @@ static bool tool_shown(uint16_t i)
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
 	       (i != T_NAVIGATE || CONFIG_NAVIGATE) && i != T_BALLISTICS &&	// Ballistics is on the main menu
-	       (i != T_WEATHER || CONFIG_WEATHER) && (i != T_SSTV || CONFIG_SSTV);
+	       (i != T_WEATHER || CONFIG_WEATHER) && (i != T_SSTV || CONFIG_SSTV) && (i != T_HOTSPOT || CONFIG_HOTSPOT) &&
+	       (i != T_USB_NET || USB_NET_UI);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -6595,19 +6597,15 @@ static void tools_item(uint16_t row, ui_item_t *it)
 		if (!(feats() & UI_FEAT_GPS))
 			it->flags |= UI_ITEM_DIM;
 		break;
-	case T_HOTSPOT:
+	case T_HOTSPOT:		// listed only in a build with it (tool_shown)
 #if CONFIG_HOTSPOT
 		sb_str(&b, hostlink_mode() == HOSTLINK_HOTSPOT ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
-#else
-		it->flags |= UI_ITEM_DIM;
 #endif
 		break;
-	case T_USB_NET:
+	case T_USB_NET:		// listed only in a build with it (tool_shown)
 #if USB_NET_UI
 		sb_str(&b, hostlink_network_mode() ? TR(TOOLS_VALUE_USB_NETWORK, "Network") :
 			TR(TOOLS_VALUE_USB_SERIAL, "Serial"));
-#else
-		it->flags |= UI_ITEM_DIM;
 #endif
 		break;
 	case T_SFR:
@@ -7075,7 +7073,9 @@ static const set_item_t s_location[] = {
 #endif
 };
 static const set_item_t s_connections[] = {
+#if CONFIG_HOTSPOT
 	TOGGLE(TRN(SET_LABEL_HOTSPOT_ALLOWED, "Hotspot allowed"), "MMDVM", UI_SET_HOTSPOT_AUTO),
+#endif
 	TOGGLE(TRN(SET_LABEL_ANSWER_RADIO_CHECKS, "Answer radio checks"), NULL, UI_SET_CHECK_REPLY),
 	TOGGLE(TRN(SET_LABEL_ANSWER_CALL_ALERTS, "Answer call alerts"), NULL, UI_SET_ALERT_ANSWER),
 #if CONFIG_TFTP

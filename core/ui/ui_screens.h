@@ -172,8 +172,12 @@ typedef struct {
 extern ui_layout_t ui_layout;
 
 // ui_state_t.usb_net: USB is a serial port, a network adapter waiting for the computer ("IP"), or a network adapter
-// the computer has brought up, so IP over DMR can flow ("IP" and the up and down arrows, usb-network.md 1)
+// the computer has brought up, so IP over DMR can flow ("IP" and the up and down arrows, usb-network.md 1). PPP on the
+// serial host port is the same network personality (ppp.md 4): IP once the computer starts it, the arrows once IPCP is
+// open
 enum { UI_USB_NET_OFF, UI_USB_NET_WAIT, UI_USB_NET_UP };
+// The build has a network personality the status strip shows
+#define UI_NET_LINK	((CONFIG_USB_NETWORK || CONFIG_NET_PPP) && CONFIG_HOSTLINK)
 
 // ui_state_t.gps: the status strip's GPS icon, a satellite dish. None on a radio without a GPS (board_has_gps: a module
 // detected after start-up gets it then); hollow while Settings > Location > GPS is off; solid while it is on without a

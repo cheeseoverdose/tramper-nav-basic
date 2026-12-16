@@ -622,11 +622,12 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		lx = gfx_text(f, lx + f->w, ty, "PKT", swarn);
 	else if (v->monitor && !v->aprs_tx && strip_fits(f, lx, rx, "MON"))
 		lx = gfx_text(f, lx + f->w, ty, "MON", swarn);
-#if CONFIG_USB_NETWORK && CONFIG_HOSTLINK
-	// USB as a network adapter (Tools > USB network): the serial tools are off. IP, and once the PC has the link up an
-	// up and a down arrow right after it, as a phone shows its data link. The arrows stand close, each head beside the
-	// other's shaft, so the shafts stop short of the other arrow's head: 3 * hw + 3 columns, at least 6 rows (on the
-	// smallest font a shorter shaft reads as a cross). Room as for the other words, a space either side
+#if UI_NET_LINK
+	// USB as a network adapter (Tools > USB network: the serial tools are off), or PPP on the serial host port: IP, and
+	// once the PC has the link up an up and a down arrow right after it, as a phone shows its data link. The arrows
+	// stand close, each head beside the other's shaft, so the shafts stop short of the other arrow's head: 3 * hw + 3
+	// columns, at least 6 rows (on the smallest font a shorter shaft reads as a cross). Room as for the other words, a
+	// space either side
 	else if (s->usb_net != UI_USB_NET_OFF) {
 		int hw = f->w >= 8 ? f->w / 4 : 1;	// a barb's width
 		int aw = s->usb_net == UI_USB_NET_UP ? 3 * hw + 3 : 0;	// the arrows; the glyph cell's own margin before them
