@@ -1706,6 +1706,17 @@ static const flow_t flows[] = {
 #if CONFIG_PACKET
 	{ "A packet mode shows PKT", "packet:on", "", "screen=home shows=PKT", 0, false },
 #endif
+#if CONFIG_HOST_DGRAM
+	{ "A data mode shows DATA", "datamode:on", "", "screen=home shows=DATA", 0, false },
+	{ "A data mode off shows no DATA", "datamode:on datamode:off", "", "screen=home hides=DATA", 0, false },
+#if CONFIG_PACKET
+	// Both on: the word is the one the channel carries, datagrams on DMR (Home's channel here) and packets on FM
+	{ "A data and packet mode on DMR show DATA", "packet:on datamode:on", "", "screen=home shows=DATA hides=PKT", 0,
+	  false },
+	{ "A data and packet mode on FM show PKT", "packet:on datamode:on dlvfo:145500000 dlmode:fm", "",
+	  "mode=fm shows=PKT hides=DATA", 0, false },
+#endif
+#endif
 	{ "A not in this build", "aprs:off", "ok 6 8 2", "toast=APRS:_not aprs_auto=0", 4, false },
 	// The crash log and its report (docs/spec/crash-log.md): Settings > Advanced > Crash log, after the restart
 	{ "C crash log from Advanced", "crash:on", "ok 7 up ok down down down " ADV_BELOW_DIAG "down ok", "screen=crash shows=Fault_3 shows=Crash_Log crash_seen=1",

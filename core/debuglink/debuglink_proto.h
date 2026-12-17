@@ -47,7 +47,21 @@ enum {
 	DL_CMD_SSTV		= 0x2A,	// SSTV with Tools > SSTV open: status, a computer's picture sent (debuglink_sstv.c, 3.32)
 	DL_CMD_PKT		= 0x2B,	// packet radio for a computer on the cable, the APRS messages (debuglink_pkt.c, 3.33)
 	DL_CMD_VOICE		= 0x2C,	// a computer's recording sent on the FM channel (debuglink_voice.c, 3.34)
+	DL_CMD_DGRAM		= 0x2D,	// data mode: datagrams for a computer on the cable over DMR data (debuglink_dgram.c, 3.35)
 };
+
+// DL_CMD_DGRAM operations (first payload byte; docs/spec/debuglink.md 3.35). Little endian
+enum {
+	DL_DGRAM_OP_POLL = 0,	// ask u8 (0: end it, 1: keep it on, 2: status only) -> version, flags, the channel, counts, call
+	DL_DGRAM_OP_READ = 1,	// -> results u8, datagrams u8, then how ours ended and the datagrams heard
+	DL_DGRAM_OP_PUT = 2,	// offset u16 + bytes -> none: a datagram's payload put together
+	DL_DGRAM_OP_SEND = 3,	// to u32, ports u16 x 2, flags u8, tag u16, length u16 -> result u8 (hostDgramSend_t), why u8
+};
+#define DL_DGRAM_VERSION	1u
+// POLL's flags
+#define DL_DGRAM_ON		0x01u		// data mode on
+#define DL_DGRAM_CAN_SEND	0x02u		// the channel takes our datagrams (DMR simplex, amateur, may transmit, no privacy)
+#define DL_DGRAM_AIR_LEFT	0x04u		// air time is left for one more
 
 // DL_CMD_PKT operations (first payload byte; docs/spec/debuglink.md 3.33). Little endian
 enum {

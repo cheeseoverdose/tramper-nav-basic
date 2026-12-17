@@ -80,6 +80,9 @@ static void cw_cancel(radio_sm_t *sm);
 #if CONFIG_ZONE_SHARE
 #include "dmr/zone_share_api.h"
 #endif
+#if CONFIG_HOST_DGRAM
+#include "dmr/hostDgram.h"	// data mode: a computer's datagrams over DMR data (docs/spec/host-dgram.md)
+#endif
 #if CONFIG_AM_RX
 #include "radio/radio_am.h"	// air band AM receive (docs/spec/airband-and-broadcast.md 3)
 #endif
@@ -3350,6 +3353,46 @@ static bool data_own_position(lrrpPosition_t *position, uint32_t now_ms, void *c
 }
 #endif
 
+#if CONFIG_DMR_IP_GATEWAY || CONFIG_HOST_DGRAM
+// Every packet the data service received (dmrDataEnv_t.packet): the IP gateway's for the host's network link, data
+// mode's for a computer that keeps the debug link
+static void data_packet(const dmrDataPacket_t *packet, void *ctx)
+{
+#if CONFIG_DMR_IP_GATEWAY
+	hostlink_net_air_packet(packet, ctx);
+#else
+	(void)ctx;
+#endif
+#if CONFIG_HOST_DGRAM
+	hostDgramPacket(packet);
+#endif
+}
+#endif
+
+#if CONFIG_HOST_DGRAM
+// Data mode (docs/spec/host-dgram.md 3): what the channel is to a computer's datagrams. They go on a DMR simplex
+// channel in an amateur band the radio may send on, in the clear: never through a repeater or on a trunked system,
+// never with a privacy key. deny: data_deny's answer; privacy: the channel's data privacy (DMR_DATA_PRIVACY_*)
+static void dgram_tick(const radio_sm_t *sm, uint8_t deny, bool trunked, uint8_t privacy, uint32_t now_ms)
+{
+	const channel_t *ch = &sm->view.ch;
+	hostDgramChannel_t c = { .ownId = sm->view.dmr.own_id, .rxHz = ch->rx_hz, .txHz = ch->tx_hz };
+	if (deny == TXDENY_NOT_DMR || deny == TXDENY_NO_DMR) {
+		c.deny = HOST_DGRAM_CH_NOT_DMR;
+	} else if (sm->view.dmr.rmo || trunked || ch->rx_hz != ch->tx_hz) {
+		c.deny = HOST_DGRAM_CH_NOT_SIMPLEX;
+	} else if (!aprs_amateur_hz(ch->tx_hz)) {
+		c.deny = HOST_DGRAM_CH_NOT_AMATEUR;
+	} else if (deny != TXDENY_NONE) {
+		c.deny = HOST_DGRAM_CH_TX_DENIED;
+		c.txDeny = deny;
+	} else if (privacy != DMR_DATA_PRIVACY_CLEAR) {
+		c.deny = HOST_DGRAM_CH_PRIVACY;
+	}
+	hostDgramTick(&c, now_ms);
+}
+#endif
+
 static void data_init(radio_sm_t *sm)
 {
 	dmrDataEnv_t env = { .txStart = data_tx_start, .channelClear = data_channel_clear,
@@ -3367,8 +3410,10 @@ static void data_init(radio_sm_t *sm)
 #if CONFIG_DMR_LRRP
 	env.ownPosition = data_own_position;
 #endif
+#if CONFIG_DMR_IP_GATEWAY || CONFIG_HOST_DGRAM
+	env.packet = data_packet;
+#endif
 #if CONFIG_DMR_IP_GATEWAY
-	env.packet = hostlink_net_air_packet;
 	hostlink_net_air_start();
 #endif
 	// No ARS server until the user sets one (docs/ux/principles.md). Radio checks are answered and call alerts
@@ -3419,6 +3464,9 @@ static void data_init(radio_sm_t *sm)
 	zone_share_init();
 	// On unless the user turned it off (docs/spec/zone-share.md 5)
 	zone_share_set_offers(settings_zs_accept(st) ? ZS_OFFERS_ASK : ZS_OFFERS_OFF);
+#endif
+#if CONFIG_HOST_DGRAM
+	hostDgramInit();
 #endif
 	dmr_call_set_data_rx(data_rx, NULL);
 #if CONFIG_DMR_EMERGENCY
@@ -3481,6 +3529,9 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_ZONE_SHARE
 	zone_share_tick(now_ms);
+#endif
+#if CONFIG_HOST_DGRAM
+	dgram_tick(sm, deny, c.trunked, c.privacy.mode, now_ms);
 #endif
 	data_save_settings(now_ms);
 	if (sm->power_off_req && sm->power_off_busy) {

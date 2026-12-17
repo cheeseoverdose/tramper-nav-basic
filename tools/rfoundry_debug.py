@@ -61,6 +61,7 @@
     rfoundry_debug.py nav gpx -o FILE.gpx            copy the track, waypoints and courses into a GPX file
     rfoundry_debug.py sstv [status]                  what Tools > SSTV does: receiving, sending, a computer's picture
     rfoundry_debug.py sstv cancel                    stop a picture going out (the computer's or the radio's own)
+    rfoundry_debug.py dgram [status]                 data mode: on or off, the channel, the counts, the air time left
     rfoundry_debug.py dmrip status|learn|key HEX|key uid   the over-the-air transport; learn (over the cable)
                                                 keeps the radio's key for its DMR ID in the key file
     rfoundry_debug.py split view                     the split duplex view (role, epoch, offset, buffers, underruns, CACH)
@@ -140,6 +141,9 @@ IDDB = 0x1F                         # the DMR ID database: format, records, an I
 NAV = 0x29                          # what the navigation keeps, read (CONFIG_NAVIGATE; docs/spec/debuglink.md 3.31)
 SSTV = 0x2A                         # SSTV with the screen open (CONFIG_SSTV; docs/spec/debuglink.md 3.32)
 SSTV_STATUS, SSTV_CANCEL = 0, 4
+DGRAM = 0x2D                        # data mode: a computer's datagrams over DMR data (docs/spec/debuglink.md 3.35)
+DGRAM_POLL, DGRAM_ASK_STATUS = 0, 2
+DGRAM_DENY = ["", "not a DMR channel", "not simplex", "not in an amateur band", "transmit denied", "a privacy key"]
 SSTV_RX = ["no path", "not FM", "starting", "listening", "picture"]
 SSTV_TX = ["idle", "waiting", "sending", "sent", "stopped", "refused"]
 SSTV_MODES = ["Robot 36", "Robot 72", "Martin 1", "Martin 2", "Scottie 1", "Scottie 2", "Scottie DX", "PD 50", "PD 90",
@@ -377,7 +381,7 @@ def find_cables():
 
 
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
-READ_ONLY = {"nav": None, "sstv": ("status",), "detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+READ_ONLY = {"nav": None, "sstv": ("status",), "dgram": None, "detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
@@ -568,6 +572,35 @@ def decode_sstv_status(d):
             "tx": SSTV_TX[tx] if tx < len(SSTV_TX) else tx, "tx_mode": name(tx_mode),
             "tx_from": {1: "radio", 2: "computer"}.get(tx_from, "-"), "tx_lines": tx_lines, "tx_total": tx_total,
             "tx_gray": gray, "written": wr, "read": rd, "length": length, "ring": ring}
+
+
+def decode_dgram_status(d):
+    """A DGRAM POLL reply's payload after the status (docs/spec/debuglink.md 3.35)"""
+    (version, flags, deny, tx_deny, own_id, rx_hz, tx_hz, ring, queued, results, longest, heard, lost, taken,
+     delivered, failed, air_ms, budget_ms, refill, tries, block, n) = struct.unpack_from("<BBBBIIIHBBHIIIIIIiBBBB", d, 0)
+    return {"version": version, "on": bool(flags & 1), "can_send": bool(flags & 2), "air_left": bool(flags & 4),
+            "deny": deny, "tx_deny": tx_deny, "own_id": own_id, "rx_hz": rx_hz, "tx_hz": tx_hz, "ring": ring,
+            "queued": queued, "results": results, "max": longest, "heard": heard, "lost": lost, "taken": taken,
+            "delivered": delivered, "failed": failed, "air_ms": air_ms, "budget_ms": budget_ms, "refill": refill,
+            "tries": tries, "block": block, "call": d[54:54 + n].decode("ascii", "replace")}
+
+
+def cmd_dgram(link, a):
+    # The status alone: it neither starts data mode nor keeps it on
+    st = decode_dgram_status(link.request(DGRAM, bytes([DGRAM_POLL, DGRAM_ASK_STATUS]))[1])
+    why = DGRAM_DENY[st["deny"]] if st["deny"] < len(DGRAM_DENY) else str(st["deny"])
+    print(f"dgram.on={int(st['on'])} can_send={int(st['can_send'])}" + (f" why={why!r}" if st["deny"] else "") +
+          (f" tx_deny={st['tx_deny']}" if st["tx_deny"] else ""))
+    print(f"dgram.id={st['own_id']} call={st['call'] or '-'} rx={st['rx_hz']} tx={st['tx_hz']} max={st['max']}")
+    print(f"dgram.heard={st['heard']} lost={st['lost']} waiting={st['ring']} bytes")
+    print(f"dgram.taken={st['taken']} delivered={st['delivered']} failed={st['failed']} queued={st['queued']} "
+          f"ends_waiting={st['results']}")
+    print(f"dgram.air={st['air_ms'] / 1000:.1f}s left={st['budget_ms'] / 1000:.1f}s "
+          f"(1 ms back every {st['refill']} ms)")
+    # One try of the longest confirmed datagram: 2 preambles, the header, the blocks, the terminator, 60 ms each
+    longest = (4 + -(-(28 + st["max"] + 4) // st["block"])) * 0.06 if st["block"] else 0
+    print(f"dgram.confirmed=tries {st['tries']}, {st['block']} bytes a block: {longest:.2f}s a try of {st['max']} bytes")
+    return 0
 
 
 def cmd_sstv(link, a):
@@ -3493,6 +3526,9 @@ def main(argv=None):
     p = sub.add_parser("sstv", help="Tools > SSTV: what it does, or stop a picture going out "
                        "(docs/spec/debuglink.md 3.32)")
     p.add_argument("op", nargs="?", choices=["status", "cancel"], default="status")
+    p = sub.add_parser("dgram", help="data mode, a computer's datagrams over DMR data: its state "
+                       "(docs/spec/debuglink.md 3.35)")
+    p.add_argument("op", nargs="?", choices=["status"], default="status")
     p = sub.add_parser("reg", help="a register: read, or write then read back. CHIP is the board's RF chip number "
                        "(its hardware page) or soc for the SoC's own, REG then a 32-bit address "
                        "(docs/spec/debuglink.md 3.24)")
@@ -3628,6 +3664,8 @@ def main(argv=None):
                 return cmd_nav(link, a)
             elif a.cmd == "sstv":
                 return cmd_sstv(link, a)
+            elif a.cmd == "dgram":
+                return cmd_dgram(link, a)
             elif a.cmd == "iddb":
                 d = link.iddb()
                 print(f"format={d['format'] or 'none'} records={d['records']}")

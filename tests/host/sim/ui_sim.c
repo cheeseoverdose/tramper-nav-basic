@@ -52,6 +52,7 @@
 //   usbnet:off|on|up    USB a serial port, a network adapter, or a network adapter the computer has brought up
 //   aprsout:<state>     one of our APRS messages, to Q4WAB-9, in this state: sending, delivered, sent, failed, rejected
 //   packet:on|off       a computer on the cable has packet mode on (the status strip's PKT)
+//   datamode:on|off     a computer on the cable has data mode on (the status strip's DATA)
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
@@ -559,6 +560,7 @@ static struct {
 	uint8_t out;		// "aprsout:<state>": one of ours to Q4WAB-9, newer than the heard one (aprs_msg_state_t; 0 none)
 	uint32_t out_ms;
 	bool packet;		// "packet:on": a computer on the cable has packet mode on
+	bool data_mode;		// "datamode:on": ... data mode on
 } aprs_sim;
 static void aprs_sim_reset(void)
 {
@@ -682,6 +684,7 @@ bool ui_svc_aprs_msg_delete(uint8_t i)
 	return true;
 }
 bool ui_svc_aprs_packet(void) { return aprs_sim.packet; }
+bool ui_svc_data_mode(void) { return aprs_sim.data_mode; }
 bool hostlink_request_usb_network(bool network) { usb_net = network; return true; }
 bool hostlink_network_mode(void) { return usb_net; }
 static bool netif_up(void) { return usb_net && usb_up; }
@@ -4695,6 +4698,11 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "packet") == 0 && arg != NULL) {	// packet:on, packet:off: a computer on the cable has packet mode
 		aprs_sim.packet = strcmp(arg, "on") == 0;
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "datamode") == 0 && arg != NULL) {	// datamode:on, datamode:off: ... data mode
+		aprs_sim.data_mode = strcmp(arg, "on") == 0;
 		advance(200);
 		return true;
 	}

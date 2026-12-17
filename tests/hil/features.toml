@@ -673,3 +673,8 @@ source = ["core/ballistics/ballistics.c", "core/ballistics/ammo.c", "core/ballis
 switch = "HOST_VOICE"
 spec = "docs/spec/host-voice.md"
 source = ["core/hostvoice/host_voice.c", "core/hostvoice/ima_adpcm.c", "core/debuglink/debuglink_voice.c"]
+
+[feature.host_dgram]
+switch = "HOST_DGRAM"
+spec = "docs/spec/host-dgram.md"
+source = ["core/dmr/hostDgram.c", "core/debuglink/debuglink_dgram.c"]

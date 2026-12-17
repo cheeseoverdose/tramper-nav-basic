@@ -71,6 +71,9 @@ CONFIG_PACKET ?= y
 # Tramper Nav Basic: voice memos from the Raspberry Pi on the cable sent on the FM channel (docs/spec/host-voice.md),
 # with a Morse ID of the callsign after each. Its 4 KB ring comes from the RTOS heap only while one is being sent
 CONFIG_HOST_VOICE ?= y
+# Tramper Nav Basic: data mode for the Raspberry Pi on the cable (docs/spec/host-dgram.md): the radio its DMR data
+# modem on the channel it is on, while the Pi asks. Its ring and staging buffer are 1.9 KB of RAM
+CONFIG_HOST_DGRAM ?= y
 # Tramper Nav Basic: menus in English only. Spanish's 22 KB of text goes to the basemap's walks and closer tracks
 CONFIG_LANG_ES ?= n
 # Tramper Nav Basic: no Zones list on the main menu, and with it the zone editor and zone sharing; Weather has its row

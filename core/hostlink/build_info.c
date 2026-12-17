@@ -194,6 +194,9 @@ static const char features[] =
 #if CONFIG_HOST_VOICE
 	"HOST_VOICE,"
 #endif
+#if CONFIG_HOST_DGRAM
+	"HOST_DGRAM,"
+#endif
 #if CONFIG_CRASH_LOG
 	"CRASH_LOG,"
 #endif

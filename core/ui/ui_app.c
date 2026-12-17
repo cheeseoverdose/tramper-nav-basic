@@ -2649,6 +2649,13 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 		dirty = true;
 	}
 #endif
+#if CONFIG_HOST_DGRAM
+	bool data_mode = ui_svc_data_mode();
+	if (data_mode != ui_st.data_mode) {
+		ui_st.data_mode = data_mode;
+		dirty = true;
+	}
+#endif
 
 	while (ev_tail != ev_head) {
 		ui_event_t ev = events[ev_tail];

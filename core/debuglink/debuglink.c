@@ -882,6 +882,8 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
 		return debuglink_cmd_pkt(req, len, out, cap);
 	case DL_CMD_VOICE:
 		return debuglink_cmd_voice(req, len, out, cap);
+	case DL_CMD_DGRAM:
+		return debuglink_cmd_dgram(req, len, out, cap);
 #if CONFIG_AIR_RAW
 	case DL_CMD_AIR:
 		return debuglink_cmd_air(req, len, out, cap);

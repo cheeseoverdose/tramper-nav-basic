@@ -230,6 +230,14 @@ zoneShareSvcTest: zoneShareSvcTest.c $(CORE)/dmr/zoneShareSvc.c $(CORE)/dmr/zone
 	$(CC) $(CFLAGS) -Wshadow -o $@ zoneShareSvcTest.c $(CORE)/dmr/zoneShareSvc.c $(CORE)/dmr/zoneShare.c \
 		$(CORE)/dmr/dmrAirQueue.c $(DATA) $(FRAME)
 
+# Data mode (docs/spec/host-dgram.md): a computer's datagrams on the real air queue and a fake data service, and the
+# debug link's DGRAM byte for byte
+TESTS   += hostDgramTest
+hostDgramTest: hostDgramTest.c $(CORE)/dmr/hostDgram.c $(CORE)/dmr/hostDgram.h $(CORE)/dmr/dmrAirQueue.c \
+		$(CORE)/dmr/dmrAirQueue.h $(CORE)/debuglink/debuglink_dgram.c $(CORE)/debuglink/debuglink_proto.h $(DATA) $(FRAME)
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_HOST_DGRAM=1 -o $@ hostDgramTest.c $(CORE)/dmr/hostDgram.c \
+		$(CORE)/dmr/dmrAirQueue.c $(CORE)/debuglink/debuglink_dgram.c $(DATA) $(FRAME)
+
 TESTS   += zoneShareTest zoneShareModesTest
 # (without a mode that has systems: a share then carries no modes part)
 zoneShareTest: zoneShareTest.c fuzz.h $(CORE)/dmr/zoneShare.c $(CORE)/dmr/zoneShare.h
@@ -291,6 +299,7 @@ run: $(TESTS)
 	./zoneShareTest
 	./zoneShareModesTest
 	./zoneShareSvcTest
+	./hostDgramTest
 	./ipGatewayTest
 	./ipGatewayTest16
 	./ipGatewayTestShared
@@ -406,6 +415,28 @@ RCAPRS  := $(RCORE) $(CORE)/aprs/aprs.c $(CORE)/aprs/aprs_ax25.c $(CORE)/aprs/ap
 radioCoreTestAprs: $(RCAPRS) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                    $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/aprs/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -o $@ $(RCAPRS) -lm
+
+# The same with data mode (CONFIG_HOST_DGRAM, docs/spec/host-dgram.md): a computer's datagrams through the debug
+# link's DGRAM, the air queue, the data service and the simulated modem, and the other station's back
+TESTS   += radioCoreTestDgram
+RCDGRAM := $(RCAPRS) $(CORE)/dmr/hostDgram.c $(CORE)/debuglink/debuglink_dgram.c
+radioCoreTestDgram: $(RCDGRAM) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+                    $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/aprs/*.h) $(CORE)/dmr/hostDgram.h $(CORE)/debuglink/debuglink_proto.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_HOST_DGRAM=1 \
+		-o $@ $(RCDGRAM) -lm
+
+# Data mode again, in a build that leaves out what the DM-32UV's does and the data path could lean on: zone sharing
+# (so the air queue is there for data mode alone), the zone list and editor, roaming, the control station, SNMP and
+# the satellite predictor. The data service's glue and data mode's exchange, each from a fresh start
+# (RADIO_CORE_TEST_DGRAM_ONLY): the file's other tests count on those switches. Trunking and the hotspot stay on here,
+# other tests in the file don't compile or link without them; data mode calls neither
+TESTS   += radioCoreTestDgramLean
+DGLEAN  := -DCONFIG_ZONE_SHARE=0 -DCONFIG_ZONE_EDIT=0 -DCONFIG_ZONE_LIST=0 -DCONFIG_DMR_ROAMING=0 \
+           -DCONFIG_DMR_CONTROL_STATION=0 -DCONFIG_SNMP=0 -DCONFIG_SATELLITE_TLE=0
+radioCoreTestDgramLean: $(RCDGRAM) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+                        $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/aprs/*.h) $(CORE)/dmr/hostDgram.h $(CORE)/debuglink/debuglink_proto.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_HOST_DGRAM=1 \
+		-DRADIO_CORE_TEST_DGRAM_ONLY $(DGLEAN) -o $@ $(RCDGRAM) -lm
 
 # The same with APRS over DMR only (CONFIG_APRS_AFSK=0): the engine and the DMR backend, nothing of AX.25 compiled
 TESTS   += radioCoreTestAprsDmr
@@ -554,7 +585,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestSstv aprsRadioTestVoice aprsRadioTestPkt quadratureTest serialmicTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioCoreTestDgram radioCoreTestDgramLean radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestSstv aprsRadioTestVoice aprsRadioTestPkt quadratureTest serialmicTest miclevelTest resampleTest \
           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
 	./aprsRadioTest
 	./aprsRadioTestSstv
@@ -569,6 +600,8 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25
 	./radioCoreTestP25T
 	./radioCoreTestAprs
 	./radioCoreTestAprsDmr
+	./radioCoreTestDgram
+	./radioCoreTestDgramLean
 	./radioFeaturesTest
 	./radioFeaturesTestNoDual
 	./roamTest
@@ -804,8 +837,9 @@ WEATHER := -DCONFIG_WEATHER=1
 # all three off
 OUTDOOR := -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_TOPO=1 -DCONFIG_HOME_INFO=1
 # SSTV receive (CONFIG_SSTV, Tools > SSTV): in the builds with OUTDOOR, the DM-32UV's set; not in uiFlowTestNoColor's
-# (it needs a color display). Packet mode (CONFIG_PACKET: the status strip's PKT) the same way
-OUTDOOR += -DCONFIG_SSTV=1 -DCONFIG_PACKET=1
+# (it needs a color display). Packet mode (CONFIG_PACKET: the status strip's PKT) and data mode (CONFIG_HOST_DGRAM: its
+# DATA) the same way
+OUTDOOR += -DCONFIG_SSTV=1 -DCONFIG_PACKET=1 -DCONFIG_HOST_DGRAM=1
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/navigate/*.h $(CORE)/ballistics/*.h $(CORE)/sstv/*.h \
 	$(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiFlowTestCalc uiSim

@@ -9,6 +9,9 @@
 #include <string.h>
 #include "ui_svc.h"
 #include "dmr/dmr_data_api.h"
+#if CONFIG_HOST_DGRAM
+#include "dmr/hostDgram.h"
+#endif
 #include "codeplug/codeplug.h"
 #include "hal_time.h"
 
@@ -102,6 +105,13 @@ bool ui_svc_call_alert(uint32_t id)
 {
 	return dmr_signal_call_alert(id);
 }
+
+#if CONFIG_HOST_DGRAM
+bool ui_svc_data_mode(void)
+{
+	return hostDgramOn();
+}
+#endif
 
 void ui_svc_poll(void)
 {

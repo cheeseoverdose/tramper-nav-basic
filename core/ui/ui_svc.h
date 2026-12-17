@@ -250,6 +250,9 @@ bool ui_svc_call_alert(uint32_t id);
 // ARS registration with the presence server (Settings > Connections > Data services), as dmrArsState_t
 enum { UI_ARS_OFF, UI_ARS_REGISTERING, UI_ARS_REGISTERED, UI_ARS_REFUSED, UI_ARS_NO_ANSWER };
 uint8_t ui_svc_ars_state(void);
+// Data mode is on: a computer on the cable sends and gets datagrams over DMR data through the radio
+// (CONFIG_HOST_DGRAM, host-dgram.md)
+bool ui_svc_data_mode(void);
 
 // --- Location ---
 typedef struct {

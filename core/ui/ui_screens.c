@@ -371,6 +371,19 @@ static const char *mode_word(const radio_view_t *v)
 	return v->ch.mode == RADIO_MODE_FM && v->am ? "AM" : ui_mode_name(v->ch.mode);
 }
 
+// What a computer on the cable has the radio doing: DATA in data mode (host-dgram.md), PKT in packet mode
+// (packet.md). With both on, the one the channel carries: datagrams go on DMR, packets on FM. NULL: neither
+static const char *host_mode_word(const ui_state_t *s, const radio_view_t *v)
+{
+#if CONFIG_HOST_DGRAM
+	if (s->data_mode && (!s->packet || v->ch.mode == RADIO_MODE_DMR))
+		return "DATA";
+#else
+	(void)v;
+#endif
+	return s->packet ? "PKT" : NULL;
+}
+
 #if CONFIG_DUAL_WATCH
 // The same for a dual watch pane, from the channel picked for it (the receiver may be on the other one)
 static const char *dual_mode_word(const ui_dual_pane_t *p)
@@ -625,9 +638,9 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	// Talkaround and reverse: the frequencies aren't the channel's (radio-features.md 6.3)
 	else if (v->split != RADIO_SPLIT_OFF && !v->aprs_tx && strip_fits(f, lx, rx, ui_split_word(v->split)))
 		lx = gfx_text(f, lx + f->w, ty, ui_split_word(v->split), swarn);
-	// Packet mode (packet.md): a computer on the cable has the channel's packets
-	else if (s->packet && !v->aprs_tx && strip_fits(f, lx, rx, "PKT"))
-		lx = gfx_text(f, lx + f->w, ty, "PKT", swarn);
+	// Packet mode or data mode: a computer on the cable has the channel's packets or datagrams
+	else if (host_mode_word(s, v) != NULL && !v->aprs_tx && strip_fits(f, lx, rx, host_mode_word(s, v)))
+		lx = gfx_text(f, lx + f->w, ty, host_mode_word(s, v), swarn);
 	else if (v->monitor && !v->aprs_tx && strip_fits(f, lx, rx, "MON"))
 		lx = gfx_text(f, lx + f->w, ty, "MON", swarn);
 #if UI_NET_LINK

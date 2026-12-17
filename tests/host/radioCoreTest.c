@@ -31,6 +31,9 @@
 #include "dmr/dmrPrivacy.h"
 #include "dmr/dmrAes.h"
 #include "dmr/dmrData.h"
+#if CONFIG_HOST_DGRAM
+#include "dmr/hostDgram.h"
+#endif
 #include "sim/sim_flash.h"
 #include "sim/codeplug_copy_stub.h"
 #include "radio/vibe.h"
@@ -6477,6 +6480,477 @@ static void test_dmr_data_glue(void)
 	CHECK(hw.tx_calls == tx0);
 }
 
+#if CONFIG_HOST_DGRAM
+// --- Data mode (docs/spec/host-dgram.md): the computer on the cable is the debug link's DGRAM command, the other
+// station's radio is this test, with the data layer's own builders and decoder ---
+#define DG_OTHER	9991234u	// the other station's radio
+#define DG_PORT_A	4101u
+#define DG_PORT_B	4102u
+#define DG_CAP		1024u		// a reply's payload at most (docs/spec/debuglink.md 2)
+
+static uint8_t dg_out[DG_CAP];
+static size_t dg_n;
+static struct {
+	bool on, can_send, air_left;
+	uint8_t deny, tx_deny, queued, results, refill, tries, block;
+	uint32_t own_id, rx_hz, tx_hz, rx, lost, taken, delivered, failed, air_ms;
+	int32_t budget_ms;
+	uint16_t ring, max;
+	char call[12];
+} dg_st;
+
+static uint16_t dg16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+static uint32_t dg32(const uint8_t *p) { return dg16(p) | (uint32_t)dg16(p + 2) << 16; }
+
+static void dg_poll(uint8_t ask)
+{
+	uint8_t rq[2] = { DL_DGRAM_OP_POLL, ask };
+	dg_n = debuglink_cmd_dgram(rq, sizeof rq, dg_out, DG_CAP);
+	CHECK(dg_n >= 55u && dg_out[0] == DL_ST_OK && dg_out[1] == DL_DGRAM_VERSION && dg_n == 55u + dg_out[54]);
+	memset(&dg_st, 0, sizeof dg_st);
+	dg_st.on = (dg_out[2] & DL_DGRAM_ON) != 0;
+	dg_st.can_send = (dg_out[2] & DL_DGRAM_CAN_SEND) != 0;
+	dg_st.air_left = (dg_out[2] & DL_DGRAM_AIR_LEFT) != 0;
+	dg_st.deny = dg_out[3];
+	dg_st.tx_deny = dg_out[4];
+	dg_st.own_id = dg32(&dg_out[5]);
+	dg_st.rx_hz = dg32(&dg_out[9]);
+	dg_st.tx_hz = dg32(&dg_out[13]);
+	dg_st.ring = dg16(&dg_out[17]);
+	dg_st.queued = dg_out[19];
+	dg_st.results = dg_out[20];
+	dg_st.max = dg16(&dg_out[21]);
+	dg_st.rx = dg32(&dg_out[23]);
+	dg_st.lost = dg32(&dg_out[27]);
+	dg_st.taken = dg32(&dg_out[31]);
+	dg_st.delivered = dg32(&dg_out[35]);
+	dg_st.failed = dg32(&dg_out[39]);
+	dg_st.air_ms = dg32(&dg_out[43]);
+	dg_st.budget_ms = (int32_t)dg32(&dg_out[47]);
+	dg_st.refill = dg_out[51];
+	dg_st.tries = dg_out[52];
+	dg_st.block = dg_out[53];
+	memcpy(dg_st.call, &dg_out[55], dg_out[54] < sizeof dg_st.call ? dg_out[54] : sizeof dg_st.call - 1u);
+}
+
+// PUT in a request's pieces, then SEND: how it went (hostDgramSend_t), and why in *why
+static uint8_t dg_send(uint32_t dst, const uint8_t *data, uint16_t n, uint8_t flags, uint16_t tag, uint8_t *why)
+{
+	uint8_t rq[64];
+	for (uint16_t at = 0; at < n; at = (uint16_t)(at + 61u)) {
+		uint16_t left = (uint16_t)(n - at);
+		uint16_t k = left < 61u ? left : 61u;
+		rq[0] = DL_DGRAM_OP_PUT;
+		rq[1] = (uint8_t)at;
+		rq[2] = (uint8_t)(at >> 8);
+		memcpy(&rq[3], &data[at], k);
+		CHECK(debuglink_cmd_dgram(rq, (uint16_t)(3u + k), dg_out, DG_CAP) == 1u && dg_out[0] == DL_ST_OK);
+	}
+	uint8_t s[14] = { DL_DGRAM_OP_SEND, (uint8_t)dst, (uint8_t)(dst >> 8), (uint8_t)(dst >> 16), 0,
+			  (uint8_t)DG_PORT_A, (uint8_t)(DG_PORT_A >> 8), (uint8_t)DG_PORT_B, (uint8_t)(DG_PORT_B >> 8), flags,
+			  (uint8_t)tag, (uint8_t)(tag >> 8), (uint8_t)n, (uint8_t)(n >> 8) };
+	dg_n = debuglink_cmd_dgram(s, sizeof s, dg_out, DG_CAP);
+	CHECK(dg_n == 3u && dg_out[0] == DL_ST_OK);
+	if (why != NULL) {
+		*why = dg_out[2];
+	}
+	return dg_out[1];
+}
+
+// READ: the reply in dg_out, how ours ended from dg_out[3], the datagrams heard after them
+static void dg_read(void)
+{
+	uint8_t rq[1] = { DL_DGRAM_OP_READ };
+	dg_n = debuglink_cmd_dgram(rq, 1, dg_out, DG_CAP);
+	CHECK(dg_n >= 3u && dg_out[0] == DL_ST_OK);
+}
+
+// What went on air from n0 up to n1, read as the other radio reads it: the packet in dmrDataRxPacket (true). The
+// decoder is the data service's own and holds a packet it waits to hear the rest of, so only between its receptions
+static bool dg_air_range(unsigned n0, unsigned n1)
+{
+	bool got = false;
+	dmrDataRxReset();
+	for (unsigned i = n0; i < n1; i++) {
+		dmrBurst_t b;
+		memset(&b, 0, sizeof b);
+		b.dataType = sim.air[i].kind;
+		b.length = sim.air[i].len;
+		memcpy(b.payload, sim.air[i].payload, sim.air[i].len);
+		got = dmrDataRxBurst(&b) == DMR_DATA_RX_PACKET || got;
+	}
+	dmrDataRxReset();
+	return got;
+}
+
+// ... since n0, with the bursts it took in *bursts
+static bool dg_air_packet(unsigned n0, unsigned *bursts)
+{
+	*bursts = sim.air_count - n0;
+	return dg_air_range(n0, sim.air_count);
+}
+
+// The other radio's bursts as our radio hears them, one a frame; skip: a burst lost on the way (-1: none)
+static void dg_hear(const dmrBurst_t *b, int n, int skip)
+{
+	for (int i = 0; i < n; i++) {
+		run(60);
+		if (i != skip) {
+			dmrDataServiceRxBurst(&b[i], now);
+		}
+	}
+}
+
+// The other radio's answer to our confirmed packet
+static void dg_answer(uint8_t response, const uint8_t *flags)
+{
+	static dmrBurst_t b[4];
+	int n = dmrDataBuildResponse(DMR_SAP_UDPIP_COMPRESSION, 9996543, DG_OTHER, response, flags, b);
+	CHECK(n > 0);
+	dg_hear(b, n, -1);
+}
+
+// A confirmed datagram from the other station's computer to ours, as its radio sends it (at dg_other_rate): the
+// bursts into b (their count returned), the blocks in *blocks
+static uint8_t dg_other_rate = DMR_TYPE_RATE_3_4;
+static bool dg_other_unconfirmed;	// ... or unconfirmed, at rate 1/2: no answer is due
+static int dg_from_other(const uint8_t *data, int length, uint8_t ns, bool first, uint64_t which, dmrBurst_t *b,
+			 int *blocks)
+{
+	uint8_t l4[8 + HOST_DGRAM_MAX];
+	const uint8_t *pdu;
+	uint8_t sap;
+	int n = 8 + length;
+	l4[0] = (uint8_t)(DG_PORT_B >> 8);
+	l4[1] = (uint8_t)DG_PORT_B;
+	l4[2] = (uint8_t)(DG_PORT_A >> 8);
+	l4[3] = (uint8_t)DG_PORT_A;
+	l4[4] = (uint8_t)(n >> 8);
+	l4[5] = (uint8_t)n;
+	l4[6] = l4[7] = 0;
+	memcpy(&l4[8], data, (size_t)length);
+	int m = dmrDataEncodeIP(false, 9996543, DG_OTHER, dmrDataPeripheralAddress(9996543),
+				dmrDataPeripheralAddress(DG_OTHER), DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, l4, n, true, 0x4242, &pdu,
+				&sap);
+	CHECK(m > 0 && sap == DMR_SAP_UDPIP_COMPRESSION);
+	if (dg_other_unconfirmed) {
+		*blocks = 0;
+		return dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, false, 9996543, DG_OTHER, pdu, m, DMR_TYPE_RATE_1_2, 2, b,
+					  DMR_DATA_MAX_BURSTS);
+	}
+	*blocks = dmrDataConfirmedBlocks(m, dg_other_rate);
+	return dmrDataBuildConfirmed(sap, 9996543, DG_OTHER, pdu, m, dg_other_rate, ns, first, which, 2, b,
+				     DMR_DATA_MAX_BURSTS);
+}
+
+static void test_host_dgram(void)
+{
+	static uint8_t msg[HOST_DGRAM_MAX], back[HOST_DGRAM_MAX];
+	static dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+	dmrDataUDP_t udp;
+	unsigned bursts;
+	uint8_t why = 0;
+
+	dmr_start(false);		// channel 4: DMR direct mode on 438.500, our ID 9996543
+	aprs_set_test_call("Q1TST");
+	memcpy(msg, "Q1TST-7>MAIL ", 13);
+	for (unsigned i = 13; i < sizeof msg; i++) {
+		msg[i] = (uint8_t)(i * 31u + 7u);
+	}
+	memcpy(back, "Q1TST-10>MAIL ", 14);
+	for (unsigned i = 14; i < sizeof back; i++) {
+		back[i] = (uint8_t)(i * 17u + 3u);
+	}
+
+	// Off until the computer asks: nothing of it on air
+	dg_poll(HOST_DGRAM_ASK_STATUS);
+	CHECK(!dg_st.on && dg_st.can_send && dg_st.air_left && dg_st.deny == HOST_DGRAM_CH_OK);
+	CHECK(dg_st.own_id == 9996543 && dg_st.rx_hz == 438500000 && dg_st.tx_hz == 438500000);
+	CHECK(dg_st.max == HOST_DGRAM_MAX && dg_st.budget_ms == HOST_DGRAM_AIR_MS && dg_st.refill == HOST_DGRAM_AIR_REFILL);
+	CHECK(dg_st.tries == DMR_IPC_TRIES_DEFAULT && dg_st.block == 16);	// this modem sends rate 3/4
+	CHECK(strcmp(dg_st.call, "Q1TST") == 0);
+	CHECK(dg_send(DG_OTHER, msg, 40, 0, 1, NULL) == HOST_DGRAM_OFF);
+	dg_poll(HOST_DGRAM_ASK_ON);
+	CHECK(dg_st.on);
+
+	// The longest datagram, confirmed: one transmission of 2 preambles, the header, 37 rate 3/4 blocks and the
+	// terminator, 2.46 s on air; from the computer behind us (13.<our ID>) to the one behind the other radio
+	unsigned n0 = sim.air_count;
+	int tx0 = hw.tx_calls;
+	CHECK(dg_send(DG_OTHER, msg, HOST_DGRAM_MAX, 0, 0x0101, &why) == HOST_DGRAM_QUEUED);
+	run(4000);
+	CHECK(hw.tx_calls > tx0 && hw.tx_hz == 438500000);
+	CHECK(dg_air_packet(n0, &bursts));
+	CHECK(bursts == 41u);
+	CHECK(air_count(n0, DMR_BURST_CSBK, DMR_CSBKO_PREAMBLE) == 2 && air_count(n0, DMR_BURST_DATA_HEADER, 0xFF) == 1);
+	CHECK(air_count(n0, DMR_BURST_RATE_34_DATA, 0xFF) == 37 && air_count(n0, DMR_BURST_TERMINATOR_LC, 0xFF) == 1);
+	CHECK(dmrDataRxPacket.dpf == DMR_DPF_CONFIRMED && dmrDataRxPacket.sap == DMR_SAP_UDPIP_COMPRESSION);
+	CHECK(!dmrDataRxPacket.group && dmrDataRxPacket.dst == DG_OTHER && dmrDataRxPacket.src == 9996543);
+	CHECK(dmrDataRxPacket.responseRequested && !dmrDataRxPacket.privacy.present);
+	uint8_t ns = dmrDataRxPacket.sendSeq;
+	CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp));
+	CHECK(udp.srcPort == DG_PORT_A && udp.dstPort == DG_PORT_B);
+	CHECK(udp.srcIp == dmrDataPeripheralAddress(9996543) && udp.dstIp == dmrDataPeripheralAddress(DG_OTHER));
+	CHECK(udp.length == HOST_DGRAM_MAX && memcmp(udp.payload, msg, HOST_DGRAM_MAX) == 0);
+	dg_read();
+	CHECK(dg_out[1] == 0 && dg_out[2] == 0);	// no answer yet: still the radio's to deliver
+	dg_poll(HOST_DGRAM_ASK_ON);
+	CHECK(dg_st.queued == 1 && dg_st.taken == 1 && dg_st.delivered == 0);
+	CHECK(dg_st.air_ms >= 41u * 60u && dg_st.budget_ms <= HOST_DGRAM_AIR_MS - 41 * 60 + 1100);
+	// The other radio's ACK: delivered
+	n0 = sim.air_count;
+	dg_answer(DMR_RESPONSE_ACK(ns), NULL);
+	run(100);
+	dg_read();
+	CHECK(dg_n == 3u + HOST_DGRAM_RESULT && dg_out[1] == 1 && dg_out[2] == 0);
+	CHECK(dg16(&dg_out[3]) == 0x0101 && dg_out[5] == HOST_DGRAM_DELIVERED);
+	run(4000);
+	CHECK(sim.air_count == n0);	// and nothing more of it on air
+	dg_poll(HOST_DGRAM_ASK_ON);
+	CHECK(dg_st.queued == 0 && dg_st.delivered == 1 && dg_st.failed == 0);
+
+	// A block lost on the way: the other radio asks for it again (a selective ACK), and that block alone goes
+	n0 = sim.air_count;
+	CHECK(dg_send(DG_OTHER, msg, HOST_DGRAM_MAX, 0, 0x0102, NULL) == HOST_DGRAM_QUEUED);
+	run(4000);
+	CHECK(dg_air_packet(n0, &bursts) && bursts == 41u);
+	CHECK(dmrDataRxPacket.sendSeq == ((ns + 1u) & 7u));	// the next packet to that radio
+	ns = dmrDataRxPacket.sendSeq;
+	uint8_t flags[8];
+	memset(flags, 0xFF, sizeof flags);
+	flags[1] &= (uint8_t)~0x04;	// block 10
+	n0 = sim.air_count;
+	dg_answer(DMR_RESPONSE_SACK(ns), flags);
+	run(2000);
+	CHECK(air_count(n0, DMR_BURST_RATE_34_DATA, 0xFF) == 1 && air_count(n0, DMR_BURST_DATA_HEADER, 0xFF) == 1);
+	CHECK(sim.air_count - n0 == 5u);	// 2 preambles, the header, the block, the terminator: 0.3 s
+	dg_read();
+	CHECK(dg_out[1] == 0);
+	dg_answer(DMR_RESPONSE_ACK(ns), NULL);
+	run(100);
+	dg_read();
+	CHECK(dg_out[1] == 1 && dg16(&dg_out[3]) == 0x0102 && dg_out[5] == HOST_DGRAM_DELIVERED);
+
+	// On a radio whose modem can't send rate 3/4 (hal_dmr_modem_t.tx_rate34_bad) confirmed data goes at rate 1/2, 10
+	// octets a block: the longest datagram is 2 preambles, the header, 59 blocks and the terminator, 3.78 s on air,
+	// and with the full UDP/IPv4 header 60 blocks, the 64 bursts one transmission holds. POLL says which it is
+	dmrDataServiceSetIpConfirmedRate(DMR_TYPE_RATE_1_2);
+	dg_poll(HOST_DGRAM_ASK_ON);
+	CHECK(dg_st.block == 10 && dg_st.tries == DMR_IPC_TRIES_DEFAULT);
+	n0 = sim.air_count;
+	CHECK(dg_send(DG_OTHER, msg, HOST_DGRAM_MAX, 0, 0x0110, NULL) == HOST_DGRAM_QUEUED);
+	run(5000);
+	CHECK(dg_air_packet(n0, &bursts) && bursts == 63u);
+	CHECK(air_count(n0, DMR_BURST_CSBK, DMR_CSBKO_PREAMBLE) == 2 && air_count(n0, DMR_BURST_RATE_12_DATA, 0xFF) == 59);
+	CHECK(air_count(n0, DMR_BURST_RATE_34_DATA, 0xFF) == 0 && air_count(n0, DMR_BURST_TERMINATOR_LC, 0xFF) == 1);
+	CHECK(dmrDataRxPacket.dpf == DMR_DPF_CONFIRMED && dmrDataGetUDP(&dmrDataRxPacket, &udp));
+	CHECK(udp.length == HOST_DGRAM_MAX && memcmp(udp.payload, msg, HOST_DGRAM_MAX) == 0);
+	dg_answer(DMR_RESPONSE_ACK(dmrDataRxPacket.sendSeq), NULL);
+	run(100);
+	dg_read();
+	CHECK(dg_out[1] == 1 && dg16(&dg_out[3]) == 0x0110 && dg_out[5] == HOST_DGRAM_DELIVERED);
+	dmrDataServiceSetIpConfirmedRate(DMR_TYPE_RATE_3_4);
+
+	// With the long preamble (the other radio may be scanning): 16 preambles, 0.84 s more
+	n0 = sim.air_count;
+	CHECK(dg_send(DG_OTHER, msg, HOST_DGRAM_MAX, HOST_DGRAM_LONG_PREAMBLE, 0x0103, NULL) == HOST_DGRAM_QUEUED);
+	run(5000);
+	CHECK(dg_air_packet(n0, &bursts) && bursts == 55u);
+	CHECK(air_count(n0, DMR_BURST_CSBK, DMR_CSBKO_PREAMBLE) == 16);
+	dg_answer(DMR_RESPONSE_ACK(dmrDataRxPacket.sendSeq), NULL);
+	run(100);
+	dg_read();
+	CHECK(dg_out[1] == 1 && dg16(&dg_out[3]) == 0x0103 && dg_out[5] == HOST_DGRAM_DELIVERED);
+
+	// No answer at all: the tries (4), each the whole datagram, then not delivered
+	n0 = sim.air_count;
+	CHECK(dg_send(DG_OTHER, msg, 100, 0, 0x0104, NULL) == HOST_DGRAM_QUEUED);
+	for (int i = 0; i < 8; i++) {
+		run(5000);
+		dg_poll(HOST_DGRAM_ASK_ON);
+	}
+	CHECK(air_count(n0, DMR_BURST_DATA_HEADER, 0xFF) == 4);
+	dg_read();
+	CHECK(dg_out[1] == 1 && dg16(&dg_out[3]) == 0x0104 && dg_out[5] == HOST_DGRAM_NOT_DELIVERED);
+	dg_poll(HOST_DGRAM_ASK_ON);
+	CHECK(dg_st.delivered == 4 && dg_st.failed == 1 && dg_st.queued == 0);
+
+	// Unconfirmed: on air once, no answer waited for; two in a row share a transmission
+	n0 = sim.air_count;
+	CHECK(dg_send(DG_OTHER, msg, 60, HOST_DGRAM_UNCONFIRMED, 0x0105, NULL) == HOST_DGRAM_QUEUED);
+	CHECK(dg_send(DG_OTHER, msg, 80, HOST_DGRAM_UNCONFIRMED, 0x0106, NULL) == HOST_DGRAM_QUEUED);
+	run(3000);
+	CHECK(air_count(n0, DMR_BURST_DATA_HEADER, 0xFF) == 2 && air_count(n0, DMR_BURST_CSBK, DMR_CSBKO_PREAMBLE) == 2);
+	CHECK(air_count(n0, DMR_BURST_TERMINATOR_LC, 0xFF) == 0);
+	dg_read();
+	CHECK(dg_out[1] == 2 && dg16(&dg_out[3]) == 0x0105 && dg_out[5] == HOST_DGRAM_DELIVERED &&
+	      dg16(&dg_out[7]) == 0x0106 && dg_out[9] == HOST_DGRAM_DELIVERED);
+
+	// --- A datagram for our computer: our radio acknowledges it, and READ hands it over with its sender ---
+	int blocks;
+	int nb = dg_from_other(back, HOST_DGRAM_MAX, 3, true, ~0ULL, b, &blocks);
+	CHECK(nb == 2 + 1 + 37 && blocks == 37);
+	n0 = sim.air_count;
+	dg_hear(b, nb, -1);
+	run(1000);
+	CHECK(dg_air_packet(n0, &bursts));
+	CHECK(dmrDataRxPacket.dpf == DMR_DPF_RESPONSE && dmrDataRxPacket.dst == DG_OTHER && dmrDataRxPacket.src == 9996543);
+	CHECK(dmrDataRxPacket.response == DMR_RESPONSE_ACK(3));
+	CHECK(bursts <= 4u);		// our ACK: a quarter of a second of our air time at most
+	unsigned ack_bursts = bursts;
+	dg_poll(HOST_DGRAM_ASK_ON);
+	CHECK(dg_st.rx == 1 && dg_st.lost == 0 && dg_st.ring == HOST_DGRAM_ENTRY + HOST_DGRAM_MAX);
+	dg_read();
+	CHECK(dg_out[1] == 0 && dg_out[2] == 1 && dg_n == 3u + HOST_DGRAM_ENTRY + HOST_DGRAM_MAX);
+	CHECK(dg32(&dg_out[3]) == DG_OTHER && dg16(&dg_out[7]) == DG_PORT_B && dg16(&dg_out[9]) == DG_PORT_A);
+	CHECK(dg_out[11] == HOST_DGRAM_RX_CONFIRMED && dg16(&dg_out[12]) == HOST_DGRAM_MAX);
+	CHECK(memcmp(&dg_out[3 + HOST_DGRAM_ENTRY], back, HOST_DGRAM_MAX) == 0);
+	// The same again (our ACK was lost on its way): acknowledged again, handed over once
+	n0 = sim.air_count;
+	dg_hear(b, nb, -1);
+	run(1000);
+	CHECK(dg_air_packet(n0, &bursts) && dmrDataRxPacket.response == DMR_RESPONSE_ACK(3) && bursts == ack_bursts);
+	dg_read();
+	CHECK(dg_out[2] == 0);
+	// One burst of the next lost: our radio asks for that block, takes it alone, then hands the datagram over
+	back[20] ^= 0x55;
+	nb = dg_from_other(back, 300, 4, true, ~0ULL, b, &blocks);
+	CHECK(nb > 10 && blocks == nb - 3);
+	n0 = sim.air_count;
+	dg_hear(b, nb, 3 + 5);	// block 5
+	run(1500);
+	unsigned n1 = sim.air_count;
+	CHECK(n1 > n0);			// our answer (read below: the decoder is holding the blocks that came)
+	dg_read();
+	CHECK(dg_out[2] == 0);		// not the computer's until it is whole
+	int all = blocks;
+	nb = dg_from_other(back, 300, 4, false, 1ULL << 5, b, &blocks);
+	CHECK(nb == 2 + 1 + 1);
+	dg_hear(b, nb, -1);
+	run(1000);
+	unsigned n2 = sim.air_count;
+	CHECK(dg_air_range(n0, n1) && dmrDataRxPacket.dpf == DMR_DPF_RESPONSE);
+	CHECK(dmrDataRxPacket.response == DMR_RESPONSE_SACK(4) && dmrDataRxPacket.length >= 8);
+	for (int k = 0; k < all; k++) {
+		CHECK(((dmrDataRxPacket.data[k / 8] >> (k % 8)) & 1) == (k != 5));
+	}
+	CHECK(dg_air_range(n1, n2) && dmrDataRxPacket.response == DMR_RESPONSE_ACK(4));
+	dg_read();
+	CHECK(dg_out[2] == 1 && dg16(&dg_out[12]) == 300 && memcmp(&dg_out[3 + HOST_DGRAM_ENTRY], back, 300) == 0);
+	dg_poll(HOST_DGRAM_ASK_ON);
+	CHECK(dg_st.rx == 2 && dg_st.ring == 0);
+	// From a radio that sends confirmed data at rate 1/2 (one whose modem can't send rate 3/4): the longest is 59
+	// blocks, acknowledged and handed over the same
+	dg_other_rate = DMR_TYPE_RATE_1_2;
+	back[21] ^= 0x33;
+	nb = dg_from_other(back, HOST_DGRAM_MAX, 5, true, ~0ULL, b, &blocks);
+	CHECK(nb == 2 + 1 + 59 && blocks == 59);
+	n0 = sim.air_count;
+	dg_hear(b, nb, -1);
+	run(1000);
+	CHECK(dg_air_packet(n0, &bursts) && dmrDataRxPacket.response == DMR_RESPONSE_ACK(5));
+	dg_read();
+	CHECK(dg_out[1] == 0 && dg_out[2] == 1 && dg16(&dg_out[12]) == HOST_DGRAM_MAX);
+	CHECK(dg_out[11] == HOST_DGRAM_RX_CONFIRMED && memcmp(&dg_out[3 + HOST_DGRAM_ENTRY], back, HOST_DGRAM_MAX) == 0);
+	dg_other_rate = DMR_TYPE_RATE_3_4;
+	dg_poll(HOST_DGRAM_ASK_ON);
+	CHECK(dg_st.rx == 3 && dg_st.ring == 0);
+	// Unconfirmed, as the frames of a computer's own exchange may come: nothing of ours goes on air for it, and it
+	// is handed over marked as not confirmed
+	dg_other_unconfirmed = true;
+	back[22] ^= 0x11;
+	nb = dg_from_other(back, 280, 0, true, ~0ULL, b, &blocks);
+	CHECK(nb > 0);
+	n0 = sim.air_count;
+	dg_hear(b, nb, -1);
+	run(1000);
+	CHECK(sim.air_count == n0);
+	dg_read();
+	CHECK(dg_out[1] == 0 && dg_out[2] == 1 && dg_out[11] == 0 && dg16(&dg_out[12]) == 280);
+	CHECK(dg32(&dg_out[3]) == DG_OTHER && memcmp(&dg_out[3 + HOST_DGRAM_ENTRY], back, 280) == 0);
+	dg_other_unconfirmed = false;
+	dg_poll(HOST_DGRAM_ASK_ON);
+	CHECK(dg_st.rx == 4 && dg_st.ring == 0);
+
+	// --- The channel (radio_sm.c's dgram_tick): what a datagram may go on ---
+	static const struct {
+		uint8_t deny;
+		const char *what;
+	} cases[] = {
+		{ HOST_DGRAM_CH_NOT_SIMPLEX, "through a repeater" }, { HOST_DGRAM_CH_NOT_AMATEUR, "not an amateur band" },
+		{ HOST_DGRAM_CH_TX_DENIED, "receive only" }, { HOST_DGRAM_CH_PRIVACY, "a privacy key" },
+		{ HOST_DGRAM_CH_NOT_DMR, "an FM channel" },
+	};
+	for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		channel_t was = chans[4];
+		switch (cases[i].deny) {
+		case HOST_DGRAM_CH_NOT_SIMPLEX:
+			chans[4].tx_hz = chans[4].rx_hz - 5000000u;
+			break;
+		case HOST_DGRAM_CH_NOT_AMATEUR:
+			chans[4].rx_hz = chans[4].tx_hz = 455500000u;
+			break;
+		case HOST_DGRAM_CH_TX_DENIED:
+			chans[4].rx_only = true;
+			break;
+		default:
+			break;
+		}
+		reload_channel();
+		if (cases[i].deny == HOST_DGRAM_CH_PRIVACY) {
+			req(RREQ_DMR_PRIVACY, (int32_t)((1u << 16) | 7u));
+		} else if (cases[i].deny == HOST_DGRAM_CH_NOT_DMR) {
+			req(RREQ_ZONE_POS, 0);		// channel 1, FM
+		}
+		run(100);
+		dg_poll(HOST_DGRAM_ASK_ON);
+		if (dg_st.deny != cases[i].deny || dg_st.can_send) {
+			printf("FAIL data mode's channel, %s: deny %u\n", cases[i].what, dg_st.deny);
+			failures++;
+		}
+		checks++;
+		CHECK((dg_st.tx_deny != 0) == (cases[i].deny == HOST_DGRAM_CH_TX_DENIED));
+		n0 = sim.air_count;
+		tx0 = hw.tx_calls;
+		why = 0;
+		CHECK(dg_send(DG_OTHER, msg, 40, 0, 0x0200, &why) == HOST_DGRAM_CHANNEL && why == cases[i].deny);
+		run(1000);
+		CHECK(sim.air_count == n0 && hw.tx_calls == tx0);
+		if (cases[i].deny == HOST_DGRAM_CH_PRIVACY) {
+			req(RREQ_DMR_PRIVACY, 0);
+		}
+		chans[4] = was;
+		reload_channel();
+	}
+	dg_poll(HOST_DGRAM_ASK_ON);
+	CHECK(dg_st.can_send && dg_st.deny == HOST_DGRAM_CH_OK);
+
+	// Station identification: no callsign, or a datagram that doesn't begin with it, never reaches the air
+	n0 = sim.air_count;
+	CHECK(dg_send(DG_OTHER, (const uint8_t *)"MAIL Q1TST", 10, 0, 0x0300, NULL) == HOST_DGRAM_NOT_OURS);
+	aprs_set_test_call("");
+	CHECK(dg_send(DG_OTHER, msg, 40, 0, 0x0301, NULL) == HOST_DGRAM_NO_CALL);
+	aprs_set_test_call("Q1TST");
+	run(1000);
+	CHECK(sim.air_count == n0);
+
+	// The computer stops asking: 30 s later the radio is itself again, and a datagram for the computer is acknowledged
+	// (the link layer is the radio's) but kept by nobody
+	run(HOST_DGRAM_KEEP_MS + 100);
+	dg_poll(HOST_DGRAM_ASK_STATUS);
+	CHECK(!dg_st.on);
+	nb = dg_from_other(back, 60, 6, true, ~0ULL, b, &blocks);
+	n0 = sim.air_count;
+	dg_hear(b, nb, -1);
+	run(1000);
+	CHECK(dg_air_packet(n0, &bursts) && dmrDataRxPacket.response == DMR_RESPONSE_ACK(6));
+	dg_poll(HOST_DGRAM_ASK_STATUS);
+	CHECK(dg_st.rx == 4 && dg_st.ring == 0);
+	CHECK(dg_send(DG_OTHER, msg, 40, 0, 0x0400, NULL) == HOST_DGRAM_OFF);
+	aprs_set_test_call("");
+}
+#endif
+
 // Receive past the band table: the VFO tunes there only while the extension is on, and it never transmits
 static void test_rx_ext(void)
 {
@@ -12165,6 +12639,14 @@ static void test_detour(void)
 
 int main(void)
 {
+#if CONFIG_HOST_DGRAM && defined(RADIO_CORE_TEST_DGRAM_ONLY)
+	// The data service's glue and data mode alone, each from a fresh start: for a build with the switches off that
+	// other tests here count on (radioCoreTestDgramLean)
+	test_dmr_data_glue();
+	test_host_dgram();
+	printf("# radioCoreTest (data alone): %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+	return failures != 0;
+#endif
 	test_tx_limit_op();
 	test_startup();
 #if CONFIG_SATELLITE_TLE
@@ -12300,6 +12782,9 @@ int main(void)
 	test_nxdn();
 #endif
 	test_dmr_data_glue();	// (last: the data service's state carries over)
+#if CONFIG_HOST_DGRAM
+	test_host_dgram();
+#endif
 	test_factory_reset();
 #if CONFIG_RADIO_DETOUR
 	test_detour();

@@ -249,3 +249,13 @@ between Baofeng DM-32UV radios and between a DM-32UV and Kenwood 5000-series rad
   offline. A power cycle cleared it, and the full radio-only HIL file set plus an SFR run didn't bring it back.
   If it returns, read `voice.rx_bad_at` (which frame of the burst fails) and the FD6818 and HR_C7000 registers
   before power-cycling.
+- Data mode (`CONFIG_HOST_DGRAM`, [host-dgram.md](../spec/host-dgram.md)): untested on the radio. The host tests
+  run a computer's datagrams through the radio core, the air queue, the data service and a simulated modem, with
+  the other station played by the data layer's builders; nothing of it has been on the air. To check with two
+  radios on a DMR simplex channel in an amateur band, each with a computer keeping data mode on: a datagram sent
+  ends delivered and is read at the other end. This modem sends confirmed data at rate 1/2
+  ([modem-hrc7000.md](../spec/modem-hrc7000.md) 6.4), and two of these radios exchanging confirmed data at that
+  rate is itself unchecked: DGRAM POLL says 10 octets a block. Then the burst count of a 568-byte one (63: 3.78 s
+  keyed, from POLL's air time); delivery with the 2 preamble CSBKs when the other radio has been idle on the
+  channel for some minutes (if not, the long preamble flag, 16); a selective retry when the signal is weak; the
+  time from SEND to the end (about 4.4 s expected for 568 bytes); the strip's DATA.

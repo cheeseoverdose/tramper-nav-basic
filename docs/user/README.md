@@ -44,6 +44,8 @@ The chapters below name the command line tools as alternatives.
 26. [SSTV pictures](26-sstv.md): slow-scan television pictures received on an FM channel
 27. [Packet radio](27-packet.md): packet radio with a Raspberry Pi on the programming cable: messages, BBSes, a mailbox
 28. [Voice memos on FM](28-voice-memos.md): a recording from your phone sent by the radio, your callsign in Morse after it
+29. [DMR data](29-dmr-data.md): messages, photos and small files between two radios, each with a Raspberry Pi on its
+    programming cable, every piece acknowledged
 
 ### Reference
 

@@ -458,6 +458,11 @@
 #ifndef CONFIG_HOST_VOICE
 #define CONFIG_HOST_VOICE		0
 #endif
+// Data mode: datagrams for a computer on the cable over DMR data (core/dmr/hostDgram.c, docs/spec/host-dgram.md).
+// Needs DMR, APRS_AFSK (the callsign) and DEBUGLINK
+#ifndef CONFIG_HOST_DGRAM
+#define CONFIG_HOST_DGRAM		0
+#endif
 #ifndef CONFIG_NET_KISS
 #define CONFIG_NET_KISS			(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
 #endif
@@ -501,7 +506,7 @@
 #ifndef CONFIG_DMR_DATA_CORE
 #define CONFIG_DMR_DATA_CORE		(CONFIG_DMR_SMS || CONFIG_DMR_ARS || CONFIG_DMR_LRRP || CONFIG_DMR_SIGNALING || \
 					 CONFIG_DMR_EMERGENCY || CONFIG_DMR_IP_GATEWAY || CONFIG_ZONE_SHARE || CONFIG_CRASH_REPORT || \
-					 CONFIG_APRS_DMR)
+					 CONFIG_APRS_DMR || CONFIG_HOST_DGRAM)
 #endif
 // The position service (core/position): the board GPS, a host's NMEA, the fixed position. Built for the GPS and for
 // everything that reports our position (DMR GPS Info, LRRP, APRS), so each works without the others
@@ -510,8 +515,8 @@
 #endif
 // ... and its host source: NMEA from a computer comes in through APRS's host link and debug link command only
 #define CONFIG_POSITION_HOST		CONFIG_APRS
-// The air queue (core/dmr/dmrAirQueue.c): what the IP gateway and zone sharing send, in order with the guard
-#define CONFIG_DMR_AIR_QUEUE		(CONFIG_DMR_IP_GATEWAY || CONFIG_ZONE_SHARE)
+// The air queue (core/dmr/dmrAirQueue.c): what the IP gateway, zone sharing and data mode send, in order with the guard
+#define CONFIG_DMR_AIR_QUEUE		(CONFIG_DMR_IP_GATEWAY || CONFIG_ZONE_SHARE || CONFIG_HOST_DGRAM)
 
 // Numeric build values
 #ifndef CONFIG_DMR_AIR_QUEUE_BYTES
@@ -692,6 +697,9 @@
 #endif
 #if CONFIG_HOST_VOICE && !CONFIG_APRS_AFSK
 #error "CONFIG_HOST_VOICE needs CONFIG_APRS_AFSK (the board's PCM path to the transmitter; DEBUGLINK for the computer's link)"
+#endif
+#if CONFIG_HOST_DGRAM && !(CONFIG_DMR && CONFIG_APRS_AFSK)
+#error "CONFIG_HOST_DGRAM needs CONFIG_DMR and CONFIG_APRS_AFSK (the callsign; DEBUGLINK for the computer's link)"
 #endif
 #if !CONFIG_FM && !CONFIG_DMR
 #error "at least one of CONFIG_FM and CONFIG_DMR"

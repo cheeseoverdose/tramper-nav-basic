@@ -252,8 +252,12 @@ endif
 ifeq ($(CONFIG_ZONE_SHARE),y)
 APP_SRC += core/dmr/zoneShare.c core/dmr/zoneShareSvc.c
 endif
-# The air queue: the packets the IP gateway and zone sharing hand to the air, in order, one at a time
-ifneq ($(filter y,$(CONFIG_DMR_IP_GATEWAY) $(CONFIG_ZONE_SHARE)),)
+# Data mode: datagrams for a computer on the cable (its command is core/debuglink/debuglink_dgram.c)
+ifeq ($(CONFIG_HOST_DGRAM),y)
+APP_SRC += core/dmr/hostDgram.c
+endif
+# The air queue: the packets the IP gateway, zone sharing and data mode hand to the air, in order, one at a time
+ifneq ($(filter y,$(CONFIG_DMR_IP_GATEWAY) $(CONFIG_ZONE_SHARE) $(CONFIG_HOST_DGRAM)),)
 APP_SRC += core/dmr/dmrAirQueue.c
 endif
 # The IP gateway (the data service above carries its packets: CONFIG_DMR_DATA_CORE follows it)

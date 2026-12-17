@@ -125,6 +125,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x2A` | SSTV | operation u8 + arguments (3.32) | depends on the operation (3.32) |
 | `0x2B` | PKT | operation u8 + arguments (3.33); `CONFIG_PACKET` builds, else status 4 | packet mode's state, the frames heard, the APRS messages, or none (3.33) |
 | `0x2C` | VOICE | operation u8 + arguments (3.34); `CONFIG_HOST_VOICE` builds, else status 4 | the recording's state and the channel's, the stream, or none (3.34) |
+| `0x2D` | DGRAM | operation u8 + arguments (3.35); `CONFIG_HOST_DGRAM` builds, else status 4 | data mode's state, the datagrams heard and how ours ended, or none (3.35) |
 
 ### 3.1 VERSION
 
@@ -1250,6 +1251,48 @@ bytes before `written` are already there, a gap after it is refused. DATA and GO
 recording is begun (none, or it has gone: sent, stopped, refused); STATUS then says how it went. The computer waits for
 each answer before the next request (on a radio whose cable's line is its PTT too: [gotchas.md](gotchas.md) 16.5).
 
+### 3.35 DGRAM
+
+Data mode for a computer on the cable ([host-dgram.md](host-dgram.md)): the radio is the computer's DMR data modem on
+the DMR channel it is on. The computer's datagrams go as UDP over the IP bearer to the computer behind another
+radio, confirmed by the other radio unless asked otherwise, and the ones heard for it wait to be read. Without
+`CONFIG_HOST_DGRAM`, `DL_ST_UNAVAILABLE`.
+
+| Operation | Request after the operation | Reply after the status |
+|---|---|---|
+| 0 POLL | ask u8 (0: end data mode, 1: keep it on, 2: neither, the status alone) | version u8 (1), flags u8, why the channel can't take a datagram u8 (0: it can), the radio's transmit reason u8 (`tx_deny_t`, with why = 4), our DMR ID u32, the channel's receive frequency u32 and transmit frequency u32 (Hz), octets of datagrams waiting u16, ours queued u8, ends of ours waiting u8, the longest payload u16 (568), datagrams heard u32, of those lost u32, ours taken u32, delivered u32, failed u32, our data's air time since the start u32 (ms), the air time left i32 (ms), the ms that give 1 ms back u8 (4), the transmissions of one confirmed datagram at most u8 (4 unless set otherwise), the octets of it one block carries u8 (10 at rate 1/2, 16 at rate 3/4, 22 at rate 1), our callsign's length u8 and the callsign (no SSID): 55 bytes and the callsign |
+| 1 READ | none | ends u8, datagrams u8, then the ends of ours, oldest first, each tag u16, end u8, detail u8; then the datagrams heard, oldest first, each the sender's DMR ID u32, its source port u16, its destination port u16, flags u8 (1: it came confirmed), length u16 and the payload |
+| 2 PUT | offset u16, then up to 61 bytes | none: a datagram's payload put together, up to 568 bytes |
+| 3 SEND | the other radio's DMR ID u32, source port u16, destination port u16, flags u8 (1: unconfirmed, 2: the long preamble), tag u16, the length u16 of the payload put | result u8, why u8 (with result 5: the channel's why, as POLL gives it) |
+
+POLL's flags: 1 data mode on, 2 the channel takes a datagram, 4 air time left. The channel's why
+(`HOST_DGRAM_CH_*`): 1 not DMR, 2 not simplex (a repeater, a trunked system, or receive and transmit differ), 3 not
+in an amateur band, 4 the radio's transmit checks, 5 a privacy key on the channel. POLL with 1 starts data mode and
+keeps it on for 30 s (`HOST_DGRAM_KEEP_MS`): a computer that keeps it asks at least that often, and once it stops
+asking (unplugged, its program ended) the radio is itself again and what the computer queued is canceled unsent.
+The counts run from the radio's start.
+
+SEND's result (`hostDgramSend_t`): 0 queued, 1 data mode off, 2 bad (no payload or more than 568 bytes, not a
+radio's ID or our own, unknown flags), 3 the payload doesn't begin with our callsign, 4 no callsign set, 5 the
+channel can't take it, 6 no room in the air queue now (again shortly), 7 the air time is used up for now. A datagram
+goes from the computer behind our radio (13.\<our ID\>) to the one behind the other (13.\<its ID\>), confirmed
+with 2 preamble CSBKs at the data service's rate for confirmed IP packets (rate 3/4, or rate 1/2 on a modem that
+can't send rate 3/4), through the air queue and the data service ([dmr-data.md](dmr-data.md) 12). POLL's tries and
+block give a computer the air time of a datagram before it sends one ([host-dgram.md](host-dgram.md) 2). Its payload
+must begin with our callsign, and the callsign must end there: the station identification every datagram carries.
+
+READ's end of one of ours: 0 delivered (the other radio's ACK; an unconfirmed one: on air), 1 not delivered (no ACK
+after the tries, or no clear channel), 2 dropped unsent, with the air queue's reason in detail (`airqResult_t`: 2
+refused by the data service for 10 s, 3 queued for 60 s, 4 no DMR ID, 5 too long, 6 canceled). READ gives every
+end waiting first, then whole datagrams, as many as the reply holds; the rest wait for the next. The radio keeps 8
+ends and 1280 bytes of datagrams; an end pushed out or a datagram heard with no room is lost, and counted in POLL.
+
+The air time left starts at 150 s; every data burst of ours takes 60 ms off and 1 ms comes back every 4 ms
+([host-dgram.md](host-dgram.md) 5). The computer waits for each answer before the next request (on a radio whose
+cable's line is its PTT too: [gotchas.md](gotchas.md) 16.5), and the radio never sends on the cable unasked.
+`tests/host/hostDgramTest.c` and `tests/host/radioCoreTest.c` (the `radioCoreTestDgram` build) check every
+operation, the second against the radio core.
+
 ## 4. Safety
 
 - PTT: a firmware time-out on every injected PTT (10 s maximum); the host tool refuses longer holds; the radio
@@ -1277,6 +1320,10 @@ each answer before the next request (on a radio whose cable's line is its PTT to
 - VOICE sends only on an FM channel in an amateur band, through the radio core with its transmit checks, the channel's
   power and time-out, at most 2 minutes on the air, with our callsign in Morse after the recording (no callsign, no
   sending); PTT on the radio stops it. Never answered over the air (3.34, 7.3).
+- DGRAM sends only datagrams that begin with our own callsign, on a DMR simplex channel in an amateur band, in the
+  clear (never with a privacy key), through the data service with its listen before talk and the radio core's
+  transmit checks; an air time account stops a computer gone wrong; data mode ends by itself 30 s after the computer
+  stops asking, and the status strip shows DATA while it is on. Never answered over the air (3.35, 7.3).
 - AIR (bench builds only) keys the transmitter only through the radio core, which applies its transmit checks and the
   lowest power level; without the core's hook TX_KEY is unavailable (3.28).
 - REBOOT needs the chip UID's low word as a token, is refused while transmitting, and the ROM DFU mode is refused

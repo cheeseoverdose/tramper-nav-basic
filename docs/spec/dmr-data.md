@@ -649,21 +649,23 @@ explicit IP destination optional) (`debuglink.md` 3.12; `rfoundry_debug.py data 
 
 ### 12.6 Our transmissions: the TX queue, chaining and the guard
 
-`core/dmr/dmrAirQueue.c` (`CONFIG_DMR_AIR_QUEUE`, built with the IP gateway or zone sharing). It replaced the
-gateway's one-packet mailbox (#154): a host that sent a second datagram while the first was on air had it refused.
+`core/dmr/dmrAirQueue.c` (`CONFIG_DMR_AIR_QUEUE`, built with the IP gateway, zone sharing or data mode,
+[host-dgram.md](host-dgram.md)). It replaced the gateway's one-packet mailbox (#154): a host that sent a second
+datagram while the first was on air had it refused.
 
 #### 12.6.1 The queue
 
 | Property | Value |
 |---|---|
-| Producers | the IP gateway (the host link task), zone sharing (any task); `airqPut`, `airqPutBatch` (all or none) |
+| Producers | the IP gateway (the host link task), zone sharing (any task), data mode (the host link task: a computer's datagrams, [host-dgram.md](host-dgram.md)); `airqPut`, `airqPutBatch` (all or none) |
 | Buffer | a static byte ring of `CONFIG_DMR_AIR_QUEUE_BYTES` octets (default 2048); no allocation |
 | Record | a 36-octet header, then the packet, rounded up to 4 octets. Each packet takes its own length, not a fixed slot |
 | Count | no limit but the bytes: a put is refused only when the packet doesn't fit |
 | Layout | a record never wraps. When the end of the buffer has no room, the end is left unused and the record goes at the start, so the data service reads the oldest in place while others are added |
 | Order | first in, first out; the radio task's `airqTick` hands the oldest to the data service |
-| Wait | the gateway's packets are offered for 2 s while the service refuses them (busy, not a DMR channel we may send on), zone sharing's for 10 s; then dropped (`airq.gave_up`) |
-| Age | a gateway packet still queued after 10 s is dropped unsent (`airq.aged`): what it was for has likely moved on |
+| Wait | the gateway's packets are offered for 2 s while the service refuses them (busy, not a DMR channel we may send on), zone sharing's and data mode's for 10 s; then dropped (`airq.gave_up`) |
+| Age | a gateway packet still queued after 10 s is dropped unsent (`airq.aged`): what it was for has likely moved on. Data mode's after 60 s: one confirmed datagram ahead of it may take its 4 tries |
+| Cancel | `airqCancel` (an owner's packets with one tag) and `airqCancelAll` (all of an owner's: data mode ending) end those the service doesn't have yet as canceled at the next tick |
 | Visibility | depth in packets and octets, both high water marks, refusals and every way a packet ends: the `air` view section ([debuglink.md](debuglink.md) 3.7, section 24); drops are also logged on the debug link |
 
 2048 octets hold two longest packets (612) with room to spare, a zone's four fragments (a build check), or about thirteen 120-octet
@@ -727,6 +729,11 @@ own counts. The service builds the packet with 2, then moves its bursts up and r
 Why 16: BrandMeister didn't answer data with 1 or 2 preambles (10 sends in a row) and answered the same packet with 15 or 16, the count MOTOTRBO
 radios send (5.1.1). The standard sets no count (TS 102 361-2 7.1.2.5). The cost is 0.84 s more on air per try; the
 waits for the link ACK and the TMS ACK start when the transmission ends, so they don't shrink.
+
+`DMR_IPS_FEW_PREAMBLES`, or'ed onto an IP packet's delivery (`dmrDataServiceSendIPDelivery`, `airqItem_t.delivery`),
+keeps that packet at `DMR_DATA_IP_PREAMBLES`: the sender knows the receiver is listening, a radio on the channel in
+DMR, where the receiver stays on. In a chain the first packet's flag decides for the transmission. Data mode sets it
+([host-dgram.md](host-dgram.md) 2); the gateway's packets and the service's own never do.
 
 ### 12.7 Open
 
