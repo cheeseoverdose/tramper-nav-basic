@@ -183,10 +183,11 @@ SNMP_FLAGS = {"off": 0x01, "rf_off": 0x02, "rf_write": 0x04, "usb_traps_off": 0x
 APRS_FIELDS = {name: i for i, name in enumerate(
     ["tx", "region", "freq_hz", "ssid", "lat", "lon", "pos_src", "interval_s", "smart", "via", "dmr_dst", "level",
      "path", "kiss", "dmr_udt", "after_ptt", "distance_m", "rx", "igate", "igate_tx", "digi", "txdelay",
-     "dmr_gps", "to_is", "power", "ambiguity", "mute"])}
+     "dmr_gps", "to_is", "power", "ambiguity", "mute", "wx"])}
 APRS_REGIONS = {"na": 0, "eu": 1, "au": 2, "nz": 3, "jp": 4, "cn": 5, "custom": 6}
 APRS_POS_SRCS = {"auto": 0, "gps": 1, "host": 2, "fixed": 3}
 APRS_VIAS = {"rf": 0, "dmr": 1, "both": 2}
+APRS_WX = {"comment": 0, "off": 1, "station": 2}        # aprs_wx_t: the weather in our beacons
 STORAGE_OP_INFO, STORAGE_OP_READ, STORAGE_OP_CLAIM = range(3)
 AUDIO_PROBE = 0x10
 (PROBE_STATUS, PROBE_REG_READ, PROBE_REG_WRITE, PROBE_START, PROBE_STOP, PROBE_SAMPLES, PROBE_RAM_READ,
@@ -2519,7 +2520,7 @@ def cmd_aprs(link, a):
             print(f"aprs set: FIELD VALUE, FIELD one of {', '.join(APRS_FIELDS)}", file=sys.stderr)
             return 2
         name, v = args
-        table = {"region": APRS_REGIONS, "pos_src": APRS_POS_SRCS, "via": APRS_VIAS}.get(name, {})
+        table = {"region": APRS_REGIONS, "pos_src": APRS_POS_SRCS, "via": APRS_VIAS, "wx": APRS_WX}.get(name, {})
         if v.lower() in table:
             value = table[v.lower()]
         elif name in ("lat", "lon"):
@@ -3384,7 +3385,8 @@ def main(argv=None):
     p.add_argument("op", choices=["send", "status", "msg", "call", "set", "nmea"])
     p.add_argument("args", nargs="*", help="status: TEXT; msg: CALL TEXT; call: [CALLSIGN]; set: FIELD VALUE "
                    f"(fields {', '.join(APRS_FIELDS)}; region na|eu|au|nz|jp|cn|custom, pos_src auto|gps|host|fixed, "
-                   "via rf|dmr|both, lat / lon in degrees, freq_hz in Hz or MHz with a point); nmea: SENTENCE")
+                   "via rf|dmr|both, wx comment|off|station, lat / lon in degrees, freq_hz in Hz or MHz with a "
+                   "point); nmea: SENTENCE")
     p = sub.add_parser("snmp", help="the SNMP agent: status, settings, communities, test notification "
                        "(docs/spec/snmp.md)")
     p.add_argument("op", choices=["status", "set", "read", "write", "trap"])

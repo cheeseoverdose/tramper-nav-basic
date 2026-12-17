@@ -1694,8 +1694,9 @@ weatherTest: weatherTest.c $(CORE)/weather/weather.c $(CORE)/weather/weather.h $
 	$(CC) $(CFLAGS) -Wshadow -DCONFIG_WEATHER=1 -o $@ weatherTest.c $(CORE)/weather/weather.c $(NMEALIB) \
 		$(CORE)/aprs/aprs_fmt.c -lm
 aprsRadioTestWx: $(APRSRT) $(CORE)/weather/weather.c $(CORE)/weather/weather.h $(wildcard $(CORE)/radio/*.h) \
-		 $(wildcard $(CORE)/aprs/*.h)
-	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_WEATHER=1 -o $@ $(APRSRT) $(CORE)/weather/weather.c -lm
+		 $(wildcard $(CORE)/aprs/*.h) $(CORE)/debuglink/debuglink_aprs.c $(CORE)/debuglink/debuglink_proto.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_WEATHER=1 -o $@ $(APRSRT) $(CORE)/weather/weather.c \
+	      $(CORE)/debuglink/debuglink_aprs.c $(CORE)/debuglink/dl_fmt.c -lm
 
 run: run-weather
 run-weather: weatherTest aprsRadioTestWx

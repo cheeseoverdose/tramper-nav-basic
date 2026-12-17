@@ -128,6 +128,13 @@ def test_aprs_view_and_settings(radio):
         assert _aprs(radio)["set.aprs_ssid"] == str(9 if old != 9 else 8)
     finally:
         radio.link.aprs_set("ssid", old)
+    if "set.aprs_wx" in v:          # CONFIG_WEATHER: Send weather, as a computer sets it before Send now
+        wx = int(v["set.aprs_wx"])
+        try:
+            radio.link.aprs_set("wx", (wx + 1) % 3)
+            assert _aprs(radio)["set.aprs_wx"] == str((wx + 1) % 3)
+        finally:
+            radio.link.aprs_set("wx", wx)
 
 
 @pytest.mark.feature("aprs")

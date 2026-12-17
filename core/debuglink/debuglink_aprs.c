@@ -37,6 +37,9 @@ static void view_settings(dl_text_t *t)
 		c.dmr_udt, c.kiss, c.rx_on, c.igate);
 	dl_text(t, "set.aprs_igate_tx=%u\nset.aprs_digi=%u\nset.aprs_to_is=%u\nset.aprs_mute=%u\n", c.igate_tx, c.digi, c.to_is,
 		c.mute);
+#if CONFIG_WEATHER
+	dl_text(t, "set.aprs_wx=%u\n", c.wx);
+#endif
 }
 
 void debuglink_view_aprs(uint8_t part, dl_text_t *t)
@@ -168,6 +171,17 @@ static uint8_t set_field(uint8_t field, uint32_t val)
 		}
 		c.txdelay = (uint8_t)val;
 		break;
+	case DL_APRS_F_WX:
+#if CONFIG_WEATHER
+		// The APRS page's Send weather, for a computer to set before Send now (docs/spec/weather.md 4)
+		if (val >= APRS_WX_COUNT) {
+			return DL_ST_BAD_ARG;
+		}
+		c.wx = (uint8_t)val;
+		break;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
 	default:
 		return DL_ST_BAD_ARG;
 	}

@@ -27,6 +27,9 @@
 #include "ui/ui_svc.h"
 #if CONFIG_WEATHER
 #include "weather/weather.h"
+#include "debuglink/debuglink.h"
+#include "debuglink/debuglink_proto.h"
+#include "debuglink/dl_fmt.h"
 #endif
 
 static int failures;
@@ -2763,6 +2766,39 @@ static void test_weather_comment(void)
 	CHECK(c.wx == APRS_WX_STATION);
 }
 
+// Send weather over the debug link (APRS SET field 27, docs/spec/debuglink.md 3.16), as a computer sets it before Send
+// now: each value taken, saved, shown in the aprs_set view section; one out of range refused and nothing changed
+static void test_weather_setting_debuglink(void)
+{
+	static const uint8_t vals[] = { APRS_WX_OFF, APRS_WX_STATION, APRS_WX_COMMENT };
+	uint8_t req[6] = { DL_APRS_OP_SET, DL_APRS_F_WX, 0, 0, 0, 0 }, out[4];
+	char text[1024], want[24];
+	dl_text_t t;
+	aprs_cfg_t c;
+	settings_t st;
+
+	CHECK(DL_APRS_F_WX == 27);
+	for (size_t i = 0; i < sizeof vals; i++) {
+		req[2] = vals[i];
+		CHECK(debuglink_cmd_aprs(req, sizeof req, out, sizeof out) == 1 && out[0] == DL_ST_OK);
+		aprs_get_cfg(&c);
+		settings_read(&st);
+		CHECK(c.wx == vals[i] && st.aprs_wx == vals[i]);
+		dl_text_init(&t, text, sizeof text - 1);
+		debuglink_view_aprs(1, &t);
+		text[t.len] = '\0';
+		snprintf(want, sizeof want, "\nset.aprs_wx=%u\n", vals[i]);
+		CHECK(!t.full && strstr(text, want) != NULL);
+	}
+	req[2] = APRS_WX_COUNT;
+	CHECK(debuglink_cmd_aprs(req, sizeof req, out, sizeof out) == 1 && out[0] == DL_ST_BAD_ARG);
+	aprs_get_cfg(&c);
+	CHECK(c.wx == APRS_WX_COMMENT);
+	reload_settings();
+	aprs_get_cfg(&c);
+	CHECK(c.wx == APRS_WX_COMMENT);
+}
+
 // The weather station: once we have stood still for APRS_WX_STILL_S (a fixed position always stands), a beacon takes a
 // weather report from our call with SSID 13 along, in the same transmission, at most every APRS_WX_MIN_S. With our own
 // SSID 13 the beacon is the report
@@ -4530,6 +4566,7 @@ int main(void)
 	test_host_kiss_nmea();
 #if CONFIG_WEATHER
 	test_weather_comment();
+	test_weather_setting_debuglink();
 	test_weather_station();
 #if CONFIG_APRS_RX
 	test_weather_heard();
