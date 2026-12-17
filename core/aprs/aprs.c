@@ -248,6 +248,31 @@ static bool __attribute__((noinline)) fix_good(uint8_t src, const position_fix_t
 #endif
 }
 
+#if CONFIG_WEATHER
+// Standing still, for a weather report (lock held, docs/spec/weather.md 4.2): a fixed position always, a GPS or host
+// position while it stays within APRS_WX_STILL_M of where it was when the time began; none, never. Not by the speed:
+// a GPS at rest can read a few km/h, indoors most of all, and a limit on it would keep starting the time again. Each
+// fix is measured once (they come about once a second)
+static void __attribute__((noinline)) wx_still(uint8_t src, const position_fix_t *f, uint32_t now_ms)
+{
+	if (f == NULL) {
+		aprs_s.still_ms = 0;
+		return;
+	}
+	bool moved = false;
+	if (aprs_s.still_ms != 0 && src != POSITION_SRC_FIXED && f->ms != aprs_s.still_fix_ms) {
+		aprs_s.still_fix_ms = f->ms;
+		moved = aprs_distance_m(aprs_s.still_lat, aprs_s.still_lon, f->lat, f->lon) > APRS_WX_STILL_M;
+	}
+	if (aprs_s.still_ms == 0 || moved) {
+		aprs_s.still_ms = now_ms != 0 ? now_ms : 1;
+		aprs_s.still_lat = f->lat;
+		aprs_s.still_lon = f->lon;
+		aprs_s.still_fix_ms = f->ms;
+	}
+}
+#endif
+
 // A beacon is due for why (lock held): the AX.25 half (RF queued, APRS-IS), DMR (flagged for after the lock). True
 // when anything went
 static bool beacon(uint8_t why, const position_fix_t *f)
@@ -330,12 +355,7 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 		aprs_s.good_ms = 0;
 	}
 #if CONFIG_WEATHER
-	// Standing still, for a weather report (docs/spec/weather.md 4): a fixed position, or a speed known to be low
-	if (f == NULL || (src != POSITION_SRC_FIXED && f->speed_kmh > APRS_WX_STILL_KMH)) {
-		aprs_s.still_ms = 0;
-	} else if (aprs_s.still_ms == 0) {
-		aprs_s.still_ms = now_ms != 0 ? now_ms : 1;
-	}
+	wx_still(src, f, now_ms);
 #endif
 	uint8_t why = aprs_beacon_due(&aprs_s.bc, &aprs_s.bcfg, &bp, now_ms);
 	if (!aprs_beacon_fix_ready(&aprs_s.bc, why, &bp, now_ms)) {

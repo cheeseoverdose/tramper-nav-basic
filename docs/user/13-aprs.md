@@ -194,11 +194,11 @@ reading ([Ballistics](25-ballistics.md)), and so can your beacons, set by the **
 - **In beacon** (the default): each beacon's comment starts with the temperature, humidity and sea level pressure,
   then your own comment. The pressure needs your position's height (the fixed position's, or the GPS's); without one
   it is left out.
-- **WX station**: as In beacon, and once you have stood still for 3 minutes, a beacon also sends a weather report,
-  at most every 5 minutes, from your callsign with SSID 13 (`N0ABC-13`), the SSID APRS uses for weather stations. It
-  goes in the same transmission as the beacon. APRS maps show it with the weather symbol and its temperature,
-  humidity and pressure. With your own SSID set to 13 the beacon itself is the weather report. If another station of
-  yours already uses SSID 13 (a weather station at home), the two would share one name on the maps.
+- **WX station**: as In beacon, and once you have stayed within 50 m for 3 minutes, a beacon also sends a weather
+  report, at most every 5 minutes, from your callsign with SSID 13 (`N0ABC-13`), the SSID APRS uses for weather
+  stations. It goes in the same transmission as the beacon. APRS maps show it with the weather symbol and its
+  temperature, humidity and pressure. With your own SSID set to 13 the beacon itself is the weather report. If another
+  station of yours already uses SSID 13 (a weather station at home), the two would share one name on the maps.
 
 The weather goes out only with your beacons (automatic, or **Send position now**): the row never sends anything itself.
 

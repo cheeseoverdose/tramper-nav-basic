@@ -60,7 +60,7 @@ typedef enum { APRS_VIA_RF, APRS_VIA_DMR, APRS_VIA_BOTH, APRS_VIA_COUNT } aprs_v
 // order is the settings store's (settings_t.aprs_wx)
 typedef enum { APRS_WX_COMMENT, APRS_WX_OFF, APRS_WX_STATION, APRS_WX_COUNT } aprs_wx_t;
 #define APRS_WX_SSID		13		// a weather station's
-#define APRS_WX_STILL_KMH	3		// standing still: a speed at most this ...
+#define APRS_WX_STILL_M		50		// standing still: within this of where it began ...
 #define APRS_WX_STILL_S		180		// ... for this long, or a fixed position
 #define APRS_WX_MIN_S		300		// weather reports at most this often (they go with a beacon)
 

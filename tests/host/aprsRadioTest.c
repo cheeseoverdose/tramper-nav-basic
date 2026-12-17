@@ -2860,6 +2860,76 @@ static void test_weather_station(void)
 	aprs_get_view(&v);
 	CHECK(v.wx_sent == sent + 1u);
 }
+
+// One second of the board GPS: a good fix north_m meters north of the fixed position (49 03.50 N 072 01.75 W) at
+// 100 m, reading speed_kn10 tenths of a knot
+static void gps_north(int north_m, unsigned speed_kn10)
+{
+	char body[2][96], line[112];
+	double min = 3.5 + north_m / 1852.0;
+	snprintf(body[0], sizeof(body[0]), "GPGGA,123519,49%07.4f,N,07201.750,W,1,08,0.9,100.0,M,0.0,M,,", min);
+	snprintf(body[1], sizeof(body[1]), "GPRMC,123519,A,49%07.4f,N,07201.750,W,%05.1f,000.0,230394,,", min,
+		 speed_kn10 / 10.0);
+	for (int i = 0; i < 2; i++) {
+		uint8_t x = 0;
+		for (const char *p = body[i]; *p != '\0'; p++) {
+			x ^= (uint8_t)*p;
+		}
+		snprintf(line, sizeof(line), "$%s*%02X", body[i], x);
+		position_nmea(line, strlen(line), true, now);
+	}
+	run(1000);
+}
+
+// Whether a weather report went since the last look
+static bool wx_report_went(void)
+{
+	bool went = false;
+	for (int i = 0; i < nframes; i++) {
+		went = went || strncmp(frames[i], "Q1TST-13>", 9) == 0;
+	}
+	nframes = 0;
+	return went;
+}
+
+// Standing still is staying within APRS_WX_STILL_M of where it began, not the GPS's speed (weather.md 4.2): a GPS at
+// rest that wanders 9 m and reads 6.5 km/h every 20 s stands still, and the report goes once APRS_WX_STILL_S have
+// passed. Walking off past APRS_WX_STILL_M starts the time again there
+static void test_weather_still(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.wx = APRS_WX_STATION;
+	aprs_set_cfg(&c, now);
+	int first = -1;
+	for (int s = 0; s < 400 && first < 0; s++) {
+		if (s % 2 == 0) {
+			wx_line(WX_DROP);
+		}
+		gps_north(s % 7 * 3 - 9, s % 20 == 10 ? 35u : 2u);
+		if (wx_report_went()) {
+			first = s;
+		}
+	}
+	CHECK(first >= APRS_WX_STILL_S && first <= APRS_WX_STILL_S + 70);	// the first beacon after 3 minutes
+	// 250 s on, a minute's walk 90 m north at 1.5 m/s, then at rest there: past 50 m (34 s into the walk) the time
+	// starts again, so no report at 300 s from the first (their interval), but 3 minutes after the restart
+	int walk = first + 250, second = -1;
+	for (int s = first + 1; s < walk + 400 && second < 0; s++) {
+		if (s % 2 == 0) {
+			wx_line(WX_DROP);
+		}
+		int k = s - walk;
+		gps_north(k < 0 ? 0 : k < 60 ? k * 3 / 2 : 90, k >= 0 && k < 60 ? 29u : 2u);
+		if (wx_report_went()) {
+			second = s;
+		}
+	}
+	CHECK(second >= walk + 34 + APRS_WX_STILL_S && second <= walk + 34 + APRS_WX_STILL_S + 70);
+}
 #endif
 
 #if CONFIG_WEATHER && CONFIG_APRS_RX
@@ -4568,6 +4638,7 @@ int main(void)
 	test_weather_comment();
 	test_weather_setting_debuglink();
 	test_weather_station();
+	test_weather_still();
 #if CONFIG_APRS_RX
 	test_weather_heard();
 	test_weather_no_beacons();

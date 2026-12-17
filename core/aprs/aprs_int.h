@@ -38,7 +38,9 @@ typedef struct {
 	bool dmr_due;		// a digital beacon to send (outside the lock)
 	uint32_t good_ms;	// the GPS fix has been good since (0: it isn't)
 #if CONFIG_WEATHER
-	uint32_t still_ms;	// we have stood still since (0: moving, or no position)
+	uint32_t still_ms;	// we have stood still since (0: no position)
+	int32_t still_lat, still_lon;	// where (the fix then)
+	uint32_t still_fix_ms;	// the fix last measured from there (position_fix_t.ms)
 	uint32_t wx_ms;		// our last weather report (0: none yet)
 #endif
 	bool reload;

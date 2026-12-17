@@ -189,7 +189,9 @@ APRS uses for weather stations, when:
 
 - the reading is fresh and has a temperature,
 - we have stood still for 3 minutes (`APRS_WX_STILL_S`): a fixed position always stands still; a GPS or host position
-  does at 3 km/h or less (`APRS_WX_STILL_KMH`: a GPS at rest reads a little speed), and without a position nothing does,
+  does while it stays within 50 m (`APRS_WX_STILL_M`) of where it was when the 3 minutes began, and a fix farther out
+  starts them again from there; without a position nothing does. The speed doesn't count: a GPS at rest can read a
+  few km/h, indoors most of all, and a limit on it would keep starting the time again,
 - the last report is 5 minutes old (`APRS_WX_MIN_S`),
 - and the beacon goes on RF.
 
