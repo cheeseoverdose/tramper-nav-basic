@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 /*
- * The air queue (CONFIG_DMR_AIR_QUEUE): the packets the IP gateway (from the host) and zone sharing (the user's
- * "Share zone to...") hand to the air, kept in order and sent through the data service. Unconfirmed IP packets to the
+ * The air queue (CONFIG_DMR_AIR_QUEUE): the packets the IP gateway (from the host), zone sharing (the user's
+ * "Share zone to...") and data mode (a computer's datagrams) hand to the air, kept in order and sent through the data
+ * service. Unconfirmed IP packets to the
  * same destination, one after another in the queue, go in one transmission; the service keeps its guard between
  * transmissions. One queue and one guard for every producer, so a zone being sent and the host's datagrams don't
  * race each other for the service. docs/spec/dmr-data.md 12.
@@ -36,7 +37,8 @@
 // Who it belongs to (its done function)
 #define AIRQ_OWNER_GATEWAY		0
 #define AIRQ_OWNER_ZONE_SHARE	1
-#define AIRQ_OWNERS				2
+#define AIRQ_OWNER_HOST_DGRAM	2		// a computer's datagrams in data mode (hostDgram.c)
+#define AIRQ_OWNERS				3
 
 // How a packet ended
 typedef enum
@@ -101,6 +103,8 @@ bool airqPut(const airqItem_t *item);
 bool airqPutBatch(const airqItem_t *items, int count);
 // The owner's packets with this tag that haven't gone to the service yet end as AIRQ_CANCELED at the next tick
 void airqCancel(uint8_t owner, uint32_t tag);
+// The same for every packet of the owner's, whatever its tag
+void airqCancelAll(uint8_t owner);
 void airqTick(uint32_t ownId, uint32_t nowMs);
 void airqGetStats(airqStats_t *stats);
 // Packets of this owner in the queue

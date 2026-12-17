@@ -216,7 +216,8 @@ bool airqPut(const airqItem_t *item)
 	return airqPutBatch(item, 1);
 }
 
-void airqCancel(uint8_t owner, uint32_t tag)
+// The owner's packets the service doesn't have yet, with this tag or (any) with any, marked canceled
+static void cancel(uint8_t owner, uint32_t tag, bool any)
 {
 	dmrDataServiceLock();
 	uint16_t off = rd;
@@ -225,12 +226,22 @@ void airqCancel(uint8_t owner, uint32_t tag)
 	{
 		record_t *r = recAt(off);
 
-		if ((r->owner == owner) && (r->tag == tag) && (i >= inService))
+		if ((r->owner == owner) && (any || (r->tag == tag)) && (i >= inService))
 		{
 			r->canceled = 1;
 		}
 	}
 	dmrDataServiceUnlock();
+}
+
+void airqCancel(uint8_t owner, uint32_t tag)
+{
+	cancel(owner, tag, false);
+}
+
+void airqCancelAll(uint8_t owner)
+{
+	cancel(owner, 0, true);
 }
 
 int airqCount(uint8_t owner)

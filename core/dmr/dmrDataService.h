@@ -250,6 +250,8 @@ bool dmrDataServiceTxChain(void);
 // The block rate of confirmed IP packets (DMR_TYPE_RATE_3_4 by default, DMR_TYPE_RATE_1_2 or DMR_TYPE_RATE_1); not stored
 void dmrDataServiceSetIpConfirmedRate(uint8_t dataType);
 uint8_t dmrDataServiceIpConfirmedRate(void);
+// The transmissions of one confirmed IP packet at most: the ipConfirmedTries setting, or the default
+uint8_t dmrDataServiceIpTries(void);
 // Every 10-25 ms with the time and the channel
 void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *channel);
 // A data / control burst heard on our slot (dmr_call_set_data_rx)
@@ -288,6 +290,10 @@ bool dmrDataServiceSendIP(bool group, uint32_t dst, uint32_t srcIp, uint32_t dst
 #define DMR_IPS_SETTINGS			0
 #define DMR_IPS_CONFIRMED			1
 #define DMR_IPS_UNCONFIRMED			2
+// Or'ed onto any of the three: the receiver is known to be listening (a radio on the channel in DMR, which keeps its
+// receiver on), so the packet goes with DMR_DATA_IP_PREAMBLES preamble CSBKs and no more (docs/spec/dmr-data.md
+// 12.6.4): 0.84 s less on air a try. In a chain the first packet's flag decides for the transmission
+#define DMR_IPS_FEW_PREAMBLES		0x80
 bool dmrDataServiceSendIPDelivery(bool group, uint32_t dst, uint8_t protocol, const uint8_t *l4, int length, uint8_t delivery);
 // Several IP packets to one destination, with the same addresses and TTL (srcIp, dstIp, ttl as for
 // dmrDataServiceSendIP): the first goes as dmrDataServiceSendIP would with its own delivery; when it goes unconfirmed,
@@ -358,6 +364,9 @@ int dmrDataServiceMessageCount(void);
 const dmrDataMessage_t *dmrDataServiceMessage(int index);	// 0: the newest
 
 void dmrDataServiceGetStats(dmrDataStats_t *stats);
+// The bursts of every list started since the start, 60 ms on air each: our data's air time, replies and retries
+// included. Not zeroed by dmrDataServiceResetStats; wraps freely
+uint32_t dmrDataServiceTxBursts(void);
 // A short name for dmrDataStats_t.txLastKind: "other" "sms" "signal" "ars" "reply" "emergency" "ip" "udp"
 const char *dmrDataServiceTxKindName(uint8_t kind);
 // What the list being started now is for, as dmrDataServiceTxKindName gives it (the host's txStart may log it)

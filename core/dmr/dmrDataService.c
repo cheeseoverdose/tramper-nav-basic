@@ -113,6 +113,7 @@ static uint8_t txKind;
 static uint16_t txGuardMs = DMR_DATA_TX_GUARD_MS;
 static bool txChain = true;
 static uint8_t ipConfirmedRate = IP_CONFIRMED_RATE;	// RAM override for the bench (dmrDataServiceSetIpConfirmedRate)
+static uint32_t txBurstsTotal;			// the bursts of every list started (dmrDataServiceTxBursts): never zeroed
 static bool txEnded;					// txEndedAt holds when our last list ended (the guard)
 static bool txEndStamp;					// a list just ended: stamped at the next tick, never before the real end
 static bool txGuardCounted;
@@ -440,6 +441,7 @@ static struct
 	bool sms;							// our own text, ETSI IP or TMS (smsFinish at the end), not the gateway's
 	bool tmsAck;						// our TMS ACK: nothing to report at the end
 	bool firstTry;						// the next transmission is the packet's first (F set, every block)
+	bool fewPreambles;					// DMR_IPS_FEW_PREAMBLES: the receiver is listening, no more than IP_PREAMBLES
 	uint8_t protocol;
 	uint8_t sap;
 	uint8_t ns;
@@ -660,7 +662,10 @@ static void ipTransmit(void)
 			stats.ipCnfTooLong++;// longer than one confirmed packet can carry: as it would go without the setting
 			ipx.confirmed = false;
 		}
-		count = widenPreambles(false, ipx.dst, count, ipCnfPreambles(), DMR_DATA_MAX_BURSTS - 1);
+		if (!ipx.fewPreambles)
+		{
+			count = widenPreambles(false, ipx.dst, count, ipCnfPreambles(), DMR_DATA_MAX_BURSTS - 1);
+		}
 		if ((count > 0) && !channel.rmo)
 		{
 			terminatorLC(ipx.dst, channel.ownId, ipx.firstTry, ipx.ns, &txBursts[count++]);
@@ -697,7 +702,10 @@ static void ipTransmit(void)
 		if (count > 0)
 		{
 			dmrDataBuildPreambles(ipx.group, ipx.dst, channel.ownId, IP_PREAMBLES, count - IP_PREAMBLES, txBursts);
-			count = widenPreambles(ipx.group, ipx.dst, count, IP_PREAMBLES, DMR_DATA_MAX_BURSTS);
+			if (!ipx.fewPreambles)
+			{
+				count = widenPreambles(ipx.group, ipx.dst, count, IP_PREAMBLES, DMR_DATA_MAX_BURSTS);
+			}
 			if ((ipx.more > 0) && (ipx.tries == 0))
 			{
 				stats.ipChains++;
@@ -777,12 +785,16 @@ static bool ipSend(bool group, uint32_t dst, uint32_t srcIp, uint32_t dstIp, uin
 	{
 		return false;
 	}
+	bool few = (delivery & DMR_IPS_FEW_PREAMBLES) != 0;
+
+	delivery &= (uint8_t)~DMR_IPS_FEW_PREAMBLES;
 	uint16_t srcPort = (protocol == DMR_IP_PROTO_UDP) ? udpPort(l4, length, 0) : 0;
 	uint16_t dstPort = (protocol == DMR_IP_PROTO_UDP) ? udpPort(l4, length, 2) : 0;
 	bool confirmed = (delivery == DMR_IPS_SETTINGS) ? dmrDataServiceIpWantConfirmed(&settings, group, dst, protocol, srcPort, dstPort) :
 			(!group && (delivery == DMR_IPS_CONFIRMED));
 
 	ipStart(group, dst, protocol, l4, length, (protocol == DMR_IP_PROTO_UDP) && dmrDataUdpCompress(srcPort, dstPort), confirmed);
+	ipx.fewPreambles = few;
 	ipx.srcIp = srcIp;
 	ipx.dstIp = dstIp;
 	ipx.ttl = ttl;
@@ -831,9 +843,10 @@ int dmrDataServiceSendIPChain(bool group, uint32_t dst, uint32_t srcIp, uint32_t
 		const dmrDataChainPacket_t *q = &p[i];
 		uint16_t srcPort = (q->protocol == DMR_IP_PROTO_UDP) ? udpPort(q->l4, q->length, 0) : 0;
 		uint16_t dstPort = (q->protocol == DMR_IP_PROTO_UDP) ? udpPort(q->l4, q->length, 2) : 0;
-		bool confirmed = (q->delivery == DMR_IPS_SETTINGS) ?
+		uint8_t delivery = q->delivery & (uint8_t)~DMR_IPS_FEW_PREAMBLES;
+		bool confirmed = (delivery == DMR_IPS_SETTINGS) ?
 				dmrDataServiceIpWantConfirmed(&settings, group, dst, q->protocol, srcPort, dstPort) :
-				(!group && (q->delivery == DMR_IPS_CONFIRMED));
+				(!group && (delivery == DMR_IPS_CONFIRMED));
 
 		if (confirmed || (q->l4 == NULL) || (q->length <= 0))
 		{
@@ -917,6 +930,11 @@ static uint8_t ipTries(void)
 	uint8_t t = settings.ipConfirmedTries;
 
 	return ((t == 0) || (t > DMR_IPC_TRIES_MAX)) ? DMR_IPC_TRIES_DEFAULT : t;
+}
+
+uint8_t dmrDataServiceIpTries(void)
+{
+	return ipTries();
 }
 
 // Another transmission of the packet (blocks: those of a selective ACK, 0 the whole packet), or the end when the tries
@@ -2215,6 +2233,8 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		}
 
 		bool started = false;
+		int bursts = txBurstCount;// a start that completes at once may queue the next list
+
 		if (clear && (env.txStart != NULL))
 		{
 			// The modem may complete a refused start synchronously through TxDone.
@@ -2229,6 +2249,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		{
 			txPending = false;
 			stats.txLists++;
+			txBurstsTotal += (uint32_t)bursts;
 			stats.txLastKind = txKind;
 			stats.txLastMs = (now != 0) ? now : 1;
 			if (txKind == TXK_ARS)
@@ -2928,6 +2949,11 @@ void dmrDataServiceResetStats(void)
 	stats.arsLastMs = arsMs;
 	stats.arsNextMs = nextMs;
 	stats.arsAttempts = attempts;
+}
+
+uint32_t dmrDataServiceTxBursts(void)
+{
+	return txBurstsTotal;
 }
 
 const char *dmrDataServiceTxKindName(uint8_t kind)

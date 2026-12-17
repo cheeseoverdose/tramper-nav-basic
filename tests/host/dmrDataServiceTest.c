@@ -2514,6 +2514,84 @@ static void testChain(void)
 	decodeTx = true;
 }
 
+// DMR_IPS_FEW_PREAMBLES (docs/spec/dmr-data.md 12.6.4): an IP packet whose receiver is known to be listening goes with
+// DMR_DATA_IP_PREAMBLES preambles and no more, unconfirmed, in a chain (the first packet's flag) and confirmed on
+// every try; dmrDataServiceTxBursts counts the bursts of every list started
+static void testFewPreambles(void)
+{
+	uint8_t first[16];
+	bool group, cbfOk;
+	uint32_t dst;
+	int less = DMR_DATA_TX_PREAMBLES - DMR_DATA_IP_PREAMBLES;
+
+	reset();
+	decodeTx = false;
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+
+	// As usual: the 16
+	chainMake(1, 20, DMR_IPS_UNCONFIRMED);
+	uint32_t b0 = dmrDataServiceTxBursts();
+	int lists = txLists;
+	CHECK(dmrDataServiceSendIPChain(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, chainPk, 1) == 1);
+	runMainTask(SEND_MS);
+	int usual = lastTxCount;
+	CHECK(txLists == lists + 1 && lastTx[DMR_DATA_TX_PREAMBLES - 1].dataType == DMR_TYPE_CSBK &&
+	      lastTx[DMR_DATA_TX_PREAMBLES].dataType == DMR_TYPE_DATA_HEADER);
+	CHECK(dmrDataServiceTxBursts() - b0 == (uint32_t)usual);
+
+	// With the flag: 2, and the rest of the transmission the same; each preamble still counts what follows it
+	chainMake(1, 20, DMR_IPS_UNCONFIRMED | DMR_IPS_FEW_PREAMBLES);
+	b0 = dmrDataServiceTxBursts();
+	CHECK(dmrDataServiceSendIPChain(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, chainPk, 1) == 1);
+	runMainTask(SEND_MS);
+	CHECK(lastTxCount == usual - less && lastTx[DMR_DATA_IP_PREAMBLES - 1].dataType == DMR_TYPE_CSBK &&
+	      lastTx[DMR_DATA_IP_PREAMBLES].dataType == DMR_TYPE_DATA_HEADER);
+	CHECK(chainRead(first, &group, &dst, &cbfOk) == 1 && cbfOk && !group && dst == RADIO_A);
+	CHECK(dmrDataServiceTxBursts() - b0 == (uint32_t)lastTxCount);
+	// ... through the single packet call too
+	CHECK(dmrDataServiceSendIPDelivery(false, RADIO_A, DMR_IP_PROTO_UDP, chainL4[0], 8 + 20,
+					   DMR_IPS_SETTINGS | DMR_IPS_FEW_PREAMBLES));
+	runMainTask(SEND_MS);
+	CHECK(lastTxCount == usual - less && lastTx[DMR_DATA_IP_PREAMBLES].dataType == DMR_TYPE_DATA_HEADER);
+
+	// A chain: the first packet's flag is the transmission's
+	chainMake(3, 20, DMR_IPS_UNCONFIRMED);
+	chainPk[0].delivery |= DMR_IPS_FEW_PREAMBLES;
+	CHECK(dmrDataServiceSendIPChain(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, chainPk, 3) == 3);
+	runMainTask(SEND_MS);
+	CHECK(lastTx[DMR_DATA_IP_PREAMBLES].dataType == DMR_TYPE_DATA_HEADER);
+	CHECK(chainRead(first, &group, &dst, &cbfOk) == 3 && cbfOk && first[1] == 16 && first[2] == 32);
+	chainMake(3, 20, DMR_IPS_UNCONFIRMED);
+	chainPk[1].delivery |= DMR_IPS_FEW_PREAMBLES;	// a later packet's alone: still chained, with the usual count
+	CHECK(dmrDataServiceSendIPChain(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, chainPk, 3) == 3);
+	runMainTask(SEND_MS);
+	CHECK(lastTx[DMR_DATA_TX_PREAMBLES].dataType == DMR_TYPE_DATA_HEADER);
+	CHECK(chainRead(first, &group, &dst, &cbfOk) == 3 && cbfOk);
+
+	// Confirmed: 2 preambles, the header, the blocks and the terminator, the same on every try
+	chainMake(1, 20, DMR_IPS_CONFIRMED | DMR_IPS_FEW_PREAMBLES);
+	b0 = dmrDataServiceTxBursts();
+	lists = txLists;
+	CHECK(dmrDataServiceSendIPChain(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, chainPk, 1) == 1);
+	runMainTask(SEND_MS);
+	int cnf = lastTxCount;
+	CHECK(lastTx[DMR_DATA_IP_PREAMBLES - 1].dataType == DMR_TYPE_CSBK &&
+	      lastTx[DMR_DATA_IP_PREAMBLES].dataType == DMR_TYPE_DATA_HEADER &&
+	      lastTx[cnf - 1].dataType == DMR_TYPE_TERMINATOR_LC);
+	runMainTask(DMR_IPC_TRIES_DEFAULT * DMR_IPC_RESPONSE_MS + 2000);	// no ACK: tried and failed
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED && lastTxCount == cnf);
+	CHECK(txLists - lists == DMR_IPC_TRIES_DEFAULT);
+	CHECK(dmrDataServiceTxBursts() - b0 == (uint32_t)(DMR_IPC_TRIES_DEFAULT * cnf));
+	// ... and without the flag a confirmed packet has the 16
+	chainMake(1, 20, DMR_IPS_CONFIRMED);
+	CHECK(dmrDataServiceSendIPChain(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, chainPk, 1) == 1);
+	runMainTask(SEND_MS);
+	CHECK(lastTxCount == cnf + less && lastTx[DMR_DATA_TX_PREAMBLES].dataType == DMR_TYPE_DATA_HEADER);
+	runMainTask(DMR_IPC_TRIES_DEFAULT * DMR_IPC_RESPONSE_MS + 2000);
+	CHECK(!dmrDataServiceIpBusy());
+	decodeTx = true;
+}
+
 #if CONFIG_ZONE_SHARE
 // A chained transmission heard: a header right after the last block of the packet before it starts the next packet
 static void testChainRx(void)
@@ -2795,6 +2873,7 @@ int main(void)
 	testPassthrough();
 	testTxGuard();
 	testChain();
+	testFewPreambles();
 #if CONFIG_ZONE_SHARE
 	testZoneShareHook();
 	testChainRx();
