@@ -933,16 +933,29 @@ static uint8_t pick_station(const nav_aprs_pt_t *p, bool *newest)
 	return APRS_SHOWN;
 }
 
-// The map's passes: each station's newer point on the plot, and its newest while its arrow waits for a direction
+// The map's passes: each station's newer point on the plot; in the second, its newest on the plot, its arrow's way and
+// its callsign, all drawn once the log has been read
 static struct {
 	const proj_t *pj;
 	color_t c;
 	int rot;		// the plot's turn (Track up), degrees
 	bool labels;		// the second pass: where each is now and its callsign, over the waypoints, before their names
 	uint16_t pending;	// bits: a station's newest position waits for an older one to give its direction
+	uint16_t here;		// bits: its newest position is on the plot
 	int32_t x[APRS_SHOWN], y[APRS_SHOWN];
-	int16_t nx[APRS_SHOWN], ny[APRS_SHOWN];
+	int16_t nx[APRS_SHOWN], ny[APRS_SHOWN];	// the newest position
+	int16_t deg[APRS_SHOWN];	// its arrow's way on the screen (0 up), -1 none: a dot
+	char call[APRS_SHOWN][NAV_APRS_CALL_LEN + 1];
 } ad;
+
+// The callsigns placed on the last map drawn, in the order they were placed, and the place each took (aprs_names):
+// the next map places them in that order, each where it was first. Read in the log's order, newest heard first, the
+// names would move round whenever another station was heard
+static struct {
+	uint16_t hash;
+	uint8_t k;
+} aprs_placed[APRS_SHOWN];
+static uint8_t n_aprs_placed;
 
 // Another station where it is now: an arrow the way it goes (deg on the screen, 0 up), smaller than the radio's own
 static void station_arrow(int x, int y, int deg, color_t c)
@@ -954,8 +967,8 @@ static void station_arrow(int x, int y, int deg, color_t c)
 	tri(tx, ty, lx, ly, rx, ry, c);
 }
 
-// A station's positions newest first. The first pass: a line back through them. The second: an arrow at the newest
-// (the course it sent, else from the position before; a dot with neither) and its callsign beside it
+// A station's positions newest first. The first pass: a line back through them. The second: where the newest is on
+// the plot, and the way it goes (the course it sent, else from the position before; none: a dot)
 static bool aprs_draw(const nav_aprs_pt_t *p, void *ctx)
 {
 	(void)ctx;
@@ -971,7 +984,7 @@ static bool aprs_draw(const nav_aprs_pt_t *p, void *ctx)
 	if (!newest && ad.labels) {
 		int ex = ad.nx[i] - (int)x, ny = (int)y - ad.ny[i];	// on the screen: east, north
 		if ((ad.pending & bit) && (ex > 2 || ex < -2 || ny > 2 || ny < -2)) {
-			station_arrow(ad.nx[i], ad.ny[i], nav_bearing_d10(ex, ny) / 10, ad.c);
+			ad.deg[i] = (int16_t)(nav_bearing_d10(ex, ny) / 10);
 			ad.pending &= (uint16_t)~bit;
 		}
 	}
@@ -979,31 +992,102 @@ static bool aprs_draw(const nav_aprs_pt_t *p, void *ctx)
 	ad.y[i] = y;
 	if (!newest || !ad.labels || x < clip_x0 - 4 || x > clip_x1 + 4 || y < clip_y0 - 4 || y > clip_y1 + 4)
 		return true;
+	ad.nx[i] = (int16_t)x;	// on the plot: fits
+	ad.ny[i] = (int16_t)y;
+	ad.here |= bit;
+	memcpy(ad.call[i], p->call, sizeof ad.call[i]);
+	ad.call[i][NAV_APRS_CALL_LEN] = '\0';
 	if (p->course != NAV_COURSE_NONE) {
-		station_arrow((int)x, (int)y, (int)p->course - ad.rot, ad.c);
+		ad.deg[i] = (int16_t)((((int)p->course - ad.rot) % 360 + 360) % 360);
 	} else {
-		ad.nx[i] = (int16_t)x;	// on the plot: fits
-		ad.ny[i] = (int16_t)y;
+		ad.deg[i] = -1;
 		ad.pending |= bit;
 	}
-	// The callsign where no other name is: right, left, above, below, the four corners, then right, left, above and
-	// below again 10 pixels further out (a station beside the radio's marker, or in a crowd). On a plate of the
-	// background a pixel wider each side, so the lines under it (tracks, roads, the shore) don't run through it (draw_map
-	// says whose names come first)
+	return true;
+}
+
+// A station's callsign beside it where no other name is (k: the place, 0 to 11): right, left, above, below, the four
+// corners, then right, left, above and below again 10 pixels further out (a station beside the radio's marker, or in a
+// crowd). On a plate of the background a pixel wider each side, so the lines under it (tracks, roads, the shore) don't
+// run through it (draw_map says whose names come first)
+static bool aprs_name_at(uint8_t i, int k)
+{
 	const font_t *f = ui_layout.tiny;
-	int tw = gfx_text_width(f, p->call), cx = (int)x, cy = (int)y;
-	for (int k = 0; k < 12; k++) {
-		int j = k < 8 ? k : k - 8, far = k < 8 ? 0 : 10;
-		int lx = j < 2 ? (j ? cx - 8 - far - tw : cx + 8 + far) : j < 4 ? cx - tw / 2 : (j & 1) ? cx - 6 - tw : cx + 6;
-		int ly = j < 2 ? cy - f->h / 2 : j == 2 ? cy - 9 - far - f->h : j == 3 ? cy + 9 + far : j < 6 ? cy - 6 - f->h :
-			 cy + 6;
-		if (take(lx - 1, ly, tw + 2, f->h)) {
-			gfx_fill(lx - 1, ly, tw + 2, f->h, ui_col.bg);
-			gfx_text(f, lx, ly, p->call, ad.c);
+	int tw = gfx_text_width(f, ad.call[i]), cx = ad.nx[i], cy = ad.ny[i];
+	int j = k < 8 ? k : k - 8, far = k < 8 ? 0 : 10;
+	int lx = j < 2 ? (j ? cx - 8 - far - tw : cx + 8 + far) : j < 4 ? cx - tw / 2 : (j & 1) ? cx - 6 - tw : cx + 6;
+	int ly = j < 2 ? cy - f->h / 2 : j == 2 ? cy - 9 - far - f->h : j == 3 ? cy + 9 + far : j < 6 ? cy - 6 - f->h :
+		 cy + 6;
+	if (!take(lx - 1, ly, tw + 2, f->h))
+		return false;
+	gfx_fill(lx - 1, ly, tw + 2, f->h, ui_col.bg);
+	gfx_text(f, lx, ly, ad.call[i], ad.c);
+	return true;
+}
+
+// Where the stations are now and their callsigns, in an order that doesn't follow who was heard last (aprs_names): the
+// arrows by callsign, the first drawn last, on top; then the names, those placed on the last map first in their order,
+// each where it was if that is still free, and the rest by callsign. noinline: its lists stay off the stack under the
+// log's walk
+static __attribute__((noinline)) void aprs_names(void)
+{
+	uint8_t ord[APRS_SHOWN], turn[APRS_SHOWN], n = 0;
+	for (uint8_t i = 0; i < pick.n; i++) {
+		if (!(ad.here & (1u << i)))
+			continue;
+		uint8_t at = n;
+		while (at > 0 && strcmp(ad.call[ord[at - 1]], ad.call[i]) < 0) {
+			ord[at] = ord[at - 1];
+			at--;
+		}
+		ord[at] = i;
+		n++;
+	}
+	for (uint8_t a = 0; a < n; a++) {
+		uint8_t i = ord[a];
+		if (ad.deg[i] >= 0)
+			station_arrow(ad.nx[i], ad.ny[i], ad.deg[i], ad.c);
+		else
+			disc(ad.nx[i], ad.ny[i], 3, ad.c);	// no direction known: where it is
+	}
+	// From the callsign last to first (the arrows' order) to: placed last time, in their turn, then the callsign
+	for (uint8_t a = 0; a < n; a++) {
+		uint16_t h = call_hash(ad.call[ord[a]]);
+		turn[a] = APRS_SHOWN;
+		for (uint8_t t = 0; t < n_aprs_placed; t++) {
+			if (aprs_placed[t].hash == h) {
+				turn[a] = t;
+				break;
+			}
+		}
+	}
+	for (uint8_t a = 1; a < n; a++) {
+		uint8_t o = ord[a], t = turn[a], at = a;
+		while (at > 0 && (turn[at - 1] > t || (turn[at - 1] == t && t == APRS_SHOWN &&
+						     strcmp(ad.call[ord[at - 1]], ad.call[o]) > 0))) {
+			ord[at] = ord[at - 1];
+			turn[at] = turn[at - 1];
+			at--;
+		}
+		ord[at] = o;
+		turn[at] = t;
+	}
+	uint8_t was[APRS_SHOWN];
+	for (uint8_t a = 0; a < n; a++)
+		was[a] = turn[a] < n_aprs_placed ? aprs_placed[turn[a]].k : 0xFFu;
+	n_aprs_placed = 0;
+	for (uint8_t a = 0; a < n; a++) {
+		uint8_t i = ord[a];
+		for (int t = was[a] < 12 ? -1 : 0; t < 12; t++) {
+			int k = t < 0 ? was[a] : t;
+			if ((t >= 0 && t == was[a]) || !aprs_name_at(i, k))
+				continue;
+			aprs_placed[n_aprs_placed].hash = call_hash(ad.call[i]);
+			aprs_placed[n_aprs_placed].k = (uint8_t)k;
+			n_aprs_placed++;
 			break;
 		}
 	}
-	return true;
 }
 
 // noinline: its frame leaves the stack before the waypoints' calls, the UI task's deepest
@@ -1016,10 +1100,8 @@ static __attribute__((noinline)) void aprs_overlay(const nav_view_t *v, const pr
 	ad.labels = labels;
 	pick_start(v);
 	(void)ui_svc_nav_aprs_each(ui_st.now_ms, aprs_back_s(v), aprs_draw, NULL);
-	for (uint8_t i = 0; i < pick.n; i++) {
-		if (ad.pending & (1u << i))
-			disc(ad.nx[i], ad.ny[i], 3, ad.c);	// no direction known: where it is
-	}
+	if (labels)
+		aprs_names();
 }
 
 static bool first_point(const nav_point_t *p, void *ctx)

@@ -2590,6 +2590,7 @@ static struct {
 	uint8_t zoom, last_error, nc;
 	bool aprs_cleared;	// Memory > Delete APRS tracks
 	bool aprs_full;		// "nav:aprsfull": the APRS log past 99%
+	uint8_t aprs_crowd;	// "nav:aprscrowd:N": four close together, the Nth heard last (0 none, else N + 1)
 	uint32_t serial, error_serial, marked_serial, points, leg_serial;
 	uint16_t marked, next_number, n;
 	nav_target_t target;
@@ -2903,11 +2904,31 @@ uint32_t ui_svc_nav_aprs_each(uint32_t now, uint32_t back_s, bool (*fn)(const na
 		    { "ZL1VIA-9", 1800, -2900, 2400, NAV_COURSE_NONE, false },
 		    { "ZL3OLD-1", -1100, 600, 30u * 3600u, NAV_COURSE_NONE, true },	// a day and more ago, heard once
 		    };
+	// nav:aprscrowd:N: four more heard direct, within 40 m of each other 150 m north-east, each heard once a few
+	// seconds apart, the newest the Nth (0 to 3) and the rest in turn after it
+	static const struct {
+		const char *call;
+		int16_t east, north;
+		uint16_t course;
+	} crowd[] = { { "ZL1AAA-1", 100, 110, 90 }, { "ZL1BBB-2", 120, 100, 180 }, { "ZL1CCC-3", 110, 130, 270 },
+		      { "ZL1DDD-4", 130, 120, 0 } };
 	(void)now;
 	ui_position_t pos;
 	if (!sim_nav.ready || !sim_nav.set.aprs || sim_nav.aprs_cleared || !ui_svc_position(&pos) || !pos.fix)
 		return 0;
 	uint32_t n = 0;
+	for (unsigned j = 0; sim_nav.aprs_crowd != 0 && j < 4u; j++) {
+		unsigned c = (sim_nav.aprs_crowd - 1u + j) % 4u;
+		nav_aprs_pt_t p;
+		nav_move(pos.lat_e7, pos.lon_e7, crowd[c].east * 10, crowd[c].north * 10, &p.lat, &p.lon);
+		p.time = 850000000u - 10u * (j + 1u);
+		p.course = crowd[c].course;
+		p.direct = true;
+		snprintf(p.call, sizeof p.call, "%s", crowd[c].call);
+		n++;
+		if (!fn(&p, ctx))
+			return n;
+	}
 	for (size_t i = 0; i < sizeof pts / sizeof pts[0]; i++) {
 		if (back_s != 0 && pts[i].age_s > back_s)
 			break;	// newest first: the rest older still
@@ -4968,6 +4989,8 @@ static bool run_token(char *t, char *err, size_t len)
 				sim_nav_wpt(NULL, -(int32_t)sim_nav.n * 7, (int32_t)sim_nav.n * 3, 40);
 		} else if (strcmp(arg, "aprsfull") == 0) {
 			sim_nav.aprs_full = true;
+		} else if (strncmp(arg, "aprscrowd:", 10) == 0 && arg[10] >= '0' && arg[10] <= '3' && arg[11] == '\0') {
+			sim_nav.aprs_crowd = (uint8_t)(arg[10] - '0' + 1);
 		} else if (strcmp(arg, "trackfull") == 0) {
 			sim_nav.points = SIM_NAV_CAPACITY - 100u;	// past 99%
 		} else {

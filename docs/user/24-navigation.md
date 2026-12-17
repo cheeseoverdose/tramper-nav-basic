@@ -238,10 +238,11 @@ oldest points are written over.
 With **APRS stations** on (**#**, **0 Settings**, **7**), the radio puts other APRS users on the map: their tracks, and
 where they were last an arrow the way they are heading, with their callsign, zoomed out too (from the 2 km scale out a
 waypoint's name gives way to a callsign where the two would meet). The arrow follows the course their radio sends, else
-the way they moved from their last position; a station heard only once, standing still, is a dot. Stations heard
-straight from their radio (**simplex**) and through a digipeater both count; one that came from the internet through an
-iGate, or over DMR, is left out. The radio decodes APRS only while it sits on the APRS frequency in FM (144.575 MHz in
-New Zealand): keep a channel there while you walk.
+the way they moved from their last position; a station heard only once, standing still, is a dot. Where stations are
+close together, their callsigns keep their places when one of them is heard again. Stations heard straight from their
+radio (**simplex**) and through a digipeater both count; one that came from the internet through an iGate, or over DMR,
+is left out. The radio decodes APRS only while it sits on the APRS frequency in FM (144.575 MHz in New Zealand): keep a
+channel there while you walk.
 
 | Setting (**#**, **0 Settings**) | Does |
 |---|---|

@@ -3326,10 +3326,64 @@ static int check_satellite_path_endpoint_colors(void)
 }
 #endif
 
+#if CONFIG_NAVIGATE
+// The map's callsigns stay where they are when another station is heard (docs/spec/navigate.md 2.5): four within 40 m
+// of each other, each in turn the last heard, keep their names in the same places, on the color screens (the mono
+// 128x64's map has no room for them)
+static int check_aprs_names_stay(void)
+{
+	static const char *const calls[] = { "ZL1AAA-1", "ZL1BBB-2", "ZL1CCC-3", "ZL1DDD-4" };
+	char err[160] = "";
+	int bad = 0;
+	for (int g = 0; g < sim_geom_count && bad == 0; g++) {
+		if (sim_geoms[g].bpp == 1)
+			continue;
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		int at[4][2], shown = 0;
+		for (int turn = 0; turn < 4 && bad == 0; turn++) {
+			char script[48];
+			if (turn == 0)
+				snprintf(script, sizeof script, "nav:aprscrowd:0 ok 6 9 ctx 0 7 back");
+			else
+				snprintf(script, sizeof script, "nav:aprscrowd:%d", turn);
+			if (!sim_run(script, err, sizeof err)) {
+				printf("FAIL APRS names [%s]: %s\n", sim_geoms[g].name, err);
+				bad++;
+				break;
+			}
+			for (int i = 0; i < 4; i++) {
+				int x, y, w, h;
+				if (!sim_text_bounds(calls[i], &x, &y, &w, &h))
+					x = y = -1;
+				if (turn == 0) {
+					at[i][0] = x;
+					at[i][1] = y;
+					shown += x >= 0;
+				} else if (x != at[i][0] || y != at[i][1]) {
+					printf("FAIL APRS names [%s]: %s at %d,%d, then at %d,%d with %s heard last\n",
+					       sim_geoms[g].name, calls[i], at[i][0], at[i][1], x, y, calls[turn]);
+					bad++;
+				}
+			}
+		}
+		if (bad == 0 && shown < 2) {
+			printf("FAIL APRS names [%s]: %d of the four shown, too few to crowd\n", sim_geoms[g].name, shown);
+			bad++;
+		}
+	}
+	sim_reset(&sim_geoms[0], SIM_MAP_K);
+	return bad;
+}
+#endif
+
 int main(void)
 {
 	if (check_name_is_id() != 0)
 		return 1;
+#if CONFIG_NAVIGATE
+	if (check_aprs_names_stay() != 0)
+		return 1;
+#endif
 #if CONFIG_SATELLITE_TLE
 	if (check_satellite_countdowns() != 0)
 		return 1;

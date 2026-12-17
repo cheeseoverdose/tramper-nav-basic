@@ -276,16 +276,19 @@ positions joined newest to oldest in their own color under the waypoints, and ov
 it goes (the course it sent, else from its position before that one; a dot with neither) and its callsign beside it:
 right, left, above, below or at a corner, else right, left, above or below 10 pixels further out (beside the radio's
 marker or in a crowd), where no other name is, on a plate of the background a pixel wider each side so the lines under
-it don't run through it. Up to the 1 km scale the waypoints' names are placed first (there is room for both); from 2 km
-out, where the waypoints crowd round the radio, the callsigns go first and the waypoints' names give way, so each
-station keeps its callsign zoomed out. The basemap's names always come after. With APRS heard on Simplex, positions that
-came through a digipeater are left out as if never logged. A station is shown by its newest position left: when that is
-within APRS range of where the radio was at its last fix, the station is shown with all its positions; else it is left
-out, its older positions in range with it (they would show it where it no longer is). Up to 16 stations are shown, the
-newest heard first; the stations met in the log, newest first, are told apart by a 16-bit hash of the callsign, and once
-48 have been left out no other is taken. The APRS page lists those shown, newest heard first: an arrow to each (with the
-way the radio goes up while it moves, as the pointer's, else north up; the line above says which), the callsign and the
-distance, dim when heard more than 15 minutes ago; "No stations in range yet" when there are none.
+it don't run through it. They go down in an order that doesn't follow who was heard last, so a crowd's names stay put
+when one of them is heard again: the callsigns placed on the last map first, in the order they went and each where it
+was if that is still free, then the rest by callsign (`aprs_names`); the arrows go down by callsign, the first on top.
+Up to the 1 km scale the waypoints' names are placed first (there is room for both); from 2 km out, where the waypoints
+crowd round the radio, the callsigns go first and the waypoints' names give way, so each station keeps its callsign
+zoomed out. The basemap's names always come after. With APRS heard on Simplex, positions that came through a digipeater
+are left out as if never logged. A station is shown by its newest position left: when that is within APRS range of where
+the radio was at its last fix, the station is shown with all its positions; else it is left out, its older positions in
+range with it (they would show it where it no longer is). Up to 16 stations are shown, the newest heard first; the
+stations met in the log, newest first, are told apart by a 16-bit hash of the callsign, and once 48 have been left out
+no other is taken. The APRS page lists those shown, newest heard first: an arrow to each (with the way the radio goes up
+while it moves, as the pointer's, else north up; the line above says which), the callsign and the distance, dim when
+heard more than 15 minutes ago; "No stations in range yet" when there are none.
 
 The radio has no compass: the pointer's arrow is the bearing to the target less the course over ground, so it needs
 movement. Standing still the page shows the bearing in degrees. "Arrived" within 20 m. Time to go uses the speed made
