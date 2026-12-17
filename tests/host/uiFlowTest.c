@@ -1963,6 +1963,10 @@ static const flow_t home_info_flows[] = {
 	{ "Home info: the time, the grid position, the height, the daylight left", "nav:nz gps:fix", "",
 	  "screen=home shows=Time shows=12:06 shows=Grid shows=E1819337_N5657955 shows=Elevation shows=1120_m "
 	  "shows=Daylight_left shows=8:27 shows=No_calls_heard_yet", 0, false },
+	// A fix the navigation task took after the UI's tick took its time is no time ago, not 49 days (the clock 17 hours
+	// out, the sun line flashing to Sunrise)
+	{ "Home info: a fix newer than the tick's time", "nav:nz nav:fixahead gps:fix", "",
+	  "screen=home shows=12:06 shows=Daylight_left shows=8:27 hides=Sunrise", 0, false },
 	// Nothing to tell without a GPS, or with it off: Home as it was
 	{ "Home info: none on a radio without a GPS", "nav:nz", "", "screen=home hides=Daylight hides=Elevation hides=Time",
 	  0, false },

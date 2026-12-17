@@ -2591,6 +2591,7 @@ static struct {
 	bool aprs_cleared;	// Memory > Delete APRS tracks
 	bool aprs_full;		// "nav:aprsfull": the APRS log past 99%
 	uint8_t aprs_crowd;	// "nav:aprscrowd:N": four close together, the Nth heard last (0 none, else N + 1)
+	bool fix_ahead;		// "nav:fixahead": the fix came after the UI's tick took its time
 	uint32_t serial, error_serial, marked_serial, points, leg_serial;
 	uint16_t marked, next_number, n;
 	nav_target_t target;
@@ -2694,7 +2695,9 @@ void ui_svc_nav_view(nav_view_t *out)
 	out->capacity = SIM_NAV_CAPACITY;
 	out->aprs_capacity = 30u * 170u;	// a 1 MB area's APRS log
 	out->aprs_points = sim_nav.aprs_cleared ? 0 : sim_nav.aprs_full ? 30u * 170u - 20u : 7u;
-	out->fix_ms = out->fix ? now_ms : now_ms - 185000u;	// with no fix now, the last one was 3 min 5 s ago
+	// with no fix now, the last one was 3 min 5 s ago; nav:fixahead, a fix the navigation task took after the UI's
+	// tick took its time (the two run side by side on the radio)
+	out->fix_ms = !out->fix ? now_ms - 185000u : sim_nav.fix_ahead ? now_ms + 300u : now_ms;
 	out->zoom = sim_nav.zoom;
 	out->set = sim_nav.set;
 	out->course_count = sim_nav.nc;
@@ -4989,6 +4992,8 @@ static bool run_token(char *t, char *err, size_t len)
 				sim_nav_wpt(NULL, -(int32_t)sim_nav.n * 7, (int32_t)sim_nav.n * 3, 40);
 		} else if (strcmp(arg, "aprsfull") == 0) {
 			sim_nav.aprs_full = true;
+		} else if (strcmp(arg, "fixahead") == 0) {
+			sim_nav.fix_ahead = true;
 		} else if (strncmp(arg, "aprscrowd:", 10) == 0 && arg[10] >= '0' && arg[10] <= '3' && arg[11] == '\0') {
 			sim_nav.aprs_crowd = (uint8_t)(arg[10] - '0' + 1);
 		} else if (strcmp(arg, "trackfull") == 0) {

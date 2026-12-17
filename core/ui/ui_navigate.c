@@ -2200,13 +2200,22 @@ typedef struct {
 	uint32_t now, rise, set;	// nav_fix_t.time
 } sun_t;
 
+// Milliseconds since the last fix came. The navigation task takes fixes beside the UI's, so one can come after this
+// tick took its time: that is none ago (the difference would wrap round to 49 days, a clock 17 hours out, and Home's
+// sun line flashing between Sunrise and Daylight left)
+static uint32_t since_fix_ms(const nav_view_t *v, uint32_t now_ms)
+{
+	int32_t d = (int32_t)(now_ms - v->fix_ms);
+	return d > 0 ? (uint32_t)d : 0u;
+}
+
 static void sun_of(const nav_view_t *v, sun_t *s)
 {
 	s->sun = -1;
 	if (v->pos.time == 0)
 		return;
 	// the clock runs on from the last fix
-	s->now = v->pos.time + (ui_st.now_ms - v->fix_ms) / 1000u;
+	s->now = v->pos.time + since_fix_ms(v, ui_st.now_ms) / 1000u;
 	uint32_t when = s->now;
 	int8_t q = nav_zone_q(v->set.utc_q, s->now);
 	if (q != NAV_UTC_NONE) {
@@ -2476,7 +2485,7 @@ static void hi_gps(const ui_state_t *s, int y, int rows)
 			vc = pc;
 			if (!v.fix) {
 				sb_init(&b, label, sizeof label);
-				sb_age(&b, s->now_ms - v.fix_ms);
+				sb_age(&b, since_fix_ms(&v, s->now_ms));
 				name = label;
 				lc = pc;
 				sb_init(&b, val, sizeof val);
@@ -2794,7 +2803,7 @@ static __attribute__((noinline)) void draw_aprs(const nav_view_t *v, int y)
 	a.bottom = ui_layout.hint_y;
 	a.row_h = f->h + 6 > 14 ? f->h + 6 : 14;
 	if (v->pos.time != 0)
-		a.now_t = v->pos.time + (ui_st.now_ms - v->fix_ms) / 1000u;
+		a.now_t = v->pos.time + since_fix_ms(v, ui_st.now_ms) / 1000u;
 	pick_start(v);
 	(void)ui_svc_nav_aprs_each(ui_st.now_ms, aprs_back_s(v), aprs_row, &a);
 	if (pick.n == 0)
