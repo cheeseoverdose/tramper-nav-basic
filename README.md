@@ -27,6 +27,7 @@ calculator with a riflescope range simulator (Tools > Ballistics). Everything Ra
 | Storage | The 1 MB of data flash at 0xE00000, which RadioFoundry gave to the DMR ID database: the database has 1 MB less room |
 | Contour lines | The map draws them from a height map of the North Island, a file of its own (6.5 MB) loaded once over the programming cable with the contour map loader, a page for Chrome or Edge (`topo-loader.html`; or `python3 tools/topo_write.py north-island.topo`), in about 20 minutes. `tools/gen_topo.py` makes the file from LINZ's elevation data (CC BY 4.0). It stays through firmware updates. It lies in the data flash from 0x7B0000, where the DMR ID database's second area and the voice prompts' data were ([spec](docs/spec/navigate.md#9-contour-lines)) |
 | Status | Tested in the host simulator and unit tests, not yet on a radio |
+| Disclaimer | Provided as is, without warranty, and used entirely at your own risk: the authors take no responsibility for how it's used. Use it only where, and in the way, it is legal in your country or jurisdiction and under your license ([DISCLAIMER.md](DISCLAIMER.md)) |
 
 ### Limitations
 
