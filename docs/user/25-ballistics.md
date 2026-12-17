@@ -18,7 +18,7 @@ simulator also let you practice in a simulated riflescope (Go shoot). The full d
 | Scope (Turrets without the simulator) | the scope and reticle, or your own: its unit and click |
 | Dope | a chart: from, every, to (below) |
 | Go shoot | the range simulator |
-| Coriolis | for long shots: on or off, the bearing to the target, the latitude |
+| Coriolis | for long shots: on or off, the bearing to the target, the latitude (the GPS's while it has a fix, then the last one; typed only without a fix) |
 | Mark target, Range from map | a target waypoint on the map; the range and bearing to it |
 
 The main page says what to dial for the range: "Up 1.4 mil = 14 clicks" and the wind the same way ("Left 0.3 mil =

@@ -319,6 +319,15 @@ static const flow_t flows[] = {
 	  "screen=ballistics shows=300_m", 2, false },
 	// Coriolis and the bearing it is worked out for: a page of their own
 	{ "Ballistics Coriolis has its page", BALL, BALL_CORI, "screen=ball-coriolis shows=Bearing", 1, false },
+	// Its latitude is the GPS's while it has a fix (Boston's), and stays the last one without; typed only then
+	{ "Ballistics Coriolis: the latitude from the GPS", BALL, BALL_CORI,
+	  "screen=ball-coriolis shows=42.4\xb0" "_N,_GPS", 1, false },
+	{ "Ballistics Coriolis: no typing the GPS's latitude", BALL BALL_CORI, "3",
+	  "screen=ball-coriolis toast=Latitude_from_the_GPS shows=42.4\xb0" "_N,_GPS", 1, false },
+	{ "Ballistics Coriolis: the fix lost, the last latitude", BALL BALL_CORI, "gps:search",
+	  "screen=ball-coriolis shows=42.4\xb0" "_N hides=N,_GPS", 0, false },
+	{ "Ballistics Coriolis: no fix, a latitude typed", "gps:search " BALL BALL_CORI, "3 3 7 7 ok",
+	  "screen=ball-coriolis shows=37.7\xb0" "_N hides=N,_GPS", 5, false },
 #if CONFIG_BALLISTICS_SHOTGUN
 	{ "Ballistics the firearm's type: pistol, rifle, shotgun", BALL "2", "1",
 	  "screen=ball-pick shows=Pistol shows=Rifle shows=Shotgun_12_ga", 1, false },

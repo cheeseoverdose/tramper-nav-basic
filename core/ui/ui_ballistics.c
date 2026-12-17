@@ -333,6 +333,30 @@ static bool sensor(ui_weather_t *w)
 #endif
 }
 
+// The GPS has a fix: Coriolis takes its latitude (lat_from_gps), and the Latitude row says so
+static bool gps_fix(void)
+{
+	ui_position_t pos;
+	return ui_svc_position(&pos) && pos.fix;
+}
+
+// The latitude follows the GPS (docs/spec/ballistics.md 7): while it has a fix the profile's latitude is its, to a
+// tenth of a degree, and without one stays the last. Moved only past 0.06 degree, so a fix wandering over a tenth's
+// edge doesn't change it and store the profile again and again. True when the fix came or went since the last look
+static bool lat_from_gps(void)
+{
+	static bool had;
+	ui_position_t pos;
+	bool fix = ui_svc_position(&pos) && pos.fix, came_or_went = fix != had;
+	had = fix;
+	int32_t d = fix ? pos.lat_e7 - (int32_t)ball_p[BP_LAT] * 1000000 : 0;
+	if (d > 600000 || d < -600000) {
+		ball_p[BP_LAT] = (int16_t)((pos.lat_e7 + (pos.lat_e7 < 0 ? -500000 : 500000)) / 1000000);
+		ball_changed();
+	}
+	return came_or_went;
+}
+
 // Where a reading comes from: "Cable" (the instrument on the programming port), or the APRS station's call
 static void source_text(sbuf_t *b, const ui_weather_t *w)
 {
@@ -394,10 +418,9 @@ void ball_inputs(ball_rifle_t *r, ball_env_t *e)
 		e->wind[z].until_m = z < 2 ? (uint16_t)ball_p[base[z] + 2] : 0;
 	}
 	if (ball_p[BP_CORI]) {
-		ui_position_t pos;
 		e->coriolis = true;
 		e->azimuth_d10 = (uint16_t)(ball_p[BP_BEAR] * 10);
-		e->lat_e7 = ui_svc_position(&pos) && pos.fix ? pos.lat_e7 : (int32_t)ball_p[BP_LAT] * 1000000;
+		e->lat_e7 = (int32_t)ball_p[BP_LAT] * 1000000;	// the GPS's while it has a fix (lat_from_gps)
 	}
 }
 
@@ -1160,6 +1183,10 @@ static void rows_item(uint16_t i, ui_item_t *it)
 	if (id < BP_COUNT) {
 		sb_str(&b, tr(defs[id].name));
 		value_text(&vb, id, id == ed_id ? ed_v : ball_value(id));
+		if (id == BP_LAT && id != ed_id && gps_fix()) {
+			sb_str(&vb, ", ");
+			sb_str(&vb, tr(TRX(WORD_GPS, "GPS")));
+		}
 		if (id == ed_id) {
 			if (ed_typed)
 				sb_chr(&vb, '_');
@@ -1463,6 +1490,9 @@ static void rows_select(uint16_t i, bool hold)
 				v++;		// a vehicle from the side, head on or from behind only
 #endif
 			set_value(id, v);
+		} else if (id == BP_LAT && gps_fix()) {
+			ui_toast(tr(TRX(BALL_TOAST_LAT_GPS, "Latitude from the GPS")));	// it would take it back at once
+			return;
 		} else {
 			ed_id = id;
 			ed_v = ball_p[id];
@@ -1914,6 +1944,8 @@ bool ui_ballistics_tick(uint32_t now)
 	bool here = scr == SCR_BALL || scr == SCR_BALL_RIFLE || scr == SCR_BALL_WEATHER || scr == SCR_BALL_WIND ||
 		    scr == SCR_BALL_SCOPE || scr == SCR_BALL_DOPESET || scr == SCR_BALL_DOPE || scr == SCR_SCOPE ||
 		    scr == SCR_SCOPE_MENU || scr == SCR_BALL_PICK || scr == SCR_BALL_CORI;
+	if (lat_from_gps() && scr == SCR_BALL_CORI)
+		dirty = true;	// the Latitude row says GPS, or no longer
 #if CONFIG_WEATHER
 	// A new reading from the sensor, or none any more: the solutions again (nothing to save: the profile didn't change)
 	static uint32_t wx_serial;

@@ -40,8 +40,8 @@ Two switches add to the calculator ([build-config.md](../build-config.md)):
 
 - Air density from temperature, station pressure (entered, or from altitude by the standard atmosphere) and humidity.
 - Wind in up to 3 zones along the path, each with speed and the clock direction it comes from.
-- Optional: spin drift (Miller stability from twist, its hand, bullet length and diameter), Coriolis (bearing and
-  latitude, from the GPS when it has a fix), powder temperature sensitivity.
+- Optional: spin drift (Miller stability from twist, its hand, bullet length and diameter), Coriolis (the bearing,
+  typed or the map's target's, and the latitude, the GPS's while it has a fix), powder temperature sensitivity.
 - The zero: the bore's angle that brings the bullet back to the line of sight at the zero range.
 - Working state is static: one caller at a time, from the UI task's tick, never while drawing.
 
@@ -215,6 +215,12 @@ weather (temperature, pressure or altitude, humidity; the row shows "15°C, 0 m"
 and reticle pickers, or a custom scope; without the simulator: Turrets, the unit and the click in it, "MRAD 0.1"),
 dope chart (from, step, to), Go shoot (the simulator), Coriolis (a page: on or off, the bearing, the latitude; the
 row shows "Off" or "On, 45°").
+
+The latitude follows the GPS: while it has a fix the profile's latitude is the fix's to a tenth of a degree, the row
+says so ("42.4° N, GPS") and OK on it says "Latitude from the GPS" instead of opening it; without a fix it stays the
+last one and can be typed. It moves on only past 0.06°, so a fix wandering over a tenth's edge doesn't store the
+profile again and again, and a change works the solutions out again. The bearing has no such source (the radio has
+no compass): it is typed, or set by Range from map.
 
 The dope chart (`ball-dope`): a row a range from From to To, either way round, every Every; 40 rows at most
 (`DOPE_MAX`), with "40 rows at most" under the last when more were asked for. The columns: the range; the elevation
