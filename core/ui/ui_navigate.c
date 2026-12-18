@@ -2540,7 +2540,6 @@ static void hi_gps(const ui_state_t *s, int y, int rows)
 // Its own frame: Home's other lines are drawn from the caller's without this one's view and texts under them
 __attribute__((noinline)) void ui_home_info_draw(const ui_state_t *s, int y, int h)
 {
-	const font_t *f = ui_layout.small;
 	if (h != hi_height(hw_n, hg_n))
 		return;		// not the height ui_home_info_h gave just before
 	gfx_hline(0, y + 1, gfx_width(), ui_col.line);
@@ -2548,7 +2547,7 @@ __attribute__((noinline)) void ui_home_info_draw(const ui_state_t *s, int y, int
 #if CONFIG_WEATHER
 	if (hw_n > 0) {
 		hw_draw(y, hw_n);
-		y += hw_n * f->h;
+		y += hw_n * ui_layout.small->h;
 		if (hg_n > 0) {
 			gfx_hline(0, y + 1, gfx_width(), ui_col.line);
 			y += HI_GAP;

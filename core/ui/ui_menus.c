@@ -114,7 +114,16 @@ enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_C
 #define HUB_ROW4_SCR	SCR_ZONES
 #else
 #define HUB_ROW4_NAME	TRN(TOOLS_ROW_WEATHER, "Weather")
-#define HUB_ROW4_SCR	SCR_WEATHER	// never opened without CONFIG_WEATHER: the row isn't there
+#if CONFIG_WEATHER
+#define HUB_ROW4_SCR	SCR_WEATHER
+#else
+#define HUB_ROW4_SCR	SCR_TOOLS	// never opened: without the Zones list or Weather there is no row 4
+#endif
+#endif
+#if CONFIG_BALLISTICS
+#define HUB_BALL_SCR	SCR_BALL
+#else
+#define HUB_BALL_SCR	SCR_TOOLS	// never opened: without Ballistics there is no row 8 (hub_entry)
 #endif
 
 static bool hub_has_last(void)
@@ -164,7 +173,7 @@ static void hub_item(uint16_t i, ui_item_t *it)
 static void hub_select(uint16_t i, bool hold)
 {
 	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, HUB_ROW4_SCR, SCR_CHANNELS,
-				       SCR_TOOLS, SCR_SETTINGS, SCR_BALL };
+				       SCR_TOOLS, SCR_SETTINGS, HUB_BALL_SCR };
 	(void)hold;
 	uint8_t e = hub_entry(i);
 	if (e == HUB_LAST_CALLER) {
