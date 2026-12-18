@@ -507,6 +507,16 @@ static void test_debuglink(void)
 	CHECK(codeplug_kv_get(SYS(0), back, sizeof back) == SYS_LEN && back[BLOCK + 4] == 7 && back[BLOCK + 22] == 2);
 	CHECK(cpkv(DL_CPKV_SET, SYS(0), SYS_LEN + 1, &cc, 1, out) == 1 && out[0] == DL_ST_BAD_ARG);
 	CHECK(cpkv(DL_CPKV_SET, 0x7F00, 4, &cc, 1, out) == 1 && out[0] == DL_ST_BAD_ARG);	// a patch of no value
+	// A value longer than a set holds (the ballistics profile's 130 bytes) reads whole, and from an offset
+	uint8_t big[150];
+	for (unsigned k = 0; k < sizeof big; k++)
+		big[k] = (uint8_t)(k * 7 + 1);
+	CHECK(codeplug_kv_set(0x7F01, big, sizeof big));
+	CHECK(cpkv(DL_CPKV_GET, 0x7F01, 0, NULL, 0, out) == 3u + sizeof big && out[0] == DL_ST_OK && out[1] == 150 &&
+	      out[2] == 0 && memcmp(out + 3, big, sizeof big) == 0);
+	CHECK(cpkv(DL_CPKV_GET, 0x7F01, 100, NULL, 0, out) == 3u + 50u && memcmp(out + 3, big + 100, 50) == 0);
+	CHECK(cpkv(DL_CPKV_GET, 0x7F01, 150, NULL, 0, out) == 3u && out[1] == 150);	// at its end: the length alone
+	CHECK(codeplug_kv_remove(0x7F01));
 	// The channel and the load over the link (DL_T3_LOAD's call)
 	uint8_t r[CHAN_LEN] = { 0, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE, CODEPLUG_ENTRY_CONTROL };
 	put16(&r[4], 1);

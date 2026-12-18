@@ -34,20 +34,20 @@ size_t __attribute__((noinline)) debuglink_cmd_cpkv(const uint8_t *req, uint16_t
 			return 1;
 		}
 		uint16_t off = len >= 5u ? rd16(req + 3) : 0;
-		int n = codeplug_kv_get(key, v, sizeof v);
+		// Read straight into the reply: as much of the value as it holds (of a longer value, its first bytes), then
+		// from the offset
+		size_t room = cap - 3u > 0xFFFFu ? 0xFFFFu : cap - 3u;
+		int n = codeplug_kv_get(key, out + 3, (uint16_t)room);
 		if (n < 0) {
 			out[0] = DL_ST_UNAVAILABLE;	// no such key
 			return 1;
 		}
 		out[1] = (uint8_t)n;
 		out[2] = (uint8_t)(n >> 8);
-		size_t have = (size_t)n < sizeof v ? (size_t)n : sizeof v;	// a longer value: its first VALUE_MAX bytes
+		size_t have = (size_t)n < room ? (size_t)n : room;
 		size_t k = off < have ? have - off : 0;
-		if (k > cap - 3u) {
-			k = cap - 3u;
-		}
-		if (k > 0) {
-			memcpy(out + 3, v + off, k);
+		if (k > 0 && off > 0) {
+			memmove(out + 3, out + 3 + off, k);
 		}
 		return 3u + k;
 	}
