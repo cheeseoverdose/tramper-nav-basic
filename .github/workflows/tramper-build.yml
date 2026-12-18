@@ -337,13 +337,15 @@ jobs:
               f.write(mf.dumps(m))
           PY
           # The tools the Pi runs: the fast codeplug protocol and the classic one, the debug link, stub entry for an
-          # update with no keys, Baofeng's update mode and the codec merge for a recovery, and the board registry they
+          # update with no keys, Baofeng's update mode and the codec merge for a recovery, the contour map's loader
+          # (topo_write.py, with iddb_read.py for the DMR ID database it leaves room for), and the board registry they
           # share. RadioFoundry's MIT licence and authors go with them. And the calculator's profile described, for
           # the Pi's settings page (docs/spec/ballistics.md 4.1)
           cp out/ballistics-profile.json tools/ballistics-profile.json
           tar --exclude=__pycache__ --exclude='*.pyc' -czf "rel/pi-tools-$sha.tar.gz" LICENSE AUTHORS \
             tools/cps_client.py tools/cps_fast.py tools/rfoundry_debug.py tools/serial_loader.py \
-            tools/hrc7000_codec.py tools/rfoundry/rfoundry stub/stubtool.py tools/ballistics-profile.json
+            tools/hrc7000_codec.py tools/topo_write.py tools/iddb_read.py tools/rfoundry/rfoundry stub/stubtool.py \
+            tools/ballistics-profile.json
 
       - name: The Codeplug Editor, as the web site builds it
         run: |

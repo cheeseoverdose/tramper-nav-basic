@@ -126,6 +126,10 @@ it stops part way, press the button again: it goes on from the blocks already th
 `python3 tools/topo_write.py north-island.topo` from the firmware's source folder does the same (Python 3 with
 pyserial; `--port` names the serial port when it isn't found).
 
+With the Tramper Pi kit on the programming cable, its panel does it from a phone: **More > Firmware > Contour map**,
+**Load the map**. The Pi has the file. It takes as long, and a load stopped part way goes on from the blocks already
+there.
+
 The height map takes the room of the DMR ID database beyond its first 256 KB. A callsign database of about 17,000
 entries still fits; load a larger one and the contour lines are gone until you load the height map again.
 **Remove the map from the radio** on the page, or `tools/topo_write.py --erase`, removes the height map.
