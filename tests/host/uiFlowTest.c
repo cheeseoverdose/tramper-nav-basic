@@ -110,6 +110,13 @@ typedef struct {
 // by their row digits; the simulator with the default scope (the fifth), and with the Eliminator (31 down from it)
 // and the Theos 6-36 MRAD (17 down)
 #define BALL		"ok 8 "
+// The firearm page's Calibre row: its first, under the Type row where the shotgun is built (a rifle or a pistol alike,
+// the shotgun the other type)
+#if CONFIG_BALLISTICS_SHOTGUN
+#define BALL_CAL	BALL "2 2 "
+#else
+#define BALL_CAL	BALL "2 1 "
+#endif
 // Up from the main menu's top, a row for each of these the build has
 #if CONFIG_BALLISTICS
 #define HUB_UP_BALLISTICS	"up "
@@ -320,11 +327,11 @@ static const flow_t flows[] = {
 	{ "Key tone alone: a change inside a menu", "ok 6 2 ok ctx 0", "3", "screen=nav-settings beep=0", 1, false },
 	{ "Key tone alone: moving down a menu", "ok", "down", "screen=hub beep=0", 1, false },
 	{ "Nav under Tools still", "", "ok 6 9", "screen=nav", 3, false },
-	// The main page's rows say what they open; the firearm's type comes first, then its cartridge
+	// The main page's rows say what they open; a rifle or a pistol alike, the firearm's page starts at its calibre
 	{ "Ballistics the main page: Firearm first", "", BALL, "screen=ballistics shows=Firearm", 4, false },
 #if !CONFIG_BALLISTICS_SHOTGUN
-	{ "Ballistics the firearm's type: pistol or rifle", BALL "2", "1",
-	  "screen=ball-pick shows=Pistol shows=Rifle hides=Shotgun_12_ga", 1, false },
+	{ "Ballistics the firearm: no type, its calibre first", BALL, "2", "screen=ball-rifle shows=Calibre hides=Type",
+	  1, false },
 #endif
 	// The range steps 20 m, to the next multiple of 20 from a typed range
 	{ "Ballistics Up steps the range 20 m", BALL "1", "up up ok", "screen=ballistics shows=340_m", 3, false },
@@ -405,7 +412,9 @@ static const flow_t flows[] = {
 	  "screen=home toast=From_the_Pi:_Zero_range_200_m", 0, true },
 	{ "Ballistics a calibre from the Pi and its first load", BALL, "ballset:0,5",
 	  "toast=From_the_Pi:_Calibre_.308_Win shows=.308", 0, true },
-	{ "Ballistics a pistol's calibre from the Pi refused for a rifle", BALL, "ballset:0,11",
+	{ "Ballistics a pistol's calibre from the Pi, as a rifle's", BALL, "ballset:0,11",
+	  "toast=From_the_Pi:_Calibre_9mm_Luger", 0, true },
+	{ "Ballistics a calibre the radio hasn't, from the Pi: refused", BALL, "ballset:0,99",
 	  "toast=From_the_Pi:_1_not_taken", 0, false },
 	{ "Ballistics settings from the Pi: three, one refused", BALL, "ballset:7,200,14,250,1,999",
 	  "toast=From_the_Pi:_2_settings;_1_not_taken", 0, true },
@@ -422,12 +431,15 @@ static const flow_t flows[] = {
 	  "ballvalue15=500 ballflags=11 ballrows=11", 0, true },
 #endif
 #if CONFIG_BALLISTICS_SHOTGUN
-	{ "Ballistics the firearm's type: pistol, rifle, shotgun", BALL "2", "1",
-	  "screen=ball-pick shows=Pistol shows=Rifle shows=Shotgun_12_ga", 1, false },
+	{ "Ballistics the firearm's type: a rifle or pistol, or the shotgun", BALL "2", "1",
+	  "screen=ball-pick shows=Rifle_or_pistol shows=Shotgun_12_ga", 1, false },
 #endif
-	{ "Ballistics a pistol: then its cartridges only", BALL "2 1", "up ok",
-	  "screen=ball-pick shows=9mm_Luger shows=.45_ACP hides=.308_Win", 2, false },
-	{ "Ballistics a calibre: then its loads", BALL "2 2", "ok", "screen=ball-pick shows=Load", 1, false },
+	// One calibre list, a rifle's and a pistol's (the pistols' near its end: Up from the top wraps to them)
+	{ "Ballistics a pistol's calibre in the one list", BALL_CAL, "up up up up",
+	  "screen=ball-pick shows=.45_ACP", 4, false },
+	{ "Ballistics a pistol's calibre: then its loads", BALL_CAL, "up up up up up ok",
+	  "screen=ball-pick shows=Load shows=115_FMJ", 6, false },
+	{ "Ballistics a calibre: then its loads", BALL_CAL, "ok", "screen=ball-pick shows=Load", 1, false },
 #if CONFIG_BALLISTICS_SIM
 	// The shotgun looks down its rib at the bead; its pattern close up, every pellet on the paper or past it
 	{ "Ballistics the shotgun's bead and rib", BALL_SHOTGUN, "8", "screen=scope shows=Bead", 1, true },

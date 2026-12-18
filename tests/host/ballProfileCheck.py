@@ -4,7 +4,8 @@
 # ballProfileCheck.py - the calculator's profile as ballProfile describes it (docs/spec/ballistics.md 4.1), checked as
 # the Pi's settings page reads it: JSON; every value once, in index order, with a key and a label; numbers with a range
 # that holds their default; choices that cover their range; the pages' rows real values; each calibre's loads where it
-# says, of that calibre, their figures inside the rows' ranges; the firearms' calibres there.
+# says, of that calibre, their figures inside the rows' ranges; the firearms' calibres there, a rifle's and a pistol's
+# one list.
 #
 #   python3 ballProfileCheck.py out/ballistics-profile.json
 import json
@@ -44,8 +45,14 @@ def main(path):
             need("choices" in v, "%s's choices" % v["key"])
     for p in d["pages"]:
         need(p["rows"] and all(0 <= r < len(values) for r in p["rows"]), "page %s's rows" % p["key"])
-    need({"shot", "rifle", "pistol", "weather", "wind", "scope", "dope", "coriolis"} <= {p["key"] for p in d["pages"]},
+    need({"shot", "rifle", "weather", "wind", "scope", "dope", "coriolis"} <= {p["key"] for p in d["pages"]},
          "the pages")
+    # A rifle and a pistol are one firearm (its page has no Type row unless the shotgun is the other), every calibre
+    # theirs
+    need("pistol" not in {p["key"] for p in d["pages"]}, "no page of a pistol's own")
+    rifle = next(p for p in d["pages"] if p["key"] == "rifle")
+    need((by["gun"]["index"] in rifle["rows"]) == d["builds"]["shotgun"], "the Type row only with the shotgun")
+    need(all(c["guns"] == [0] for c in d["calibres"]), "every calibre a rifle's or a pistol's")
     loads = d["loads"]
     for c in d["calibres"]:
         mine = loads[c["first_load"]:c["first_load"] + c["loads"]]

@@ -12,7 +12,7 @@ Two switches add to the calculator ([build-config.md](../build-config.md)):
 | Switch | Adds | Without it |
 |---|---|---|
 | `CONFIG_BALLISTICS_SIM` | the range simulator (8), its targets, steel (6) and vehicles, and the scope and reticle models (5); needs the shotgun switch | the scope page is the turrets' unit and click (a custom scope), no Go shoot row |
-| `CONFIG_BALLISTICS_SHOTGUN` | the shotgun (3.1): its loads, its type in the firearm menu | the firearm types are pistol and rifle |
+| `CONFIG_BALLISTICS_SHOTGUN` | the shotgun (3.1): its loads, the firearm page's Type row (a rifle or pistol, or the shotgun) | no Type row: a rifle or a pistol, the calibre says |
 
 ## 1. Units
 
@@ -92,7 +92,7 @@ The fit gives the published BCs back within 0.005 where both are known.
 
 ### 3.1 Shotgun
 
-The firearm page's Type row (Pistol, Rifle, Shotgun 12 ga) picks a 12 gauge shotgun (`core/ballistics/shot.c`): shot BB to #7 (US sizes) in lead
+The firearm page's Type row (Rifle or pistol, Shotgun 12 ga) picks a 12 gauge shotgun (`core/ballistics/shot.c`): shot BB to #7 (US sizes) in lead
 (11.0 g/cm3) or steel (7.86), 28 to 36 g, 2 3/4 or 3 inch shells; 9 pellet 00 and 27 pellet #4 buckshot; a slug.
 
 | Figure | Source |
@@ -129,9 +129,9 @@ changes the profile reads it, not a copy of these tables. `ballProfileCheck.py` 
 | `record` | the key (10), the record's version and its count of values |
 | `builds` | the calculator's parts in the build described: `simulator`, `shotgun`, `weather`, `compass`, `navigate` |
 | `values` | each value in record order: `index`, `key` (`zero`, `cal`), `label` (its row's name), `kind` (`num`, `enum`, `pick`), `def`; a number or choice its `lo`, `hi`, `step`, `dec` (decimals of the stored number), `unit` and, for a choice or a short number, `choices` (`value`, `text` as the row shows it; the click's `choices_moa` for MOA turrets); a pick its `picker` (`cal`, `load`, `gun`, `scope`, `ret`, `target`) |
-| `pages` | the radio's pages and their rows (value indexes): `shot` (the range and the incline), `rifle` or `pistol` (by the firearm), `weather`, `wind`, `scope`, `dope`, `coriolis` |
-| `guns` | the firearms, in their menu's order: `value` (as stored), `text` |
-| `calibres` | `value`, `text`, the firearms it fits (`guns`), the bullet diameter it sets (`bdia`), its loads (`first_load`, `loads`) |
+| `pages` | the radio's pages and their rows (value indexes): `shot` (the range and the incline), `rifle` (a rifle's or a pistol's: the firearm page), `shotgun` (with its switch), `weather`, `wind`, `scope`, `dope`, `coriolis` |
+| `guns` | the firearm's types, in their menu's order: `value` (as stored), `text`; a rifle or pistol (0) alone without the shotgun |
+| `calibres` | `value`, `text`, the firearms it fits (`guns`: a rifle or pistol, every one), the bullet diameter it sets (`bdia`), its loads (`first_load`, `loads`) |
 | `loads` | `value` (the stored index), `cal`, `text`, and what picking it sets: `bc`, `drag`, `weight`, `mv` (`null`: the velocity stays) |
 | `own_load` | what the load row shows for a load of one's own (load -1) |
 
@@ -169,8 +169,9 @@ power: the simulator's view is the range at its own size, 105 mrad across the sc
 shows about 6 degrees). Regulated as Glock does it: a center hold at 25 m, the hit at the top edge of the front post
 with the post level with the rear sight's top and centered in the notch. The calculator and the simulator use a
 25 m zero and a 15 mm sight height (the line of sight over the bore), whatever the profile's; those rows show the
-sights' own values, dimmed. Picking them makes the gun a pistol: 9 mm (unless the caliber is a pistol's or a
-rimfire's) and the range 25 m if it was over 50. The arrows and `*` say to hold over; `1`, `3` and the knob say
+sights' own values, dimmed. Picking them gives the profile a pistol's cartridge, 9 mm (unless the caliber is a pistol's
+or a rimfire's), a pistol's zero and sight height (25 m and 15 mm, when they were over 50 m and 30 mm) and the range
+25 m if it was over 50; off the shotgun's bead, a rifle or pistol again. The arrows and `*` say to hold over; `1`, `3` and the knob say
 there is no zoom.
 
 The view: the eye 600 mm behind the rear sight, the front sight 165 mm past it; the pistol drawn to those sizes
@@ -289,12 +290,13 @@ weather settings: Cable weather and APRS weather. With Sensor and a reading, its
 pressure and humidity replace the typed ones, which are dimmed, and the main page's row shows where it comes from,
 "Cable, 22.6°C" or "ZL1ABC-13, 15.0°C" ([weather.md](weather.md) 3.2).
 
-The firearm's type comes first: Pistol, Rifle or Shotgun 12 ga (the shotgun with its switch). Changing it brings a
-zero, sight height and range to suit when they were the other type's: a pistol's 25 m and 15 mm, a rifle's 100 m and
-45 mm. Picking it opens the calibre list (a pistol's: 9 mm,
-.45 ACP, .22 LR, .22 WMR; a rifle's: the rest but 9 mm and .45 ACP), and picking a calibre opens its loads. A type
-brings its own sights: a pistol's (5.2.1), the shotgun's bead (5.2.2), or for a rifle that had either, the default
-scope. Numbers are typed in
+A rifle and a pistol are one firearm: its page starts at the calibre, one list of every calibre (a rifle's and a
+pistol's: 9 mm, .45 ACP, .22 LR and .22 WMR among them), and picking a calibre opens its loads. The zero and the
+sight height are the profile's own. With the shotgun's switch a Type row comes first: Rifle or pistol, or Shotgun
+12 ga. Changing it brings a zero, sight height and range to suit when they were the other type's (the shotgun's
+35 m; a rifle's 100 m and 45 mm) and the type's own sights (the shotgun's bead, 5.2.2; off it, the default scope).
+Rifle or pistol opens the calibre list. A profile saved when a pistol was a type of its own (2) reads as a rifle or
+pistol, its calibre, zero and sight height as they were. Numbers are typed in
 place: digits from the right, Up and Down step to the next multiple of the row's step (the range's is 20 m: a typed
 315 m goes up to 320 and down to 300), `*` the sign, OK sets, Back cancels.
 

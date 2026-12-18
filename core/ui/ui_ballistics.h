@@ -24,7 +24,7 @@ enum {
 	BP_TARGET, BP_THEME, BP_CHRONO, BP_CHRONO_M, BP_GROUP, BP_AUTODIAL, BP_FLASHER,
 	BP_SHOTCALL,	// the Eliminator's ShotCall X: under this energy at the reading (0: never)
 	BP_FACING,	// how a live target stands to the shooter: FC_*
-	BP_GUN,		// the firearm: GUN_* (a rifle or a pistol: the load above; a 12 gauge shotgun: the shot below)
+	BP_GUN,		// the firearm: GUN_* (a rifle or a pistol alike: the load above; a 12 gauge shotgun: the shot below)
 	BP_SHOT, BP_PAYLOAD, BP_SHOTMAT, BP_SHELL, BP_CHOKE,	// SHOT_*, g, lead or steel, 2 3/4 or 3 in, CHOKE_*
 	BP_FLAGS,	// the simulator's wind flags: FL_*
 	BP_RIDER,	// the reptilian aboard a vehicle: RD_*
@@ -34,8 +34,9 @@ enum {
 	BP_COUNT
 };
 
-// The firearm (BP_GUN), as stored; its menu lists them pistol, rifle, shotgun
-enum { GUN_RIFLE, GUN_SHOTGUN, GUN_PISTOL, GUN_COUNT };
+// The firearm (BP_GUN), as stored: a rifle or a pistol, one kind (the calibre and the load say which), or the 12 gauge
+// shotgun where the build has it. 2 was a pistol of its own: read as GUN_RIFLE
+enum { GUN_RIFLE, GUN_SHOTGUN, GUN_COUNT };
 // The simulator's targets and ranges (BP_TARGET, BP_THEME)
 enum { TG_RINGS, TG_GRID_CM, TG_GRID_IN, TG_DEER, TG_GONG, TG_IPSC, TG_MAGPIE, TG_RABBIT, TG_BIGFOOT, TG_ALIEN, TG_REPTILE,
 	TG_MALLARD, TG_GOOSE, TG_GEL, TG_CAR, TG_COUNT };

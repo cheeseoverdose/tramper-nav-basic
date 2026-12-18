@@ -125,10 +125,11 @@ static const tr_id_t click_moa[3] = { TRX(BALL_VALUE_CLICK_MOA_QUARTER, "1/4 MOA
 #if CONFIG_BALLISTICS_SIM
 static const tr_id_t plane_names[2] = { TRX(BALL_VALUE_SFP, "SFP"), TRX(BALL_VALUE_FFP, "FFP") };
 #endif
-static const tr_id_t gun_names[GUN_COUNT] = { [GUN_RIFLE] = TRX(BALL_VALUE_RIFLE, "Rifle"),
-	[GUN_SHOTGUN] = TRX(BALL_VALUE_SHOTGUN, "Shotgun 12 ga"), [GUN_PISTOL] = TRX(BALL_VALUE_PISTOL, "Pistol") };
-static const uint8_t gun_order[GUN_COUNT] = { GUN_PISTOL, GUN_RIFLE, GUN_SHOTGUN };	// the type's menu
-#define GUN_TYPES	(CONFIG_BALLISTICS_SHOTGUN ? GUN_COUNT : 2)			// ... the shotgun's in the build
+// The firearm's type (BP_GUN), in its menu's order: a rifle and a pistol are one, the calibre and the load say which; the
+// shotgun is the other where the build has it (only then is there a Type row)
+static const tr_id_t gun_names[GUN_COUNT] = { [GUN_RIFLE] = TRX(BALL_VALUE_RIFLE, "Rifle or pistol"),
+	[GUN_SHOTGUN] = TRX(BALL_VALUE_SHOTGUN, "Shotgun 12 ga") };
+#define GUN_TYPES	(CONFIG_BALLISTICS_SHOTGUN ? GUN_COUNT : 1)	// ... the shotgun's in the build
 #if CONFIG_BALLISTICS_SHOTGUN
 static const tr_id_t metal_names[2] = { TRX(BALL_VALUE_LEAD, "Lead"), TRX(BALL_VALUE_STEEL, "Steel") };
 static const tr_id_t shell_names[2] = { TRX(BALL_VALUE_SHELL70, "2 3/4 in"), TRX(BALL_VALUE_SHELL76, "3 in") };
@@ -252,6 +253,7 @@ void ball_load(void)
 	}
 	if (ball_p[BP_CAL] < 0 || ball_p[BP_CAL] >= AMMO_CALS)
 		ball_p[BP_CAL] = 0;
+	// (a pistol, 2, from before rifles and pistols were one, is GUN_RIFLE now: its calibre, zero and sight stay)
 	if (ball_p[BP_GUN] < 0 || ball_p[BP_GUN] >= GUN_COUNT || (!CONFIG_BALLISTICS_SHOTGUN && ball_p[BP_GUN] == GUN_SHOTGUN))
 		ball_p[BP_GUN] = GUN_RIFLE;
 	if (ball_p[BP_SCOPE] < 0 || ball_p[BP_SCOPE] > OPT_SCOPES)
@@ -671,33 +673,21 @@ static void night_scope(void)
 
 // --- Picking a value from a list (SCR_BALL_PICK, arg: PK_*) ---
 
-// A pistol's calibres; a rifle takes the rest but the pistol-only ones
+#if CONFIG_BALLISTICS_SIM
+// The calibres a pistol shoots (the simulator's pistol sights bring one)
 static bool cal_pistol(uint8_t c)
 {
 	return c == AMMO_CAL_9MM || c == AMMO_CAL_45ACP || c == AMMO_CAL_22LR || c == AMMO_CAL_22WMR;
 }
+#endif
 
-static bool cal_fits(uint8_t c, int16_t gun)
-{
-	return gun == GUN_PISTOL ? cal_pistol(c) : c != AMMO_CAL_9MM && c != AMMO_CAL_45ACP;
-}
-
-// The calibre picker's list: the firearm's calibres in AMMO_CAL_* order (out), how many
-static uint8_t cal_list(uint8_t *out)
-{
-	uint8_t n = 0;
-	for (uint8_t c = 0; c < AMMO_CALS; c++)
-		if (cal_fits(c, ball_p[BP_GUN]))
-			out[n++] = c;
-	return n;
-}
-
+// The calibre picker lists every calibre, a rifle's and a pistol's alike, in AMMO_CAL_* order
 static uint16_t pick_count(void)
 {
-	uint8_t n, cals[AMMO_CALS];
+	uint8_t n;
 	switch (ui_frame()->arg) {
 	case PK_CAL:
-		return cal_list(cals);
+		return AMMO_CALS;
 	case PK_GUN:
 		return GUN_TYPES;
 	case PK_LOAD:
@@ -718,13 +708,12 @@ static uint16_t pick_count(void)
 
 static const char *pick_name(uint16_t i)
 {
-	uint8_t n, cals[AMMO_CALS];
+	uint8_t n;
 	switch (ui_frame()->arg) {
 	case PK_CAL:
-		n = cal_list(cals);
-		return ammo_cal_names[cals[i < n ? i : 0]];
+		return ammo_cal_names[i % AMMO_CALS];
 	case PK_GUN:
-		return tr(gun_names[gun_order[i % GUN_TYPES]]);
+		return tr(gun_names[i % GUN_TYPES]);
 	case PK_LOAD:
 		return ammo_loads[ammo_first((uint8_t)ball_p[BP_CAL], &n) + i].name;
 #if CONFIG_BALLISTICS_SIM
@@ -742,19 +731,12 @@ static const char *pick_name(uint16_t i)
 
 static int16_t pick_now(void)
 {
-	uint8_t n, cals[AMMO_CALS];
+	uint8_t n;
 	switch (ui_frame()->arg) {
 	case PK_CAL:
-		n = cal_list(cals);
-		for (uint8_t k = 0; k < n; k++)
-			if (cals[k] == ball_p[BP_CAL])
-				return k;
-		return -1;
+		return ball_p[BP_CAL];
 	case PK_GUN:
-		for (uint8_t k = 0; k < GUN_TYPES; k++)
-			if (gun_order[k] == ball_p[BP_GUN])
-				return k;
-		return -1;
+		return ball_p[BP_GUN] < GUN_TYPES ? ball_p[BP_GUN] : -1;
 	case PK_LOAD:
 		return ball_p[BP_LOAD] < 0 ? -1 : (int16_t)(ball_p[BP_LOAD] - ammo_first((uint8_t)ball_p[BP_CAL], &n));
 	case PK_SCOPE:
@@ -791,28 +773,20 @@ static int16_t scope_with(uint16_t flags, uint16_t not)
 }
 #endif
 
-// A firearm type set: a calibre it takes (its first load) if the one set isn't; its own sights (a pistol's, the
-// shotgun's bead; a rifle's the default scope if it had either: with the simulator's scopes); a zero, a sight height
-// and a range to suit (a pistol's 25 m and 15 mm, a rifle's 100 m and 45 mm, when they were the other's)
+// A firearm type set, the shotgun or a rifle or pistol (the shotgun's build): its own sights (the shotgun's bead; off it,
+// the default scope: with the simulator's scopes), a zero, a sight height and a range to suit when they were the
+// other's (the shotgun's 35 m; a rifle's 100 m and 45 mm). The same type again changes nothing
 static void gun_set(uint8_t g)
 {
-	uint8_t n;
+	if (g == ball_p[BP_GUN])
+		return;
 	ball_p[BP_GUN] = g;
-	if (g != GUN_SHOTGUN && !cal_fits((uint8_t)ball_p[BP_CAL], g)) {
-		uint8_t c = g == GUN_PISTOL ? AMMO_CAL_9MM : 0;
-		ball_p[BP_CAL] = c;
-		ball_p[BP_BDIA] = (int16_t)cal_dia[c];
-		load_apply((int16_t)ammo_first(c, &n));
-	}
 #if CONFIG_BALLISTICS_SIM
-	uint16_t f = ball_scope()->flags;
 	int16_t want = ball_p[BP_SCOPE];
-	if (g == GUN_PISTOL)
-		want = scope_with(OPT_IRON, OPT_BEAD);
-	else if (g == GUN_SHOTGUN)
+	if (g == GUN_SHOTGUN)
 		want = scope_with(OPT_BEAD, 0);
-	else if (f & OPT_IRON)
-		want = defs[BP_SCOPE].def;		// a rifle off a pistol's sights or the bead: the default scope
+	else if (ball_scope()->flags & OPT_BEAD)
+		want = defs[BP_SCOPE].def;		// off the shotgun's bead: the default scope
 	if (want >= 0 && want != ball_p[BP_SCOPE]) {
 		ball_p[BP_SCOPE] = want;
 		ball_p[BP_RET] = 0;
@@ -820,14 +794,6 @@ static void gun_set(uint8_t g)
 		ball_p[BP_MAG] = clamp16(ball_p[BP_MAG], (int16_t)s->mag_lo10, (int16_t)s->mag_hi10);
 	}
 #endif
-	if (g == GUN_PISTOL) {
-		if (ball_p[BP_RANGE] > 50)
-			ball_p[BP_RANGE] = 25;
-		if (ball_p[BP_ZERO] > 50)
-			ball_p[BP_ZERO] = 25;
-		if (ball_p[BP_SIGHT] > 30)
-			ball_p[BP_SIGHT] = 15;
-	}
 	if (g == GUN_RIFLE) {
 		if (ball_p[BP_ZERO] < 50)
 			ball_p[BP_ZERO] = 100;
@@ -841,6 +807,27 @@ static void gun_set(uint8_t g)
 			ball_p[BP_RANGE] = 30;
 	}
 }
+
+#if CONFIG_BALLISTICS_SIM
+// The simulator's pistol sights picked: a rifle or pistol (off the shotgun), a pistol's cartridge (9 mm unless it has
+// one), and a pistol's zero, sight height and range (25 m, 15 mm, under 50 m)
+static void irons_set(void)
+{
+	uint8_t n;
+	gun_set(GUN_RIFLE);
+	if (!cal_pistol((uint8_t)ball_p[BP_CAL])) {
+		ball_p[BP_CAL] = AMMO_CAL_9MM;
+		ball_p[BP_BDIA] = (int16_t)cal_dia[AMMO_CAL_9MM];
+		load_apply((int16_t)ammo_first(AMMO_CAL_9MM, &n));
+	}
+	if (ball_p[BP_RANGE] > 50)
+		ball_p[BP_RANGE] = 25;
+	if (ball_p[BP_ZERO] > 50)
+		ball_p[BP_ZERO] = 25;
+	if (ball_p[BP_SIGHT] > 30)
+		ball_p[BP_SIGHT] = 15;
+}
+#endif
 
 static void pick_item(uint16_t i, ui_item_t *it)
 {
@@ -863,13 +850,13 @@ static void pick_item(uint16_t i, ui_item_t *it)
 
 // A picker's choice as the profile stores it (a calibre, a firearm, a load's index or -1 for one's own, a scope, a
 // reticle, a target): what the picker's OK does to the profile, for the radio's own picker and a setting from the
-// host (7.4). False, the profile left as it is, when v isn't one of the picker's in this build or for the firearm
+// host (7.4). False, the profile left as it is, when v isn't one of the picker's in this build
 static bool pick_apply(uint8_t picker, int16_t v)
 {
 	uint8_t n;
 	switch (picker) {
 	case PK_CAL:
-		if (v < 0 || v >= AMMO_CALS || !cal_fits((uint8_t)v, ball_p[BP_GUN]))
+		if (v < 0 || v >= AMMO_CALS)
 			return false;
 		if (ball_p[BP_CAL] != v) {
 			ball_p[BP_CAL] = v;
@@ -878,13 +865,10 @@ static bool pick_apply(uint8_t picker, int16_t v)
 		}
 		return true;
 	case PK_GUN:
-		for (uint8_t k = 0; k < GUN_TYPES; k++) {
-			if (gun_order[k] == v) {
-				gun_set((uint8_t)v);
-				return true;
-			}
-		}
-		return false;
+		if (v < 0 || v >= GUN_TYPES)
+			return false;
+		gun_set((uint8_t)v);
+		return true;
 	case PK_LOAD: {
 		int16_t first = (int16_t)ammo_first((uint8_t)ball_p[BP_CAL], &n);
 		if (v != -1 && (v < first || v >= first + n))
@@ -907,8 +891,8 @@ static bool pick_apply(uint8_t picker, int16_t v)
 		if ((s->flags & OPT_BEAD) && ball_p[BP_GUN] != GUN_SHOTGUN) {
 			gun_set(GUN_SHOTGUN);		// a shotgun's bead: a shotgun
 			ui_toast(tr(TRX(BALL_TOAST_BEAD, "Bead: the pattern centered at 37 m")));
-		} else if ((s->flags & (OPT_IRON | OPT_BEAD)) == OPT_IRON && ball_p[BP_GUN] != GUN_PISTOL) {
-			gun_set(GUN_PISTOL);		// a pistol's sights: a pistol (9 mm unless it has one)
+		} else if ((s->flags & (OPT_IRON | OPT_BEAD)) == OPT_IRON) {
+			irons_set();			// a pistol's sights: a pistol's cartridge, zero and sight height
 			ui_toast(tr(TRX(BALL_TOAST_IRONS, "Pistol sights: 25 m zero, top of the post")));
 		}
 		return true;
@@ -935,11 +919,9 @@ static void pick_select(uint16_t i, bool hold)
 {
 	(void)hold;
 	uint8_t n;
-	uint8_t cals[AMMO_CALS];
 	switch (ui_frame()->arg) {
 	case PK_CAL:
-		n = cal_list(cals);
-		pick_apply(PK_CAL, cals[i < n ? i : 0]);
+		pick_apply(PK_CAL, (int16_t)(i % AMMO_CALS));
 		// then its load
 		ball_changed();
 		ui_pop();
@@ -947,7 +929,7 @@ static void pick_select(uint16_t i, bool hold)
 		return;
 	case PK_GUN:
 		// a type, then its cartridge (a shotgun's shot is on its page)
-		pick_apply(PK_GUN, gun_order[i % GUN_TYPES]);
+		pick_apply(PK_GUN, (int16_t)(i % GUN_TYPES));
 		ball_changed();
 		ui_pop();
 		if (ball_p[BP_GUN] != GUN_SHOTGUN)
@@ -1005,9 +987,12 @@ static const uint8_t rows_main[] = { BP_RANGE, RW_RIFLE, RW_WEATHER, RW_WIND, BP
 static const uint8_t rows_shotgun[] = { BP_GUN, BP_SHOT, BP_PAYLOAD, BP_SHOTMAT, BP_SHELL, BP_CHOKE, BP_SIGHT,
 	BP_ZERO };
 #endif
-static const uint8_t rows_rifle[] = { BP_GUN, BP_CAL, BP_LOAD, BP_BC, BP_DRAG, BP_MV, BP_WEIGHT, BP_SIGHT, BP_ZERO, BP_SPIN,
-	BP_TWIST, BP_TWHAND, BP_BLEN, BP_BDIA, BP_TSENS, BP_MVTEMP };
-static const uint8_t rows_pistol[] = { BP_GUN, BP_CAL, BP_LOAD, BP_BC, BP_DRAG, BP_MV, BP_WEIGHT, BP_SIGHT, BP_ZERO,
+// A rifle's or a pistol's: no type to pick (the calibre says), but the shotgun's where the build has it
+static const uint8_t rows_rifle[] = {
+#if CONFIG_BALLISTICS_SHOTGUN
+	BP_GUN,
+#endif
+	BP_CAL, BP_LOAD, BP_BC, BP_DRAG, BP_MV, BP_WEIGHT, BP_SIGHT, BP_ZERO, BP_SPIN, BP_TWIST, BP_TWHAND, BP_BLEN, BP_BDIA,
 	BP_TSENS, BP_MVTEMP };
 #if CONFIG_WEATHER
 // Where the weather comes from and what the sensor reads first, then which readings the radio takes (the instrument on
@@ -1046,10 +1031,6 @@ static const uint8_t *rows_of(uint8_t *n)
 			return rows_shotgun;
 		}
 #endif
-		if (ball_p[BP_GUN] == GUN_PISTOL) {
-			*n = sizeof rows_pistol;
-			return rows_pistol;
-		}
 		*n = sizeof rows_rifle;
 		return rows_rifle;
 	case SCR_BALL_WEATHER:
@@ -2626,7 +2607,6 @@ bool ui_ball_describe(FILE *f)
 	static const uint8_t rows_shot[] = { BP_RANGE, BP_INCL };
 	page(f, true, "shot", TRX(BALL_TITLE, "Ballistics"), rows_shot, sizeof rows_shot);
 	page(f, false, "rifle", TRX(BALL_TITLE_FIREARM, "Firearm"), rows_rifle, sizeof rows_rifle);
-	page(f, false, "pistol", TRX(BALL_TITLE_FIREARM, "Firearm"), rows_pistol, sizeof rows_pistol);
 #if CONFIG_BALLISTICS_SHOTGUN
 	page(f, false, "shotgun", TRX(BALL_TITLE_FIREARM, "Firearm"), rows_shotgun, sizeof rows_shotgun);
 #endif
@@ -2642,8 +2622,8 @@ bool ui_ball_describe(FILE *f)
 	page(f, false, "coriolis", TRX(BALL_TITLE_CORIOLIS, "Coriolis"), rows_cori, sizeof rows_cori);
 	fprintf(f, "\n  ],\n  \"guns\": [");
 	for (uint8_t k = 0; k < GUN_TYPES; k++) {
-		fprintf(f, "%s{\"value\": %u, \"text\": ", k ? ", " : "", gun_order[k]);
-		js(f, tr(gun_names[gun_order[k]]));
+		fprintf(f, "%s{\"value\": %u, \"text\": ", k ? ", " : "", k);
+		js(f, tr(gun_names[k]));
 		fputc('}', f);
 	}
 	fprintf(f, "],\n  \"calibres\": [");
@@ -2651,15 +2631,8 @@ bool ui_ball_describe(FILE *f)
 		uint8_t n, first = ammo_first(c, &n);
 		fprintf(f, "%s\n    {\"value\": %u, \"text\": ", c ? "," : "", c);
 		js(f, ammo_cal_names[c]);
-		fprintf(f, ", \"guns\": [");
-		bool any = false;
-		for (uint8_t k = 0; k < GUN_TYPES; k++) {
-			if (gun_order[k] != GUN_SHOTGUN && cal_fits(c, gun_order[k])) {
-				fprintf(f, "%s%u", any ? ", " : "", gun_order[k]);
-				any = true;
-			}
-		}
-		fprintf(f, "], \"bdia\": %u, \"first_load\": %u, \"loads\": %u}", cal_dia[c], first, n);
+		fprintf(f, ", \"guns\": [%u], \"bdia\": %u, \"first_load\": %u, \"loads\": %u}", GUN_RIFLE, cal_dia[c],
+			first, n);
 	}
 	fprintf(f, "\n  ],\n  \"own_load\": ");
 	js(f, tr(TRX(BALL_VALUE_OWN_LOAD, "Own load")));

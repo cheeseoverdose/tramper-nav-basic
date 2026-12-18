@@ -11,7 +11,7 @@ simulator also let you practice in a simulated riflescope (Go shoot). The full d
 | Row | What it holds |
 |---|---|
 | Range | the target's distance, m: Up and Down move it 20 m, or type it exactly |
-| Firearm | its type first (pistol, rifle or shotgun), then the cartridge and the load (from the list, or your own BC, drag model, velocity in fps, weight), sight height, zero, powder temperature change, spin drift |
+| Firearm | the cartridge and the load (from the list, a rifle's and a pistol's together, or your own BC, drag model, velocity in fps, weight), sight height, zero, powder temperature change, spin drift |
 | Weather | temperature, pressure or altitude (the GPS's when it has a fix), humidity; or a weather meter's reading (see below) |
 | Wind | up to three zones along the way, each a speed and the clock direction it comes from |
 | Incline | up or down to the target |
