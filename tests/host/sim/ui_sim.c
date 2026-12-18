@@ -78,6 +78,14 @@
 //   wx:live|old|off     a weather instrument on the host port sends a reading (22.6 C, 1012.1 hPa, 59 %), the last
 //                       one 150 s ago, or none (and no station's)
 //   wx:aprs             an APRS weather station heard: Q2WX-13, 4.2 km NE, 15.0 C, 9 minutes ago
+//   compass:true|mag|off a compass on the host port points at 87.5 degrees true, or 67.0 magnetic; or none
+//   aim:true|mag|tilt|lrf a phone's aim comes on the host port: 87.6 degrees true and 12.4 up, 67.0 magnetic and 12.4
+//                       down, or only 3.6 up; or a rangefinder's: 412 m and 8.2 down
+//   ballset:<i>,<v>[,<i>,<v>...] settings of the calculator's profile come on the host port (the Pi's settings page):
+//                       value <i> as stored to <v>, each queued
+//   ballwatch:<flags>   a computer asks for the calculator's state (the debug link's BALL): it watches, wanting flags
+//                       (BALL_WANT_*: 1 the chart, 2 Coriolis's effect); expect ballflags=, ballmain=, balleffect=,
+//                       ballrows=, ballvalue<i>= read what was published
 //   topo:<file>         the map's height grids (CONFIG_NAV_TOPO): a data flash that holds this file (tools/gen_topo.py
 //                       makes one; tests/data/topo has a small one), until the next reset
 //   banner              the radio's name screen as the stub entry draws it, while the flashing tools have the radio (last in a
@@ -110,6 +118,7 @@
 #include "stubentry/stub_entry.h"
 #include "ui/ui_svc_aprs.h"
 #include "weather/weather.h"
+#include "ballistics/live.h"
 #include "codeplug/codeplug_tag.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
@@ -2477,6 +2486,49 @@ bool ui_svc_weather(ui_weather_t *out)
 	return true;
 }
 
+// A compass on the host port (the "compass" token): pointing at 87.5 degrees true (compass:true), at 67.0 magnetic
+// (compass:mag), or none (compass:off)
+static uint8_t sim_compass;	// 0 none, 1 true, 2 magnetic
+static uint32_t sim_compass_serial;
+
+bool ui_svc_compass(ui_compass_t *out)
+{
+	if (sim_compass == 0) {
+		return false;
+	}
+	out->deg10 = sim_compass == 1 ? 875 : 670;
+	out->true_north = sim_compass == 1;
+	out->serial = sim_compass_serial;
+	return true;
+}
+
+// The profile's settings from the host (the "ballset" token), queued as compass.c queues them
+static ui_ball_set_t sim_sets[16];
+static uint8_t sim_sets_n, sim_sets_first;
+
+bool ui_svc_ball_set(ui_ball_set_t *out)
+{
+	if (sim_sets_n == 0) {
+		return false;
+	}
+	*out = sim_sets[sim_sets_first];
+	sim_sets_first = (uint8_t)((sim_sets_first + 1u) % 16u);
+	sim_sets_n--;
+	return true;
+}
+
+// A phone's aim (the "aim" token): each one a new aim
+static ui_aim_t sim_aim;
+
+bool ui_svc_aim(ui_aim_t *out)
+{
+	if (sim_aim.serial == 0) {
+		return false;
+	}
+	*out = sim_aim;
+	return true;
+}
+
 bool ui_svc_position(ui_position_t *out)
 {
 	memset(out, 0, sizeof(*out));
@@ -3550,6 +3602,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.gps = NULL;
 	sim_gps = SIM_GPS_NONE;
 	sim_wx = sim_wx_aprs = false;
+	sim_compass = 0;
 	board.bands = bands;
 	board.band_count = sizeof bands / sizeof bands[0];
 	board.power_count = sizeof power_names / sizeof power_names[0];
@@ -3910,6 +3963,28 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "query") == 0) snprintf(got, sizeof got, "%s", s.query);
 	else if (strcmp(key, "banner") == 0) { snprintf(got, sizeof got, "%s", s.banner[0] ? s.banner : "none"); prefix = true; }
 	else if (strcmp(key, "toast") == 0) { snprintf(got, sizeof got, "%s", s.toast[0] ? s.toast : "none"); prefix = true; }
+#if COMPASS_BUILT
+	else if (strncmp(key, "ball", 4) == 0 && strcmp(key, "ballset") != 0 && strcmp(key, "ballwatch") != 0) {
+		static ball_live_t bl;		// what a computer reads (the debug link's BALL)
+		ball_live_get(&bl);
+		if (strcmp(key, "ballflags") == 0)
+			snprintf(got, sizeof got, "%u", bl.flags);
+		else if (strcmp(key, "ballmain") == 0) {
+			snprintf(got, sizeof got, "%.*s", (int)strcspn(bl.main, "\n"), bl.main);
+			prefix = true;
+		} else if (strcmp(key, "balleffect") == 0) {
+			snprintf(got, sizeof got, "%.63s", bl.effect);
+			prefix = true;
+		} else if (strcmp(key, "ballrows") == 0)
+			snprintf(got, sizeof got, "%u", bl.rows);
+		else if (strncmp(key, "ballvalue", 9) == 0)
+			snprintf(got, sizeof got, "%d", bl.values[atoi(key + 9) % BALL_LIVE_VALUES]);
+		else {
+			snprintf(err, len, "unknown expect key %s", key);
+			return false;
+		}
+	}
+#endif
 	else if (strcmp(key, "power") == 0) snprintf(got, sizeof got, "%u", view.power);
 	else if (strcmp(key, "sq") == 0) snprintf(got, sizeof got, "%u", view.squelch);
 	else if (strcmp(key, "ts") == 0) snprintf(got, sizeof got, "%u", view.dmr.ts);
@@ -4813,6 +4888,50 @@ static bool run_token(char *t, char *err, size_t len)
 				sim_wx_aprs = false;
 		}
 		sim_wx_serial++;
+		advance(1100);
+		return true;
+	}
+	if (strcmp(t, "aim") == 0 && arg != NULL) {
+		uint32_t was = sim_aim.serial;
+		memset(&sim_aim, 0, sizeof sim_aim);
+		if (strcmp(arg, "true") == 0) {
+			sim_aim = (ui_aim_t){ .bearing = true, .deg10 = 876, .true_north = true, .incline = true, .incl10 = 124 };
+		} else if (strcmp(arg, "mag") == 0) {
+			sim_aim = (ui_aim_t){ .bearing = true, .deg10 = 670, .incline = true, .incl10 = -124 };
+		} else if (strcmp(arg, "lrf") == 0) {
+			sim_aim = (ui_aim_t){ .rangefinder = true, .incline = true, .incl10 = -82, .range_m = 412 };
+		} else {
+			sim_aim = (ui_aim_t){ .incline = true, .incl10 = 36 };
+		}
+		sim_aim.serial = was + 1;
+		advance(1100);
+		return true;
+	}
+#if COMPASS_BUILT
+	if (strcmp(t, "ballwatch") == 0 && arg != NULL) {
+		ball_live_want(now_ms, (uint8_t)atoi(arg));
+		advance(1100);
+		return true;
+	}
+#endif
+	if (strcmp(t, "ballset") == 0 && arg != NULL) {
+		const char *p = arg;
+		while (*p != '\0' && sim_sets_n < 16u) {
+			char *end;
+			long i = strtol(p, &end, 10);
+			if (*end != ',')
+				break;
+			long v = strtol(end + 1, &end, 10);
+			sim_sets[(sim_sets_first + sim_sets_n) % 16u] = (ui_ball_set_t){ (uint8_t)i, (int16_t)v };
+			sim_sets_n++;
+			p = *end == ',' ? end + 1 : end;
+		}
+		advance(1100);
+		return true;
+	}
+	if (strcmp(t, "compass") == 0 && arg != NULL) {
+		sim_compass = strcmp(arg, "true") == 0 ? 1 : strcmp(arg, "mag") == 0 ? 2 : 0;
+		sim_compass_serial++;
 		advance(1100);
 		return true;
 	}

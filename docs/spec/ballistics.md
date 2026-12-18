@@ -111,9 +111,29 @@ Choosing the shotgun brings a rifle's zero and range in to 35 m and 30 m and its
 ## 4. Profile
 
 All inputs are `int16_t` values `ball_p[BP_*]`, stored as one codeplug settings record, key `0x000A`
-([codeplug-settings.md](codeplug-settings.md)): version byte 2, count, then the values little-endian. Saved 3 s after
-the last change. A value out of its range on load takes its default. New values go at the end. Version 1 had 41
-scopes: its custom scope (41) loads as 42, after the iron sights.
+([codeplug-settings.md](codeplug-settings.md)): version byte 3, count, then the values little-endian, 160 bytes at
+most (`UI_BALL_REC_MAX`). Saved 3 s after the last change. A value out of its range on load takes its default. New
+values go at the end. Versions 1 and 2 had 41 and 42 scopes: their custom scope loads as the last, after the bead.
+
+A computer reads the record with the debug link's CPKV GET ([debuglink.md](debuglink.md) 3.27) and changes it a value
+at a time through the radio (7.4).
+
+### 4.1 The profile described
+
+`tests/host/ballProfile` prints the profile as JSON, from the radio's own tables (`ui_ball_describe`, a host build of
+`core/ui/ui_ballistics.c` with `BALL_DESCRIBE`), built as the radio ships the calculator. A computer that shows or
+changes the profile reads it, not a copy of these tables. `ballProfileCheck.py` checks it.
+
+| Field | Holds |
+|---|---|
+| `record` | the key (10), the record's version and its count of values |
+| `builds` | the calculator's parts in the build described: `simulator`, `shotgun`, `weather`, `compass`, `navigate` |
+| `values` | each value in record order: `index`, `key` (`zero`, `cal`), `label` (its row's name), `kind` (`num`, `enum`, `pick`), `def`; a number or choice its `lo`, `hi`, `step`, `dec` (decimals of the stored number), `unit` and, for a choice or a short number, `choices` (`value`, `text` as the row shows it; the click's `choices_moa` for MOA turrets); a pick its `picker` (`cal`, `load`, `gun`, `scope`, `ret`, `target`) |
+| `pages` | the radio's pages and their rows (value indexes): `shot` (the range and the incline), `rifle` or `pistol` (by the firearm), `weather`, `wind`, `scope`, `dope`, `coriolis` |
+| `guns` | the firearms, in their menu's order: `value` (as stored), `text` |
+| `calibres` | `value`, `text`, the firearms it fits (`guns`), the bullet diameter it sets (`bdia`), its loads (`first_load`, `loads`) |
+| `loads` | `value` (the stored index), `cal`, `text`, and what picking it sets: `bc`, `drag`, `weight`, `mv` (`null`: the velocity stays) |
+| `own_load` | what the load row shows for a load of one's own (load -1) |
 
 ## 5. Optics
 
@@ -246,14 +266,13 @@ to dial: "Up 1.4 mil = 14 clicks" (past the turret's travel, "Hold over" and the
 (its type, then calibre, load, BC, drag, velocity, weight, sight height, zero, powder sensitivity, spin drift),
 weather (temperature, pressure or altitude, humidity; the row shows "15°C, 0 m"), wind (zones), incline, scope (scope
 and reticle pickers, or a custom scope; without the simulator: Turrets, the unit and the click in it, "MRAD 0.1"),
-dope chart (from, step, to), Go shoot (the simulator), Coriolis (a page: on or off, the bearing, the latitude; the
-row shows "Off" or "On, 45°").
+dope chart (from, step, to), Go shoot (the simulator), Coriolis (7.1; the row shows "Off", or the bearing, "On, 87°").
 
 The latitude follows the GPS: while it has a fix the profile's latitude is the fix's to a tenth of a degree, the row
 says so ("42.4° N, GPS") and OK on it says "Latitude from the GPS" instead of opening it; without a fix it stays the
 last one and can be typed. It moves on only past 0.06°, so a fix wandering over a tenth's edge doesn't store the
-profile again and again, and a change works the solutions out again. The bearing has no such source (the radio has
-no compass): it is typed, or set by Range from map.
+profile again and again, and a change works the solutions out again. The bearing is typed, set by Range from map, or
+a compass's (7.2).
 
 The dope chart (`ball-dope`): a row a range from From to To, either way round, every Every; 40 rows at most
 (`DOPE_MAX`), with "40 rows at most" under the last when more were asked for. The columns: the range; the elevation
@@ -279,10 +298,103 @@ scope. Numbers are typed in
 place: digits from the right, Up and Down step to the next multiple of the row's step (the range's is 20 m: a typed
 315 m goes up to 320 and down to 300), `*` the sign, OK sets, Back cancels.
 
-Map targets (with `CONFIG_NAVIGATE`): Mark target saves a target waypoint where the range and bearing put it, then a
-shot waypoint where the radio is; Range from map takes the range and bearing from the radio to the last target. The
-map draws each shot joined to its target with the distance between them ([navigate 5](navigate.md#5-screens)); its
-Hunt marks setting hides them.
+Map targets (with `CONFIG_NAVIGATE`): Mark target saves a target waypoint where the range and the bearing in use put
+it, then a shot waypoint where the radio is; Range from map takes the range and bearing from the radio to the last
+target (the bearing as the typed one: with the compass's in use, the toast says "Range from the map, bearing from the
+compass"). The map draws each shot joined to its target with the distance between them
+([navigate 5](navigate.md#5-screens)); its Hunt marks setting hides them.
+
+### 7.1 Coriolis
+
+One switch for both parts of the earth's turn (2.1), off at first: the sideways part, from the latitude, and the up
+and down part (Eötvös), from the bearing too. Its page (`ball-coriolis`): Coriolis (on, off), Bearing from (Typed,
+Compass), Compass (its reading), Bearing (typed), Latitude. Without the compass (7.2) it has no Bearing from or Compass
+row. The main page's row: "Off", or the bearing in use, "On, 87°" ("Compass, 87°" while the compass's is used).
+
+Over its rows the page says how far Coriolis moves the shot at the range, the solution with it less the one without,
+worked out in the tick: "At 300 m it moves the shot 0.5 cm left, 0.6 cm up (0.0 mil)"; off, "On, it would move the
+shot 0.5 cm left, 0.6 cm up at 300 m (0.0 mil)". Sideways first, then up or down; a part under 1 mm is left out,
+"under 1 mm" when both are. The angle is the larger part's, in the scope's unit.
+
+Bearings are shown and typed from the navigation's north (Navigate > Settings > North): true, or magnetic with its
+variation, "67°M". They are kept true (`BP_BEAR`). Without `CONFIG_NAVIGATE`, true.
+
+Dimmed while Coriolis is off: Bearing from, the typed bearing, the latitude. The typed bearing also while the
+compass's is used, and the Compass row while its reading is not used.
+
+### 7.2 Compass
+
+With `CONFIG_WEATHER` (`COMPASS_BUILT`: `core/ballistics/compass.c`) the host port takes NMEA 0183 heading sentences
+as `$` lines beside the weather's, with KISS on or off ([weather.md](weather.md) 2): any talker, the checksum
+required.
+
+| Sentence | Fields | Taken as |
+|---|---|---|
+| `HDT` | heading, `T` | true |
+| `HDG` | the sensor's heading, deviation, `E`/`W`, variation, `E`/`W` | the heading plus the deviation: with the variation added, true; without it, magnetic |
+| `HDM` | heading, `M` | magnetic |
+
+A heading out of 0 to 360°, a deviation or variation past 180° or without its letter, another reference letter or a
+malformed number drops the sentence (still the compass's: not passed on). Kept to 0.1°, fresh for 5 s
+(`COMPASS_STALE_MS`).
+
+A magnetic heading is made true by the navigation's variation, which it has only while its North is magnetic. Without
+it the Compass row says "67.0°M, no variation", OK on it says to set them, and the typed bearing is used.
+
+With Bearing from at Compass and a heading it can make true, the solver and Mark target take it to the whole degree;
+a whole degree's change works the solutions out again (nothing is saved). OK on the Compass row copies it into the
+typed bearing: a bearing taken once, the compass pointed at the target.
+
+### 7.3 An aim: a phone's or a rangefinder's
+
+A phone pointed at the target (the Pi's Sight page) or a rangefinder sends the bearing, the angle up or down and the
+range to it, taken once: a sentence of our own on the host port, with the compass's (7.2),
+`$PTNBA,<sequence>,<P|R>,<bearing>,<T|M>,<incline>,<range>*hh`:
+
+| Field | Holds |
+|---|---|
+| sequence | a number for the aim: the sender sends each aim three times, the radio takes it once |
+| `P` or `R` | from a phone or a rangefinder |
+| bearing, `T` or `M` | degrees from true or magnetic north, 0 to 360; empty: none |
+| incline | degrees up (+) or down (-), within 90; empty: none |
+| range | meters along the line of sight, 1 to 9999, rounded to the meter; empty: none |
+
+Fields at the end may be left out. One malformed field drops the sentence; with no bearing, incline or range it is
+dropped too. The checksum is required. A new aim, on any screen, sets the range (within the range row's 10 to 3000 m),
+the typed bearing (true; a magnetic one by the navigation's variation, which it has only while its North is magnetic,
+else left out) and the incline, to the whole degree within its ±75°, and says so in a toast: "From the phone: 88°,
++12°", "From the rangefinder: 412 m, -8°" ("; magnetic bearing left out"). The profile is read first if it hasn't
+been since the radio started, and saved as after a change (at once away from the calculator). Bearing from is left as
+it is: with Compass and a heading, the compass's bearing stays the one in use.
+
+Which angle comes is the sender's choice: the Pi sends a phone's angle only while no rangefinder is connected to it,
+so a rangefinder's is the one used whenever there is one.
+
+### 7.4 A setting from the host
+
+A computer changes the profile a value at a time (the Pi's settings page): a sentence of our own on the host port, with
+the compass's (7.2), `$PTNBS,<sequence>,<index>,<value>*hh`: the value's index in the record (4) and the value as
+stored (`$PTNBS,4183,7,200*hh`: the zero range, 200 m). Sent three times with one sequence number: taken once. Each
+new one is queued, 16 at most (a later one is dropped). A malformed field drops the sentence.
+
+The radio applies each, on any screen, as its own row or picker does: a number is held to its range, a load's BC,
+drag model and weight (and velocity, where its maker gives one) come with the load, a calibre comes with its bullet
+diameter and first load, the firearm with what the firearm menu changes, and a BC, drag model or weight typed makes
+the load one's own. The bearing is taken as stored, from true north. A pick the picker hasn't (a calibre the firearm
+can't have, a load of another calibre, an index past the record) isn't taken. One toast says what came: "From the Pi:
+Zero range 200 m", "From the Pi: 2 settings; 1 not taken". The profile is saved at once, so the computer reads back
+what the radio made of it (4). `BALL_SET` in the VERSION features says the firmware takes them.
+
+### 7.5 The calculator for a computer
+
+A computer that shows the calculator (the Pi's settings page) reads it as it is now with the debug link's BALL
+([debuglink.md](debuglink.md) 3.36): the profile's values, the solution and Coriolis's effect as the screens show them,
+the weather sensor's reading, the dope chart's rows. Its asking keeps the radio working them out on any screen for 5 s:
+the solution first, then (a tick on each: one solve a tick) the chart and the effect when it wants them. The profile
+is read when a computer first asks, as an aim reads it. The radio publishes them (`core/ballistics/live.c`) whenever
+something changed while a computer watches; the serial says when. With a setting from the host (7.4) that makes a
+change on either side show on the other within about a second: the Pi asks twice a second, and a change it sends is
+read back a moment after. `BALL_LIVE` in the VERSION features says the firmware has it.
 
 ## 8. Simulator
 

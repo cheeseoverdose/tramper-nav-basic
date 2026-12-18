@@ -29,6 +29,8 @@ enum {
 	BP_FLAGS,	// the simulator's wind flags: FL_*
 	BP_RIDER,	// the reptilian aboard a vehicle: RD_*
 	BP_WSRC,	// the weather from: typed (0) or the sensor on the host port while it reads (1; CONFIG_WEATHER)
+	BP_BSRC,	// Coriolis's bearing from: typed (0, BP_BEAR) or the compass on the host port while it reads (1;
+			// COMPASS_BUILT)
 	BP_COUNT
 };
 

@@ -122,6 +122,9 @@ WEAK uint8_t ui_svc_ars_state(void) { return UI_ARS_OFF; }
 
 WEAK bool ui_svc_position(ui_position_t *out) { (void)out; return false; }
 WEAK bool ui_svc_weather(ui_weather_t *out) { (void)out; return false; }
+WEAK bool ui_svc_compass(ui_compass_t *out) { (void)out; return false; }
+WEAK bool ui_svc_aim(ui_aim_t *out) { (void)out; return false; }
+WEAK bool ui_svc_ball_set(ui_ball_set_t *out) { (void)out; return false; }
 #if CONFIG_SSTV
 WEAK bool ui_svc_sstv_open(uint16_t out_w) { (void)out_w; return true; }
 WEAK void ui_svc_sstv_close(void) {}

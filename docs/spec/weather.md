@@ -64,18 +64,20 @@ any talker, with its checksum (a line without one or with a wrong one is not tak
 | 17, 18 | wind speed, knots, `N` | when there is none in m/s |
 | 19, 20 | wind speed, m/s, `M` | yes |
 
-Numbers are rounded half away from zero to the model's tenths. A field whose unit letter is another one, whose number
-is malformed, or whose value is out of range is unknown: pressure 300.0 to 1100.0 hPa, temperatures -60.0 to 70.0 °C,
+Numbers are rounded half away from zero to the model's tenths. A field whose unit letter is another one, whose number is
+malformed, or whose value is out of range is unknown: pressure 300.0 to 1100.0 hPa, temperatures -60.0 to 70.0 °C,
 humidity 0 to 100 %, direction 0 to 360, speed under 100 m/s (200 knots). A sentence with neither a temperature nor a
-pressure in it changes nothing. Any other `$` line is the position's, as before (it is taken only with KISS on).
+pressure in it changes nothing. A heading sentence (`HDT`, `HDG`, `HDM`) is the hunter's calculator's compass's, `PTNBA`
+an aim for it, a phone's or a rangefinder's, and `PTNBS` a setting of its profile ([ballistics.md](ballistics.md) 7.2,
+7.3, 7.4). Any other `$` line is the position's, as before (it is taken only with KISS on).
 
 **The port with KISS off.** The instrument needs no setting: with `CONFIG_WEATHER` the TNC protocol claims a `$` line
-with Tools > APRS > KISS on USB off too ([aprs.md](aprs.md) 9). With KISS off the port takes weather sentences only:
-a position sentence is dropped, and bytes outside `$` lines (a KISS frame) are dropped without being decoded or
-tracked, so a stray 0xC0 on the line can't hold the port in a frame the instrument never closes. With KISS off the
-radio also sends nothing on the port: nothing goes to the host from APRS (`host_emit`), and the host link's TNC mode
-answers nothing. That matters on a radio whose PTT shares the host's line into the radio: a radio that starts to send
-while the host is sending can latch the line low until it is powered off ([gotchas.md](gotchas.md) 16.5). So an
+with Tools > APRS > KISS on USB off too ([aprs.md](aprs.md) 9). With KISS off the port takes weather, heading, aim and
+setting sentences only: a position sentence is dropped, and bytes outside `$` lines (a KISS frame) are dropped without
+being decoded or tracked, so a stray 0xC0 on the line can't hold the port in a frame the instrument never closes. With
+KISS off the radio also sends nothing on the port: nothing goes to the host from APRS (`host_emit`), and the host link's
+TNC mode answers nothing. That matters on a radio whose PTT shares the host's line into the radio: a radio that starts
+to send while the host is sending can latch the line low until it is powered off ([gotchas.md](gotchas.md) 16.5). So an
 instrument on such a radio is used with KISS off.
 
 The host link's TNC mode holds while lines come and ends after 30 s without any, like the hotspot and CPS modes

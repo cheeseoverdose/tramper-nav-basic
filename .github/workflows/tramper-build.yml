@@ -196,13 +196,14 @@ jobs:
             rm -rf "$dir"
           done
 
-      - name: Host tests (navigation, the height grids, the UI, the ballistics solver, D-STAR, SSTV, the settings)
+      - name: Host tests (navigation, the height grids, the UI, the ballistics solver, compass and profile, D-STAR, SSTV, the settings)
         run: |
           set -o pipefail  # a test that fails fails the job, though only its last line is shown
           make -C tests/host -j"$(nproc)" navigateTest basemapTest keyassignTest gfxTest ballisticsTest uiFlowTest \
             uiFlowTestCalc uiFlowTestNoColor uiSim dstarTest topoTest topoTool cpsSimTopo sstvTest aprsRadioTestSstv \
-            sstvTxTest weatherTest aprsRadioTestWx dlNavTest navSim aprsRadioTestPkt settingsTest settingsTestNoNight2 \
-            hostDgramTest dmrDataServiceTest radioCoreTestDgram radioCoreTestDgramLean
+            sstvTxTest weatherTest aprsRadioTestWx compassTest dlNavTest navSim aprsRadioTestPkt settingsTest \
+            settingsTestNoNight2 hostDgramTest dmrDataServiceTest radioCoreTestDgram radioCoreTestDgramLean ballProfile \
+            ballLiveTest
           cd tests/host
           ./navigateTest
           ./topoTest | tail -1
@@ -215,6 +216,10 @@ jobs:
           ./sstvTxTest | tail -1  # every SSTV mode and pattern sent, then decoded again
           ./weatherTest | tail -1  # the weather instrument's sentences, freshness, the sea level reduction
           ./aprsRadioTestWx | tail -1  # the weather in our beacons: the comment, the weather station's reports
+          ./compassTest | tail -1  # the calculator's compass: heading sentences, true and magnetic, freshness
+          ./ballProfile > out/ballistics-profile.json  # the calculator's profile described, for the Pi's settings page
+          python3 -B ballProfileCheck.py out/ballistics-profile.json
+          ./ballLiveTest | tail -1  # the calculator as it is now, for the Pi: the debug link's BALL
           ./aprsRadioTestPkt | tail -1  # packet mode for the Pi: frames heard and sent on the channel, PKT, our messages
           ./hostDgramTest | tail -1  # data mode for the Pi: its checks, the queue, the datagrams heard, the air time
           ./dmrDataServiceTest | tail -1  # the data service under it: confirmed data, the preamble count
@@ -244,6 +249,8 @@ jobs:
           done
           # the contour map loader, a page for Chrome or Edge; it asks for the height map file
           python3 tools/topo_loader/build.py --out out/topo-loader.html
+          # the calculator's profile described (docs/spec/ballistics.md 4.1), for the Pi's settings page
+          cp tests/host/out/ballistics-profile.json out/ballistics-profile.json
           ls -l out
 
       - name: The images, base64
@@ -263,6 +270,7 @@ jobs:
           path: |
             out/rfoundry_*.bin
             out/topo-loader.html
+            out/ballistics-profile.json
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
@@ -330,10 +338,12 @@ jobs:
           PY
           # The tools the Pi runs: the fast codeplug protocol and the classic one, the debug link, stub entry for an
           # update with no keys, Baofeng's update mode and the codec merge for a recovery, and the board registry they
-          # share. RadioFoundry's MIT licence and authors go with them
+          # share. RadioFoundry's MIT licence and authors go with them. And the calculator's profile described, for
+          # the Pi's settings page (docs/spec/ballistics.md 4.1)
+          cp out/ballistics-profile.json tools/ballistics-profile.json
           tar --exclude=__pycache__ --exclude='*.pyc' -czf "rel/pi-tools-$sha.tar.gz" LICENSE AUTHORS \
             tools/cps_client.py tools/cps_fast.py tools/rfoundry_debug.py tools/serial_loader.py \
-            tools/hrc7000_codec.py tools/rfoundry/rfoundry stub/stubtool.py
+            tools/hrc7000_codec.py tools/rfoundry/rfoundry stub/stubtool.py tools/ballistics-profile.json
 
       - name: The Codeplug Editor, as the web site builds it
         run: |

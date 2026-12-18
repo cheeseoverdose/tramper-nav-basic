@@ -209,7 +209,7 @@ void ui_svc_beep_gain(uint8_t beep, uint8_t gain, uint32_t delay_ms);
 // The hunter's calculator's profile (ui_ballistics.c), a record of the codeplug's settings area
 // (CODEPLUG_KEY_BALLISTICS): its length read into buf (0: none stored), and a write as a storage job (false: busy or
 // failed to start: try again later)
-#define UI_BALL_REC_MAX	128u	// the record's longest
+#define UI_BALL_REC_MAX	160u	// the record's longest
 uint16_t ui_svc_ballistics_load(uint8_t *buf, uint16_t max);
 bool ui_svc_ballistics_save(const uint8_t *buf, uint16_t len);
 #endif
@@ -289,6 +289,35 @@ typedef struct {
 	uint16_t bearing;	// UI_WX_APRS: which way, degrees 0..359 (with the distance)
 } ui_weather_t;
 bool ui_svc_weather(ui_weather_t *out);
+// A compass on the host port (core/ballistics/compass.h, ui_svc_compass.c; docs/spec/ballistics.md 7.2), for the
+// calculator's Coriolis bearing. False: no fresh heading, or not in this build
+typedef struct {
+	uint16_t deg10;		// 0.1 degree, 0..3599
+	bool true_north;	// from true north; else magnetic (the navigation's variation makes it true)
+	uint32_t serial;	// moves with every heading
+} ui_compass_t;
+bool ui_svc_compass(ui_compass_t *out);
+// An aim on the host port, a phone's (the Pi's Sight page) or a rangefinder's (docs/spec/ballistics.md 7.3): the
+// newest since the radio started, for the calculator's typed bearing, incline and range. False: none, or not in this
+// build
+typedef struct {
+	bool rangefinder;	// a rangefinder's; else a phone's
+	bool bearing;		// a bearing came ...
+	uint16_t deg10;		// ... 0.1 degree, 0..3599
+	bool true_north;	// ... from true north; else magnetic
+	bool incline;		// an incline came ...
+	int16_t incl10;		// ... 0.1 degree, up positive
+	uint16_t range_m;	// the range along the line of sight, m (0: none came)
+	uint32_t serial;	// moves with every new aim
+} ui_aim_t;
+bool ui_svc_aim(ui_aim_t *out);
+// A setting of the calculator's profile from the host port (the Pi's settings page; docs/spec/ballistics.md 7.4): the
+// oldest not taken yet, taken. False: none, or not in this build
+typedef struct {
+	uint8_t index;		// the profile value's index (BP_*)
+	int16_t value;		// as stored
+} ui_ball_set_t;
+bool ui_svc_ball_set(ui_ball_set_t *out);
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
 #endif

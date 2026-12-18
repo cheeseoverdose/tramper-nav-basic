@@ -13,6 +13,8 @@
 #include "ui_ballistics.h"
 #include "ballistics/shot.h"
 #include "ballistics/ammo.h"
+#include "ballistics/compass.h"
+#include "ballistics/live.h"
 #include "navigate/nav_geo.h"
 #include "gfx.h"
 #if CONFIG_WEATHER
@@ -102,6 +104,7 @@ static const bp_def_t defs[BP_COUNT] = {
 	[BP_FLAGS] = { TRX(BALL_ROW_FLAGS, "Wind flags"), 0, FL_COUNT - 1, FL_HALF, 1, 0, K_ENUM, "" },
 	[BP_RIDER] = { TRX(BALL_ROW_RIDER, "Reptilian"), 0, RD_COUNT - 1, RD_NONE, 1, 0, K_ENUM, "" },
 	[BP_WSRC] = { TRX(BALL_ROW_WEATHER_FROM, "Weather from"), 0, 1, 1, 1, 0, K_ENUM, "" },
+	[BP_BSRC] = { TRX(BALL_ROW_BEARING_FROM, "Bearing from"), 0, 1, 0, 1, 0, K_ENUM, "" },
 };
 
 static const tr_id_t on_off[2] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_ON, "On") };
@@ -110,6 +113,9 @@ static const tr_id_t hand_names[2] = { TRX(BALL_VALUE_RIGHT, "Right"), TRX(BALL_
 static const tr_id_t psrc_names[2] = { TRX(BALL_VALUE_ALTITUDE, "Altitude"), TRX(BALL_VALUE_STATION, "Station") };
 #if CONFIG_WEATHER
 static const tr_id_t wsrc_names[2] = { TRX(BALL_VALUE_TYPED, "Typed"), TRX(BALL_VALUE_SENSOR, "Sensor") };
+#endif
+#if COMPASS_BUILT
+static const tr_id_t bsrc_names[2] = { TRX(BALL_VALUE_TYPED, "Typed"), TRX(BALL_VALUE_COMPASS, "Compass") };
 #endif
 static const tr_id_t unit_names[2] = { TRX(BALL_VALUE_MRAD, "MRAD"), TRX(BALL_VALUE_MOA, "MOA") };
 static const tr_id_t click_mil[3] = { TRX(BALL_VALUE_CLICK_MIL_TENTH, "0.1 mil"),
@@ -165,6 +171,7 @@ static const uint16_t cal_dia[AMMO_CALS] = {
 
 static bool loaded;
 static uint32_t serial = 1, solved_serial;	// moves with each change; what the solutions were worked out for
+static uint32_t dope_serial;			// what the chart was worked out for
 static bool save_due;
 static uint32_t changed_ms;
 
@@ -214,6 +221,9 @@ static int16_t clamp16(int32_t v, int16_t lo, int16_t hi)
 void ui_ballistics_reset(void)
 {
 	loaded = false;
+#if COMPASS_BUILT
+	ball_live_reset();	// no computer watching, nothing published, till one asks
+#endif
 #if CONFIG_BALLISTICS_SIM
 	ui_scope_changed();
 #endif
@@ -255,10 +265,12 @@ void ball_load(void)
 
 _Static_assert(2 + 2 * BP_COUNT <= UI_BALL_REC_MAX, "the profile's record fits its store");
 
+#define BALL_REC_VERSION	3	// the record's version byte (docs/spec/ballistics.md 4)
+
 static bool save_now(void)
 {
 	static uint8_t rec[2 + 2 * BP_COUNT];
-	rec[0] = 3;
+	rec[0] = BALL_REC_VERSION;
 	rec[1] = BP_COUNT;
 	for (uint8_t i = 0; i < BP_COUNT; i++) {
 		rec[2 + 2 * i] = (uint8_t)ball_p[i];
@@ -366,6 +378,78 @@ static void source_text(sbuf_t *b, const ui_weather_t *w)
 		sb_str(b, tr(TRX(BALL_VALUE_CABLE, "Cable")));
 }
 
+// --- The bearing: typed, or the compass's (docs/spec/ballistics.md 7.1, 7.2) ---
+
+// The navigation's north (Navigate > Settings > North): the calculator shows and takes bearings from it and keeps them
+// true. True when it is magnetic; *var its variation, degrees east (what makes a magnetic bearing true; 0 otherwise)
+static bool north_magnetic(int16_t *var)
+{
+#if CONFIG_NAVIGATE
+	static nav_view_t v;	// static: the UI task's stack is small
+	ui_svc_nav_view(&v);
+	*var = v.set.magnetic ? v.set.variation : 0;
+	return v.set.magnetic;
+#else
+	*var = 0;
+	return false;
+#endif
+}
+
+// A true bearing (degrees) as shown, and a shown one made true
+static int32_t bear_shown(int32_t deg)
+{
+	int16_t var;
+	north_magnetic(&var);
+	return ((deg - var) % 360 + 360) % 360;
+}
+
+static int32_t bear_true(int32_t deg)
+{
+	int16_t var;
+	north_magnetic(&var);
+	return ((deg + var) % 360 + 360) % 360;
+}
+
+#if COMPASS_BUILT
+enum { CP_NONE, CP_OK, CP_NO_VARIATION };
+
+// The compass's heading, 0.1 degree in *deg10: CP_OK, true (a magnetic one made true by the navigation's variation,
+// which it has only while its North is magnetic); CP_NO_VARIATION, a magnetic one as it came, with none to make it
+// true; CP_NONE: no fresh heading
+static uint8_t compass_now(uint16_t *deg10)
+{
+	ui_compass_t c;
+	if (!ui_svc_compass(&c))
+		return CP_NONE;
+	int16_t var;
+	*deg10 = c.deg10;
+	if (c.true_north)
+		return CP_OK;
+	if (!north_magnetic(&var))
+		return CP_NO_VARIATION;
+	*deg10 = (uint16_t)((c.deg10 + 3600 + var * 10) % 3600);
+	return CP_OK;
+}
+#endif
+
+// The bearing in use, true, whole degrees: the compass's while the profile takes it from the compass and it has one,
+// else the typed one. *compass (may be NULL): it is the compass's
+static int16_t bearing_now(bool *compass)
+{
+	bool cp = false;
+	int16_t deg = ball_p[BP_BEAR];
+#if COMPASS_BUILT
+	uint16_t d10;
+	if (ball_p[BP_BSRC] && compass_now(&d10) == CP_OK) {
+		cp = true;
+		deg = (int16_t)((d10 + 5u) / 10u % 360u);
+	}
+#endif
+	if (compass != NULL)
+		*compass = cp;
+	return deg;
+}
+
 void ball_inputs(ball_rifle_t *r, ball_env_t *e)
 {
 	memset(r, 0, sizeof *r);
@@ -417,11 +501,11 @@ void ball_inputs(ball_rifle_t *r, ball_env_t *e)
 		e->wind[z].from_deg = (uint16_t)(ball_p[base[z] + 1] % 12 * 30);
 		e->wind[z].until_m = z < 2 ? (uint16_t)ball_p[base[z] + 2] : 0;
 	}
-	if (ball_p[BP_CORI]) {
-		e->coriolis = true;
-		e->azimuth_d10 = (uint16_t)(ball_p[BP_BEAR] * 10);
-		e->lat_e7 = (int32_t)ball_p[BP_LAT] * 1000000;	// the GPS's while it has a fix (lat_from_gps)
-	}
+	// Coriolis: both parts of the earth's turn, its sideways part from the latitude (the GPS's while it has a fix:
+	// lat_from_gps), its up and down one (Eötvös's) from the bearing too
+	e->coriolis = e->eotvos = ball_p[BP_CORI] != 0;
+	e->lat_e7 = (int32_t)ball_p[BP_LAT] * 1000000;
+	e->azimuth_d10 = (uint16_t)(bearing_now(NULL) * 10);
 }
 
 static ball_point_t main_pt;
@@ -479,6 +563,28 @@ static void solve_main(void)
 	ball_inputs(&r, &e);
 	uint16_t m = (uint16_t)ball_p[BP_RANGE];
 	main_ok = ball_solve(&r, &e, &m, 1, &main_pt) && main_pt.ok;
+}
+
+// What Coriolis does at the range (7.1): the solution with it less the one without (one of them the main solution),
+// worked out in the tick for a profile (serial) while its page is open
+static struct {
+	uint32_t serial;
+	bool ok;
+	int32_t up_mm, right_mm;
+} fx;
+
+static void solve_effect(void)
+{
+	static ball_point_t p;	// static: the UI task's stack is small
+	ball_rifle_t r;
+	ball_env_t e;
+	ball_inputs(&r, &e);
+	bool on = e.coriolis;
+	e.coriolis = e.eotvos = !on;
+	uint16_t m = (uint16_t)ball_p[BP_RANGE];
+	fx.ok = main_ok && ball_solve(&r, &e, &m, 1, &p) && p.ok;
+	fx.up_mm = on ? main_pt.drop_mm - p.drop_mm : p.drop_mm - main_pt.drop_mm;
+	fx.right_mm = on ? main_pt.drift_mm - p.drift_mm : p.drift_mm - main_pt.drift_mm;
 }
 
 // The solved points' room: the dope chart's, lent to the simulator (both solve in the tick, one at a time)
@@ -755,44 +861,46 @@ static void pick_item(uint16_t i, ui_item_t *it)
 	}
 }
 
-static void pick_select(uint16_t i, bool hold)
+// A picker's choice as the profile stores it (a calibre, a firearm, a load's index or -1 for one's own, a scope, a
+// reticle, a target): what the picker's OK does to the profile, for the radio's own picker and a setting from the
+// host (7.4). False, the profile left as it is, when v isn't one of the picker's in this build or for the firearm
+static bool pick_apply(uint8_t picker, int16_t v)
 {
-	(void)hold;
 	uint8_t n;
-	uint8_t cals[AMMO_CALS];
-	switch (ui_frame()->arg) {
-	case PK_CAL: {
-		n = cal_list(cals);
-		uint8_t c = cals[i < n ? i : 0];
-		if (ball_p[BP_CAL] != c) {
-			ball_p[BP_CAL] = c;
-			ball_p[BP_BDIA] = (int16_t)cal_dia[c];
-			load_apply((int16_t)ammo_first(c, &n));
+	switch (picker) {
+	case PK_CAL:
+		if (v < 0 || v >= AMMO_CALS || !cal_fits((uint8_t)v, ball_p[BP_GUN]))
+			return false;
+		if (ball_p[BP_CAL] != v) {
+			ball_p[BP_CAL] = v;
+			ball_p[BP_BDIA] = (int16_t)cal_dia[v];
+			load_apply((int16_t)ammo_first((uint8_t)v, &n));
 		}
-		// then its load
-		ball_changed();
-		ui_pop();
-		ui_push(SCR_BALL_PICK, PK_LOAD);
-		return;
-	}
+		return true;
 	case PK_GUN:
-		// a type, then its cartridge (a shotgun's shot is on its page)
-		gun_set(gun_order[i % GUN_TYPES]);
-		ball_changed();
-		ui_pop();
-		if (ball_p[BP_GUN] != GUN_SHOTGUN)
-			ui_push(SCR_BALL_PICK, PK_CAL);
-		return;
-	case PK_LOAD:
-		load_apply((int16_t)(ammo_first((uint8_t)ball_p[BP_CAL], &n) + i));
-		break;
+		for (uint8_t k = 0; k < GUN_TYPES; k++) {
+			if (gun_order[k] == v) {
+				gun_set((uint8_t)v);
+				return true;
+			}
+		}
+		return false;
+	case PK_LOAD: {
+		int16_t first = (int16_t)ammo_first((uint8_t)ball_p[BP_CAL], &n);
+		if (v != -1 && (v < first || v >= first + n))
+			return false;
+		load_apply(v);
+		return true;
+	}
 #if CONFIG_BALLISTICS_SIM
 	case PK_SCOPE: {
-		if (!scope_ok((int16_t)i)) {
+		if (v < 0 || v > OPT_SCOPES)
+			return false;
+		if (!scope_ok(v)) {
 			ui_toast(tr(TRX(BALL_TOAST_NOT_LIT, "No lit reticle: not for night vision")));
-			return;
+			return false;
 		}
-		ball_p[BP_SCOPE] = (int16_t)i;
+		ball_p[BP_SCOPE] = v;
 		ball_p[BP_RET] = 0;
 		const opt_scope_t *s = ball_scope();
 		ball_p[BP_MAG] = clamp16(ball_p[BP_MAG], (int16_t)s->mag_lo10, (int16_t)s->mag_hi10);
@@ -803,18 +911,54 @@ static void pick_select(uint16_t i, bool hold)
 			gun_set(GUN_PISTOL);		// a pistol's sights: a pistol (9 mm unless it has one)
 			ui_toast(tr(TRX(BALL_TOAST_IRONS, "Pistol sights: 25 m zero, top of the post")));
 		}
-		break;
+		return true;
 	}
 	case PK_RET:
-		ball_p[BP_RET] = (int16_t)i;
-		break;
+		if (v < 0 || v >= opt_reticle_count(ball_scope()))
+			return false;
+		ball_p[BP_RET] = v;
+		return true;
 	case PK_TARGET:
-		ball_p[BP_TARGET] = (int16_t)i;
+		if (v < 0 || v >= TG_COUNT)
+			return false;
+		ball_p[BP_TARGET] = v;
 		if (vehicle(ball_p[BP_TARGET]) && quarter(ball_p[BP_FACING]))
 			ball_p[BP_FACING] = FC_BROADSIDE;
-		break;
+		return true;
 #endif
 	default:
+		return false;
+	}
+}
+
+static void pick_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	uint8_t n;
+	uint8_t cals[AMMO_CALS];
+	switch (ui_frame()->arg) {
+	case PK_CAL:
+		n = cal_list(cals);
+		pick_apply(PK_CAL, cals[i < n ? i : 0]);
+		// then its load
+		ball_changed();
+		ui_pop();
+		ui_push(SCR_BALL_PICK, PK_LOAD);
+		return;
+	case PK_GUN:
+		// a type, then its cartridge (a shotgun's shot is on its page)
+		pick_apply(PK_GUN, gun_order[i % GUN_TYPES]);
+		ball_changed();
+		ui_pop();
+		if (ball_p[BP_GUN] != GUN_SHOTGUN)
+			ui_push(SCR_BALL_PICK, PK_CAL);
+		return;
+	case PK_LOAD:
+		pick_apply(PK_LOAD, (int16_t)(ammo_first((uint8_t)ball_p[BP_CAL], &n) + i));
+		break;
+	default:
+		if (!pick_apply((uint8_t)ui_frame()->arg, (int16_t)i))
+			return;		// a scope it can't take (the toast says why)
 		break;
 	}
 	ball_changed();
@@ -844,7 +988,7 @@ const ui_scr_def_t ui_ball_pick_screen = {
 
 enum {
 	RW_RIFLE = 0x80, RW_WEATHER, RW_WIND, RW_SCOPE, RW_DOPE, RW_SIM, RW_MARK, RW_FROM_MAP, RW_GPS_ALT, RW_SHOW,
-	RW_CORI, RW_SENSOR, RW_WX_HOST, RW_WX_APRS,
+	RW_CORI, RW_SENSOR, RW_WX_HOST, RW_WX_APRS, RW_COMPASS,
 };
 
 // The main page: what changes shot to shot first (the range), the set-up pages, the chart, then the extras
@@ -874,7 +1018,12 @@ static const uint8_t rows_weather[] = { BP_WSRC, RW_SENSOR, RW_WX_HOST, RW_WX_AP
 #else
 static const uint8_t rows_weather[] = { BP_TEMP, BP_PSRC, BP_ALT, BP_PRESS, BP_RH, RW_GPS_ALT };
 #endif
+// Coriolis: the bearing, typed or the compass's (what it reads, then the typed one, used without it), and the latitude
+#if COMPASS_BUILT
+static const uint8_t rows_cori[] = { BP_CORI, BP_BSRC, RW_COMPASS, BP_BEAR, BP_LAT };
+#else
 static const uint8_t rows_cori[] = { BP_CORI, BP_BEAR, BP_LAT };
+#endif
 static const uint8_t rows_wind[] = { BP_ZONES, BP_W1S, BP_W1D, BP_W1U, BP_W2S, BP_W2D, BP_W2U, BP_W3S, BP_W3D };
 #if CONFIG_BALLISTICS_SIM
 static const uint8_t rows_scope[] = { BP_SCOPE, BP_RET, BP_MAG, BP_CUNIT, BP_CCLICK, BP_CFFP, BP_CLO, BP_CHI };
@@ -1081,6 +1230,20 @@ static void value_text(sbuf_t *b, uint8_t id, int32_t v)
 		sb_fixed(b, v < 0 ? -v : v, 1);
 		sb_str(b, v < 0 ? DEG " S" : DEG " N");
 		return;
+	case BP_BEAR: {
+		// as shown (bear_shown): "87°", from magnetic north "67°M"
+		int16_t var;
+		sb_u32(b, (uint32_t)v, 1);
+		sb_str(b, DEG);
+		if (north_magnetic(&var))
+			sb_chr(b, 'M');
+		return;
+	}
+#if COMPASS_BUILT
+	case BP_BSRC:
+		sb_str(b, tr(bsrc_names[v & 1]));
+		return;
+#endif
 	default:
 		if (d->kind == K_ENUM) {
 			sb_str(b, tr(on_off[v & 1]));
@@ -1117,7 +1280,12 @@ static bool row_dim(uint8_t id)
 			return true;
 	}
 	switch (id) {
-	case BP_BEAR:
+	case BP_BEAR: {
+		bool cp;
+		bearing_now(&cp);
+		return !ball_p[BP_CORI] || cp;	// the compass's in its place
+	}
+	case BP_BSRC:
 		return !ball_p[BP_CORI];
 	case BP_TWIST:
 	case BP_TWHAND:
@@ -1168,6 +1336,34 @@ static bool row_dim(uint8_t id)
 	}
 }
 
+#if CONFIG_WEATHER
+// What the weather sensor reads, "22.6° 59% 1012hPa": false, nothing written, when it reads nothing
+static bool sensor_text(sbuf_t *b)
+{
+	ui_weather_t w;
+	if (!ui_svc_weather(&w))
+		return false;
+	const char *sep = "";
+	if (w.temp_c10 != INT16_MIN) {
+		sb_fixed(b, w.temp_c10, 1);
+		sb_str(b, DEG);
+		sep = " ";
+	}
+	if (w.rh10 != 0xFFFFu) {
+		sb_str(b, sep);
+		sb_u32(b, (w.rh10 + 5u) / 10u, 1);
+		sb_str(b, "%");
+		sep = " ";
+	}
+	if (w.press_hpa10 != 0) {
+		sb_str(b, sep);
+		sb_u32(b, (w.press_hpa10 + 5u) / 10u, 1);
+		sb_str(b, "hPa");
+	}
+	return true;
+}
+#endif
+
 static void rows_item(uint16_t i, ui_item_t *it)
 {
 	uint8_t n;
@@ -1182,7 +1378,7 @@ static void rows_item(uint16_t i, ui_item_t *it)
 		item_num_set(it, (uint16_t)(i + 1u));
 	if (id < BP_COUNT) {
 		sb_str(&b, tr(defs[id].name));
-		value_text(&vb, id, id == ed_id ? ed_v : ball_value(id));
+		value_text(&vb, id, id == ed_id ? ed_v : id == BP_BEAR ? bear_shown(ball_p[id]) : ball_value(id));
 		if (id == BP_LAT && id != ed_id && gps_fix()) {
 			sb_str(&vb, ", ");
 			sb_str(&vb, tr(TRX(WORD_GPS, "GPS")));
@@ -1223,36 +1419,17 @@ static void rows_item(uint16_t i, ui_item_t *it)
 		break;
 	}
 #if CONFIG_WEATHER
-	case RW_SENSOR: {
-		// What the sensor reads, "22.6° 59% 1012hPa", or that it reads nothing, as the row's whole text (under
-		// Weather from, it needs no name: with one it doesn't fit a row). OK does nothing
-		ui_weather_t w;
-		if (!ui_svc_weather(&w)) {
+	case RW_SENSOR:
+		// What the sensor reads, or that it reads nothing, as the row's whole text (under Weather from, it needs no
+		// name: with one it doesn't fit a row). OK does nothing
+		if (!sensor_text(&b)) {
 			sb_str(&b, tr(TRX(BALL_VALUE_NO_READING, "No reading")));
 			it->flags |= UI_ITEM_DIM;
 			break;
 		}
-		const char *sep = "";
-		if (w.temp_c10 != INT16_MIN) {
-			sb_fixed(&b, w.temp_c10, 1);
-			sb_str(&b, DEG);
-			sep = " ";
-		}
-		if (w.rh10 != 0xFFFFu) {
-			sb_str(&b, sep);
-			sb_u32(&b, (w.rh10 + 5u) / 10u, 1);
-			sb_str(&b, "%");
-			sep = " ";
-		}
-		if (w.press_hpa10 != 0) {
-			sb_str(&b, sep);
-			sb_u32(&b, (w.press_hpa10 + 5u) / 10u, 1);
-			sb_str(&b, "hPa");
-		}
 		if (!ball_p[BP_WSRC])
 			it->flags |= UI_ITEM_DIM;	// read, not used
 		break;
-	}
 	case RW_WX_HOST: {
 		// The instrument on the programming cable's readings (a bridge's): taken, and used first while fresh
 		aprs_cfg_t c;
@@ -1324,17 +1501,56 @@ static void rows_item(uint16_t i, ui_item_t *it)
 		sb_str(&vb, tr(ball_target_names[ball_p[BP_TARGET] % TG_COUNT]));
 		break;
 #endif
-	case RW_CORI:
-		// "Off", or the bearing it's worked out for: "On, 45°"
+	case RW_CORI: {
+		// "Off", or the bearing it's worked out for: "On, 87°", the compass's "Compass, 87°"
+		bool cp;
+		int16_t deg = bearing_now(&cp);
 		sb_str(&b, tr(TRX(BALL_ROW_CORIOLIS_MENU, "Coriolis")));
 		if (ball_p[BP_CORI]) {
-			sb_str(&vb, tr(on_off[1]));
+			sb_str(&vb, cp ? tr(TRX(BALL_VALUE_COMPASS, "Compass")) : tr(on_off[1]));
 			sb_str(&vb, ", ");
-			value_text(&vb, BP_BEAR, ball_p[BP_BEAR]);
+			value_text(&vb, BP_BEAR, bear_shown(deg));
 		} else {
 			sb_str(&vb, tr(on_off[0]));
 		}
 		break;
+	}
+#if COMPASS_BUILT
+	case RW_COMPASS: {
+		// What the compass reads, from the navigation's north as the bearing is shown, "87.5°" ("67.5°M"); a
+		// magnetic heading with no variation to make it true (the navigation's North true); or nothing. Dimmed while
+		// not in use. OK takes it as the typed bearing
+		uint16_t d10;
+		uint8_t got = compass_now(&d10);
+		sb_str(&b, tr(TRX(BALL_ROW_COMPASS, "Compass")));
+		if (got == CP_NONE) {
+			sb_str(&vb, tr(TRX(BALL_VALUE_NO_READING, "No reading")));
+		} else if (got == CP_OK) {
+			int16_t var;
+			bool mag = north_magnetic(&var);
+			sb_fixed(&vb, (d10 + 3600 - var * 10) % 3600, 1);
+			sb_str(&vb, mag ? DEG "M" : DEG);
+		} else {
+			// "67.5°M, no variation", shorter where the row has less room
+			sb_str(&vb, TEXT_ALT_OPEN);
+			sb_fixed(&vb, d10, 1);
+			sb_str(&vb, DEG "M");
+			sb_str(&vb, tr(TRX(BALL_VALUE_NO_VARIATION, ", no variation")));
+			sb_str(&vb, TEXT_ALT_NEXT);
+			sb_fixed(&vb, d10, 1);
+			sb_str(&vb, DEG "M");
+			sb_str(&vb, tr(TRX(BALL_VALUE_NO_VAR, ", no var.")));
+			sb_str(&vb, TEXT_ALT_NEXT);
+			sb_fixed(&vb, d10, 1);
+			sb_str(&vb, DEG "M?" TEXT_ALT_CLOSE);
+		}
+		bool cp;
+		bearing_now(&cp);
+		if (!cp)
+			it->flags |= UI_ITEM_DIM;	// none, or read and not used
+		break;
+	}
+#endif
 	case RW_MARK:
 		sb_str(&b, tr(TRX(BALL_ROW_MARK, "Mark target on map")));
 		break;
@@ -1351,12 +1567,12 @@ static void rows_item(uint16_t i, ui_item_t *it)
 	(void)p;
 }
 
-// A value set: what follows from it, then the solutions again
+// A value set: what follows from it, then the solutions again. A bearing as shown (from the navigation's north)
 static void set_value(uint8_t id, int32_t v)
 {
 	const bp_def_t *d = &defs[id];
 	if (id == BP_BEAR)
-		v = (v % 360 + 360) % 360;
+		v = bear_true(v);
 	ball_p[id] = clamp16(v, d->lo, d->hi);
 	switch (id) {
 	case BP_BC:
@@ -1402,8 +1618,8 @@ static void mark_target(void)
 		return;
 	}
 	int32_t level_dm = (int32_t)ball_p[BP_RANGE] * 10 * nav_cos_q14(ball_p[BP_INCL]) / 16384;
-	int32_t east = level_dm * nav_sin_q14(ball_p[BP_BEAR]) / 16384, north = level_dm * nav_cos_q14(ball_p[BP_BEAR]) /
-		16384;
+	int16_t brg = bearing_now(NULL);	// the compass's while it is the one in use
+	int32_t east = level_dm * nav_sin_q14(brg) / 16384, north = level_dm * nav_cos_q14(brg) / 16384;
 	nav_move(pos.lat_e7, pos.lon_e7, east, north, &mark_lat, &mark_lon);
 	static char name[12];
 	sbuf_t b;
@@ -1461,7 +1677,10 @@ static void range_from_map(void)
 				   defs[BP_RANGE].hi);
 	ball_p[BP_BEAR] = (int16_t)(nav_bearing(pos.lat_e7, pos.lon_e7, found.lat, found.lon) % 360u);
 	ball_changed();
-	ui_toast(tr(TRX(BALL_TOAST_FROM_MAP, "Range and bearing from the map")));
+	bool cp;
+	bearing_now(&cp);	// the typed bearing, not in use while the compass's is
+	ui_toast(cp ? tr(TRX(BALL_TOAST_FROM_MAP_RANGE, "Range from the map, bearing from the compass")) :
+		      tr(TRX(BALL_TOAST_FROM_MAP, "Range and bearing from the map")));
 }
 #endif
 
@@ -1495,7 +1714,7 @@ static void rows_select(uint16_t i, bool hold)
 			return;
 		} else {
 			ed_id = id;
-			ed_v = ball_p[id];
+			ed_v = id == BP_BEAR ? bear_shown(ball_p[id]) : ball_p[id];
 			ed_typed = false;
 		}
 		ui_dirty();
@@ -1525,6 +1744,24 @@ static void rows_select(uint16_t i, bool hold)
 	case RW_CORI:
 		ui_push(SCR_BALL_CORI, 0);
 		break;
+#if COMPASS_BUILT
+	case RW_COMPASS: {
+		// What the compass reads as the typed bearing: a bearing taken once, the compass pointed at the target
+		uint16_t d10;
+		uint8_t got = compass_now(&d10);
+		if (got == CP_OK) {
+			ball_p[BP_BEAR] = (int16_t)((d10 + 5u) / 10u % 360u);
+			ball_changed();
+			ui_toast(tr(TRX(BALL_TOAST_BEARING_TAKEN, "Bearing taken from the compass")));
+		} else if (got == CP_NO_VARIATION) {
+			ui_toast(tr(TRX(BALL_TOAST_COMPASS_MAGNETIC, "Magnetic: set North and its variation in Navigate")));
+		} else {
+			ui_toast(tr(TRX(BALL_TOAST_NO_COMPASS, "No compass reading")));
+		}
+		ui_dirty();
+		break;
+	}
+#endif
 	case RW_SHOW:
 		ui_push(SCR_BALL_DOPE, 0);
 		break;
@@ -1678,6 +1915,62 @@ static const char *main_body(void)
 	return text;
 }
 
+// What Coriolis does at the range, over its page's rows: "At 300 m it moves the shot 0.5 cm left, 0.6 cm up (0.0
+// mil)", and while it is off what it would ("On, it would move the shot ... at 300 m"). Sideways, then up or down (the
+// Eötvös part), a part under a millimeter left out; the angle is the larger part's
+static void sb_cm(sbuf_t *b, int32_t mm, tr_id_t plus, tr_id_t minus)
+{
+	sb_fixed(b, mm < 0 ? -mm : mm, 1);	// mm: tenths of a cm
+	sb_str(b, " cm");
+	sb_str(b, tr(mm < 0 ? minus : plus));
+}
+
+static const char *cori_body(void)
+{
+	static char text[120];
+	sbuf_t b;
+	sb_init(&b, text, sizeof text);
+	if (fx.serial != serial) {
+		sb_str(&b, tr(TRX(BALL_BODY_WORKING, "Working it out...")));
+		return text;
+	}
+	if (!fx.ok) {
+		sb_str(&b, tr(TRX(BALL_BODY_OUT_OF_REACH, "Out of reach: check the range and the load")));
+		return text;
+	}
+	bool on = ball_p[BP_CORI] != 0;
+	int32_t up = fx.up_mm, right = fx.right_mm;
+	bool up_shows = up >= 1 || up <= -1, right_shows = right >= 1 || right <= -1;
+	uint16_t m = (uint16_t)ball_p[BP_RANGE];
+	if (on) {
+		sb_str(&b, tr(TRX(BALL_BODY_FX_AT, "At ")));
+		sb_u32(&b, m, 1);
+		sb_str(&b, tr(TRX(BALL_BODY_FX_MOVES, " m it moves the shot ")));
+	} else {
+		sb_str(&b, tr(TRX(BALL_BODY_FX_WOULD, "On, it would move the shot ")));
+	}
+	if (!up_shows && !right_shows)
+		sb_str(&b, tr(TRX(BALL_BODY_FX_UNDER_MM, "under 1 mm")));
+	if (right_shows)
+		sb_cm(&b, right, TRX(BALL_BODY_FX_RIGHT, " right"), TRX(BALL_BODY_FX_LEFT, " left"));
+	if (up_shows && right_shows)
+		sb_str(&b, ", ");
+	if (up_shows)
+		sb_cm(&b, up, TRX(BALL_BODY_FX_UP, " up"), TRX(BALL_BODY_FX_DOWN, " down"));
+	if (!on) {
+		sb_str(&b, tr(TRX(BALL_BODY_FX_AT_RANGE, " at ")));
+		sb_u32(&b, m, 1);
+		sb_str(&b, " m");
+	}
+	if (up_shows || right_shows) {
+		int32_t big = (up < 0 ? -up : up) >= (right < 0 ? -right : right) ? up : right;
+		sb_str(&b, " (");
+		ball_sb_angle(&b, ball_urad(big, m), true);
+		sb_chr(&b, ')');
+	}
+	return text;
+}
+
 const ui_scr_def_t ui_ball_screen = {
 	.name = "ballistics", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN, .prefix = TRX(BALL_TITLE, "Ballistics"),
 	.hint_fn = rows_hint, .count = rows_count, .item = rows_item, .select = rows_select, .key = rows_key,
@@ -1729,8 +2022,9 @@ const ui_scr_def_t ui_scope_menu_screen = {
 const ui_scr_def_t ui_ball_cori_screen = {
 	.name = "ball-coriolis", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN,
 	.prefix = TRX(BALL_TITLE_CORIOLIS, "Coriolis"), .hint_fn = rows_hint, .count = rows_count, .item = rows_item,
-	.select = rows_select, .key = rows_key, .enter = rows_enter,
+	.select = rows_select, .key = rows_key, .enter = rows_enter, .body = cori_body,
 };
+
 
 // --- The dope chart: a row a range; the elevation, and with a wind entered its correction, in the scope's unit (the
 // clicks are the shooter's sum); the speed and energy there ---
@@ -1935,8 +2229,185 @@ const ui_scr_def_t ui_ball_dope_screen = {
 
 // --- The tick: the solutions after a change, the profile saved once the changes stop for a while ---
 
+#if COMPASS_BUILT
+// An aim (7.3), a phone's or a rangefinder's: its range, its bearing as the typed one (a magnetic one made true by the
+// navigation's variation, which it has only while its North is magnetic: else left out) and its incline, to the
+// whole degree, said in a toast on any screen: "From the phone: 88°, +12°", "From the rangefinder: 412 m, -8°"
+static void aim_apply(const ui_aim_t *a)
+{
+	static char text[72];
+	sbuf_t b;
+	sb_init(&b, text, sizeof text);
+	ball_load();
+	sb_str(&b, a->rangefinder ? tr(TRX(BALL_TOAST_AIM_LRF, "From the rangefinder: ")) :
+				    tr(TRX(BALL_TOAST_AIM, "From the phone: ")));
+	bool took = false, magnetic = false;
+	if (a->range_m != 0) {
+		ball_p[BP_RANGE] = clamp16(a->range_m, defs[BP_RANGE].lo, defs[BP_RANGE].hi);
+		value_text(&b, BP_RANGE, ball_p[BP_RANGE]);
+		took = true;
+	}
+	if (a->bearing) {
+		int16_t var = 0;
+		if (a->true_north || north_magnetic(&var)) {
+			uint16_t d10 = a->true_north ? a->deg10 : (uint16_t)((a->deg10 + 3600 + var * 10) % 3600);
+			ball_p[BP_BEAR] = (int16_t)((d10 + 5u) / 10u % 360u);
+			if (took)
+				sb_str(&b, ", ");
+			value_text(&b, BP_BEAR, bear_shown(ball_p[BP_BEAR]));
+			took = true;
+		} else {
+			magnetic = true;
+		}
+	}
+	if (a->incline) {
+		ball_p[BP_INCL] = clamp16((a->incl10 + (a->incl10 < 0 ? -5 : 5)) / 10, defs[BP_INCL].lo, defs[BP_INCL].hi);
+		if (took)
+			sb_str(&b, ", ");
+		value_text(&b, BP_INCL, ball_p[BP_INCL]);
+		took = true;
+	}
+	if (magnetic)
+		sb_str(&b, tr(TRX(BALL_TOAST_AIM_MAGNETIC, "; magnetic bearing left out")));
+	if (took)
+		ball_changed();
+	ui_toast(text);
+	ui_dirty();
+}
+
+// A setting of the profile from the host (7.4, the Pi's settings page): value id as stored, applied as its row or its
+// picker applies it (a load's figures with the load, a calibre's first load with the calibre); the bearing as stored,
+// from true north. False when it isn't taken: no such value, or a choice the picker doesn't have
+static bool remote_set(uint8_t id, int16_t v)
+{
+	if (id >= BP_COUNT)
+		return false;
+	const bp_def_t *d = &defs[id];
+	if (d->kind == K_PICK) {
+		if (!pick_apply((uint8_t)d->lo, v))
+			return false;
+		ball_changed();
+	} else if (id == BP_BEAR) {
+		ball_p[id] = clamp16(v, d->lo, d->hi);
+		ball_changed();
+	} else {
+		set_value(id, v);
+	}
+	return true;
+}
+
+// The settings queued, all of them, said in one toast ("From the Pi: Zero range 200 m", "From the Pi: 3 settings")
+// and saved at once, so the settings page reads them back
+static void sets_apply(uint32_t now)
+{
+	ui_ball_set_t s;
+	uint8_t took = 0, refused = 0, last = 0;
+	while (ui_svc_ball_set(&s)) {
+		ball_load();
+		if (remote_set(s.index, s.value)) {
+			took++;
+			last = s.index;
+		} else {
+			refused++;
+		}
+	}
+	if (took == 0 && refused == 0)
+		return;
+	static char text[72];
+	sbuf_t b;
+	sb_init(&b, text, sizeof text);
+	sb_str(&b, tr(TRX(BALL_TOAST_SET, "From the Pi: ")));
+	if (took == 1) {
+		sb_str(&b, tr(defs[last].name));
+		sb_chr(&b, ' ');
+		value_text(&b, last, last == BP_BEAR ? bear_shown(ball_p[last]) : ball_value(last));
+	} else if (took > 1) {
+		sb_u32(&b, took, 1);
+		sb_str(&b, tr(TRX(BALL_TOAST_SET_N, " settings")));
+	}
+	if (refused != 0) {
+		if (took != 0)
+			sb_str(&b, "; ");
+		sb_u32(&b, refused, 1);
+		sb_str(&b, tr(TRX(BALL_TOAST_SET_REFUSED, " not taken")));
+	}
+	if (took != 0)
+		changed_ms = now - 3001u;	// saved in this tick, not 3 s on
+	ui_toast(text);
+	ui_dirty();
+}
+#endif
+
+#if COMPASS_BUILT
+// The state for a computer watching (live.h, 7.5): the values, the solution and the effect as the screens show them
+// (their texts made outside the lock), the sensor's reading, the chart's rows; again only once something changed
+static void live_publish(void)
+{
+	static uint32_t pub_serial;
+	static uint8_t pub_flags;
+	uint8_t flags = (uint8_t)(BALL_LIVE_LOADED | (solved_serial == serial ? BALL_LIVE_SOLVED : 0u) |
+				  (fx.serial == serial ? BALL_LIVE_EFFECT : 0u) |
+				  (dope_serial == serial ? BALL_LIVE_DOPE | (dope_capped ? BALL_LIVE_CAPPED : 0u) : 0u));
+	if (pub_serial == serial && pub_flags == flags)
+		return;
+	const char *main_text = (flags & BALL_LIVE_SOLVED) ? main_body() : "";
+	const char *fx_text = (flags & BALL_LIVE_EFFECT) ? cori_body() : "";
+	static char sensor[40];
+	sensor[0] = '\0';
+#if CONFIG_WEATHER
+	sbuf_t b;
+	sb_init(&b, sensor, sizeof sensor);
+	if (!sensor_text(&b))
+		sensor[0] = '\0';
+#endif
+	uint8_t unit = ball_scope()->unit;
+	_Static_assert(BP_COUNT <= BALL_LIVE_VALUES, "the profile fits the computer's state");
+	ball_live_t *s = ball_live_begin();
+	s->serial = serial;
+	s->flags = flags;
+	s->unit = unit;
+	s->count = BP_COUNT;
+	memcpy(s->values, ball_p, sizeof ball_p);
+	strncpy(s->main, main_text, sizeof s->main - 1u);
+	s->main[sizeof s->main - 1u] = '\0';
+	strncpy(s->effect, fx_text, sizeof s->effect - 1u);
+	s->effect[sizeof s->effect - 1u] = '\0';
+	memcpy(s->sensor, sensor, sizeof s->sensor);
+	s->rows = 0;
+	if (flags & BALL_LIVE_DOPE) {
+		for (uint8_t i = 0; i < dope_n && i < BALL_LIVE_ROWS; i++) {
+			ball_live_row_t *r = &s->row[i];
+			r->m = dope[i].m;
+			r->ok = dope[i].ok;
+			r->up_urad = dope[i].up_urad;
+			r->wind_urad = dope[i].wind_urad;
+			r->fps = dope[i].fps;
+			r->ftlb = dope[i].ftlb;
+			r->tof_ms = dope[i].tof_ms;
+		}
+		s->rows = dope_n < BALL_LIVE_ROWS ? dope_n : BALL_LIVE_ROWS;
+	}
+	ball_live_end();
+	pub_serial = serial;
+	pub_flags = flags;
+}
+#endif
+
 bool ui_ballistics_tick(uint32_t now)
 {
+#if COMPASS_BUILT
+	// A new aim, a phone's or a rangefinder's, whatever screen is open (the profile read first if it hasn't been yet)
+	static uint32_t aim_serial;
+	ui_aim_t aim;
+	if (ui_svc_aim(&aim) && aim.serial != aim_serial) {
+		aim_serial = aim.serial;
+		aim_apply(&aim);
+	}
+	sets_apply(now);	// the settings page's, whatever screen is open
+	uint8_t want = ball_live_wanted(now);	// a computer watching: its state worked out on any screen
+	if (want != 0)
+		ball_load();
+#endif
 	if (!loaded)
 		return false;
 	bool dirty = false;
@@ -1946,6 +2417,30 @@ bool ui_ballistics_tick(uint32_t now)
 		    scr == SCR_SCOPE_MENU || scr == SCR_BALL_PICK || scr == SCR_BALL_CORI;
 	if (lat_from_gps() && scr == SCR_BALL_CORI)
 		dirty = true;	// the Latitude row says GPS, or no longer
+#if COMPASS_BUILT
+	// The compass's bearing a whole degree on, or come or gone, while the profile takes it: the solutions again
+	// (nothing to save; away from the calculator, once back). Each reading redraws the Coriolis page, which shows it
+	// to a tenth
+	static int16_t cp_deg = -1;
+	static uint32_t cp_serial;
+	if (here || want != 0) {
+		bool cp;
+		int16_t deg = bearing_now(&cp);
+		if (!cp)
+			deg = -1;
+		if (deg != cp_deg) {
+			cp_deg = deg;
+			serial++;
+			dirty = true;
+		}
+		ui_compass_t c;
+		uint32_t cs = ui_svc_compass(&c) ? c.serial | 0x80000000u : 0;
+		if (cs != cp_serial) {
+			cp_serial = cs;
+			dirty = dirty || scr == SCR_BALL_CORI;
+		}
+	}
+#endif
 #if CONFIG_WEATHER
 	// A new reading from the sensor, or none any more: the solutions again (nothing to save: the profile didn't change)
 	static uint32_t wx_serial;
@@ -1957,13 +2452,45 @@ bool ui_ballistics_tick(uint32_t now)
 		dirty = here;
 	}
 #endif
+	bool solved_now = false;
 	if (here && solved_serial != serial) {
 		solve_main();
-		if (scr == SCR_BALL_DOPE || dope_want)
+		if (scr == SCR_BALL_DOPE || dope_want) {
 			solve_dope();
+			dope_serial = serial;
+		}
 		solved_serial = serial;
 		dirty = true;
+		solved_now = true;
 	}
+	if (scr == SCR_BALL_CORI && fx.serial != serial) {
+		solve_effect();
+		fx.serial = serial;
+		dirty = true;
+	}
+#if COMPASS_BUILT
+	// A computer watching (7.5): the solution on any screen, then (a tick on: one solve a tick) the chart and the
+	// effect when it wants them; the state published once something changed
+	if (want != 0) {
+		if (!solved_now && solved_serial != serial) {
+			solve_main();
+			solved_serial = serial;
+			solved_now = true;
+		}
+		if (!solved_now && (want & BALL_WANT_DOPE) && dope_serial != serial) {
+			solve_dope();
+			dope_serial = serial;
+			solved_now = true;
+		}
+		if (!solved_now && (want & BALL_WANT_EFFECT) && fx.serial != serial) {
+			solve_effect();
+			fx.serial = serial;
+		}
+		live_publish();
+	}
+#else
+	(void)solved_now;
+#endif
 	if (save_due && (now - changed_ms > 3000u || !here) && save_now())
 		save_due = false;
 #if CONFIG_NAVIGATE
@@ -1975,5 +2502,181 @@ bool ui_ballistics_tick(uint32_t now)
 #endif
 	return dirty;
 }
+
+#if BALL_DESCRIBE
+// The profile described for the Pi's settings page (docs/spec/ballistics.md 4.1): each value's key, its row's name,
+// kind, range, default, step, decimals, unit and choices as the radio shows them; the pages and their rows; the
+// calibres with the firearms they fit and their loads with the figures a load sets; the firearms in their menu's
+// order. JSON, from the tables the radio itself uses. Host builds only: tests/host/ballProfile.c prints it for the
+// release (its pi-tools archive carries it)
+#include <stdio.h>
+#include "codeplug/codeplug_kv.h"
+
+static const char *const bp_keys[BP_COUNT] = {
+	[BP_CAL] = "cal", [BP_LOAD] = "load", [BP_BC] = "bc", [BP_DRAG] = "drag", [BP_MV] = "mv", [BP_WEIGHT] = "weight",
+	[BP_SIGHT] = "sight", [BP_ZERO] = "zero", [BP_TSENS] = "tsens", [BP_MVTEMP] = "mvtemp", [BP_SPIN] = "spin",
+	[BP_TWIST] = "twist", [BP_TWHAND] = "twhand", [BP_BLEN] = "blen", [BP_BDIA] = "bdia", [BP_RANGE] = "range",
+	[BP_TEMP] = "temp", [BP_PSRC] = "psrc", [BP_ALT] = "alt", [BP_PRESS] = "press", [BP_RH] = "rh",
+	[BP_INCL] = "incl", [BP_CORI] = "cori", [BP_BEAR] = "bear", [BP_LAT] = "lat", [BP_ZONES] = "zones",
+	[BP_W1S] = "w1s", [BP_W1D] = "w1d", [BP_W1U] = "w1u", [BP_W2S] = "w2s", [BP_W2D] = "w2d", [BP_W2U] = "w2u",
+	[BP_W3S] = "w3s", [BP_W3D] = "w3d", [BP_SCOPE] = "scope", [BP_RET] = "ret", [BP_CUNIT] = "cunit",
+	[BP_CCLICK] = "cclick", [BP_CFFP] = "cffp", [BP_CLO] = "clo", [BP_CHI] = "chi", [BP_MAG] = "mag",
+	[BP_DFROM] = "dfrom", [BP_DSTEP] = "dstep", [BP_DTO] = "dto", [BP_TARGET] = "target", [BP_THEME] = "theme",
+	[BP_CHRONO] = "chrono", [BP_CHRONO_M] = "chrono_m", [BP_GROUP] = "group", [BP_AUTODIAL] = "autodial",
+	[BP_FLASHER] = "flasher", [BP_SHOTCALL] = "shotcall", [BP_FACING] = "facing", [BP_GUN] = "gun",
+	[BP_SHOT] = "shot", [BP_PAYLOAD] = "payload", [BP_SHOTMAT] = "shotmat", [BP_SHELL] = "shell",
+	[BP_CHOKE] = "choke", [BP_FLAGS] = "flags", [BP_RIDER] = "rider", [BP_WSRC] = "wsrc", [BP_BSRC] = "bsrc",
+};
+
+// A JSON string from the radio's text: its Latin-1 (the degree sign) and anything not printable as \u escapes
+static void js(FILE *f, const char *s)
+{
+	fputc('"', f);
+	for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+		if (*p == '"' || *p == '\\')
+			fprintf(f, "\\%c", *p);
+		else if (*p < 0x20 || *p >= 0x7f)
+			fprintf(f, "\\u%04x", *p);
+		else
+			fputc(*p, f);
+	}
+	fputc('"', f);
+}
+
+// A value's choices as its row shows them, lo to hi (a choice that steps on, or a short number like the wind's clock)
+static void choices(FILE *f, uint8_t id, const char *name)
+{
+	const bp_def_t *d = &defs[id];
+	char text[48];
+	fprintf(f, ", ");
+	js(f, name);
+	fprintf(f, ": [");
+	for (int32_t v = d->lo; v <= d->hi; v++) {
+		sbuf_t b;
+		sb_init(&b, text, sizeof text);
+		value_text(&b, id, v);
+		fprintf(f, "%s{\"value\": %d, \"text\": ", v == d->lo ? "" : ", ", (int)v);
+		js(f, text);
+		fputc('}', f);
+	}
+	fputc(']', f);
+}
+
+static void page(FILE *f, bool first, const char *key, tr_id_t title, const uint8_t *rows, size_t n)
+{
+	fprintf(f, "%s\n    {\"key\": ", first ? "" : ",");
+	js(f, key);
+	fprintf(f, ", \"title\": ");
+	js(f, tr(title));
+	fprintf(f, ", \"rows\": [");
+	bool any = false;
+	for (size_t i = 0; i < n; i++) {
+		if (rows[i] < BP_COUNT) {
+			fprintf(f, "%s%u", any ? ", " : "", rows[i]);
+			any = true;
+		}
+	}
+	fprintf(f, "]}");
+}
+
+bool ui_ball_describe(FILE *f)
+{
+	static const char *const pickers[PK_COUNT] = { "cal", "load", "scope", "ret", "target", "gun" };
+	for (uint8_t i = 0; i < BP_COUNT; i++)
+		if (bp_keys[i] == NULL)
+			return false;	// a value added without its key
+	for (uint8_t i = 0; i < BP_COUNT; i++)
+		ball_p[i] = defs[i].def;
+	fprintf(f, "{\n  \"format\": 1,\n  \"record\": {\"key\": %u, \"version\": %d, \"count\": %d},\n",
+		(unsigned)CODEPLUG_KEY_BALLISTICS, BALL_REC_VERSION, BP_COUNT);
+	fprintf(f, "  \"builds\": {\"simulator\": %s, \"shotgun\": %s, \"weather\": %s, \"compass\": %s, "
+		"\"navigate\": %s},\n", CONFIG_BALLISTICS_SIM ? "true" : "false",
+		CONFIG_BALLISTICS_SHOTGUN ? "true" : "false", CONFIG_WEATHER ? "true" : "false",
+		COMPASS_BUILT ? "true" : "false", CONFIG_NAVIGATE ? "true" : "false");
+	fprintf(f, "  \"values\": [");
+	for (uint8_t i = 0; i < BP_COUNT; i++) {
+		const bp_def_t *d = &defs[i];
+		static const char *const kinds[3] = { "num", "enum", "pick" };
+		fprintf(f, "%s\n    {\"index\": %u, \"key\": ", i ? "," : "", i);
+		js(f, bp_keys[i]);
+		fprintf(f, ", \"label\": ");
+		js(f, tr(d->name));
+		fprintf(f, ", \"kind\": \"%s\", \"def\": %d", kinds[d->kind % 3], d->def);
+		if (d->kind == K_PICK) {
+			fprintf(f, ", \"picker\": \"%s\"", pickers[d->lo % PK_COUNT]);
+		} else {
+			fprintf(f, ", \"lo\": %d, \"hi\": %d, \"step\": %u, \"dec\": %u, \"unit\": ", d->lo, d->hi,
+				d->step, d->dec);
+			js(f, d->unit);
+			if (d->kind == K_ENUM || (d->dec == 0 && d->step == 1 && d->hi - d->lo < 12)) {
+				if (i == BP_CCLICK) {
+					ball_p[BP_CUNIT] = 0;
+					choices(f, i, "choices");
+					ball_p[BP_CUNIT] = 1;
+					choices(f, i, "choices_moa");	// in MOA turrets
+					ball_p[BP_CUNIT] = defs[BP_CUNIT].def;
+				} else {
+					choices(f, i, "choices");
+				}
+			}
+		}
+		fputc('}', f);
+	}
+	fprintf(f, "\n  ],\n  \"pages\": [");
+	static const uint8_t rows_shot[] = { BP_RANGE, BP_INCL };
+	page(f, true, "shot", TRX(BALL_TITLE, "Ballistics"), rows_shot, sizeof rows_shot);
+	page(f, false, "rifle", TRX(BALL_TITLE_FIREARM, "Firearm"), rows_rifle, sizeof rows_rifle);
+	page(f, false, "pistol", TRX(BALL_TITLE_FIREARM, "Firearm"), rows_pistol, sizeof rows_pistol);
+#if CONFIG_BALLISTICS_SHOTGUN
+	page(f, false, "shotgun", TRX(BALL_TITLE_FIREARM, "Firearm"), rows_shotgun, sizeof rows_shotgun);
+#endif
+	page(f, false, "weather", TRX(BALL_TITLE_WEATHER, "Weather"), rows_weather, sizeof rows_weather);
+	page(f, false, "wind", TRX(BALL_TITLE_WIND, "Wind"), rows_wind, sizeof rows_wind);
+#if CONFIG_BALLISTICS_SIM
+	page(f, false, "scope", TRX(BALL_TITLE_SCOPE, "Scope"), rows_scope, sizeof rows_scope);
+	page(f, false, "simulator", TRX(BALL_TITLE_SIM_MENU, "Simulator"), rows_simmenu, sizeof rows_simmenu);
+#else
+	page(f, false, "scope", TRX(BALL_TITLE_TURRETS, "Turrets"), rows_scope, sizeof rows_scope);
+#endif
+	page(f, false, "dope", TRX(BALL_TITLE_DOPE, "Dope chart"), rows_dopeset, sizeof rows_dopeset);
+	page(f, false, "coriolis", TRX(BALL_TITLE_CORIOLIS, "Coriolis"), rows_cori, sizeof rows_cori);
+	fprintf(f, "\n  ],\n  \"guns\": [");
+	for (uint8_t k = 0; k < GUN_TYPES; k++) {
+		fprintf(f, "%s{\"value\": %u, \"text\": ", k ? ", " : "", gun_order[k]);
+		js(f, tr(gun_names[gun_order[k]]));
+		fputc('}', f);
+	}
+	fprintf(f, "],\n  \"calibres\": [");
+	for (uint8_t c = 0; c < AMMO_CALS; c++) {
+		uint8_t n, first = ammo_first(c, &n);
+		fprintf(f, "%s\n    {\"value\": %u, \"text\": ", c ? "," : "", c);
+		js(f, ammo_cal_names[c]);
+		fprintf(f, ", \"guns\": [");
+		bool any = false;
+		for (uint8_t k = 0; k < GUN_TYPES; k++) {
+			if (gun_order[k] != GUN_SHOTGUN && cal_fits(c, gun_order[k])) {
+				fprintf(f, "%s%u", any ? ", " : "", gun_order[k]);
+				any = true;
+			}
+		}
+		fprintf(f, "], \"bdia\": %u, \"first_load\": %u, \"loads\": %u}", cal_dia[c], first, n);
+	}
+	fprintf(f, "\n  ],\n  \"own_load\": ");
+	js(f, tr(TRX(BALL_VALUE_OWN_LOAD, "Own load")));
+	fprintf(f, ",\n  \"loads\": [");
+	for (uint16_t i = 0; i < AMMO_COUNT; i++) {
+		const ammo_t *a = &ammo_loads[i];
+		fprintf(f, "%s\n    {\"value\": %u, \"cal\": %u, \"text\": ", i ? "," : "", i, a->cal);
+		js(f, a->name);
+		fprintf(f, ", \"bc\": %u, \"drag\": %u, \"weight\": %u, \"mv\": ", a->bc / 10u, a->drag, a->weight_dgr);
+		if (a->mv_dms != 0)
+			fprintf(f, "%u}", (unsigned)(((uint32_t)a->mv_dms * 1000 + 1524) / 3048));
+		else
+			fprintf(f, "null}");
+	}
+	fprintf(f, "\n  ]\n}\n");
+	return true;
+}
+#endif
 
 #endif

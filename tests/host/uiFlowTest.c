@@ -141,6 +141,21 @@ typedef struct {
 #define BALL_CORI	"8"
 #define DOWN_MARK	"down down down down down down down down "
 #endif
+// Navigation's North magnetic, the variation 2 degrees east, and back Home
+#define NAV_MAG2	"ok 6 9 ctx 0 1 2 up up ok back back back back "
+// The Coriolis page's typed bearing and latitude: after Bearing from and the compass's reading in a build with the
+// compass on the host port (CONFIG_WEATHER)
+#if CONFIG_WEATHER
+#define CORI_BEAR	"4"
+#define CORI_LAT	"5"
+#define CORI_TO_LAT	"down down down down "
+#define CORI_TO_LAT_N	4
+#else
+#define CORI_BEAR	"2"
+#define CORI_LAT	"3"
+#define CORI_TO_LAT	"down down "
+#define CORI_TO_LAT_N	2
+#endif
 #define DOWN11		DOWN4 DOWN4 "down down down "
 // Tools > APRS's Weather row (CONFIG_WEATHER) sits above SSID: one more Up from the top to the rows over it
 #if CONFIG_WEATHER
@@ -317,17 +332,95 @@ static const flow_t flows[] = {
 	  false },
 	{ "Ballistics Down from a typed range: the 20 m under it", BALL "1 3 1 5", "down ok",
 	  "screen=ballistics shows=300_m", 2, false },
-	// Coriolis and the bearing it is worked out for: a page of their own
+	// Coriolis (docs/spec/ballistics.md 7.1): both parts of the earth's turn, sideways from the latitude, up shooting
+	// east and down west from the bearing too (the Eotvos part); a page of its own, what it does at the range over
+	// its rows. At the equator (no fix: the latitude 0.0) only the up or down part
 	{ "Ballistics Coriolis has its page", BALL, BALL_CORI, "screen=ball-coriolis shows=Bearing", 1, false },
+#if CONFIG_WEATHER
+	{ "Ballistics Coriolis: the bearing typed or the compass's", BALL, BALL_CORI,
+	  "screen=ball-coriolis shows=Bearing_from shows=Typed", 1, false },
+#endif
+	{ "Ballistics Coriolis off: what it would do", BALL, BALL_CORI,
+	  "screen=ball-coriolis shows=would shows=0.6_cm_right", 1, false },
+	{ "Ballistics Coriolis on: in the solution", BALL BALL_CORI, "1", "screen=ball-coriolis shows=it_moves", 1, false },
+	{ "Ballistics Coriolis: up shooting east", "gps:search " BALL BALL_CORI, CORI_BEAR " 9 0 ok",
+	  "screen=ball-coriolis shows=cm_up", 4, false },
+	{ "Ballistics Coriolis: down shooting west", "gps:search " BALL BALL_CORI, CORI_BEAR " 2 7 0 ok",
+	  "screen=ball-coriolis shows=cm_down", 5, false },
+	{ "Ballistics Coriolis: none at the equator shooting north", "gps:search " BALL BALL_CORI, "1",
+	  "screen=ball-coriolis shows=under_1_mm", 1, false },
+	{ "Ballistics Coriolis on: the main page says the bearing", BALL BALL_CORI " " CORI_BEAR " 9 0 ok", "1 back",
+	  "screen=ballistics shows=On,_90\xb0", 2, false },
+	{ "Ballistics Coriolis: the bearing typed from magnetic north", NAV_MAG2 BALL BALL_CORI, CORI_BEAR " 9 0 ok",
+	  "screen=ball-coriolis shows=90\xb0" "M", 4, false },
 	// Its latitude is the GPS's while it has a fix (Boston's), and stays the last one without; typed only then
-	{ "Ballistics Coriolis: the latitude from the GPS", BALL, BALL_CORI,
-	  "screen=ball-coriolis shows=42.4\xb0" "_N,_GPS", 1, false },
-	{ "Ballistics Coriolis: no typing the GPS's latitude", BALL BALL_CORI, "3",
+	{ "Ballistics Coriolis: the latitude from the GPS", BALL, BALL_CORI " " CORI_TO_LAT,
+	  "screen=ball-coriolis shows=42.4\xb0" "_N,_GPS", 1 + CORI_TO_LAT_N, false },
+	{ "Ballistics Coriolis: no typing the GPS's latitude", BALL BALL_CORI, CORI_LAT,
 	  "screen=ball-coriolis toast=Latitude_from_the_GPS shows=42.4\xb0" "_N,_GPS", 1, false },
-	{ "Ballistics Coriolis: the fix lost, the last latitude", BALL BALL_CORI, "gps:search",
+	{ "Ballistics Coriolis: the fix lost, the last latitude", BALL BALL_CORI " " CORI_TO_LAT, "gps:search",
 	  "screen=ball-coriolis shows=42.4\xb0" "_N hides=N,_GPS", 0, false },
-	{ "Ballistics Coriolis: no fix, a latitude typed", "gps:search " BALL BALL_CORI, "3 3 7 7 ok",
+	{ "Ballistics Coriolis: no fix, a latitude typed", "gps:search " BALL BALL_CORI, CORI_LAT " 3 7 7 ok",
 	  "screen=ball-coriolis shows=37.7\xb0" "_N hides=N,_GPS", 5, false },
+#if CONFIG_WEATHER
+	// The bearing from a compass on the host port: what it reads, used while Bearing from says so, OK takes it as the
+	// typed one. A magnetic heading is made true by the navigation's variation, which it has only with its North
+	// magnetic; the bearings shown from that north
+	{ "Ballistics Coriolis: the compass's reading", "compass:true " BALL, BALL_CORI " down down",
+	  "screen=ball-coriolis shows=87.5\xb0", 3, false },
+	{ "Ballistics Coriolis: the compass's bearing in use", "compass:true " BALL BALL_CORI, "1 2 back",
+	  "screen=ballistics shows=Compass,_88\xb0", 3, false },
+	{ "Ballistics Coriolis: the compass gone, the typed bearing", "compass:true " BALL BALL_CORI " 1 2 back",
+	  "compass:off", "screen=ballistics shows=On,_0\xb0", 0, false },
+	{ "Ballistics Coriolis: OK on the compass takes its bearing", "gps:search compass:true " BALL BALL_CORI, "3",
+	  "screen=ball-coriolis toast=Bearing_taken_from_the_compass shows=cm_up", 1, false },
+	{ "Ballistics Coriolis: no compass, no bearing to take", BALL BALL_CORI, "3",
+	  "screen=ball-coriolis toast=No_compass_reading", 1, false },
+	{ "Ballistics Coriolis: a magnetic compass, no variation", "compass:mag " BALL BALL_CORI, "1 2 3",
+	  "screen=ball-coriolis toast=Magnetic:_set_North_and_its_variation_in_Navigate", 3, false },
+	{ "Ballistics Coriolis: a magnetic compass, the typed bearing used", "compass:mag " BALL BALL_CORI " 1 2", "back",
+	  "screen=ballistics shows=On,_0\xb0", 1, false },
+	{ "Ballistics Coriolis: a magnetic compass made true", "compass:mag " NAV_MAG2 BALL BALL_CORI, "1 2 back",
+	  "screen=ballistics shows=Compass,_67\xb0" "M", 3, false },
+	// A phone's aim (7.3: the Pi's Sight page): the typed bearing and the incline, on any screen, said in a toast; the
+	// profile saved at once away from the calculator
+	{ "Ballistics a phone's aim on any screen", "", "aim:true",
+	  "screen=home toast=From_the_phone:_88\xb0,_+12\xb0", 0, true },
+	{ "Ballistics a phone's aim: Coriolis on that bearing", "aim:true " BALL BALL_CORI " 1", "back",
+	  "screen=ballistics shows=On,_88\xb0", 1, true },
+	{ "Ballistics a phone's aim: the angle alone", BALL, "aim:tilt",
+	  "screen=ballistics toast=From_the_phone:_+4\xb0", 0, true },
+	{ "Ballistics a phone's magnetic aim: no variation, no bearing", BALL, "aim:mag",
+	  "toast=From_the_phone:_-12\xb0;_magnetic_bearing_left_out", 0, true },
+	{ "Ballistics a phone's magnetic aim made true", NAV_MAG2 BALL, "aim:mag",
+	  "toast=From_the_phone:_67\xb0" "M,_-12\xb0", 0, true },
+	// A rangefinder's: the range and the angle, the main page's solution worked out for them
+	{ "Ballistics a rangefinder's range and angle", BALL, "aim:lrf",
+	  "screen=ballistics toast=From_the_rangefinder:_412_m,_-8\xb0 shows=412_m", 0, true },
+	// The Pi's settings page: a value as its row sets it, saved at once; a calibre with its first load and that load's
+	// figures; one the firearm can't have refused; a load's BC typed makes it one's own; any screen
+	{ "Ballistics a setting from the Pi", BALL, "ballset:7,200", "screen=ballistics toast=From_the_Pi:_Zero_range_200_m",
+	  0, true },
+	{ "Ballistics a setting from the Pi, on any screen", "", "ballset:7,200",
+	  "screen=home toast=From_the_Pi:_Zero_range_200_m", 0, true },
+	{ "Ballistics a calibre from the Pi and its first load", BALL, "ballset:0,5",
+	  "toast=From_the_Pi:_Calibre_.308_Win shows=.308", 0, true },
+	{ "Ballistics a pistol's calibre from the Pi refused for a rifle", BALL, "ballset:0,11",
+	  "toast=From_the_Pi:_1_not_taken", 0, false },
+	{ "Ballistics settings from the Pi: three, one refused", BALL, "ballset:7,200,14,250,1,999",
+	  "toast=From_the_Pi:_2_settings;_1_not_taken", 0, true },
+	{ "Ballistics the BC from the Pi: one's own load", BALL, "ballset:2,505", "toast=From_the_Pi:_BC_0.505 shows=Own_load",
+	  0, true },
+	// A computer watching (the debug link's BALL, 7.5): the solution worked out on any screen, then the chart and the
+	// effect when it wants them, all published; a setting from the Pi in what it reads at once
+	{ "Ballistics a computer watching: the solution from Home", "", "ballwatch:0",
+	  "screen=home ballflags=3 ballmain=Up_ ballvalue15=300", 0, false },
+	{ "Ballistics a computer watching: the chart too", "", "ballwatch:1", "ballflags=11 ballrows=11", 0, false },
+	{ "Ballistics a computer watching: Coriolis's effect", "", "ballwatch:2",
+	  "ballflags=7 balleffect=On,_it_would_move_the_shot", 0, false },
+	{ "Ballistics a computer watching: a setting from the Pi in it", "ballwatch:1", "ballset:15,500",
+	  "ballvalue15=500 ballflags=11 ballrows=11", 0, true },
+#endif
 #if CONFIG_BALLISTICS_SHOTGUN
 	{ "Ballistics the firearm's type: pistol, rifle, shotgun", BALL "2", "1",
 	  "screen=ball-pick shows=Pistol shows=Rifle shows=Shotgun_12_ga", 1, false },

@@ -126,6 +126,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x2B` | PKT | operation u8 + arguments (3.33); `CONFIG_PACKET` builds, else status 4 | packet mode's state, the frames heard, the APRS messages, or none (3.33) |
 | `0x2C` | VOICE | operation u8 + arguments (3.34); `CONFIG_HOST_VOICE` builds, else status 4 | the recording's state and the channel's, the stream, or none (3.34) |
 | `0x2D` | DGRAM | operation u8 + arguments (3.35); `CONFIG_HOST_DGRAM` builds, else status 4 | data mode's state, the datagrams heard and how ours ended, or none (3.35) |
+| `0x2E` | BALL | operation u8 + arguments (3.36); a build with the calculator's host port sentences (`CONFIG_BALLISTICS` and `CONFIG_WEATHER`), else status 4 | the calculator as it is now, or the dope chart's rows (3.36) |
 
 ### 3.1 VERSION
 
@@ -179,7 +180,10 @@ does `features=`, and a build without the debug link sends them too, from the st
 ([stub-entry.md](stub-entry.md) 2).
 
 When enabled, `SATELLITE_TLE` is included in `features=`. The web flasher also probes the satellite `INFO` operation
-so it can recognize older builds that do not report this feature.
+so it can recognize older builds that do not report this feature. `BALL_AIM` says the hunter's calculator takes a
+compass's heading and an aim (a phone's or a rangefinder's) on the host port ([ballistics.md](ballistics.md) 7.2,
+7.3), `BALL_SET` a setting of its profile (7.4) and `BALL_LIVE` the calculator as it is now (BALL, 3.36): all in a
+build with `CONFIG_BALLISTICS` and `CONFIG_WEATHER`.
 
 `codec=` is the board's own check of the codec in flash, the same one that decides whether DMR voice runs: a
 profile id (`<profile>-s11` on an STM32F4 radio: the descriptor is valid and the signature word and the CRC-32 of
@@ -1293,6 +1297,28 @@ cable's line is its PTT too: [gotchas.md](gotchas.md) 16.5), and the radio never
 `tests/host/hostDgramTest.c` and `tests/host/radioCoreTest.c` (the `radioCoreTestDgram` build) check every
 operation, the second against the radio core.
 
+### 3.36 BALL
+
+The hunter's calculator as it is now, for a computer on the cable that shows it and changes it (the Pi's settings
+page; [ballistics.md](ballistics.md) 7.5): its profile's values, the solution and Coriolis's effect as the radio shows
+them, the weather sensor's reading, the dope chart's rows. Asking keeps the radio working them out for 5 s
+(`BALL_LIVE_WATCH_MS`), on any screen: a computer that shows them asks at least that often. Read only: a change comes
+as a sentence on the host port ([ballistics.md](ballistics.md) 7.4). Little endian.
+
+| Operation | Request after the operation | Reply after the status |
+|---|---|---|
+| 1 STATE | wants u8 (1: the chart, 2: Coriolis's effect), then optionally the serial u32 and flags u8 the computer has | version u8 (1), serial u32, flags u8, the scope's unit u8 (0 mil, 1 MOA), count u8; unless the computer has this serial and these flags already: count values (int16, the profile's in record order, [ballistics.md](ballistics.md) 4), then the solution, the effect and the sensor's reading, each a length u8 and its text (the radio's characters: the degree sign is 0xB0) |
+| 2 ROWS | wants u8 (optional; the chart is wanted anyway) | serial u32, flags u8, unit u8, rows u8, then each row 16 bytes: the range u16 (bit 15: the bullet got there), up and the wind (int32, microradians: up +, right +), fps u16, ft-lb u16, the time of flight u16 (ms) |
+
+The serial moves with every change of the profile (the radio's own, an aim, a setting from the host) and of the
+weather or the bearing in use. The flags: 1 the profile is read (nothing else is without it: none comes before a
+computer first asks, and the next ask has it), 2 the solution is for this serial, 4 the effect is, 8 the chart is, 16
+the chart's ranges go past its 40 rows. The texts are the screens' own: the main page's solution ("Up 1.4 mil = 14
+clicks", the wind's line, the speed and energy, split by line feeds), the Coriolis page's effect, the weather page's
+reading ("22.6° 59% 1012hPa", empty without one). The radio works out the solution first and the chart and the
+effect a tick later, so a computer that asks for them reads them on its next ask. `tests/host/ballLiveTest.c` checks
+both operations; the flows (`uiFlowTest`) check what the calculator publishes.
+
 ## 4. Safety
 
 - PTT: a firmware time-out on every injected PTT (10 s maximum); the host tool refuses longer holds; the radio
@@ -1311,6 +1337,7 @@ operation, the second against the radio core.
 - HWOPT SET is refused while transmitting (3.25).
 - SUPPORT only reads, and HASH reads at most 32 KB of program flash per request (3.29).
 - NAV only reads, and is never answered over the air (3.31, 7.3): the track is where its owner has been.
+- BALL only reads, and is never answered over the air (3.36).
 - SSTV sends only while Tools > SSTV is open on the radio (its user put it there), keyed through the radio core with its
   transmit checks, the channel's power and the mode's time limit; Back and PTT on the radio stop it. Never answered
   over the air (3.32, 7.3).

@@ -18,7 +18,7 @@ simulator also let you practice in a simulated riflescope (Go shoot). The full d
 | Scope (Turrets without the simulator) | the scope and reticle, or your own: its unit and click |
 | Dope | a chart: from, every, to (below) |
 | Go shoot | the range simulator |
-| Coriolis | for long shots: on or off, the bearing to the target, the latitude (the GPS's while it has a fix, then the last one; typed only without a fix) |
+| Coriolis | for long shots: on or off, the bearing to the target (typed, or a compass's), the latitude (the GPS's while it has a fix, then the last one; typed only without a fix). See below |
 | Mark target, Range from map | a target waypoint on the map; the range and bearing to it |
 
 The main page says what to dial for the range: "Up 1.4 mil = 14 clicks" and the wind the same way ("Left 0.3 mil =
@@ -32,6 +32,52 @@ energy (ft-lb). The wind's column is there only with a wind entered. For the cli
 for 0.1 mil clicks, 4 a MOA for 1/4 MOA ones. The row at the main page's range is highlighted, and `-` means the
 calculator didn't follow the bullet that far (8 seconds of flight). The chart holds 40 rows: with more asked for,
 "40 rows at most" under the last says a bigger Every reaches To.
+
+### Coriolis
+
+The earth turns under a bullet in flight. **Coriolis** takes both parts of this, with one switch:
+
+| Part | What it does to the shot | Needs |
+|---|---|---|
+| Sideways | right in the northern hemisphere, left in the southern, whatever way you shoot | the latitude |
+| Up or down (the Eötvös effect) | up when you shoot east, down when you shoot west, not at all north or south | the latitude and the bearing |
+
+Both are small at hunting ranges and grow fast with range. At 1000 yards and 45° latitude, a .308 shot due east goes
+about 7 cm (2.8 in) sideways and 7 cm higher. The page says, over its rows, how far Coriolis moves the shot at your
+range: "At 300 m it moves the shot 0.5 cm left, 0.6 cm up (0.0 mil)". With it off, the page says what it would do.
+
+The bearing is shown and typed from the north set in navigation (**Navigate > Settings > North**): true, or
+magnetic with its variation, shown as "67°M". **Range from map** sets it from the last target on the map.
+
+**Bearing from** picks where the bearing comes from: **Typed** (the default), or **Compass**, a compass on the
+programming port while it sends a heading. The **Compass** row shows what it reads. **OK** on it takes that as the
+typed bearing: point the compass at the target and press **OK**. A compass that sends only magnetic headings needs
+the variation: set **North** to magnetic and its variation in navigation. Until then the row says "no variation" and
+the typed bearing is used. The radio takes standard NMEA 0183 heading sentences (HDT, HDG, HDM); the details are in
+[the spec](../spec/ballistics.md#72-compass).
+
+### The angle and the bearing from your phone
+
+With the Tramper Pi on the programming cable, its page's **Sight** (More > Ballistics) turns your phone's camera into a
+sight with a reticle. Aim at the target, hold still and tap **Send**: the radio takes the angle as the **Incline** and
+the bearing as the typed bearing, and says so, "From the phone: 88°, +12°", whatever screen it shows. The angle, from
+the phone's tilt sensors, is good to about half a degree; the bearing, from its compass, to a few degrees at best, and
+less near steel (the rifle, a vehicle). The Pi turns it from magnetic to true north for where you are; when it can't, the
+radio uses the navigation's variation (North set to magnetic), or leaves the bearing out and says so.
+
+A rangefinder connected to the Pi sends the range and its angle the same way ("From the rangefinder: 412 m, -8°"), and
+while one is connected its angle is the one used: the phone's sight then sends only the bearing. The details are in
+[the spec](../spec/ballistics.md#73-an-aim-a-phones-or-a-rangefinders).
+
+### The calculator on your phone
+
+The Tramper Pi's **More > Ballistics > Settings** is the calculator on your phone, in step with the radio while it
+is on the programming cable: every setting, page by page as on the radio, the solution at the range and Coriolis's
+effect as the radio works them out, the weather sensor's reading, and the dope chart. Change a setting on the phone and
+the radio takes it at once, as its own row would (a load brings its BC and velocity, a calibre its first load), and
+says so: "From the Pi: Zero range 200 m". Change one on the radio and the phone shows it within about a second. Off the
+cable the page shows the settings as last read. The details are in
+[the spec](../spec/ballistics.md#75-the-calculator-for-a-computer).
 
 ### Weather from a weather meter or APRS
 

@@ -818,8 +818,8 @@ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c 
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c $(CORE)/ui/ui_ballistics.c $(CORE)/ui/ui_scope.c \
            $(CORE)/ballistics/ballistics.c $(CORE)/ballistics/optics.c $(CORE)/ballistics/ammo.c $(CORE)/ballistics/steel.c $(CORE)/ballistics/shot.c \
-           $(CORE)/ballistics/vehicle.c $(CORE)/ui/ui_sstv.c $(CORE)/sstv/sstv.c $(CORE)/sstv/sstv_tx.c $(CORE)/ui/ui_weather.c sim/ui_sim.c \
-           sim/ui_png.c
+           $(CORE)/ballistics/vehicle.c $(CORE)/ballistics/live.c $(CORE)/ui/ui_sstv.c $(CORE)/sstv/sstv.c $(CORE)/sstv/sstv_tx.c \
+           $(CORE)/ui/ui_weather.c sim/ui_sim.c sim/ui_png.c
 # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/MAINTAINERS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
@@ -1737,6 +1737,39 @@ run-weather: weatherTest aprsRadioTestWx
 	./weatherTest
 	./aprsRadioTestWx
 .PHONY: run-weather
+
+# The calculator's compass on the host port (core/ballistics/compass.c)
+TESTS   += compassTest
+compassTest: compassTest.c $(CORE)/ballistics/compass.c $(CORE)/ballistics/compass.h $(NMEALIB)
+	$(CC) $(CFLAGS) -Wshadow -DCONFIG_BALLISTICS=1 -DCONFIG_WEATHER=1 -o $@ compassTest.c \
+		$(CORE)/ballistics/compass.c $(NMEALIB)
+run: run-compass
+run-compass: compassTest
+	./compassTest
+.PHONY: run-compass
+
+# The calculator's state for a computer (core/ballistics/live.c) and the debug link's BALL (debuglink_ball.c)
+TESTS   += ballLiveTest
+ballLiveTest: ballLiveTest.c $(CORE)/ballistics/live.c $(CORE)/ballistics/live.h $(CORE)/debuglink/debuglink_ball.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_BALLISTICS=1 -DCONFIG_WEATHER=1 -o $@ ballLiveTest.c \
+		$(CORE)/ballistics/live.c $(CORE)/debuglink/debuglink_ball.c
+run: run-balllive
+run-balllive: ballLiveTest
+	./ballLiveTest
+.PHONY: run-balllive
+
+# The calculator's profile described for the Pi's settings page (docs/spec/ballistics.md 4.1), built as the radio
+# ships the calculator (as uiFlowTestCalc: no range simulator, no shotgun); the release's pi-tools archive carries what
+# it prints. The check: it is JSON, every value is there, and the Pi's reading of it (pi/ball_profile.py's) holds
+TESTS   += ballProfile
+ballProfile: ballProfile.c $(UIDEPS)
+	$(CC) $(UIFLAGS) $(OUTDOOR) $(WEATHER) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DBALL_DESCRIBE=1 \
+		-o $@ ballProfile.c $(UIAPP) -lz
+run: run-ballprofile
+run-ballprofile: ballProfile
+	./ballProfile > out/ballistics-profile.json
+	python3 -B ballProfileCheck.py out/ballistics-profile.json
+.PHONY: run-ballprofile
 
 # SSTV receive (core/sstv, docs/spec/sstv.md): every mode from a transmitter written from the specifications, clean,
 # with the sender's clock off, noise, odd levels; a bad header, noise alone, a picture cut off. libm for the transmitter

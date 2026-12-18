@@ -48,7 +48,15 @@ enum {
 	DL_CMD_PKT		= 0x2B,	// packet radio for a computer on the cable, the APRS messages (debuglink_pkt.c, 3.33)
 	DL_CMD_VOICE		= 0x2C,	// a computer's recording sent on the FM channel (debuglink_voice.c, 3.34)
 	DL_CMD_DGRAM		= 0x2D,	// data mode: datagrams for a computer on the cable over DMR data (debuglink_dgram.c, 3.35)
+	DL_CMD_BALL		= 0x2E,	// the hunter's calculator as it is now: profile, solutions, chart (debuglink_ball.c, 3.36)
 };
+
+// DL_CMD_BALL operations (first payload byte; docs/spec/debuglink.md 3.36). Little endian
+enum {
+	DL_BALL_OP_STATE = 1,	// wants u8, the serial and flags the computer has (u32, u8) -> the state, or its head alone
+	DL_BALL_OP_ROWS = 2,	// -> the dope chart's rows
+};
+#define DL_BALL_VERSION	1u
 
 // DL_CMD_DGRAM operations (first payload byte; docs/spec/debuglink.md 3.35). Little endian
 enum {

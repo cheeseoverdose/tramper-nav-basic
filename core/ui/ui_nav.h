@@ -62,7 +62,7 @@ typedef enum {
 #if CONFIG_BALLISTICS
 	// The hunter's calculator (ui_ballistics.c, docs/spec/ballistics.md 7): the solution and the profile's rows; the
 	// rifle, the weather, the wind, the scope; a value picked from a list (arg: which); the dope chart's range and the
-	// chart; the scope simulator (ui_scope.c) and its menu
+	// chart; the scope simulator (ui_scope.c) and its menu; Coriolis (the earth's turn)
 	SCR_BALL, SCR_BALL_RIFLE, SCR_BALL_WEATHER, SCR_BALL_WIND, SCR_BALL_SCOPE, SCR_BALL_PICK, SCR_BALL_DOPESET,
 	SCR_BALL_DOPE, SCR_SCOPE, SCR_SCOPE_MENU, SCR_BALL_CORI,
 #endif

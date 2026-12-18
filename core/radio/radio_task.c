@@ -33,6 +33,8 @@
 #if CONFIG_WEATHER
 #include "weather/weather.h"
 #endif
+#include "ballistics/compass.h"	// COMPASS_BUILT: the calculator's compass
+#include "ballistics/live.h"	// ... and its state for a computer
 #if CONFIG_SATELLITE_TLE
 #include "satellite/service.h"
 #endif
@@ -382,6 +384,10 @@ void radio_core_start(void)
 #endif
 #if CONFIG_WEATHER
 	weather_set_lock(copy_lock, copy_unlock);	// the host link task writes it, the UI and radio tasks read it
+#endif
+#if COMPASS_BUILT
+	compass_set_lock(copy_lock, copy_unlock);	// the same: the compass on the host port, for the calculator
+	ball_live_set_lock(copy_lock, copy_unlock);	// the UI task writes the calculator's state, the host link reads it
 #endif
 #if CONFIG_DMR_DATA_CORE
 	dmrDataServiceSetLock(data_lock, data_unlock);

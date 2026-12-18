@@ -17,6 +17,7 @@
 #if CONFIG_WEATHER
 #include "weather/weather.h"
 #endif
+#include "ballistics/compass.h"	// COMPASS_BUILT: the calculator's compass
 
 // Without the AX.25 half (CONFIG_APRS_AFSK) there is no TNC: the port takes only NMEA lines, the position for
 // reports over DMR
@@ -142,11 +143,17 @@ uint32_t aprs_host_kiss_contended(void)
 }
 #endif
 
-// A whole '$' line: the weather's when it is a weather sentence, else the position's while the KISS setting is on
+// A whole '$' line: the weather's when it is a weather sentence, the compass's when a heading one (the calculator's),
+// else the position's while the KISS setting is on
 static void nmea_line(const char *line, size_t n, uint32_t now_ms)
 {
 #if CONFIG_WEATHER
 	if (weather_nmea(line, n, now_ms)) {
+		return;
+	}
+#endif
+#if COMPASS_BUILT
+	if (compass_nmea(line, n, now_ms)) {
 		return;
 	}
 #endif
