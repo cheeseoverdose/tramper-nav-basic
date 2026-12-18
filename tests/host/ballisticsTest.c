@@ -67,6 +67,7 @@ typedef struct {
 	double k, c, ga, gc;
 	int zones;
 	double until[BALL_ZONES], w[BALL_ZONES][3];
+	double om[3];		// the earth's turn in the line of sight's frame, rad/s (0: none)
 } rmodel_t;
 
 static double rcd(const rmodel_t *m, double mach)
@@ -97,6 +98,10 @@ static void rderiv(const rmodel_t *m, const double *s, double *d)
 	d[3] = -dr * rx + m->ga;
 	d[4] = -dr * ry + m->gc;
 	d[5] = -dr * rz;
+	// The earth's turn: -2 Omega x v, v over the ground
+	d[3] -= 2 * (m->om[1] * s[5] - m->om[2] * s[4]);
+	d[4] -= 2 * (m->om[2] * s[3] - m->om[0] * s[5]);
+	d[5] -= 2 * (m->om[0] * s[4] - m->om[1] * s[3]);
 }
 
 // Flies to each range (m); out: drop, drift (m), time (s), speed (m/s)
@@ -169,6 +174,20 @@ static void reference(const ball_rifle_t *r, const ball_env_t *e, const uint16_t
 		m.w[i][1] = -head * sin(inc);
 		m.w[i][2] = -s * sin(a);
 		m.until[i] = e->wind[i].until_m;
+	}
+	// The earth's turn, from the vectors themselves: the line of sight's axes in east, north, up and the turn
+	// (0, w cos L, w sin L), each part dotted with them (the solver's own split: the vertical part with Coriolis, the
+	// northern one with Eotvos)
+	if (e->coriolis || e->eotvos) {
+		double lat = e->lat_e7 / 1e7 * M_PI / 180, az = e->azimuth_d10 / 10.0 * M_PI / 180, w = 7.292115e-5;
+		double ax[3][3] = {
+			{ sin(az) * cos(inc), cos(az) * cos(inc), sin(inc) },		// x: along the line of sight
+			{ -sin(az) * sin(inc), -cos(az) * sin(inc), cos(inc) },	// y: up from it
+			{ cos(az), -sin(az), 0 },					// z: right of it
+		};
+		double turn[3] = { 0, e->eotvos ? w * cos(lat) : 0, e->coriolis ? w * sin(lat) : 0 };
+		for (int i = 0; i < 3; i++)
+			m.om[i] = ax[i][0] * turn[0] + ax[i][1] * turn[1] + ax[i][2] * turn[2];
 	}
 	double rr[16];
 	for (int i = 0; i < n; i++)
@@ -396,25 +415,86 @@ static void test_spin_drift(void)
 	CHECK(q.drift_mm == 0 && ball_sg100() == 0);
 }
 
-// Coriolis: in New Zealand (41 S) a shot drifts left, by Omega X t sin(lat); east it strikes high, west low
-static void test_coriolis(void)
+// The earth's turn (docs/spec/ballistics.md 2.1) against the reference, which has -2 Omega x v in its equations too, its
+// axes worked out from the vectors: what each part moves the shot by, to a millimeter and 2 %. In New Zealand (41 S)
+// a shot drifts left; east it strikes high (Eotvos), west low, north neither; the equator has no drift and the most
+// height; uphill and downhill turn the parts into the line of sight's frame
+static void test_earth_turn(void)
 {
-	ball_env_t e = std_air();
-	e.coriolis = true;
-	e.lat_e7 = -410000000;
+	static const struct {
+		int32_t lat_e7;
+		uint16_t az_d10;
+		int16_t inc_d10;
+		bool cor, eot;
+		int8_t right, up;	// which way each goes: +1, -1, 0 none (under a millimeter)
+	} cases[] = {
+		{ -410000000, 900, 0, true, true, -1, 1 },
+		{ -410000000, 2700, 0, true, true, -1, -1 },
+		{ -410000000, 0, 0, true, true, -1, 0 },
+		{ -410000000, 900, 0, false, true, 0, 1 },		// Eotvos alone
+		{ -410000000, 900, 0, true, false, -1, 0 },		// Coriolis alone
+		{ 450000000, 450, 0, true, true, 1, 1 },		// 45 N, north-east: right and high
+		{ -378000000, 1200, 250, true, true, -1, 1 },		// uphill
+		{ -378000000, 3000, -300, true, true, -1, -1 },	// downhill
+		{ 0, 900, 0, true, true, 0, 1 },			// the equator
+	};
+	uint16_t rs[] = { 300, 600, 1000 };
+	for (size_t c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+		ball_env_t e0 = std_air(), e = std_air();
+		e0.incline_d10 = e.incline_d10 = cases[c].inc_d10;
+		e.coriolis = cases[c].cor;
+		e.eotvos = cases[c].eot;
+		e.lat_e7 = cases[c].lat_e7;
+		e.azimuth_d10 = cases[c].az_d10;
+		ball_point_t p0[3], p[3];
+		double q0[3][4], q[3][4];
+		CHECK(ball_solve(&r308, &e0, rs, 3, p0) && ball_solve(&r308, &e, rs, 3, p));
+		reference(&r308, &e0, rs, 3, q0);
+		reference(&r308, &e, rs, 3, q);
+		for (int i = 0; i < 3; i++) {
+			double up = p[i].drop_mm - p0[i].drop_mm, right = p[i].drift_mm - p0[i].drift_mm;
+			double rup = (q[i][0] - q0[i][0]) * 1000, rright = (q[i][1] - q0[i][1]) * 1000;
+			if (fabs(up - rup) > 1 + 0.02 * fabs(rup) || fabs(right - rright) > 1 + 0.02 * fabs(rright)) {
+				printf("  case %zu at %u m: up %.1f (reference %.1f), right %.1f (reference %.1f) mm\n", c, rs[i],
+				       up, rup, right, rright);
+				CHECK(false);
+			}
+		}
+		// Which way, at 1000 m
+		double up = p[2].drop_mm - p0[2].drop_mm, right = p[2].drift_mm - p0[2].drift_mm;
+		CHECK(cases[c].up ? (cases[c].up > 0 ? up > 5 : up < -5) : fabs(up) < 1.5);
+		CHECK(cases[c].right ? (cases[c].right > 0 ? right > 5 : right < -5) : fabs(right) < 1.5);
+	}
+	// A published figure: Applied Ballistics (B. Litz, "Gyroscopic (spin) Drift and Coriolis Effect") puts a small
+	// arms shot at 1000 yards near 45 degrees latitude 2.5 to 3 inches right, and 2.5 to 3 inches high shooting east.
+	// The .308's 175 grain bullet at 2600 fps: within that. The flat-fire formula says 3.4 inches, past it
+	uint16_t yd1000 = 914;
+	ball_env_t n = std_air(), e = std_air();
+	e.coriolis = e.eotvos = true;
+	e.lat_e7 = 450000000;
 	e.azimuth_d10 = 900;
-	uint16_t rs[] = { 1000 };
-	ball_point_t p, plain, w;
-	ball_env_t n = std_air();
-	CHECK(ball_solve(&r308, &n, rs, 1, &plain));
-	CHECK(ball_solve(&r308, &e, rs, 1, &p));
-	double t = plain.tof_us / 1e6, om = 7.2921e-5 * 1000 * t * 1000;	// mm
-	double h = om * sin(-41 * M_PI / 180), v = om * cos(-41 * M_PI / 180);
-	CHECK(p.drift_mm < 0 && fabs(p.drift_mm - h) < 3);
-	CHECK(fabs((p.drop_mm - plain.drop_mm) - v) < 3);
-	e.azimuth_d10 = 2700;
-	CHECK(ball_solve(&r308, &e, rs, 1, &w));
-	CHECK(w.drop_mm < plain.drop_mm);
+	ball_point_t a, b;
+	CHECK(ball_solve(&r308, &n, &yd1000, 1, &a) && ball_solve(&r308, &e, &yd1000, 1, &b));
+	int32_t right = b.drift_mm - a.drift_mm, up = b.drop_mm - a.drop_mm;
+	CHECK(right >= 64 && right <= 76 && up >= 64 && up <= 76);
+	double flat = 7.292115e-5 * 914 * (a.tof_us / 1e6) * sin(M_PI / 4) * 1000;	// mm
+	CHECK(flat > 80);
+	printf("  1000 yd at 45 N, east: %d mm right, %d mm high (%.0f by the flat-fire formula)\n", right, up, flat);
+	// The two hemispheres mirror each other to the millimeter: the same shot as far left south of the equator as right
+	// north of it (each solution rounded to the nearest mm, not floored, which put the left one a millimeter out)
+	static const int32_t lats[] = { 378000000, 424000000, 450000000, 600000000 };
+	uint16_t near[] = { 100, 300, 500 };
+	for (size_t i = 0; i < sizeof lats / sizeof lats[0]; i++) {
+		ball_env_t nh = std_air(), sh = std_air();
+		nh.coriolis = sh.coriolis = true;
+		nh.lat_e7 = lats[i];
+		sh.lat_e7 = -lats[i];
+		ball_point_t pn[3], ps[3], p0[3];
+		CHECK(ball_solve(&r308, &n, near, 3, p0) && ball_solve(&r308, &nh, near, 3, pn) &&
+		      ball_solve(&r308, &sh, near, 3, ps));
+		for (int k = 0; k < 3; k++)
+			CHECK(pn[k].drift_mm - p0[k].drift_mm == -(ps[k].drift_mm - p0[k].drift_mm));
+	}
 }
 
 // The powder's temperature: a warmer charge, a faster bullet
@@ -802,7 +882,7 @@ int main(void)
 	test_incline();
 	test_wind();
 	test_spin_drift();
-	test_coriolis();
+	test_earth_turn();
 	test_powder();
 	printf("# %s ballisticsTest (%d checks, %d failures)\n", failures ? "FAILED" : "PASSED", checks, failures);
 	return failures ? 1 : 0;

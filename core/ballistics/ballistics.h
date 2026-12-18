@@ -4,8 +4,9 @@
 // standard drag functions G1 and G7, scaled by the bullet's ballistic coefficient and the air's density, in integers
 // only (no core here has a double-precision FPU and the C-SKY one has none: docs/spec/gotchas.md 13.12). Gravity along
 // and across an inclined line of sight, wind in up to three zones along the way, the muzzle velocity's change with the
-// powder's temperature, spin drift where the bullet and the twist are known, and the Coriolis effect where the shot's
-// bearing and the latitude are. The zero is found level, in the same air.
+// powder's temperature, spin drift where the bullet and the twist are known, and the earth's turn in the equations of
+// motion: the Coriolis effect where the latitude is known, the Eötvös effect where the shot's bearing is too. The
+// zero is found level, in the same air.
 #ifndef BALLISTICS_H
 #define BALLISTICS_H
 
@@ -43,15 +44,20 @@ typedef struct {
 	uint8_t zones;		// wind zones in wind[] (0: still air)
 	int16_t incline_d10;	// the line of sight above level, 0.1 degree (downhill negative)
 	ball_wind_t wind[BALL_ZONES];
-	bool coriolis;		// the shot's bearing and the latitude below are known
-	uint16_t azimuth_d10;	// the shot's bearing, 0.1 degree true
-	int32_t lat_e7;		// latitude, 1e-7 degree
+	// The earth's turn (7.292115e-5 rad/s), in two parts that add up to all of it. Its part about the local vertical
+	// (w sin latitude): the Coriolis effect, the shot moved right of its line (left south of the equator) whatever
+	// its bearing. Its part about the local north (w cos latitude): the Eötvös effect, up when the shot goes east and
+	// down west, none north or south, which needs the bearing
+	bool coriolis;		// the latitude below is known
+	bool eotvos;		// the bearing below and the latitude are known
+	uint16_t azimuth_d10;	// the shot's bearing, 0.1 degree clockwise from true north
+	int32_t lat_e7;		// latitude, 1e-7 degree (south negative)
 } ball_env_t;
 
 typedef struct {
 	bool ok;		// the bullet got this far
 	int32_t drop_mm;	// over (+) or under (-) the line of sight
-	int32_t drift_mm;	// right (+) or left (-) of it: wind, spin drift and Coriolis
+	int32_t drift_mm;	// right (+) or left (-) of it: wind, spin drift and the earth's turn
 	uint32_t tof_us;	// time of flight
 	uint32_t vel_mms;	// speed
 	uint32_t energy_j;

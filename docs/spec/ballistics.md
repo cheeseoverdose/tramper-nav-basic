@@ -40,10 +40,43 @@ Two switches add to the calculator ([build-config.md](../build-config.md)):
 
 - Air density from temperature, station pressure (entered, or from altitude by the standard atmosphere) and humidity.
 - Wind in up to 3 zones along the path, each with speed and the clock direction it comes from.
-- Optional: spin drift (Miller stability from twist, its hand, bullet length and diameter), Coriolis (the bearing,
-  typed or the map's target's, and the latitude, the GPS's while it has a fix), powder temperature sensitivity.
+- Optional: spin drift (Miller stability from twist, its hand, bullet length and diameter), the earth's turn (2.1,
+  from the latitude, the GPS's while it has a fix, and the bearing), powder temperature sensitivity.
 - The zero: the bore's angle that brings the bullet back to the line of sight at the zero range.
+- Each range's drop and drift are rounded to the nearest millimeter, so a left and a right that mirror each other
+  come out the same size.
 - Working state is static: one caller at a time, from the UI task's tick, never while drawing.
+
+### 2.1 The earth's turn
+
+The earth's rotation is in the equations of motion: the acceleration −2Ω×v, v the bullet's velocity over the ground,
+Ω the earth's rotation (ω = 7.292115e-5 rad/s). At latitude φ, Ω has a part about the local vertical, ω sin φ, and a
+part about the local north, ω cos φ. The solver takes them as two effects, each with its own switch in `ball_env_t`
+(the calculator's Coriolis turns both on, 7.1):
+
+| Effect | Ω's part | Moves the shot | Needs |
+|---|---|---|---|
+| Coriolis (`coriolis`) | about the vertical, ω sin φ | right north of the equator, left south of it, whatever the bearing | the latitude |
+| Eötvös (`eotvos`) | about the north, ω cos φ | up when the shot goes east, down west, none north or south; most at the equator; a little sideways too on a slope with the shot going north or south | the latitude and the bearing (true) |
+
+In the line of sight's frame (x along it, y up, z right; incline θ, bearing A clockwise from true north) the vertical
+part is ω sin φ (sin θ, cos θ, 0) and the north part ω cos φ (cos A cos θ, −cos A sin θ, −sin A). The vertical part
+moves the shot only sideways in that frame. The zero is found without the earth's turn.
+
+The flat-fire formulas (sideways ω X T sin φ, up ω X T cos φ sin A; X the range, T the time of flight) take the
+bullet's speed as constant. Drag slows the bullet, and the velocity the turn gives it slows with it, so they say too
+much. Against a double-precision integration of the full equations (`tests/host/ballisticsTest.c`):
+
+| Load | 300 m | 500 m | 700 m | 1000 m |
+|---|---|---|---|---|
+| .308 Win 175 gr SMK: flat-fire over the integration | +4 % | +8 % | +12 % | +19 % |
+| 6.5 Creedmoor 140 gr | | | | +12 % |
+| .223 Rem 77 gr | | | | +22 % |
+
+The solver agrees with that integration to 1 mm plus 2 % at 300, 600 and 1000 m: level, up and down a slope, either
+hemisphere, at the equator. The check against a published figure: at 1000 yd and 45° N, a .308 175 gr shot due east
+moves 72 mm right and 72 mm up (84 mm by the flat-fire formulas); Applied Ballistics gives 2.5 to 3.0 in (64 to
+76 mm) for each.
 
 ## 3. Ammunition
 

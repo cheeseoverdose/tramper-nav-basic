@@ -3,7 +3,10 @@
 // Exterior ballistics (ballistics.h, docs/spec/ballistics.md): the trajectory in the line of sight's frame (x along it,
 // y up from it, z right), meters and meters a second as Q32 in 64 bits, a step of 1/1024 s by Heun's method (the drag
 // at the step's start and at its Euler end, averaged): within a millimeter of a double-precision Runge-Kutta solution
-// at 1200 m (tests/host/ballisticsTest.c)
+// at 1200 m (tests/host/ballisticsTest.c). The earth's turn is an acceleration in the same equations, -2 Omega x v,
+// so the drag slows the sideways and upward speed it gives the bullet as it slows the bullet: the flat-fire formulas
+// (Omega X t sin latitude, Omega X t cos latitude sin bearing) hold for a bullet that keeps its speed, and say 12 to
+// 22 % too much at 1000 m for a rifle bullet that loses half of it (docs/spec/ballistics.md 2.1)
 #include <string.h>
 #include "ballistics.h"
 #include "navigate/nav_geo.h"
@@ -13,6 +16,7 @@
 #define BATCH		16			// ranges a flight records: more take another flight from the muzzle
 #define Q32		4294967296LL
 #define G_Q32		42119241033LL		// 9.80665 m/s^2
+#define W_Q40		80177652LL		// the earth's turn, 7.292115e-5 rad/s (a sidereal day): rad/s, Q40
 #define K_Q40		752311120LL		// pi / 8 * 1.225 kg/m^3 / 703.0696 (BC lb/in^2 to kg/m^2): 1/m, Q40
 
 typedef struct {
@@ -94,6 +98,8 @@ typedef struct {
 	uint8_t zones;
 	int64_t until[BALL_ZONES];	// where each wind zone ends, m Q32
 	int64_t wx[BALL_ZONES], wy[BALL_ZONES], wz[BALL_ZONES];	// the air's motion in it, m/s Q32
+	bool turn;			// the earth's turn counts
+	int64_t ox, oy, oz;		// ... it in the line of sight's frame, rad/s Q40
 } fly_t;
 
 static int32_t zero_urad;
@@ -152,6 +158,13 @@ static void accel(fly_t *f, int64_t x, int64_t vx, int64_t vy, int64_t vz, int64
 	a[0] = -((d * rx) >> 12) + f->ga;
 	a[1] = -((d * ry) >> 12) + f->gc;
 	a[2] = -((d * rz) >> 12);
+	if (f->turn) {
+		// The earth's turn: -2 Omega x v, with the speed over the ground (m/s Q16) times Omega (rad/s Q40), Q56
+		int64_t ux = vx >> 16, uy = vy >> 16, uz = vz >> 16;
+		a[0] -= (f->oy * uz - f->oz * uy) >> 23;
+		a[1] -= (f->oz * ux - f->ox * uz) >> 23;
+		a[2] -= (f->ox * uy - f->oy * ux) >> 23;
+	}
 }
 
 // Heun's step. Its accelerations static, as the flights' state: the UI task's stack is small
@@ -316,6 +329,24 @@ bool ball_solve(const ball_rifle_t *r, const ball_env_t *e, const uint16_t *rang
 	int32_t si = sin_d10(e->incline_d10), ci = cos_d10(e->incline_d10);
 	f.ga = -((G_Q32 * si) >> 14);
 	f.gc = -((G_Q32 * ci) >> 14);
+	// The earth's turn in it (the line of sight up th from level, its bearing A clockwise from true north, the
+	// latitude L): its part about the local vertical, w sin L (sin th, cos th, 0), with Coriolis; its part about the
+	// local north, w cos L (cos A cos th, -cos A sin th, -sin A), with Eötvös. The zero above is found without it
+	f.turn = e->coriolis || e->eotvos;
+	if (f.turn) {
+		int32_t lat10 = (int32_t)((e->lat_e7 + (e->lat_e7 < 0 ? -500000 : 500000)) / 1000000);
+		int64_t up = (W_Q40 * sin_d10(lat10)) >> 14, north = (W_Q40 * cos_d10(lat10)) >> 14;
+		if (e->coriolis) {
+			f.ox += (up * si) >> 14;
+			f.oy += (up * ci) >> 14;
+		}
+		if (e->eotvos) {
+			int64_t along = (north * cos_d10(e->azimuth_d10)) >> 14;
+			f.ox += (along * ci) >> 14;
+			f.oy -= (along * si) >> 14;
+			f.oz -= (north * sin_d10(e->azimuth_d10)) >> 14;
+		}
+	}
 	f.zones = e->zones;
 	for (uint8_t z = 0; z < e->zones; z++) {
 		const ball_wind_t *w = &e->wind[z];
@@ -341,8 +372,10 @@ bool ball_solve(const ball_rifle_t *r, const ball_env_t *e, const uint16_t *rang
 			ball_point_t *o = &out[base + i];
 			const state_t *p = &pts[i];
 			o->ok = true;
-			o->drop_mm = (int32_t)((p->y * 1000) >> 32);
-			o->drift_mm = (int32_t)((p->z * 1000) >> 32);
+			// to the nearest mm: a shift alone floors, a millimeter low and left at worst, so that a small effect
+			// (the earth's turn's, 2.1) read as the difference of two solutions came out larger one way than the other
+			o->drop_mm = (int32_t)((p->y * 1000 + (1LL << 31)) >> 32);
+			o->drift_mm = (int32_t)((p->z * 1000 + (1LL << 31)) >> 32);
 			o->tof_us = (uint32_t)(((uint64_t)steps[i] * 1000000) >> (16 + DT_SHIFT));
 			int64_t vx = p->vx >> 16, vy = p->vy >> 16, vz = p->vz >> 16;
 			uint32_t v = nav_isqrt64((uint64_t)(vx * vx + vy * vy + vz * vz));	// Q16
@@ -357,16 +390,6 @@ bool ball_solve(const ball_rifle_t *r, const ball_env_t *e, const uint16_t *rang
 					(uint32_t)((uint64_t)(pow183[t4 + 1] - pow183[t4]) * tf / 250000);	// x 4096
 				int64_t sd = (int64_t)tp * (sg + 78643) * 25400 / 4 * 5 / 65536 / 4096 / 1000;	// mm
 				o->drift_mm += (int32_t)(r->twist_left ? -sd : sd);
-			}
-			// Coriolis: right of the shot (left south of the equator) by the earth's turn, 7.2921e-5 rad/s, times
-			// the level distance and the time; up when the shot goes east
-			if (e->coriolis) {
-				int64_t xh = ((int64_t)range_m[base + i] * 1000 * ci) >> 14;	// mm
-				int64_t xt = xh * (int64_t)o->tof_us / 1000;			// mm ms
-				int64_t om = (xt * 80178) >> 40;				// mm: x 7.2921e-8 per ms
-				int32_t lat10 = (int32_t)(e->lat_e7 / 1000000);
-				o->drift_mm += (int32_t)((om * sin_d10(lat10)) >> 14);
-				o->drop_mm += (int32_t)((((om * cos_d10(lat10)) >> 14) * sin_d10(e->azimuth_d10)) >> 14);
 			}
 		}
 	}
