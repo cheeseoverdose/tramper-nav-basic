@@ -477,6 +477,17 @@ The volume control works on the audio amplifier directly. RadioFoundry doesn't r
 
 A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (anti-aliased) bold text one size larger than on other 240 x 320 radios.
 
+### DM-32UV squelch
+
+With no signal, the receiver's noise reads higher on 2 m than on 70 cm, and the radio allows for it: a squelch level
+opens on about the same signal on both bands. If a 2 m channel opens with nobody on it, go up a level. **Tools >
+7 Diagnostics** shows the noise reading on the `rx` line (`nz`, larger is more noise): on an empty channel it should
+read 67 or more, where level 1 stays shut.
+
+The speaker comes on once the squelch has seen a signal (it looks every 25 ms), so a short burst such as an APRS
+packet loses its first moment. On the APRS frequency the squelch stays open 300 ms after a packet, so its end isn't
+cut. APRS receive hears the radio with the squelch shut too: what the speaker missed doesn't cost the packet.
+
 ### What the DM-32UV lacks
 
 - Set aside in the Tramper Nav Basic image: the **Night2 (green)** theme and its Home. They stay in the source

@@ -167,6 +167,16 @@ static inline uint8_t fd6818_noise_plus(uint16_t r65, uint8_t offset)
 	return n > 255u ? 255u : (uint8_t)n;
 }
 static inline uint8_t fd6818_noise(uint16_t r65) { return fd6818_noise_plus(r65, FD6818_NOISE_OFFSET); }
+// The floor sits higher on VHF (57-63) than on most UHF channels (43-51), so with one offset every squelch level is
+// tighter on VHF, about four levels: level 1 there wants as much quieting (18-24 under the floor) as level 5 does on
+// UHF. A board that knows its band uses fd6818_noise_band, with FD6818_NOISE_OFFSET_VHF on VHF: level 1 wants about
+// half the quieting it did (8-14), still no less than on UHF (4-12). The quietest VHF floor reads 72, over level 1's
+// close line (67) as UHF's quietest (68) is
+#define FD6818_NOISE_OFFSET_VHF	15u
+static inline uint8_t fd6818_noise_band(uint16_t r65, bool vhf)
+{
+	return fd6818_noise_plus(r65, vhf ? FD6818_NOISE_OFFSET_VHF : FD6818_NOISE_OFFSET);
+}
 // The chip's own carrier limits for a squelch that opens on signal strength: the glitch count (0x6A low byte) at most
 // 140 on a 12.5 kHz or digital channel, 120 on a 25 kHz one, and the noise (0x65 low byte) at most
 // 82.5 - 0.38 x the RSSI raw value (0x67 bits 8:0), capped at 45 and floored at 41 (narrow) or 39 (wide). False: no

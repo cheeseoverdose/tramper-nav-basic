@@ -194,6 +194,14 @@ static void test_helpers(void)
 	// the measured floor (43) stays shut at the loosest squelch level (opens below 64), a strong carrier (8) opens the
 	// tightest (below 40): core/radio/radio_sm.h RADIO_SQL_*
 	CHECK(fd6818_noise(43) >= 64 && fd6818_noise(8) < 40);
+	// By band: UHF as fd6818_noise; VHF's floor (57-63) shut at level 1 and over its close line (67, so the core counts
+	// it an idle poll), level 1 opening at 48 (about half the quieting under the floor that 38 was), a strong carrier
+	// opening the tightest level
+	CHECK(fd6818_noise_band(43, false) == fd6818_noise(43) && fd6818_noise_band(0xAB08, false) == 33);
+	CHECK(fd6818_noise_band(57, true) >= 67 && fd6818_noise_band(63, true) >= 67);
+	CHECK(fd6818_noise_band(48, true) < 64 && fd6818_noise_band(49, true) >= 64 && fd6818_noise(38) < 64 &&
+	      fd6818_noise(39) >= 64);
+	CHECK(fd6818_noise_band(8, true) < 40 && fd6818_noise_band(0x00FF, true) == 255);
 
 	// The carrier limits: glitch over 140 narrow / 120 wide is no carrier
 	CHECK(fd6818_sql_carrier(30, 140, 100, false));

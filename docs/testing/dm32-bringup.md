@@ -209,7 +209,10 @@ between Baofeng DM-32UV radios and between a DM-32UV and Kenwood 5000-series rad
 - Sub-audio: the C7000 makes the TX tones, the FD6818 detects the RX tones (settled on the radio and the SDR bench).
 - Codec 049: DMR voice encodes and decodes (the SDR bench modem decodes our AMBE with few FEC corrections); 046 untried.
 - UART divisor 46 (0.9 % slow) or 45 (1.3 % fast).
-- RSSI dBm offset and the noise scale for the squelch.
+- RSSI dBm offset and the noise scale for the squelch. The noise offsets (25 on UHF, 15 on VHF:
+  [hardware-dm32.md](../spec/hardware-dm32.md), Noise) come from the DM-1801 Pro's floors. To check: `nz` on the
+  diagnostics' `rx` line on an empty channel reads 67 or more on both bands (else level 1 opens on noise), and level 1
+  opens on a weak station on 2 m about as on 70 cm.
 - GPS: NMEA arrives on UART1 at 9600 (section 12): `gps yes`, 291 good sentences and 0 bad 26 s after start-up (on the
   radio, indoors, no fix). Later (2026-11-18, a local build): outdoors, a 3D fix with 6 to 13 satellites, and NMEA
   stayed clean (about 200,000 sentences, 1 bad). Time to the first fix outdoors, one run each: 17 s after a software
