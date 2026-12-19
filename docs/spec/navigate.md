@@ -137,7 +137,7 @@ and written a few bytes at a time, never as one 128-byte buffer: the UI reads th
 | 91 | 1 | The map's panning speed, 1 to 10 (another value, in a record from before it: 4) |
 | 92 | 4 | The APRS log's first sector sequence (its Delete; `0xFFFFFFFF` in a record from before it: 0) |
 | 96 | 1 | APRS stations: 1 on (0, or `0xFF` from before it: off) |
-| 97 | 1 | APRS range, tens of km: 1 to 10 (another value, in a record from before it: 1) |
+| 97 | 1 | APRS range, tens of km: 1 to 25 (another value, in a record from before it: 1) |
 | 98 | 1 | APRS heard: 1 Simplex (0, or `0xFF` from before it: All) |
 | 99 | 1 | Old APRS tracks: 1 on (0, or `0xFF` from before it: off) |
 | 100 | 1 | Hunt marks: 1 hidden (0, or `0xFF` from before it: shown) |
@@ -170,7 +170,7 @@ The APRS receiver (`aprs_set_heard_hook`, [aprs.md](aprs.md)) calls `navigate_ap
 heard on FM, direct (no digipeater marked as used in its path) or through digipeaters, never an iGate's third-party
 packet or DMR. It does so when the position moved, when it came direct where it had come only through a digipeater,
 or 10 minutes after the station's last one. With APRS stations on, a clock (a fix that carried the time, since
-start-up) and the station no more than 100 km (the most APRS range can be) from where the radio was at its last fix,
+start-up) and the station no more than 250 km (the most APRS range can be) from where the radio was at its last fix,
 the position is queued (two at most) and the housekeeping task logs it with the time now and how it came. The log is
 kept as the track is: when full, the oldest sector is written over. `navigate_aprs_each` reads it back newest first,
 back to a time (the map's last day) or all of it; `navigate_aprs_clear` starts it after the newest, as Clear track
@@ -243,7 +243,7 @@ Queued for the housekeeping task as the other requests are, each false without t
 | `nav-course` | Follow, Follow in reverse, Add waypoint, Rename, Delete, then its waypoints in order with the way from the one before | digits or OK; OK on a waypoint: its actions |
 | `nav-course-pt` | Move up, Move down, Take out of the course, Go to | digits or OK |
 | `nav-pick` | The waypoints, nearest first, to add one to the course | OK: add it at the end |
-| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone (`Not set` at first; `NZ time` in a `CONFIG_NAV_NZ` build, section 8), Track spacing, APRS stations (on, off; dimmed in an area with no room for the log), APRS heard (All, Simplex), APRS range (10 to 100 km in steps of 10; 10 at first), Old APRS tracks (off: the last day's; on: every position logged). The last three are dimmed, and refused with "APRS stations off", while APRS stations is off. With the hunter's calculator, Hunt marks (shown, hidden). With `CONFIG_NAV_BASEMAP`, Map names (on, off: the basemap's towns', peaks' and huts' names, 7.4). With `CONFIG_NAV_TOPO`, Contour lines (on, off; `Not loaded`, dimmed and refused with "No height map in this radio", while the flash holds no height file), the last row | OK: change; on the variation, the time zone, the spacing and the range Up / Down change and OK ends |
+| `nav-settings` | North (true, magnetic), Magnetic variation, Map up (north, track), Auto zoom, Time zone (`Not set` at first; `NZ time` in a `CONFIG_NAV_NZ` build, section 8), Track spacing, APRS stations (on, off; dimmed in an area with no room for the log), APRS heard (All, Simplex), APRS range (10 to 100 km in steps of 10, then 150, 200 and 250 km; 10 at first), Old APRS tracks (off: the last day's; on: every position logged). The last three are dimmed, and refused with "APRS stations off", while APRS stations is off. With the hunter's calculator, Hunt marks (shown, hidden). With `CONFIG_NAV_BASEMAP`, Map names (on, off: the basemap's towns', peaks' and huts' names, 7.4). With `CONFIG_NAV_TOPO`, Contour lines (on, off; `Not loaded`, dimmed and refused with "No height map in this radio", while the flash holds no height file), the last row | OK: change; on the variation, the time zone, the spacing and the range Up / Down change and OK ends |
 | `nav-memory` | Settings > My radio > Memory: what is free (waypoints and courses left, the track's free share and about how far it logs at its spacing), and the APRS log's free share; then Delete waypoints (the courses go too), Delete courses, Delete track, Delete APRS tracks | digits or OK: each asks first |
 | `nav-full` | The alert when nearly full: the track log or the APRS log at 99% of what it holds, or 495 of the 500 waypoints. Do not delete (first), a dim line under it with what that leaves (the track writes over its oldest points; marking stops at 500), Delete old track (`navigate_track_trim`), Delete old waypoints (`navigate_wpt_trim`), Delete old APRS (`navigate_aprs_trim`), Delete all (asks first; the APRS log too) | digits or OK; Back: do not delete |
 | `nav-confirm` | Yes / No for Clear track, Reset trip, Delete, and Memory's and the alert's deletes; No is first | |
@@ -264,6 +264,17 @@ without a fix) and its coordinates. OK goes to it, a long OK marks a waypoint th
 radio: another page, the menu, Back and any other screen leave it where it was moved (in RAM: a restart centers it), and
 coming back to it shows "5 to recenter" for a moment. Other digits do nothing on the pages.
 
+Another screen can open the heard map on a place it shows (`ui_navigate_show`): a heard station's **Show on map**
+([aprs.md](aprs.md), Stations heard). The heard map is a `nav` screen of its own over that screen, titled Heard (as the
+screens it came from) and on its Map page, as if panned there: the crosshair on the place, north up, the scale as it
+was, and the place's name beside the crosshair where there is room (right, left, above, then below; kept before any
+other name is placed) and at the start of the header line where the line still fits (a narrow one drops the name before
+cutting the distance). OK goes to it and a long OK marks a waypoint there, both under its name; 2 4 6 8 move off it (the
+name goes), 5 puts the map back on the radio (still the heard map), Back returns to the screen it came from. It is the
+only map with the other stations heard on APRS (below); the station's own callsign is left off them while the crosshair
+names it. The navigation map's page and place wait under it: the next navigation map on top (Back down to one, or one
+opened from the menu) has them as they were, with "5 to recenter" if it was moved.
+
 The hunter's calculator's marks (Mark target on map, [ballistics 7](ballistics.md#7-calculator)) are waypoints with a
 symbol: a target is drawn as a ring with a crosshair, the place the shot was taken from as a small triangle, both in red,
 with their names. Each shot is joined to its target (the target marked last before it: a shot is stored after its
@@ -271,7 +282,8 @@ target) by a red line, and the distance between them is written beside its middl
 no other text is). Up to 16 such marks are joined. With Hunt marks hidden, they are left off the map; they are still
 waypoints, in the lists and for Range from map.
 
-With APRS stations on (2.5), the map draws the last day of the log (all of it with Old APRS tracks): each station's
+With APRS stations on (2.5), the heard map draws the last day of the log (all of it with Old APRS tracks); the
+navigation map never does, so its waypoints and the land stay clear. Each station's
 positions joined newest to oldest in their own color under the waypoints, and over them an arrow at its newest the way
 it goes (the course it sent, else from its position before that one; a dot with neither) and its callsign beside it:
 right, left, above, below or at a corner, else right, left, above or below 10 pixels further out (beside the radio's

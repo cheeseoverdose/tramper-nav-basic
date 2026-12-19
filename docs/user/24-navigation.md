@@ -41,7 +41,7 @@ needle at the top right points north. **Up** zooms in and **Down** zooms out, fr
 | **Map up** | **North up**, or **Track up**: the map turns so the way you walk is up |
 | **Auto zoom** | The map picks the closest scale that shows where you are going. **Up** or **Down** switch it off |
 | **Hunt marks** | **Shown** (the default) or **Hidden**: the targets and shots marked from **Ballistics** |
-| **Map names** | **On** (the default) or **Off**: the names of towns, peaks and huts on the map ([Basemap](#basemap)). Off, a peak shows its height alone; your waypoints' names and APRS callsigns stay |
+| **Map names** | **On** (the default) or **Off**: the names of towns, peaks and huts on the map ([Basemap](#basemap)). Off, a peak shows its height alone; your waypoints' names and the heard map's APRS callsigns stay |
 | **Contour lines** | **On** (the default) or **Off**: the ground's contour lines ([Contour lines](#contour-lines)). **Not loaded** while the radio has no height map |
 
 Move the map with **2** (north), **4** (west), **6** (east) and **8** (south). **7** and **9** make each press move
@@ -51,6 +51,14 @@ radio keeps the speed you set. A crosshair marks the middle, and the top lines s
 you, and its coordinates. **OK** goes to it, holding **OK** marks a waypoint there. Only **5** centers the map on you
 again: it stays where you moved it when you turn the page, open the menu or leave it, and when you come back to it, "5
 to recenter" shows for a moment. Switching the radio off and on centers it.
+
+A station you've heard on APRS can be put in the middle of the map: in **Tools > APRS > Stations heard**, select the
+station and choose **Show on map** (under **Message**; only for a station that has sent its position). The heard map
+opens (its title says **Heard**) with the crosshair on where the station was last heard and its callsign beside it, and
+the top line shows how far and which way it is from you. **OK** goes to it and holding **OK** marks a waypoint there,
+both named after the station; **5** puts the heard map back on you, and **Back** returns to the station. The other
+stations you've heard show on the heard map too ([APRS stations](#aprs-stations)). Your navigation map never shows
+them, and it is just as you left it when you come back to it.
 
 **Ballistics > Mark target on map** marks the target, where the range and bearing put it, and the place you shoot
 from. The map shows a target as a red ring with a crosshair and the shot as a small red triangle, joined by a red line
@@ -239,8 +247,9 @@ oldest points are written over.
 
 ## APRS stations
 
-With **APRS stations** on (**#**, **0 Settings**, **7**), the radio puts other APRS users on the map: their tracks, and
-where they were last an arrow the way they are heading, with their callsign, zoomed out too (from the 2 km scale out a
+With **APRS stations** on (**#**, **0 Settings**, **7**), the radio keeps other APRS users' tracks and shows them on the
+heard map (a station's **Show on map**, above), not on your navigation map: their tracks, and where they were last an
+arrow the way they are heading, with their callsign, zoomed out too (from the 2 km scale out a
 waypoint's name gives way to a callsign where the two would meet). The arrow follows the course their radio sends, else
 the way they moved from their last position; a station heard only once, standing still, is a dot. Where stations are
 close together, their callsigns keep their places when one of them is heard again. Stations heard straight from their
@@ -251,18 +260,18 @@ channel there while you walk.
 | Setting (**#**, **0 Settings**) | Does |
 |---|---|
 | **8 APRS heard** | **All** (the default): stations heard direct and through digipeaters. **Simplex**: only positions heard straight from the other radio |
-| **9 APRS range** | How far from you a station can be and still be shown: 10 to 100 km in steps of 10, 10 km at first. **OK**, then **Up** / **Down** change it and **OK** ends. A station counts by where it was heard last: one that has moved out of range goes off the map, its older positions with it |
-| **0 Old APRS tracks** | **On**: the older tracks too, on the map and the page. **Off** (the default): the last 24 hours |
+| **9 APRS range** | How far from you a station can be and still be shown: 10 to 100 km in steps of 10, then 150, 200 and 250 km, 10 km at first. **OK**, then **Up** / **Down** change it and **OK** ends. A station counts by where it was heard last: one that has moved out of range goes off the heard map, its older positions with it |
+| **0 Old APRS tracks** | **On**: the older tracks too, on the heard map and the page. **Off** (the default): the last 24 hours |
 
 These three are dimmed while **APRS stations** is off.
 
 | Where | What |
 |---|---|
-| Map | Each station's track and where it is now, up to 16 stations, the ones heard most recently |
+| Heard map | Each station's track and where it is now, up to 16 stations, the ones heard most recently |
 | **APRS** page (after Elevation; **Left** from the map) | Each station with an arrow to it, its callsign and how far. The arrows turn with the way you walk while you move (the top line says **Track up**), else north is up (**North up**). A station heard more than 15 minutes ago is dim |
 
 The radio keeps their tracks apart from yours: about 5 100 positions, then the oldest are written over (the memory
-alert warns at 99%). Stations more than 100 km from you aren't kept: no range shows them. **Settings > My radio >
+alert warns at 99%). Stations more than 250 km from you aren't kept: no range shows them. **Settings > My radio >
 Memory > Delete APRS tracks** deletes them and leaves your own track. A change of **APRS heard** or **APRS range**
 applies to what the radio has kept, not only to what it hears next.
 

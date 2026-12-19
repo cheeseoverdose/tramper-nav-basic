@@ -1037,7 +1037,7 @@ msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
 msgstr "Pas de RX APRS"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_navigate.c
 msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "Entendu"
@@ -1061,6 +1061,11 @@ msgstr "Message"
 msgctxt "APRS_BODY_STATION_GONE"
 msgid "No longer in list"
 msgstr "Plus dans la liste"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_ROW_SHOW_ON_MAP"
+msgid "Show on map"
+msgstr "Voir sur la carte"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_DISTANCE"
@@ -5018,6 +5023,11 @@ msgid "Map point"
 msgstr "Pt carte"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_GOING_TO"
+msgid "Going to "
+msgstr "Vers "
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_GOING_POINT"
 msgid "Going to the map point"
 msgstr "Vers le point de la carte"
@@ -5106,11 +5116,6 @@ msgstr "Traces enregistrées"
 msgctxt "NAV_TOAST_NOT_RECORDING"
 msgid "Not recording tracks"
 msgstr "Traces non enregistrées"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_TOAST_GOING_TO"
-msgid "Going to "
-msgstr "Vers "
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_HINT_WAYPOINTS"
@@ -5339,8 +5344,8 @@ msgstr "Pas de place pour l'APRS"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_APRS_ON"
-msgid "APRS stations on the map"
-msgstr "Stations APRS sur la carte"
+msgid "APRS stations on"
+msgstr "Stations APRS activées"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_APRS_OFF"

@@ -59,6 +59,19 @@ static int16_t heading_last = -1;	// Track up: the way the radio last went (stan
 static uint8_t zoom_shown = NAV_ZOOM_DEFAULT;	// the scale the map drew at last (Auto's choice)
 static bool panning;			// the map moved off the radio (2 4 6 8), north up, a crosshair at its center: until 5
 static int32_t pan_lat, pan_lon;	// ... where it is
+static char pan_name[NAV_NAME_LEN + 1];	// ... a place another screen showed there (ui_navigate_show): its name by
+					// the crosshair, and OK's point and long OK's waypoint named after it, until it moves
+
+// The heard map: the map opened on a station heard (ui_navigate_show), a navigation screen of its own on the stack
+// with this arg. Only it shows the other stations heard on APRS; the navigation map never does (docs/spec/navigate.md
+// 5). The navigation map's page and place wait under it, and are back when a navigation map is on top again
+#define NAV_ARG_HEARD	2u
+static struct {
+	bool held;
+	bool panning;
+	uint8_t page;
+	int32_t lat, lon;
+} nav_under;
 
 // The course open (its page, a point's actions, the waypoint picker): its copy, written back whole by each edit, and
 // where its waypoints are (navigate_wpt_at slots, NO_SLOT for one not found)
@@ -368,9 +381,52 @@ void ui_navigate_reset(void)
 {
 	told_track = told_wpts = told_aprs = false;
 	map_was_on = panning = false;
+	pan_name[0] = '\0';
+	nav_under.held = false;
 #if CONFIG_NAV_TOPO
 	topo_waiting = false;
 #endif
+}
+
+static bool heard_map(void)
+{
+	return ui_frame()->scr == SCR_NAV && ui_frame()->arg == NAV_ARG_HEARD;
+}
+
+// A navigation map on top again after a heard map: its page and place as they were before it
+static void heard_done(void)
+{
+	if (!nav_under.held || ui_frame()->scr != SCR_NAV || ui_frame()->arg == NAV_ARG_HEARD)
+		return;
+	nav_under.held = false;
+	panning = nav_under.panning;
+	pan_lat = nav_under.lat;
+	pan_lon = nav_under.lon;
+	page = nav_under.page;
+	pan_name[0] = '\0';
+	map_moved();
+}
+
+// The heard map over the screen on top (Back goes back to it), on a place that screen shows: a station heard, from its
+// page in Tools > APRS > Stations heard. North up with the crosshair on it and its name beside, as if panned there:
+// 5 puts the map back on the radio, OK goes to the place, a long OK marks it, both named after it
+void ui_navigate_show(int32_t lat, int32_t lon, const char *name)
+{
+	if (!nav_under.held) {	// (one heard map after another: the navigation map's is kept already)
+		nav_under.held = true;
+		nav_under.panning = panning;
+		nav_under.page = page;
+		nav_under.lat = pan_lat;
+		nav_under.lon = pan_lon;
+	}
+	pan_lat = lat;
+	pan_lon = lon;
+	panning = true;
+	str_copy(pan_name, sizeof pan_name, name != NULL ? name : "");
+	map_moved();
+	page = PG_MAP;
+	map_was_on = true;	// asked for: no reminder that the map is off the radio
+	ui_push(SCR_NAV, NAV_ARG_HEARD);
 }
 
 bool ui_navigate_tick(void)
@@ -392,6 +448,7 @@ bool ui_navigate_tick(void)
 	}
 	if (v.fix && v.moving && v.pos.course != NAV_COURSE_NONE)
 		heading_last = (int16_t)v.pos.course;
+	heard_done();
 	// Back on a map that was left moved: a moment's reminder that it isn't on the radio
 	bool on_map = ui_frame()->scr == SCR_NAV && page == PG_MAP, redraw = false;
 #if CONFIG_NAV_TOPO
@@ -1078,6 +1135,8 @@ static __attribute__((noinline)) void aprs_names(void)
 	n_aprs_placed = 0;
 	for (uint8_t a = 0; a < n; a++) {
 		uint8_t i = ord[a];
+		if (panning && pan_name[0] && strcmp(ad.call[i], pan_name) == 0)
+			continue;	// shown from its Heard page: its callsign is by the crosshair already
 		for (int t = was[a] < 12 ? -1 : 0; t < 12; t++) {
 			int k = t < 0 ? was[a] : t;
 			if ((t >= 0 && t == was[a]) || !aprs_name_at(i, k))
@@ -1448,12 +1507,18 @@ static void __attribute__((noinline)) bm_points(const proj_t *pj, const bm_box_t
 #define MAP_MIN_PLOT	48	// the plot's least height under a two-line header (half that under one line)
 
 // The header's two lines: the point gone to (its name and distance) or the track, then its bearing and the speed;
-// while panning, how far and which way the crosshair is from the radio ("--" without a fix), then its coordinates
+// while panning, how far and which way the crosshair is from the radio ("--" without a fix), after the name of a place
+// another screen showed there, then its coordinates
 static void header_text(const nav_view_t *v, char *a, size_t na, char *c, size_t nc)
 {
 	sbuf_t b;
 	sb_init(&b, a, na);
 	if (panning) {
+		if (pan_name[0]) {	// a place another screen showed: what it is first, dropped before the distance is cut
+			sb_str(&b, TEXT_ALT_OPEN);
+			sb_str(&b, pan_name);
+			sb_str(&b, "  " TEXT_ALT_NEXT TEXT_ALT_CLOSE);
+		}
 		if (v->fix) {
 			sb_dist(&b, nav_distance_m(v->pos.lat, v->pos.lon, pan_lat, pan_lon));
 			sb_chr(&b, ' ');
@@ -1867,11 +1932,26 @@ static void draw_map(const nav_view_t *v, int y)
 		keep_clear((int)rx - 10, (int)ry - 10, 21, 21);
 	if (panning)
 		keep_clear(pj.cx - 8, pj.cy - 8, 17, 17);
+	// a place another screen showed: its name beside the crosshair where there is room (right, left, above, below; the
+	// header names it too), kept before any other name is placed
+	const font_t *pnf = ui_layout.tiny;
+	int pnw = panning && pan_name[0] ? gfx_text_width(pnf, pan_name) : 0, pnx = 0, pny = 0;
+	for (int k = 0; pnw && k <= 4; k++) {
+		if (k == 4) {
+			pnw = 0;	// no room on this screen
+			break;
+		}
+		pnx = k == 0 ? pj.cx + 10 : k == 1 ? pj.cx - 10 - pnw : pj.cx - pnw / 2;
+		pny = k < 2 ? pj.cy - pnf->h / 2 : k == 2 ? pj.cy - 10 - pnf->h : pj.cy + 10;
+		if (take(pnx - 1, pny, pnw + 2, pnf->h))
+			break;
+	}
 #if CONFIG_NAV_BASEMAP
 	uint8_t kept = n_taken;
 	bm_points(&pj, &bmb, bar_m, false, true, kept);	// the basemap's places under the waypoints, their names after
 #endif
-	if (v->set.aprs)
+	bool heard = v->set.aprs && heard_map();	// the stations heard: on the heard map only
+	if (heard)
 		aprs_overlay(v, &pj, rot, false);	// other stations' tracks under the waypoints
 	wpt_draw_t wd = { &pj, &v->target, wpt_color(), false, v->set.hunt_hidden };
 #if CONFIG_BALLISTICS
@@ -1883,11 +1963,11 @@ static void draw_map(const nav_view_t *v, int y)
 	// waypoints' go first. From 2 km out the waypoints crowd round the radio, and the callsigns go first, so each
 	// station keeps its own and the waypoints' names give way
 	bool aprs_first = bar_m > 1000u;
-	if (v->set.aprs && aprs_first)
+	if (heard && aprs_first)
 		aprs_overlay(v, &pj, rot, true);
 	wd.labels = true;
 	(void)ui_svc_nav_wpt_each(wpt_draw, &wd);
-	if (v->set.aprs && !aprs_first)
+	if (heard && !aprs_first)
 		aprs_overlay(v, &pj, rot, true);
 #if CONFIG_NAV_BASEMAP
 	bm_points(&pj, &bmb, bar_m, true, !v->set.names_hidden, kept);
@@ -1897,6 +1977,10 @@ static void draw_map(const nav_view_t *v, int y)
 	if (panning) {
 		gfx_hline(pj.cx - 7, pj.cy, 15, ui_col.fg);
 		gfx_vline(pj.cx, pj.cy - 7, 15, ui_col.fg);
+	}
+	if (pnw) {
+		gfx_fill(pnx - 1, pny, pnw + 2, pnf->h, ui_col.bg);
+		gfx_text(pnf, pnx, pny, pan_name, aprs_color());
 	}
 	// north: a needle pointing to it (turned with the plot), N under it. The letters on the background: a line under
 	// them (a track, a road) would cut them
@@ -2820,8 +2904,8 @@ static void map_reserve(const nav_view_t *v)
 	gfx_reserve(bm_water_fill());
 	gfx_reserve(bm_water());
 #endif
-	if (v->set.aprs && v->aprs_capacity != 0)
-		gfx_reserve(aprs_color());
+	if (heard_map())
+		gfx_reserve(aprs_color());	// the stations heard, and the name by the crosshair
 #if CONFIG_BALLISTICS
 	if (hunt_n != 0 && !v->set.hunt_hidden)
 		gfx_reserve(hunt_color());
@@ -2837,11 +2921,14 @@ static void map_reserve(const nav_view_t *v)
 static void nav_draw(void)
 {
 	nav_view_t v;
+	heard_done();
 	ui_svc_nav_view(&v);
 	gfx_clear(ui_col.bg);
 	if (v.ready && (page == PG_MAP || (page == PG_APRS && !v.set.aprs)))
 		map_reserve(&v);
-	int y = ui_draw_top(ui_view(), &ui_st, TR(NAV_TITLE_PREFIX, "Nav"), tr(page_names[page])) + 2;
+	// the heard map titled as the screens it came from
+	int y = ui_draw_top(ui_view(), &ui_st, heard_map() ? TR(APRS_TITLE_HEARD, "Heard") : TR(NAV_TITLE_PREFIX, "Nav"),
+			    tr(page_names[page])) + 2;
 	if (!v.ready) {
 		gfx_text(ui_layout.small, 0, y, TR(NAV_WHY_NO_STORAGE, "No navigation storage"), ui_col.warn);
 	} else {
@@ -2937,6 +3024,7 @@ static bool pan_key(const input_event_t *ev)
 		ui_svc_nav_view(&v);
 		int32_t step_dm = (int32_t)pan_step_dm(v.set.pan);
 		nav_move(pan_lat, pan_lon, dx * step_dm, dy * step_dm, &pan_lat, &pan_lon);
+		pan_name[0] = '\0';	// off the place shown
 		map_moved();
 		ui_dirty();
 		return true;
@@ -2946,17 +3034,22 @@ static bool pan_key(const input_event_t *ev)
 		return true;
 	}
 	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
-		ui_svc_nav_goto_point(pan_lat, pan_lon, TR(NAV_NAME_MAP_POINT, "Map point"));
+		ui_svc_nav_goto_point(pan_lat, pan_lon, pan_name[0] ? pan_name : TR(NAV_NAME_MAP_POINT, "Map point"));
 		open_page(PG_POINTER);
-		ui_toast(TR(NAV_TOAST_GOING_POINT, "Going to the map point"));
+		if (pan_name[0])
+			toast2(TR(NAV_TOAST_GOING_TO, "Going to "), pan_name);
+		else
+			ui_toast(TR(NAV_TOAST_GOING_POINT, "Going to the map point"));
 		return true;
 	}
 	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_LONG) {
-		mark_done(ui_svc_nav_mark_at(pan_lat, pan_lon, NULL), NULL);
+		const char *name = pan_name[0] ? pan_name : NULL;
+		mark_done(ui_svc_nav_mark_at(pan_lat, pan_lon, name), name);
 		return true;
 	}
 	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_DIGIT_5) {
 		panning = false;
+		pan_name[0] = '\0';
 		ui_dirty();
 		return true;
 	}
@@ -3016,6 +3109,7 @@ static bool nav_key(const input_event_t *ev)
 
 static void nav_enter(void)
 {
+	heard_done();
 	if (ui_frame()->arg == 0)
 		page = PG_MAP;	// from the GPS screen: the map (a side key or the menu set the page first, arg 1)
 }
@@ -4042,7 +4136,7 @@ static void st_select(uint16_t i, bool hold)
 			return;
 		}
 		s.aprs = !s.aprs;
-		ui_toast(s.aprs ? TR(NAV_TOAST_APRS_ON, "APRS stations on the map") :
+		ui_toast(s.aprs ? TR(NAV_TOAST_APRS_ON, "APRS stations on") :
 			 TR(NAV_TOAST_APRS_OFF, "APRS stations off"));
 		break;
 #if CONFIG_NAV_TOPO
@@ -4129,8 +4223,12 @@ static bool st_key(const input_event_t *ev)
 		if (n >= (int)NAV_LOG_M_MIN && n <= (int)NAV_LOG_M_MAX)
 			s.log_m = (uint8_t)n;
 	} else if (st_edit == ST_APRS_RANGE) {
-		// 10 to 100 km, 10 km a step
-		int n = s.aprs_range + d;
+		// 10 to 100 km, 10 km a step, then 50 km a step to 250 km (in tens of km: 10, 15, 20, 25)
+		int r = s.aprs_range, n;
+		if (d > 0)
+			n = r < 10 ? r + 1 : r + 5 - r % 5;
+		else
+			n = r <= 10 ? r - 1 : (r % 5 ? r - r % 5 : r - 5);
 		if (n >= 1 && n <= (int)NAV_APRS_RANGE_MAX)
 			s.aprs_range = (uint8_t)n;
 	} else {

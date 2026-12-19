@@ -1039,7 +1039,7 @@ static void test_aprs_log(void)
 }
 
 // Heard direct and through digipeaters: both logged, each with how it came; none farther than the most APRS range
-// (100 km) from the radio's last fix, which no setting would show
+// (250 km) from the radio's last fix, which no setting would show
 static void test_aprs_ways(void)
 {
 	sim_flash_create(NAV_ADDR + NAV_SECTORS_APRS * 4096u, &map_aprs);
@@ -1058,26 +1058,26 @@ static void test_aprs_ways(void)
 	navigate_poll(now);
 	aprs_seen_t a = aprs_seen();
 	CHECK(a.n == 2 && a.direct == 1 && !a.first_direct && strcmp(a.first_call, "ZL2DIG-9") == 0 && a.first_course == 90);
-	// 99 km north is logged, 101 km is not; nor 101 km east
-	nav_move(LAT0, LON0, 0, 990000, &lat, &lon);
+	// 245 km north is logged, 255 km is not; nor 255 km east
+	nav_move(LAT0, LON0, 0, 2450000, &lat, &lon);
 	navigate_aprs_heard("ZL3NEAR-1", lat, lon, NAV_COURSE_NONE, false, now);
 	navigate_poll(now);
-	nav_move(LAT0, LON0, 0, 1010000, &lat, &lon);
+	nav_move(LAT0, LON0, 0, 2550000, &lat, &lon);
 	navigate_aprs_heard("ZL3FAR-1", lat, lon, NAV_COURSE_NONE, false, now);
 	navigate_poll(now);
-	nav_move(LAT0, LON0, 1010000, 0, &lat, &lon);
+	nav_move(LAT0, LON0, 2550000, 0, &lat, &lon);
 	navigate_aprs_heard("ZL3EAST-1", lat, lon, NAV_COURSE_NONE, true, now);
 	navigate_poll(now);
 	a = aprs_seen();
 	CHECK(a.n == 3 && strcmp(a.first_call, "ZL3NEAR-1") == 0 && view().aprs_points == 3);
-	// Where the radio was at its last fix decides, gone stale too: 100 km north, 101 km north is 1 km away and 101 km
-	// east 142 km
-	f = fix_at(0, 100000, 0, 0);
+	// Where the radio was at its last fix decides, gone stale too: 250 km north, 255 km north is 5 km away and 255 km
+	// east 357 km
+	f = fix_at(0, 250000, 0, 0);
 	feed(&f);
 	quiet(30);
 	CHECK(!view().fix);
 	navigate_aprs_heard("ZL3EAST-1", lat, lon, NAV_COURSE_NONE, true, now);
-	nav_move(LAT0, LON0, 0, 1010000, &lat, &lon);
+	nav_move(LAT0, LON0, 0, 2550000, &lat, &lon);
 	navigate_aprs_heard("ZL3FAR-1", lat, lon, NAV_COURSE_NONE, false, now);
 	navigate_poll(now);
 	a = aprs_seen();
@@ -1085,7 +1085,7 @@ static void test_aprs_ways(void)
 	// Both kinds read back after a restart, with how they came
 	navigate_flush(now);
 	CHECK(restart());
-	f = fix_at(0, 100000, 0, 0);
+	f = fix_at(0, 250000, 0, 0);
 	feed(&f);
 	a = aprs_seen();
 	CHECK(a.n == 4 && a.direct == 1 && !a.first_direct);

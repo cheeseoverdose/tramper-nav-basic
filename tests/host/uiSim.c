@@ -249,11 +249,13 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "nav_memory", "ok 7 0 down down ok" },	// Settings > My radio > Memory
 	{ "nav_settings_aprs", "ok 6 9 ctx 0 7" },	// other stations heard on APRS: on
 	{ "nav_settings_aprs_range", "ok 6 9 ctx 0 7 9 up up" },	// APRS range changed: 30 km
-	{ "nav_map_aprs", "ok 6 9 ctx 0 7 back down" },
+	// The heard map (a station's Show on map), the only map with the other stations heard: back on the radio (5)
+	{ "nav_map_heard", "aprs:heard ok down ok" },	// on the station, its callsign by the crosshair
+	{ "nav_map_aprs", "ok 6 9 ctx 0 7 back aprs:heard ok down ok 5 down" },
 	{ "nav_aprs", "ok 6 9 ctx 0 7 back enc-" },	// their page, left of the map
 	{ "nav_aprs_simplex", "ok 6 9 ctx 0 7 8 back enc-" },	// APRS heard: Simplex, none through a digipeater
 	{ "nav_aprs_30km", "ok 6 9 ctx 0 7 9 up up ok back enc-" },	// APRS range 30 km: the farther ones too
-	{ "nav_map_aprs_old", "ok 6 9 ctx 0 7 0 back down" },	// the settings' Old APRS tracks
+	{ "nav_map_aprs_old", "ok 6 9 ctx 0 7 0 back aprs:heard ok down ok 5 down" },	// the settings' Old APRS tracks
 	{ "nav_memory_delete", "ok 7 0 down down ok 1" },
 	{ "nav_full", "nav:full" },	// the nearly full alert
 	{ "nav_full_track", "nav:trackfull" },

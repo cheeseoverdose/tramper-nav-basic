@@ -40,7 +40,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
 | SmartBeaconing | More often when you move fast, at once after a turn, rarely when you stand still |
 | Send via | AFSK (on FM), DMR, or both |
 | KISS on USB | The radio works as a KISS TNC for APRS programs on the computer |
-| Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign |
+| Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign, or Show on map to see where it is |
 | Send weather | With a weather meter on the programming port (firmware built with the weather input): In beacon (the default) puts its reading at the start of your beacons' comment, "22.6C 59% 1017hPa"; WX station also sends weather reports while you stand still; Off sends no weather. See Weather below |
 | SSID | The number after your callsign (`N0ABC-9`): 0 to 15, 7 by default. **OK** steps up, holding **OK** steps down; 0 sends the callsign alone. See SSID below. Dimmed on radios that can't send APRS over the air |
 
@@ -54,7 +54,9 @@ The symbol, comment and the DMR destination are set with the debug tool for now
 ## Station details
 
 Open **Stations heard**, select a callsign, and press **OK**. **Message** is first; press OK again to open a message
-addressed to that station. The selection stays on the same callsign when incoming packets reorder the heard list.
+addressed to that station. **Show on map** comes next when the station has sent its position: it opens the
+heard map centered on where the station was last heard, its callsign by the crosshair ([Navigation, Map](24-navigation.md#map)).
+The heard map shows the other stations you've heard too; your navigation map doesn't. **Back** returns here. The selection stays on the same callsign when incoming packets reorder the heard list.
 
 Scroll with **Up / Down** to see distance and direction (when both positions are known), when the station was heard,
 **Direct** or **Via digipeater**, and the position's age if it differs from the last packet's age. Speed in km/h and

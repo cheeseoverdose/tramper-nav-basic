@@ -473,7 +473,10 @@ in Settings > Location ([position.md](position.md) 6).
 Selecting a heard station opens `aprs-station`, a scrollable detail list. The UI keeps its callsign,
 not its row index, and resolves the current station through `ui_svc_aprs_station_find` on each draw. New packets
 can reorder the heard list without changing the open station or Message recipient. Message is the first row and
-opens the composer with that callsign. The remaining rows show distance and compass direction when both positions
+opens the composer with that callsign. With `CONFIG_NAVIGATE`, Show on map follows when the station has a position:
+it opens the heard map over this screen (the only map with the stations heard), moved to the station's position with
+its callsign by the crosshair ([navigate.md](navigate.md) 5); Back returns here. Selecting the station never opens the map by itself. The remaining
+rows show distance and compass direction when both positions
 exist, heard age, Direct or Via digipeater, position age when different from heard age, speed in km/h and course
 when the retained position has them, symbol table and code, the retained comment/status text, and packet count.
 Unknown speed and course have no row. Text is limited to the engine's 24-byte field; no digipeater identity or

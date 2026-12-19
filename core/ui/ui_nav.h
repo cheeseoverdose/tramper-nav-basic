@@ -111,6 +111,9 @@ void ui_navigate_mark_key(void);
 void ui_navigate_map_key(void);
 bool ui_navigate_tick(void);
 void ui_navigate_reset(void);	// at ui_app_init: the nearly full alert can come again
+// The map open over the screen on top, moved to a place another screen shows (a station heard: ui_aprs.c), its name
+// by the crosshair (docs/spec/navigate.md 5)
+void ui_navigate_show(int32_t lat, int32_t lon, const char *name);
 #if CONFIG_CHANNEL_EDIT
 // The name editor (SCR_TEXT, ui_menus.c) on target (max characters); done runs once the text is kept
 void ui_menus_name_text(char *target, uint8_t max, void (*done)(void));

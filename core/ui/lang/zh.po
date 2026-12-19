@@ -1039,7 +1039,7 @@ msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
 msgstr "本机无法接收 APRS"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_navigate.c
 msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "收到"
@@ -1063,6 +1063,11 @@ msgstr "消息"
 msgctxt "APRS_BODY_STATION_GONE"
 msgid "No longer in list"
 msgstr "已不在列表"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_ROW_SHOW_ON_MAP"
+msgid "Show on map"
+msgstr "在总览显示"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_DISTANCE"
@@ -5020,6 +5025,11 @@ msgid "Map point"
 msgstr "选点"
 
 #: core/ui/ui_navigate.c
+msgctxt "NAV_TOAST_GOING_TO"
+msgid "Going to "
+msgstr "前往 "
+
+#: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_GOING_POINT"
 msgid "Going to the map point"
 msgstr "前往选点"
@@ -5108,11 +5118,6 @@ msgstr "正在记录路线"
 msgctxt "NAV_TOAST_NOT_RECORDING"
 msgid "Not recording tracks"
 msgstr "不记录路线"
-
-#: core/ui/ui_navigate.c
-msgctxt "NAV_TOAST_GOING_TO"
-msgid "Going to "
-msgstr "前往 "
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_HINT_WAYPOINTS"
@@ -5341,8 +5346,8 @@ msgstr "此处无 APRS 空间"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_APRS_ON"
-msgid "APRS stations on the map"
-msgstr "APRS 电台已显示"
+msgid "APRS stations on"
+msgstr "APRS 电台已开启"
 
 #: core/ui/ui_navigate.c
 msgctxt "NAV_TOAST_APRS_OFF"

@@ -131,8 +131,8 @@ typedef struct {
 	bool names_hidden;	// the basemap's names (towns, peaks, huts) left off the map
 } nav_settings_t;
 
-#define NAV_APRS_RANGE_STEP_M	10000u	// nav_settings_t.aprs_range: 10 to 100 km in steps of 10,
-#define NAV_APRS_RANGE_MAX	10u
+#define NAV_APRS_RANGE_STEP_M	10000u	// nav_settings_t.aprs_range, in tens of km: 10 to 100 km in steps of 10,
+#define NAV_APRS_RANGE_MAX	25u	// then 150, 200 and 250 km (ui_navigate.c steps it so),
 #define NAV_APRS_RANGE_DEFAULT	1u	// 10 km until one is set
 
 // Other stations heard on APRS (docs/spec/navigate.md 2.5): their positions logged in the area's last sectors, apart

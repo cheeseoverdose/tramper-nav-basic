@@ -172,6 +172,11 @@ typedef struct {
 #define APRS_WX_UP	""
 #define APRS_WX_N	0
 #endif
+// The heard map (docs/spec/navigate.md 5), the only map with the other stations heard on APRS: from the navigation
+// settings (APRS stations turned on there), the map of the first station in Tools > APRS > Stations heard, then back on
+// the radio (5)
+#define TO_HEARD_MAP	" back back 8 up up up " APRS_WX_UP "ok ok down ok 5"
+#define HEARD_MAP	"ok 6 9 ctx 0 7" TO_HEARD_MAP
 
 static const flow_t flows[] = {
 #if CONFIG_SSTV
@@ -604,9 +609,10 @@ static const flow_t flows[] = {
 	{ "Nav the track spacing: Up adds 5 m", "ok 6 2 ok ctx 0", "6 up up ok",
 	  "screen=nav-settings navlogm=25 shows=25_m", 4, false },
 	{ "Nav APRS stations: off at first, on in the settings", "ok 6 9 ctx 0", "7",
-	  "screen=nav-settings navaprs=1 toast=APRS_stations_on_the_map", 1, false },
+	  "screen=nav-settings navaprs=1 toast=APRS_stations_on", 1, false },
 	{ "Nav APRS stations off again", "ok 6 9 ctx 0 7", "7", "navaprs=0 toast=APRS_stations_off", 1, false },
-	// Which stations: APRS heard (All, or Simplex: heard direct only), APRS range (10 to 100 km in tens) and Old APRS
+	// Which stations: APRS heard (All, or Simplex: heard direct only), APRS range (10 to 100 km in tens, then 150, 200
+	// and 250 km) and Old APRS
 	// tracks, theirs with APRS stations on
 	{ "Nav APRS heard: All at first, Simplex in the settings", "ok 6 9 ctx 0 7", "8",
 	  "screen=nav-settings navaprsheard=simplex shows=Simplex", 1, false },
@@ -615,8 +621,14 @@ static const flow_t flows[] = {
 	  "screen=nav-settings navaprsheard=all toast=APRS_stations_off", 1, false },
 	{ "Nav APRS range: 10 km at first, Up adds 10 km", "ok 6 9 ctx 0 7", "9 up up ok",
 	  "screen=nav-settings navaprskm=30 shows=30_km", 4, false },
-	{ "Nav APRS range stops at 100 km", "ok 6 9 ctx 0 7 9", "up up up up up up up up up up ok",
-	  "screen=nav-settings navaprskm=100 shows=100_km", 11, false },
+	{ "Nav APRS range: tens of km up to 100 km", "ok 6 9 ctx 0 7 9", "up up up up up up up up up ok",
+	  "screen=nav-settings navaprskm=100 shows=100_km", 10, false },
+	{ "Nav APRS range: then 50 km a step, stopping at 250 km", "ok 6 9 ctx 0 7 9 up up up up up up up up up",
+	  "up up up up ok", "screen=nav-settings navaprskm=250 shows=250_km", 5, false },
+	{ "Nav APRS range: 150 km after 100 km", "ok 6 9 ctx 0 7 9 up up up up up up up up up", "up ok",
+	  "screen=nav-settings navaprskm=150 shows=150_km", 2, false },
+	{ "Nav APRS range: down from 250 km in 50s, then tens", "ok 6 9 ctx 0 7 9 up up up up up up up up up up up up",
+	  "down down down down ok", "screen=nav-settings navaprskm=90 shows=90_km", 5, false },
 	{ "Nav APRS range goes down to 10 km", "ok 6 9 ctx 0 7 9 up up", "down down down ok",
 	  "screen=nav-settings navaprskm=10 shows=10_km", 4, false },
 	{ "Nav APRS range waits for APRS stations", "ok 6 9 ctx 0", "9 up",
@@ -1785,6 +1797,36 @@ static const flow_t flows[] = {
 	  false },
 	{ "A station Message fills its callsign", "ok 6 8 up up up " APRS_WX_UP "ok ok", "ok", "screen=compose shows=Q4WABC-15",
 	  1, false },
+#if CONFIG_NAVIGATE
+	// Show on map: on a station's page under Message, never straight from the list; the navigation map over the page,
+	// moved to the station, its callsign by the crosshair; Back to the page; OK goes to it, a long OK marks it, both by
+	// its callsign; 5 puts the map back on the radio. A station heard without a position has no such row
+	{ "A station: the list opens its page, not the map", "ok 6 8 up up up " APRS_WX_UP "ok", "ok",
+	  "screen=aprs-station focus=Message shows=Show_on_map", 1, false },
+	{ "A station Show on map under Message", "ok 6 8 up up up " APRS_WX_UP "ok ok", "down",
+	  "screen=aprs-station focus=Show_on_map", 1, false },
+	{ "A station Show on map: the heard map on it", "ok 6 8 up up up " APRS_WX_UP "ok ok down", "ok",
+	  "screen=nav shows=Heard shows=Q4WABC-15 shows=5_center", 1, false },
+	{ "A station's map: Back to its page", "ok 6 8 up up up " APRS_WX_UP "ok ok down ok", "back",
+	  "screen=aprs-station focus=Show_on_map", 1, false },
+	{ "A station's map: OK goes to it", "ok 6 8 up up up " APRS_WX_UP "ok ok down ok", "ok",
+	  "screen=nav navtarget=Q4WABC-15 toast=Going_to_Q4WABC-15", 1, false },
+	{ "A station's map: a long OK marks it", "ok 6 8 up up up " APRS_WX_UP "ok ok down ok", "long:ok",
+	  "screen=nav navwpts=9 toast=Marked_Q4WABC-15", 1, false },
+	{ "A station's map: moved off it, its name goes", "ok 6 8 up up up " APRS_WX_UP "ok ok down ok", "6",
+	  "screen=nav hides=Q4WABC-15 shows=5_center", 1, false },
+	{ "A station's map: 5 back on the radio, still the heard map", "ok 6 8 up up up " APRS_WX_UP "ok ok down ok", "5",
+	  "screen=nav shows=Heard hides=Q4WABC-15 hides=5_center", 1, false },
+	// The navigation map after a heard map: as it was, here moved east (6), not on the station heard; the reminder
+	// that it is off the radio, as for any map left moved
+	{ "The navigation map after a heard map: as it was", "ok 6 9 6 back 8 up up up " APRS_WX_UP
+	  "ok ok down ok back back back back", "9", "screen=nav shows=250_m toast=5_to_recenter hides=Heard "
+	  "hides=Q4WABC-15", 1, false },
+	{ "The navigation map after a heard map: on the radio", "ok 6 8 up up up " APRS_WX_UP
+	  "ok ok down ok back back back back", "9", "screen=nav hides=5_center hides=Heard hides=Q4WABC-15", 1, false },
+	{ "A station without a position: no Show on map", "ok 6 8 up up up " APRS_WX_UP "ok down", "ok",
+	  "screen=aprs-station hides=Show_on_map", 1, false },
+#endif
 	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
 	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },
 	{ "A new APRS message needs our callsign", "aprs:nocall ok 2", "", "hides=New_APRS_message", 0, false },
@@ -2037,16 +2079,19 @@ static const flow_t home_panel_flows[] = {
 static const flow_t nav_tall_flows[] = {
 	{ "Nav Memory: the track's room at its spacing", "ok 7 0 down down ok", "", "shows=99%_free shows=852_km", 0, false },
 	{ "Nav Memory: the APRS tracks' room", "ok 7 0 down down ok", "", "shows=APRS_tracks_99%_free", 0, false },
-	// Other stations heard on APRS (the setting on): their callsigns at their newest positions, the last day's
-	{ "Nav APRS stations on the map", "ok 6 9 ctx 0 7 back down", "",
-	  "screen=nav shows=ZL1HIKE-7 shows=ZL2TRMP-9 hides=ZL3OLD-1", 0, false },
-	{ "Nav Old APRS tracks: the older ones too", "ok 6 9 ctx 0 7", "0 back down",
-	  "screen=nav navaprsold=1 shows=ZL1HIKE-7 shows=ZL2TRMP-9 shows=ZL3OLD-1", 3, false },
+	// Other stations heard on APRS (the setting on): never on the navigation map; on the heard map, their callsigns
+	// at their newest positions, the last day's
+	{ "Nav APRS stations: not on the navigation map", "ok 6 9 ctx 0 7 back down", "",
+	  "screen=nav navaprs=1 hides=ZL1HIKE-7 hides=ZL2TRMP-9 hides=ZL3OLD-1", 0, false },
+	{ "Nav APRS stations on the heard map", HEARD_MAP " down", "",
+	  "screen=nav shows=Heard shows=ZL1HIKE-7 shows=ZL2TRMP-9 hides=ZL3OLD-1", 0, false },
+	{ "Nav Old APRS tracks: the older ones too", "ok 6 9 ctx 0 7 0" TO_HEARD_MAP, "down",
+	  "screen=nav navaprsold=1 shows=ZL1HIKE-7 shows=ZL2TRMP-9 shows=ZL3OLD-1", 1, false },
 	// Zoomed out the waypoints crowd round the radio: the callsigns are placed before their names, so all three keep
 	// theirs at 5 and 10 km (before, the two near the radio lost them to the waypoints' names)
-	{ "Nav APRS callsigns at 5 km", "ok 6 9 ctx 0 7 back", "down down down",
+	{ "Nav APRS callsigns at 5 km", HEARD_MAP, "down down down",
 	  "screen=nav shows=ZL1HIKE-7 shows=ZL2TRMP-9 shows=ZL1VIA-9", 3, false },
-	{ "Nav APRS callsigns at 10 km", "ok 6 9 ctx 0 7 back", "down down down down",
+	{ "Nav APRS callsigns at 10 km", HEARD_MAP, "down down down down",
 	  "screen=nav shows=ZL1HIKE-7 shows=ZL2TRMP-9 shows=ZL1VIA-9", 4, false },
 	// Their page: All (the default) within 10 km has ZL1VIA-9, heard through a digipeater 3 km away; not ZL2FAR-5,
 	// 25 km away, nor ZL4AWAY-2, whose newest position is 12 km away (its older one, in range, doesn't stand for it)
@@ -2262,31 +2307,32 @@ static const flow_t topo_flows[] = {
 	  "screen=nav-settings navtopo=on shows=Not_loaded toast=No_height_map_in_this_radio", 2, false },
 };
 // A 16-color panel (the 240 x 320 class) has the map's own colors in its palette before the header's text takes its
-// shades (map_reserve): with the lake, the course and the APRS stations on the map too, each keeps its color (the
+// shades (map_reserve): with the lake, the course and the APRS stations on the heard map too, each keeps its color (the
 // stations', the water's, the track's, the waypoints') beside the lines' two
 static const flow_t topo_color_flows[] = {
-	{ "Nav contour lines: every mark keeps its color beside them", "nav:nz nav:course " TOPO_FILE "ok 6 9 ctx 0 7 back",
+	{ "Nav contour lines: every mark keeps its color beside them", "nav:nz nav:course " TOPO_FILE HEARD_MAP,
 	  "down down down wait:400", "screen=nav ink=E070F0 ink=4090F0 ink=30C8A0 ink=F08050 " TOPO_INK, 3, false },
 };
 // The APRS stations' callsigns among the contour lines and the basemap's lines (its tracks, rivers and roads): each
 // drawn on a plate of the background, after every line, so no line runs through a name (clear: the plate holds the
-// background and the callsign's ink alone), up close and zoomed out, on the dark and the Light theme
-#define APRS_ON	"ok 6 9 ctx 0 7 back"
+// background and the callsign's ink alone), up close and zoomed out, on the dark and the Light theme. On the heard map,
+// the only one with them
 static const flow_t aprs_plate_flows[] = {
-	{ "Nav APRS callsigns clear of the lines: 1 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down wait:400",
+	{ "Nav APRS callsigns clear of the lines: 1 km", "nav:nz nav:course " TOPO_FILE HEARD_MAP, "down wait:400",
 	  "screen=nav " TOPO_INK " clear=ZL1HIKE-7 clear=ZL2TRMP-9", 1, false },
-	{ "Nav APRS callsigns clear of the lines: 2 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down down wait:400",
+	{ "Nav APRS callsigns clear of the lines: 2 km", "nav:nz nav:course " TOPO_FILE HEARD_MAP, "down down wait:400",
 	  "screen=nav " TOPO_INK " clear=ZL1HIKE-7 clear=ZL2TRMP-9", 2, false },
-	{ "Nav APRS callsigns clear of the lines: 5 km", "nav:nz nav:course " TOPO_FILE APRS_ON, "down down down wait:400",
+	{ "Nav APRS callsigns clear of the lines: 5 km", "nav:nz nav:course " TOPO_FILE HEARD_MAP, "down down down wait:400",
 	  "screen=nav " TOPO_INK " clear=ZL1HIKE-7 clear=ZL2TRMP-9", 3, false },
-	{ "Nav APRS callsigns clear of the lines: the Light theme", "theme:light nav:nz nav:course " TOPO_FILE APRS_ON,
+	{ "Nav APRS callsigns clear of the lines: the Light theme", "theme:light nav:nz nav:course " TOPO_FILE HEARD_MAP,
 	  "down wait:400", "screen=nav ink=D8B890 clear=ZL1HIKE-7 clear=ZL2TRMP-9", 1, false },
 	{ "Nav APRS callsigns clear of the lines: the old station's too", "nav:nz nav:course " TOPO_FILE
-	  "ok 6 9 ctx 0 7 0 back", "down wait:400", "screen=nav " TOPO_INK " clear=ZL3OLD-1 clear=ZL1HIKE-7", 1, false },
+	  "ok 6 9 ctx 0 7 0" TO_HEARD_MAP, "down wait:400", "screen=nav " TOPO_INK " clear=ZL3OLD-1 clear=ZL1HIKE-7", 1,
+	  false },
 };
 // ... and on a small panel, where the stations are in view from 5 km out
 static const flow_t aprs_plate_small_flows[] = {
-	{ "Nav APRS callsigns clear of the lines: 5 km, a small panel", "nav:nz nav:course " TOPO_FILE APRS_ON,
+	{ "Nav APRS callsigns clear of the lines: 5 km, a small panel", "nav:nz nav:course " TOPO_FILE HEARD_MAP,
 	  "down down down wait:400", "screen=nav ink=70481E clear=ZL1HIKE-7 clear=ZL2TRMP-9", 3, false },
 };
 #endif
@@ -3022,31 +3068,33 @@ static void heard_checks(void)
 static void station_checks(void)
 {
 	static const struct { const char *name, *script; } cases[] = {
-		{ "position", "wait:600000 ok 6 8 up up up " APRS_WX_UP "ok ok expect:screen=aprs-station expect:count=10 "
-		  "down expect:shows=14.5_km_NE down expect:shows=1m down expect:shows=Direct "
+		{ "position", "wait:600000 ok 6 8 up up up " APRS_WX_UP "ok ok expect:screen=aprs-station expect:count=11 "
+		  "down expect:focus=Show_on_map down expect:shows=14.5_km_NE down expect:shows=1m down expect:shows=Direct "
 		  "down expect:shows=10m down expect:shows=19_km/h down expect:shows=40 "
 		  "down expect:shows=/> down expect:shows=On_the_road down expect:focus=Packets expect:shows=3 "
 		  "ok expect:screen=aprs-station" },
-		{ "no local position", "aprs:nopos ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=8 down expect:shows=Heard" },
-		{ "no speed", "aprs:nospeed ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=7 down down down down expect:shows=/>" },
+		{ "no local position", "aprs:nopos ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=9 down expect:focus=Show_on_map "
+		  "down expect:shows=Heard" },
+		{ "no speed", "aprs:nospeed ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=8 down down down down down "
+		  "expect:shows=/>" },
 		{ "no station position", "ok 6 8 up up up " APRS_WX_UP "ok down ok expect:count=5 down down "
 		  "expect:shows=Via_digipeater down expect:shows=At_home down expect:shows=Packets" },
-		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=8 "
-		  "down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
-		{ "course unknown", "aprs:courseunknown ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=8 "
-		  "down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
-		{ "known zero motion", "aprs:zero ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=9 "
-		  "down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
-		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=9 "
-		  "down down expect:focus=Heard expect:shows=1m down expect:focus=Direct down expect:focus=Speed" },
+		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=9 "
+		  "down down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
+		{ "course unknown", "aprs:courseunknown ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=9 "
+		  "down down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
+		{ "known zero motion", "aprs:zero ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=10 "
+		  "down down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
+		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=10 "
+		  "down down down expect:focus=Heard expect:shows=1m down expect:focus=Direct down expect:focus=Speed" },
 		{ "position lost while open", "wait:600000 ok 6 8 up up up " APRS_WX_UP "ok ok aprs:stationnopos down "
 		  "expect:count=6 expect:shows=Q4WABC-15 expect:focus=Heard expect:hides=km "
 		  "down expect:focus=Direct down expect:focus=Symbol" },
-		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=7 "
+		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up " APRS_WX_UP "ok ok expect:count=8 "
 		  "up expect:focus=Packets up expect:focus=Course" },
 		{ "retained text", "aprs:longtext ok 6 8 up up up " APRS_WX_UP "ok ok up up "
 		  "expect:focus=12345678901234567890123" },
-		{ "reordered detail", "ok 6 8 up up up " APRS_WX_UP "ok ok aprs:reorder down expect:count=9 "
+		{ "reordered detail", "ok 6 8 up up up " APRS_WX_UP "ok ok aprs:reorder down expect:count=10 "
 		  "expect:shows=Q4WABC-15 expect:shows=14.5_km_NE up ok expect:screen=compose expect:shows=Q4WABC-15" },
 		{ "evicted", "ok 6 8 up up up " APRS_WX_UP "ok ok aprs:evict down expect:count=2 expect:shows=No_longer_in_list "
 		  "up ok expect:screen=compose expect:shows=Q4WABC-15" },
@@ -3456,8 +3504,8 @@ static int check_satellite_path_endpoint_colors(void)
 #endif
 
 #if CONFIG_NAVIGATE
-// The map's callsigns stay where they are when another station is heard (docs/spec/navigate.md 2.5): four within 40 m
-// of each other, each in turn the last heard, keep their names in the same places, on the color screens (the mono
+// The heard map's callsigns stay where they are when another station is heard (docs/spec/navigate.md 2.5): four within
+// 40 m of each other, each in turn the last heard, keep their names in the same places, on the color screens (the mono
 // 128x64's map has no room for them)
 static int check_aprs_names_stay(void)
 {
@@ -3470,9 +3518,9 @@ static int check_aprs_names_stay(void)
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
 		int at[4][2], shown = 0;
 		for (int turn = 0; turn < 4 && bad == 0; turn++) {
-			char script[48];
+			char script[128];
 			if (turn == 0)
-				snprintf(script, sizeof script, "nav:aprscrowd:0 ok 6 9 ctx 0 7 back");
+				snprintf(script, sizeof script, "nav:aprscrowd:0 " HEARD_MAP);
 			else
 				snprintf(script, sizeof script, "nav:aprscrowd:%d", turn);
 			if (!sim_run(script, err, sizeof err)) {
