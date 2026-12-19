@@ -5,7 +5,9 @@
 # the Pi's settings page reads it: JSON; every value once, in index order, with a key and a label; numbers with a range
 # that holds their default; choices that cover their range; the pages' rows real values; each calibre's loads where it
 # says, of that calibre, their figures inside the rows' ranges; the firearms' calibres there, a rifle's and a pistol's
-# one list.
+# one list; the saved profiles (4.2), where the build has them: their keys after the record's, the values they keep
+# real ones that a page shows, none of the shot's, the weather's, the wind's or Coriolis's, and the profile in use a
+# value of the record on no page.
 #
 #   python3 ballProfileCheck.py out/ballistics-profile.json
 import json
@@ -67,6 +69,20 @@ def main(path):
     guns = [g["value"] for g in d["guns"]]
     need(all(any(g in c["guns"] for c in d["calibres"]) for g in guns if g != 1), "each firearm's calibres")
     need(d["own_load"].strip() != "", "the own load's name")
+    book = d.get("profiles")
+    need((book is not None) == d["builds"].get("profiles", False), "the saved profiles where the build has them")
+    if book is not None:
+        need(book["key"] == 0x0B00 and book["version"] >= 1 and book["slots"] == 8 and 1 <= book["name_max"] <= 16,
+             "the saved profiles' keys, version, slots and names")
+        kept = book["values"]
+        on_pages = {i for p in d["pages"] for i in p["rows"]}
+        moment = {i for p in d["pages"] if p["key"] in ("shot", "weather", "wind", "coriolis") for i in p["rows"]}
+        need(len(set(kept)) == len(kept) and all(0 <= i < len(values) for i in kept), "a profile's values, each once")
+        need(not (set(kept) & moment), "a profile keeps none of the shot's, weather's, wind's or Coriolis's")
+        for k in ("cal", "load", "bc", "mv", "zero", "sight", "cunit", "cclick", "dfrom", "dstep", "dto"):
+            need(by[k]["index"] in kept, "a profile keeps %s" % k)
+        need("profile" in by and by["profile"]["index"] not in on_pages and by["profile"]["index"] not in kept,
+             "the profile in use: on no page, kept by none")
     if problems:
         for p in problems:
             print("FAIL", p)

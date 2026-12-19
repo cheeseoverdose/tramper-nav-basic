@@ -1099,6 +1099,41 @@ bool ui_svc_ballistics_save(const uint8_t *buf, uint16_t len)
 	return storage_job_post(ball_job, NULL);
 }
 #endif
+#if CONFIG_BALL_PROFILES
+// The calculator's saved profiles: a record key each, 0x0B00 + slot, in the job's profile buffer (a record is shorter)
+uint16_t ui_svc_ball_book_load(uint8_t slot, uint8_t *buf, uint16_t max)
+{
+	if (slot >= UI_BALL_SLOTS)
+		return 0;
+	int n = codeplug_kv_get((uint16_t)(CODEPLUG_KEY_BALL_BOOK + slot), buf, max);
+	return n > 0 ? (uint16_t)(n < max ? n : max) : 0u;
+}
+
+static void book_job(void *ctx)
+{
+	(void)ctx;
+	codeplug_kv_op_t op = { (uint16_t)job.id, (uint16_t)(job.channel != 0 ? job.channel : CODEPLUG_KV_REMOVE),
+		job.channel != 0 ? job.ball : NULL };
+	if (!codeplug_kv_write(&op, 1))
+		save_failed(TRX(BALL_ERR_BOOK_SAVE, "Couldn't save the profile"));
+}
+
+bool ui_svc_ball_book_save(uint8_t slot, const uint8_t *buf, uint16_t len)
+{
+	if (slot >= UI_BALL_SLOTS || len > UI_BALL_REC_MAX || job_busy())
+		return false;
+	if (len != 0)
+		memcpy(job.ball, buf, len);
+	job.channel = len;
+	job.id = (uint32_t)CODEPLUG_KEY_BALL_BOOK + slot;
+	return storage_job_post(book_job, NULL);
+}
+
+uint8_t ui_svc_ball_book_serial(void)
+{
+	return codeplug_kv_serial();
+}
+#endif
 
 static void sig_job(void *ctx)
 {

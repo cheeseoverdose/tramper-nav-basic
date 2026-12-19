@@ -105,6 +105,7 @@ static const bp_def_t defs[BP_COUNT] = {
 	[BP_RIDER] = { TRX(BALL_ROW_RIDER, "Reptilian"), 0, RD_COUNT - 1, RD_NONE, 1, 0, K_ENUM, "" },
 	[BP_WSRC] = { TRX(BALL_ROW_WEATHER_FROM, "Weather from"), 0, 1, 1, 1, 0, K_ENUM, "" },
 	[BP_BSRC] = { TRX(BALL_ROW_BEARING_FROM, "Bearing from"), 0, 1, 0, 1, 0, K_ENUM, "" },
+	[BP_PROFILE] = { TRX(BALL_ROW_PROFILE, "Profile"), 0, UI_BALL_SLOTS, 0, 1, 0, K_NUM, "" },
 };
 
 static const tr_id_t on_off[2] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_ON, "On") };
@@ -171,6 +172,7 @@ static const uint16_t cal_dia[AMMO_CALS] = {
 // --- The profile: defaults, the stored record (version 1, the count, then each value as int16 little endian) ---
 
 static bool loaded;
+static uint8_t rec_buf[UI_BALL_REC_MAX];	// a record read or made (the profile's, a saved one's): the UI task's alone
 static uint32_t serial = 1, solved_serial;	// moves with each change; what the solutions were worked out for
 static uint32_t dope_serial;			// what the chart was worked out for
 static bool save_due;
@@ -219,15 +221,40 @@ static int16_t clamp16(int32_t v, int16_t lo, int16_t hi)
 	return (int16_t)(v < lo ? lo : v > hi ? hi : v);
 }
 
+#if CONFIG_BALL_PROFILES
+static void book_read(void);
+static void book_reset(void);
+#endif
+
 void ui_ballistics_reset(void)
 {
 	loaded = false;
+#if CONFIG_BALL_PROFILES
+	book_reset();
+#endif
 #if COMPASS_BUILT
 	ball_live_reset();	// no computer watching, nothing published, till one asks
 #endif
 #if CONFIG_BALLISTICS_SIM
 	ui_scope_changed();
 #endif
+}
+
+// The picks made to agree, as a profile read takes them: a calibre the radio has, a firearm the build has, a scope on
+// the list, a target, a load of the calibre (else one's own)
+static void values_fix(int16_t *p)
+{
+	if (p[BP_CAL] < 0 || p[BP_CAL] >= AMMO_CALS)
+		p[BP_CAL] = 0;
+	// (a pistol, 2, from before rifles and pistols were one, is GUN_RIFLE now: its calibre, zero and sight stay)
+	if (p[BP_GUN] < 0 || p[BP_GUN] >= GUN_COUNT || (!CONFIG_BALLISTICS_SHOTGUN && p[BP_GUN] == GUN_SHOTGUN))
+		p[BP_GUN] = GUN_RIFLE;
+	if (p[BP_SCOPE] < 0 || p[BP_SCOPE] > OPT_SCOPES)
+		p[BP_SCOPE] = defs[BP_SCOPE].def;
+	if (p[BP_TARGET] < 0 || p[BP_TARGET] >= TG_COUNT)
+		p[BP_TARGET] = 0;
+	if (p[BP_LOAD] >= AMMO_COUNT || (p[BP_LOAD] >= 0 && ammo_loads[p[BP_LOAD]].cal != p[BP_CAL]))
+		p[BP_LOAD] = -1;
 }
 
 void ball_load(void)
@@ -237,8 +264,8 @@ void ball_load(void)
 	loaded = true;
 	for (uint8_t i = 0; i < BP_COUNT; i++)
 		ball_p[i] = defs[i].def;
-	static uint8_t rec[UI_BALL_REC_MAX];
-	uint16_t n = ui_svc_ballistics_load(rec, sizeof rec);
+	uint8_t *rec = rec_buf;
+	uint16_t n = ui_svc_ballistics_load(rec, sizeof rec_buf);
 	if (n >= 2 && rec[0] >= 1 && rec[0] <= 3) {
 		uint8_t count = rec[1] < BP_COUNT ? rec[1] : BP_COUNT;
 		for (uint8_t i = 0; i < count && 2u + 2u * i + 1u < n; i++) {
@@ -251,17 +278,10 @@ void ball_load(void)
 		if ((rec[0] == 1 && ball_p[BP_SCOPE] == 41) || (rec[0] == 2 && ball_p[BP_SCOPE] == 42))
 			ball_p[BP_SCOPE] = OPT_SCOPES;
 	}
-	if (ball_p[BP_CAL] < 0 || ball_p[BP_CAL] >= AMMO_CALS)
-		ball_p[BP_CAL] = 0;
-	// (a pistol, 2, from before rifles and pistols were one, is GUN_RIFLE now: its calibre, zero and sight stay)
-	if (ball_p[BP_GUN] < 0 || ball_p[BP_GUN] >= GUN_COUNT || (!CONFIG_BALLISTICS_SHOTGUN && ball_p[BP_GUN] == GUN_SHOTGUN))
-		ball_p[BP_GUN] = GUN_RIFLE;
-	if (ball_p[BP_SCOPE] < 0 || ball_p[BP_SCOPE] > OPT_SCOPES)
-		ball_p[BP_SCOPE] = defs[BP_SCOPE].def;
-	if (ball_p[BP_TARGET] < 0 || ball_p[BP_TARGET] >= TG_COUNT)
-		ball_p[BP_TARGET] = 0;
-	if (ball_p[BP_LOAD] >= AMMO_COUNT || (ball_p[BP_LOAD] >= 0 && ammo_loads[ball_p[BP_LOAD]].cal != ball_p[BP_CAL]))
-		ball_p[BP_LOAD] = -1;
+	values_fix(ball_p);
+#if CONFIG_BALL_PROFILES
+	book_read();
+#endif
 	serial++;
 }
 
@@ -271,15 +291,254 @@ _Static_assert(2 + 2 * BP_COUNT <= UI_BALL_REC_MAX, "the profile's record fits i
 
 static bool save_now(void)
 {
-	static uint8_t rec[2 + 2 * BP_COUNT];
+	uint8_t *rec = rec_buf;
 	rec[0] = BALL_REC_VERSION;
 	rec[1] = BP_COUNT;
 	for (uint8_t i = 0; i < BP_COUNT; i++) {
 		rec[2 + 2 * i] = (uint8_t)ball_p[i];
 		rec[3 + 2 * i] = (uint8_t)((uint16_t)ball_p[i] >> 8);
 	}
-	return ui_svc_ballistics_save(rec, sizeof rec);
+	return ui_svc_ballistics_save(rec, (uint16_t)(2 + 2 * BP_COUNT));
 }
+
+// --- Saved profiles (docs/spec/ballistics.md 4.2): the firearm, the scope and the dope chart's ranges under a name ---
+
+#if CONFIG_BALL_PROFILES
+#define BOOK_VERSION	1	// a saved profile's record: version, the name's length, the name, the count, then each value
+				// as its index and the value, int16 little endian
+// What a profile keeps: the firearm (a rifle's or a pistol's, the shotgun's), the scope, the dope chart's ranges, the
+// rifle's group. Not the shot (range, incline), the weather, the wind, Coriolis or the simulator's targets
+static const uint8_t book_values[] = { BP_GUN, BP_CAL, BP_LOAD, BP_BC, BP_DRAG, BP_MV, BP_WEIGHT, BP_SIGHT, BP_ZERO,
+	BP_TSENS, BP_MVTEMP, BP_SPIN, BP_TWIST, BP_TWHAND, BP_BLEN, BP_BDIA, BP_SHOT, BP_PAYLOAD, BP_SHOTMAT, BP_SHELL,
+	BP_CHOKE, BP_SCOPE, BP_RET, BP_MAG, BP_CUNIT, BP_CCLICK, BP_CFFP, BP_CLO, BP_CHI, BP_DFROM, BP_DSTEP, BP_DTO,
+	BP_GROUP };
+_Static_assert(3u + UI_BALL_NAME_MAX + 3u * sizeof book_values <= UI_BALL_REC_MAX, "a saved profile fits the record");
+
+static char book_names[UI_BALL_SLOTS][UI_BALL_NAME_MAX + 1];	// each slot's name ("" free), as read
+static uint32_t book_hash;	// the profile in use's values as loading it makes them: book_changed compares
+static uint8_t book_serial;	// the codeplug settings' serial they were read at
+static bool book_have;		// read once
+// A write the store couldn't start (another was running): again each tick. One at a time
+static struct {
+	uint8_t op;		// 'S' the calculator's values, 'R' the record under its new name, 'D' removed (0: none)
+	uint8_t slot;
+	char name[UI_BALL_NAME_MAX + 1];
+} book_wait;
+static char book_edit[UI_BALL_NAME_MAX + 1];	// the name editor's text: a new profile's, a rename's
+static uint8_t book_edit_slot;			// ... the slot renamed (0xFF: a new one)
+
+// The values a profile keeps, hashed (FNV-1a over their int16s): what tells a change since it was loaded or saved
+static uint32_t book_hash_of(const int16_t *p)
+{
+	uint32_t h = 2166136261u;
+	for (size_t i = 0; i < sizeof book_values; i++) {
+		uint16_t v = (uint16_t)p[book_values[i]];
+		h = (h ^ (v & 0xFFu)) * 16777619u;
+		h = (h ^ (uint32_t)(v >> 8)) * 16777619u;
+	}
+	return h;
+}
+
+static uint16_t book_rec(uint8_t *rec, const char *name, const int16_t *p)
+{
+	size_t nl = strnlen(name, UI_BALL_NAME_MAX);
+	rec[0] = BOOK_VERSION;
+	rec[1] = (uint8_t)nl;
+	memcpy(&rec[2], name, nl);
+	size_t n = 2u + nl;
+	rec[n++] = (uint8_t)sizeof book_values;
+	for (size_t i = 0; i < sizeof book_values; i++) {
+		uint16_t v = (uint16_t)p[book_values[i]];
+		rec[n++] = book_values[i];
+		rec[n++] = (uint8_t)v;
+		rec[n++] = (uint8_t)(v >> 8);
+	}
+	return (uint16_t)n;
+}
+
+// A record's name (false: not a saved profile's record)
+static bool book_name_of(const uint8_t *rec, uint16_t n, char *name)
+{
+	if (n < 3u || rec[0] != BOOK_VERSION || rec[1] == 0 || rec[1] > UI_BALL_NAME_MAX || 2u + rec[1] >= n)
+		return false;
+	memcpy(name, &rec[2], rec[1]);
+	name[rec[1]] = '\0';
+	return true;
+}
+
+// A record's values onto p, as a profile read takes them (a number out of its range: its default; a value a profile
+// doesn't keep: left out), then the picks made to agree. False: not a saved profile's record
+static bool book_apply(const uint8_t *rec, uint16_t n, int16_t *p)
+{
+	char name[UI_BALL_NAME_MAX + 1];
+	if (!book_name_of(rec, n, name))
+		return false;
+	uint16_t at = (uint16_t)(2u + rec[1]);
+	uint8_t count = rec[at++];
+	for (uint8_t k = 0; k < count && at + 3u <= n; k++, at += 3u) {
+		uint8_t id = rec[at];
+		int16_t v = (int16_t)(rec[at + 1u] | rec[at + 2u] << 8);
+		if (memchr(book_values, id, sizeof book_values) == NULL)
+			continue;
+		const bp_def_t *d = &defs[id];
+		p[id] = d->kind == K_PICK || (v >= d->lo && v <= d->hi) ? v : d->def;
+	}
+	values_fix(p);
+	return true;
+}
+
+// The slots' names, and the profile in use's values as loading it makes them (to tell a change); one gone, none in
+// use. Again whenever the codeplug's settings may read differently (a write landed, a codeplug written), but not while
+// a write waits: the store is older than the screens then, and the write landing reads them again
+static void book_read(void)
+{
+	if (book_wait.op != 0)
+		return;
+	book_have = true;
+	book_serial = ui_svc_ball_book_serial();
+	for (uint8_t s = 0; s < UI_BALL_SLOTS; s++) {
+		uint16_t n = ui_svc_ball_book_load(s, rec_buf, sizeof rec_buf);
+		if (!book_name_of(rec_buf, n, book_names[s]))
+			book_names[s][0] = '\0';
+	}
+	int16_t in = ball_p[BP_PROFILE];
+	if (in < 1 || in > UI_BALL_SLOTS)
+		return;
+	static int16_t p[BP_COUNT];	// (not on the UI task's stack: its deepest path has little to spare)
+	memcpy(p, ball_p, sizeof p);
+	uint16_t n = ui_svc_ball_book_load((uint8_t)(in - 1), rec_buf, sizeof rec_buf);
+	if (!book_apply(rec_buf, n, p)) {
+		ball_p[BP_PROFILE] = 0;
+		ball_changed();
+		return;
+	}
+	book_hash = book_hash_of(p);
+}
+
+static void book_reset(void)
+{
+	book_have = false;
+	book_wait.op = 0;
+}
+
+static void book_check(void)
+{
+	if (!book_have || ui_svc_ball_book_serial() != book_serial)
+		book_read();
+}
+
+// The profile in use changed since it was loaded or saved (false: none in use)
+static bool book_changed(void)
+{
+	int16_t in = ball_p[BP_PROFILE];
+	return in >= 1 && in <= UI_BALL_SLOTS && book_hash_of(ball_p) != book_hash;
+}
+
+// The write waiting, started when the store can: the calculator's values under the name, the record under its new
+// name (its values as stored, a newer firmware's too), the record removed
+static void book_flush(void)
+{
+	if (book_wait.op == 0)
+		return;
+	uint8_t s = book_wait.slot;
+	uint16_t n = 0;
+	if (book_wait.op == 'S') {
+		n = book_rec(rec_buf, book_wait.name, ball_p);
+	} else if (book_wait.op == 'R') {
+		char old[UI_BALL_NAME_MAX + 1];
+		n = ui_svc_ball_book_load(s, rec_buf, sizeof rec_buf);
+		size_t nl = strnlen(book_wait.name, UI_BALL_NAME_MAX);
+		if (!book_name_of(rec_buf, n, old) || n - (2u + rec_buf[1]) + 2u + nl > sizeof rec_buf) {
+			book_wait.op = 0;	// gone, or too long to rename whole
+			return;
+		}
+		uint16_t rest = (uint16_t)(n - (2u + rec_buf[1]));
+		memmove(&rec_buf[2u + nl], &rec_buf[2u + rec_buf[1]], rest);
+		memcpy(&rec_buf[2], book_wait.name, nl);
+		rec_buf[1] = (uint8_t)nl;
+		n = (uint16_t)(2u + nl + rest);
+	}
+	if (ui_svc_ball_book_save(s, rec_buf, n))
+		book_wait.op = 0;
+}
+
+// The first free slot (-1: all 8 in use)
+static int book_free(void)
+{
+	for (uint8_t s = 0; s < UI_BALL_SLOTS; s++)
+		if (book_names[s][0] == '\0')
+			return s;
+	return -1;
+}
+
+enum { BOOK_OK, BOOK_EMPTY, BOOK_FULL, BOOK_BUSY };
+// An operation, the radio's or the host's (4.2): 'S' the calculator's values saved into slot s (0-7) under name (""
+// keeps the slot's), in use from now; 'L' slot s loaded (its values onto the calculator's), in use from now; 'R'
+// renamed; 'D' deleted (none in use if it was). The names and the profile in use change at once, the write as the store
+// can (book_flush). BOOK_EMPTY: no such profile (a new one's or a rename's name missing); BOOK_BUSY: another write still
+// waits (again in a moment)
+static uint8_t book_op(char op, uint8_t s, const char *name)
+{
+	if (s >= UI_BALL_SLOTS)
+		return BOOK_EMPTY;
+	book_flush();
+	if (op != 'L' && book_wait.op != 0)
+		return BOOK_BUSY;
+	bool there = book_names[s][0] != '\0';
+	if ((op != 'S' && !there) || ((op == 'R' || (op == 'S' && !there)) && name[0] == '\0'))
+		return BOOK_EMPTY;
+	switch (op) {
+	case 'L': {
+		uint16_t n = ui_svc_ball_book_load(s, rec_buf, sizeof rec_buf);
+		if (!book_apply(rec_buf, n, ball_p))
+			return BOOK_EMPTY;
+		ball_p[BP_PROFILE] = (int16_t)(s + 1);
+		book_hash = book_hash_of(ball_p);
+		ball_changed();
+		return BOOK_OK;
+	}
+	case 'S':
+		if (name[0] != '\0')
+			str_copy(book_names[s], sizeof book_names[s], name);
+		ball_p[BP_PROFILE] = (int16_t)(s + 1);
+		book_hash = book_hash_of(ball_p);
+		ball_changed();
+		break;
+	case 'R':
+		str_copy(book_names[s], sizeof book_names[s], name);
+		break;
+	default:	// 'D'
+		book_names[s][0] = '\0';
+		if (ball_p[BP_PROFILE] == s + 1) {
+			ball_p[BP_PROFILE] = 0;
+			ball_changed();
+		}
+		break;
+	}
+	book_wait.op = (uint8_t)op;
+	book_wait.slot = s;
+	str_copy(book_wait.name, sizeof book_wait.name, book_names[s]);
+	book_flush();
+	return BOOK_OK;
+}
+
+// "Saved Tikka 308": what an operation did, after prefix
+static void book_said(sbuf_t *b, char op, uint8_t s, const char *gone)
+{
+	static const tr_id_t done[4] = { TRX(BALL_TOAST_BOOK_SAVED, "Saved "), TRX(BALL_TOAST_BOOK_LOADED, "Loaded "),
+		TRX(BALL_TOAST_BOOK_RENAMED, "Renamed "), TRX(BALL_TOAST_BOOK_DELETED, "Deleted ") };
+	const char *ops = "SLRD";
+	sb_str(b, tr(done[(strchr(ops, op) - ops) & 3]));
+	sb_str(b, op == 'D' ? gone : book_names[s]);
+}
+
+static tr_id_t book_why(uint8_t got)
+{
+	return got == BOOK_FULL ? TRX(BALL_TOAST_BOOK_FULL, "8 profiles at most: delete one first") :
+	       got == BOOK_BUSY ? TRX(BALL_TOAST_BOOK_BUSY, "Still saving: try again") :
+				  TRX(BALL_TOAST_BOOK_NONE, "No such profile");
+}
+#endif
 
 // --- The scope, the solver's inputs and the solutions ---
 
@@ -970,11 +1229,16 @@ const ui_scr_def_t ui_ball_pick_screen = {
 
 enum {
 	RW_RIFLE = 0x80, RW_WEATHER, RW_WIND, RW_SCOPE, RW_DOPE, RW_SIM, RW_MARK, RW_FROM_MAP, RW_GPS_ALT, RW_SHOW,
-	RW_CORI, RW_SENSOR, RW_WX_HOST, RW_WX_APRS, RW_COMPASS,
+	RW_CORI, RW_SENSOR, RW_WX_HOST, RW_WX_APRS, RW_COMPASS, RW_BOOK,
 };
 
-// The main page: what changes shot to shot first (the range), the set-up pages, the chart, then the extras
-static const uint8_t rows_main[] = { BP_RANGE, RW_RIFLE, RW_WEATHER, RW_WIND, BP_INCL, RW_SCOPE, RW_DOPE,
+// The main page: what changes shot to shot first (the range), the saved profile in use (no number: the rows under it
+// keep theirs), the set-up pages, the chart, then the extras
+static const uint8_t rows_main[] = { BP_RANGE,
+#if CONFIG_BALL_PROFILES
+	RW_BOOK,
+#endif
+	RW_RIFLE, RW_WEATHER, RW_WIND, BP_INCL, RW_SCOPE, RW_DOPE,
 #if CONFIG_BALLISTICS_SIM
 	RW_SIM,
 #endif
@@ -1355,8 +1619,16 @@ static void rows_item(uint16_t i, ui_item_t *it)
 	sbuf_t b, vb;
 	sb_init(&b, it->label, sizeof it->label);
 	sb_init(&vb, it->value, sizeof it->value);
-	if (i < 10)
-		item_num_set(it, (uint16_t)(i + 1u));
+	uint16_t num = (uint16_t)(i + 1u);
+#if CONFIG_BALL_PROFILES
+	for (uint16_t k = 0; k < i; k++)
+		if (rows[k] == RW_BOOK)
+			num--;	// the profile's row has no number: 2 stays the firearm's
+	if (id == RW_BOOK)
+		num = 0;
+#endif
+	if (num >= 1u && num <= 10u)
+		item_num_set(it, num);
 	if (id < BP_COUNT) {
 		sb_str(&b, tr(defs[id].name));
 		value_text(&vb, id, id == ed_id ? ed_v : id == BP_BEAR ? bear_shown(ball_p[id]) : ball_value(id));
@@ -1375,6 +1647,21 @@ static void rows_item(uint16_t i, ui_item_t *it)
 	}
 	ball_point_t p;
 	switch (id) {
+#if CONFIG_BALL_PROFILES
+	case RW_BOOK: {
+		// the one in use, "*" after it once a value it keeps has changed; or none
+		int16_t in = ball_p[BP_PROFILE];
+		sb_str(&b, tr(TRX(BALL_ROW_PROFILE, "Profile")));
+		if (in >= 1 && in <= UI_BALL_SLOTS && book_names[in - 1][0] != '\0') {
+			sb_str(&vb, book_names[in - 1]);
+			if (book_changed())
+				sb_chr(&vb, '*');
+		} else {
+			sb_str(&vb, tr(TRX(BALL_VALUE_NO_PROFILE, "None")));
+		}
+		break;
+	}
+#endif
 	case RW_RIFLE:
 		sb_str(&b, tr(TRX(BALL_ROW_FIREARM, "Firearm")));
 		value_text(&vb, BP_LOAD, 0);
@@ -1702,6 +1989,11 @@ static void rows_select(uint16_t i, bool hold)
 		return;
 	}
 	switch (id) {
+#if CONFIG_BALL_PROFILES
+	case RW_BOOK:
+		ui_push(SCR_BALL_BOOK, 0);
+		break;
+#endif
 	case RW_RIFLE:
 		ui_push(SCR_BALL_RIFLE, 0);
 		break;
@@ -2006,6 +2298,265 @@ const ui_scr_def_t ui_ball_cori_screen = {
 	.select = rows_select, .key = rows_key, .enter = rows_enter, .body = cori_body,
 };
 
+#if CONFIG_BALL_PROFILES
+// --- Saved profiles' screens (4.2): the list (the main page's Profile), a profile's page, yes or no ---
+
+// Back to the calculator's main page, the solution with what changed
+static void back_to_main(void)
+{
+	while (ui_depth() > 1u && ui_frame()->scr != SCR_BALL)
+		ui_pop();
+}
+
+static void book_toast(char op, uint8_t s, const char *gone)
+{
+	static char text[48];
+	sbuf_t b;
+	sb_init(&b, text, sizeof text);
+	book_said(&b, op, s, gone);
+	ui_toast(text);
+}
+
+// The slot of the list's row i: the profiles in their slots' order, then Save as new while one is free (-1)
+static int book_slot_at(uint16_t i)
+{
+	for (uint8_t s = 0; s < UI_BALL_SLOTS; s++)
+		if (book_names[s][0] != '\0' && i-- == 0u)
+			return s;
+	return -1;
+}
+
+static uint16_t book_count(void)
+{
+	uint16_t n = 0;
+	for (uint8_t s = 0; s < UI_BALL_SLOTS; s++)
+		n = (uint16_t)(n + (book_names[s][0] != '\0'));
+	return (uint16_t)(n + (n < UI_BALL_SLOTS));
+}
+
+static void book_item(uint16_t i, ui_item_t *it)
+{
+	int s = book_slot_at(i);
+	if (s < 0) {
+		str_copy(it->label, sizeof it->label, tr(TRX(BALL_ROW_BOOK_NEW, "Save as new")));
+		return;
+	}
+	str_copy(it->label, sizeof it->label, book_names[s]);
+	if (ball_p[BP_PROFILE] == s + 1)
+		str_copy(it->value, sizeof it->value, book_changed() ? tr(TRX(BALL_VALUE_BOOK_CHANGED, "In use, changed")) :
+			 tr(TRX(BALL_VALUE_BOOK_IN_USE, "In use")));
+}
+
+// The name editor's text kept: a new profile saved under it (the calculator's values; then back to the main page), or
+// the profile renamed. Spaces at either end go; nothing left, nothing done
+static void book_named(void)
+{
+	size_t n = strlen(book_edit), a = 0;
+	while (a < n && book_edit[a] == ' ')
+		a++;
+	while (n > a && book_edit[n - 1u] == ' ')
+		n--;
+	memmove(book_edit, &book_edit[a], n - a);
+	book_edit[n - a] = '\0';
+	if (book_edit[0] == '\0')
+		return;
+	if (book_edit_slot == 0xFFu) {
+		int f = book_free();
+		uint8_t got = f < 0 ? (uint8_t)BOOK_FULL : book_op('S', (uint8_t)f, book_edit);
+		if (got != BOOK_OK) {
+			ui_toast(tr(book_why(got)));
+			return;
+		}
+		back_to_main();
+		book_toast('S', (uint8_t)f, "");
+		return;
+	}
+	uint8_t got = book_op('R', book_edit_slot, book_edit);
+	if (got != BOOK_OK)
+		ui_toast(tr(book_why(got)));
+	else
+		book_toast('R', book_edit_slot, "");
+}
+
+// A new profile's name to start from: the calibre's (the shotgun's)
+static void book_suggest(void)
+{
+	const char *t = ball_shotgun() ? tr(gun_names[GUN_SHOTGUN]) : ammo_cal_names[ball_p[BP_CAL] % AMMO_CALS];
+	str_copy(book_edit, sizeof book_edit, t);
+}
+
+static void book_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	int s = book_slot_at(i);
+	if (s >= 0) {
+		ui_push(SCR_BALL_ENTRY, (uint16_t)s);
+		return;
+	}
+	if (book_free() < 0) {
+		ui_toast(tr(book_why(BOOK_FULL)));
+		return;
+	}
+	book_suggest();
+	book_edit_slot = 0xFFu;
+	ui_menus_name_text(book_edit, UI_BALL_NAME_MAX, book_named);
+}
+
+static const char *book_body(void)
+{
+	return book_count() == 1u ?
+		tr(TRX(BALL_BODY_BOOK_EMPTY, "Save the firearm, scope and dope chart's ranges under a name.")) : NULL;
+}
+
+const ui_scr_def_t ui_ball_book_screen = {
+	.name = "ball-profiles", .flags = SF_LIST, .prefix = TRX(BALL_TITLE_PROFILES, "Profiles"),
+	.hint = TRX(BALL_HINT_BOOK, "OK open  Back"), .count = book_count, .item = book_item, .select = book_select,
+	.body = book_body,
+};
+
+// A profile's page (arg: its slot): Save changes (the one in use, once changed: first then), Load, Rename, Delete
+enum { BE_SAVE, BE_LOAD, BE_RENAME, BE_DELETE, BE_COUNT };
+
+// The page's rows: what it has, in order (the deleted one's none: deleted from the Pi while it was open)
+static uint8_t entry_rows(uint8_t *shown)
+{
+	uint8_t s = (uint8_t)(ui_frame()->arg % UI_BALL_SLOTS), n = 0;
+	if (book_names[s][0] == '\0')
+		return 0;
+	if (ball_p[BP_PROFILE] == s + 1 && book_changed())
+		shown[n++] = BE_SAVE;
+	for (uint8_t r = BE_LOAD; r < BE_COUNT; r++)
+		shown[n++] = r;
+	return n;
+}
+
+static uint16_t entry_count(void)
+{
+	uint8_t shown[BE_COUNT];
+	return entry_rows(shown);
+}
+
+static void entry_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t rows[BE_COUNT] = { TRX(BALL_ROW_BOOK_SAVE, "Save changes"), TRX(BALL_ROW_BOOK_LOAD, "Load"),
+		TRX(BALL_ROW_BOOK_RENAME, "Rename"), TRX(BALL_ROW_BOOK_DELETE, "Delete") };
+	uint8_t shown[BE_COUNT], n = entry_rows(shown);
+	uint8_t r = i < n ? shown[i] : BE_LOAD;
+	str_copy(it->label, sizeof it->label, tr(rows[r]));
+	if (r == BE_DELETE)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static void entry_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	uint8_t s = (uint8_t)(ui_frame()->arg % UI_BALL_SLOTS), shown[BE_COUNT], n = entry_rows(shown);
+	if (i >= n)
+		return;
+	switch (shown[i]) {
+	case BE_SAVE: {
+		// what changed in the one in use, saved into it: back to the main page, the star gone
+		uint8_t got = book_op('S', s, "");
+		if (got != BOOK_OK) {
+			ui_toast(tr(book_why(got)));
+			return;
+		}
+		back_to_main();
+		book_toast('S', s, "");
+		break;
+	}
+	case BE_LOAD: {
+		uint8_t got = book_op('L', s, "");
+		if (got != BOOK_OK) {
+			ui_toast(tr(book_why(got)));
+			return;
+		}
+		back_to_main();
+		book_toast('L', s, "");
+		break;
+	}
+	case BE_RENAME:
+		str_copy(book_edit, sizeof book_edit, book_names[s]);
+		book_edit_slot = s;
+		ui_menus_name_text(book_edit, UI_BALL_NAME_MAX, book_named);
+		break;
+	default:
+		ui_pop();
+		ui_push(SCR_BALL_ASK, s);
+		break;
+	}
+}
+
+static const char *entry_title(void)
+{
+	return book_names[ui_frame()->arg % UI_BALL_SLOTS];
+}
+
+static const char *entry_body(void)
+{
+	uint8_t s = (uint8_t)(ui_frame()->arg % UI_BALL_SLOTS);
+	if (book_names[s][0] == '\0')
+		return tr(TRX(BALL_BODY_BOOK_GONE, "This profile was deleted."));
+	if (ball_p[BP_PROFILE] != s + 1)
+		return NULL;
+	return book_changed() ? tr(TRX(BALL_BODY_BOOK_CHANGED, "In use, changed since it was saved: Save changes keeps them.")) :
+				tr(TRX(BALL_BODY_BOOK_IN_USE, "In use."));
+}
+
+const ui_scr_def_t ui_ball_entry_screen = {
+	.name = "ball-profile", .flags = SF_LIST, .prefix = TRX(BALL_TITLE_PROFILE, "Profile"),
+	.hint = TRX(BALL_HINT_ENTRY, "OK do  Back"), .count = entry_count, .item = entry_item, .select = entry_select,
+	.title = entry_title, .body = entry_body,
+};
+
+// Yes or no before a profile is deleted (arg: its slot), No first. It stands in place of the profile's page: an answer
+// goes back to the list
+static uint16_t ask_count(void) { return 2; }
+
+static void ask_item(uint16_t i, ui_item_t *it)
+{
+	if (i == 0) {
+		str_copy(it->label, sizeof it->label, tr(TRX(BALL_ROW_BOOK_NO, "No, keep it")));
+		return;
+	}
+	str_copy(it->label, sizeof it->label, tr(TRX(BALL_ROW_BOOK_YES_DELETE, "Yes, delete")));
+	it->flags |= UI_ITEM_WARN;
+}
+
+static void ask_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	uint8_t s = (uint8_t)(ui_frame()->arg % UI_BALL_SLOTS);
+	ui_pop();
+	if (i == 0)
+		return;
+	char gone[UI_BALL_NAME_MAX + 1];
+	str_copy(gone, sizeof gone, book_names[s]);
+	uint8_t got = book_op('D', s, "");
+	if (got != BOOK_OK)
+		ui_toast(tr(book_why(got)));
+	else
+		book_toast('D', s, gone);
+}
+
+static const char *ask_body(void)
+{
+	static char text[48];
+	sbuf_t b;
+	sb_init(&b, text, sizeof text);
+	sb_str(&b, tr(TRX(BALL_ASK_BOOK_DELETE, "Delete the profile ")));
+	sb_str(&b, book_names[ui_frame()->arg % UI_BALL_SLOTS]);
+	sb_str(&b, "?");
+	return text;
+}
+
+const ui_scr_def_t ui_ball_ask_screen = {
+	.name = "ball-profile-ask", .flags = SF_LIST, .prefix = TRX(BALL_TITLE_PROFILE, "Profile"),
+	.hint = TRX(BALL_HINT_PICK, "OK pick  Back"), .count = ask_count, .item = ask_item, .select = ask_select,
+	.body = ask_body,
+};
+#endif
+
 
 // --- The dope chart: a row a range; the elevation, and with a wind entered its correction, in the scope's unit (the
 // clicks are the shooter's sum); the speed and energy there ---
@@ -2261,8 +2812,8 @@ static void aim_apply(const ui_aim_t *a)
 // from true north. False when it isn't taken: no such value, or a choice the picker doesn't have
 static bool remote_set(uint8_t id, int16_t v)
 {
-	if (id >= BP_COUNT)
-		return false;
+	if (id >= BP_COUNT || id == BP_PROFILE)
+		return false;	// (the profile in use: loading or saving one sets it, 4.2)
 	const bp_def_t *d = &defs[id];
 	if (d->kind == K_PICK) {
 		if (!pick_apply((uint8_t)d->lo, v))
@@ -2283,8 +2834,34 @@ static void sets_apply(uint32_t now)
 {
 	ui_ball_set_t s;
 	uint8_t took = 0, refused = 0, last = 0;
+#if CONFIG_BALL_PROFILES
+	static char op_text[64];	// an operation's toast, the last one's: it says more than the settings' count
+	bool op_said = false;
+#endif
 	while (ui_svc_ball_set(&s)) {
 		ball_load();
+		if (s.op != 0) {
+#if CONFIG_BALL_PROFILES
+			// An operation on the saved profiles (4.2): "From the Pi: Saved Tikka 308"
+			sbuf_t ob;
+			sb_init(&ob, op_text, sizeof op_text);
+			sb_str(&ob, tr(TRX(BALL_TOAST_SET, "From the Pi: ")));
+			int slot = s.index == 0 ? book_free() : s.index - 1;
+			char gone[UI_BALL_NAME_MAX + 1] = "";
+			if (slot >= 0 && slot < UI_BALL_SLOTS)
+				str_copy(gone, sizeof gone, book_names[slot]);
+			uint8_t got = slot < 0 ? (uint8_t)BOOK_FULL : book_op((char)s.op, (uint8_t)slot, s.name);
+			if (got == BOOK_OK)
+				book_said(&ob, (char)s.op, (uint8_t)slot, gone);
+			else
+				sb_str(&ob, tr(book_why(got)));
+			op_said = true;
+			changed_ms = now - 3001u;	// the profile in use saved in this tick too
+#else
+			refused++;	// (no saved profiles in this build)
+#endif
+			continue;
+		}
 		if (remote_set(s.index, s.value)) {
 			took++;
 			last = s.index;
@@ -2292,6 +2869,15 @@ static void sets_apply(uint32_t now)
 			refused++;
 		}
 	}
+#if CONFIG_BALL_PROFILES
+	if (op_said) {
+		if (took != 0)
+			changed_ms = now - 3001u;
+		ui_toast(op_text);
+		ui_dirty();
+		return;
+	}
+#endif
 	if (took == 0 && refused == 0)
 		return;
 	static char text[72];
@@ -2396,6 +2982,17 @@ bool ui_ballistics_tick(uint32_t now)
 	bool here = scr == SCR_BALL || scr == SCR_BALL_RIFLE || scr == SCR_BALL_WEATHER || scr == SCR_BALL_WIND ||
 		    scr == SCR_BALL_SCOPE || scr == SCR_BALL_DOPESET || scr == SCR_BALL_DOPE || scr == SCR_SCOPE ||
 		    scr == SCR_SCOPE_MENU || scr == SCR_BALL_PICK || scr == SCR_BALL_CORI;
+#if CONFIG_BALL_PROFILES
+	// the saved profiles read again once the store may read differently (a write landed, a codeplug written), and a
+	// write the store couldn't start tried again; their screens show it
+	book_flush();
+	uint8_t bs = book_serial;
+	book_check();
+	bool book_here = scr == SCR_BALL_BOOK || scr == SCR_BALL_ENTRY || scr == SCR_BALL_ASK;
+	if (bs != book_serial && (book_here || scr == SCR_BALL))
+		dirty = true;
+	here = here || book_here;
+#endif
 	if (lat_from_gps() && scr == SCR_BALL_CORI)
 		dirty = true;	// the Latitude row says GPS, or no longer
 #if COMPASS_BUILT
@@ -2507,6 +3104,7 @@ static const char *const bp_keys[BP_COUNT] = {
 	[BP_FLASHER] = "flasher", [BP_SHOTCALL] = "shotcall", [BP_FACING] = "facing", [BP_GUN] = "gun",
 	[BP_SHOT] = "shot", [BP_PAYLOAD] = "payload", [BP_SHOTMAT] = "shotmat", [BP_SHELL] = "shell",
 	[BP_CHOKE] = "choke", [BP_FLAGS] = "flags", [BP_RIDER] = "rider", [BP_WSRC] = "wsrc", [BP_BSRC] = "bsrc",
+	[BP_PROFILE] = "profile",
 };
 
 // A JSON string from the radio's text: its Latin-1 (the degree sign) and anything not printable as \u escapes
@@ -2571,9 +3169,21 @@ bool ui_ball_describe(FILE *f)
 	fprintf(f, "{\n  \"format\": 1,\n  \"record\": {\"key\": %u, \"version\": %d, \"count\": %d},\n",
 		(unsigned)CODEPLUG_KEY_BALLISTICS, BALL_REC_VERSION, BP_COUNT);
 	fprintf(f, "  \"builds\": {\"simulator\": %s, \"shotgun\": %s, \"weather\": %s, \"compass\": %s, "
-		"\"navigate\": %s},\n", CONFIG_BALLISTICS_SIM ? "true" : "false",
+		"\"navigate\": %s, \"profiles\": %s},\n", CONFIG_BALLISTICS_SIM ? "true" : "false",
 		CONFIG_BALLISTICS_SHOTGUN ? "true" : "false", CONFIG_WEATHER ? "true" : "false",
-		COMPASS_BUILT ? "true" : "false", CONFIG_NAVIGATE ? "true" : "false");
+		COMPASS_BUILT ? "true" : "false", CONFIG_NAVIGATE ? "true" : "false",
+		CONFIG_BALL_PROFILES ? "true" : "false");
+	// the saved profiles (4.2): their keys (key + slot - 1), the record's version, the slots, a name's most characters
+	// and the values a profile keeps
+#if CONFIG_BALL_PROFILES
+	fprintf(f, "  \"profiles\": {\"key\": %u, \"version\": %d, \"slots\": %d, \"name_max\": %d, \"values\": [",
+		(unsigned)CODEPLUG_KEY_BALL_BOOK, BOOK_VERSION, UI_BALL_SLOTS, UI_BALL_NAME_MAX);
+	for (size_t i = 0; i < sizeof book_values; i++)
+		fprintf(f, "%s%u", i ? ", " : "", book_values[i]);
+	fprintf(f, "]},\n");
+#else
+	fprintf(f, "  \"profiles\": null,\n");
+#endif
 	fprintf(f, "  \"values\": [");
 	for (uint8_t i = 0; i < BP_COUNT; i++) {
 		const bp_def_t *d = &defs[i];

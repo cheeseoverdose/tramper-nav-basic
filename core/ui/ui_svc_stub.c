@@ -125,6 +125,9 @@ WEAK bool ui_svc_weather(ui_weather_t *out) { (void)out; return false; }
 WEAK bool ui_svc_compass(ui_compass_t *out) { (void)out; return false; }
 WEAK bool ui_svc_aim(ui_aim_t *out) { (void)out; return false; }
 WEAK bool ui_svc_ball_set(ui_ball_set_t *out) { (void)out; return false; }
+WEAK uint16_t ui_svc_ball_book_load(uint8_t slot, uint8_t *buf, uint16_t max) { (void)slot; (void)buf; (void)max; return 0; }
+WEAK bool ui_svc_ball_book_save(uint8_t slot, const uint8_t *buf, uint16_t len) { (void)slot; (void)buf; (void)len; return true; }
+WEAK uint8_t ui_svc_ball_book_serial(void) { return 0; }
 #if CONFIG_SSTV
 WEAK bool ui_svc_sstv_open(uint16_t out_w) { (void)out_w; return true; }
 WEAK void ui_svc_sstv_close(void) {}

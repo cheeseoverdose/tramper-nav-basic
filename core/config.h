@@ -439,6 +439,10 @@
 #ifndef CONFIG_BALLISTICS_SHOTGUN
 #define CONFIG_BALLISTICS_SHOTGUN	0
 #endif
+// The calculator's saved profiles (docs/spec/ballistics.md 4.2). Needs BALLISTICS and CHANNEL_EDIT
+#ifndef CONFIG_BALL_PROFILES
+#define CONFIG_BALL_PROFILES		0
+#endif
 // The air where the radio is, from a weather instrument on the host port (core/weather, docs/spec/weather.md): the
 // calculator and APRS use it. Needs APRS and HOSTLINK
 #ifndef CONFIG_WEATHER

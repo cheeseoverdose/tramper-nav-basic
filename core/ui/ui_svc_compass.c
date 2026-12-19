@@ -38,12 +38,15 @@ bool ui_svc_aim(ui_aim_t *out)
 	return true;
 }
 
+_Static_assert(COMPASS_NAME_MAX == UI_BALL_NAME_MAX && COMPASS_SLOTS == UI_BALL_SLOTS, "the saved profiles agree");
+
 bool ui_svc_ball_set(ui_ball_set_t *out)
 {
 	compass_set_t s;
-	if (!compass_set_next(&s)) {
+	if (!compass_set_next(&s, out->name)) {
 		return false;
 	}
+	out->op = s.op;
 	out->index = s.index;
 	out->value = s.value;
 	return true;

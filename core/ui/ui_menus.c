@@ -77,6 +77,9 @@ extern const ui_scr_def_t ui_dual_screen, ui_dual_pick_screen, ui_dual_zone_scre
 extern const ui_scr_def_t ui_ball_screen, ui_ball_rifle_screen, ui_ball_weather_screen, ui_ball_wind_screen,
 	ui_ball_scope_screen, ui_ball_pick_screen, ui_ball_dopeset_screen, ui_ball_dope_screen,
 	ui_ball_cori_screen;	// ui_ballistics.c
+#if CONFIG_BALL_PROFILES
+extern const ui_scr_def_t ui_ball_book_screen, ui_ball_entry_screen, ui_ball_ask_screen;	// ui_ballistics.c
+#endif
 #if CONFIG_BALLISTICS_SIM
 extern const ui_scr_def_t ui_scope_screen, ui_scope_menu_screen;	// ui_scope.c, ui_ballistics.c
 #endif
@@ -2296,8 +2299,8 @@ void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void))
 #if CONFIG_APRS_AFSK
 static void ui_text_open_to(char *target, uint8_t max) { text_open(target, max, SCR_APRS_TO); }
 #endif
-#if CONFIG_NAVIGATE && CONFIG_CHANNEL_EDIT
-// A waypoint's name (ui_navigate.c): the name editor, then done
+#if (CONFIG_NAVIGATE || CONFIG_BALL_PROFILES) && CONFIG_CHANNEL_EDIT
+// A waypoint's name (ui_navigate.c), a saved ballistics profile's (ui_ballistics.c): the name editor, then done
 void ui_menus_name_text(char *target, uint8_t max, void (*done)(void))
 {
 	text_open(target, max, SCR_TEXT);
@@ -8543,6 +8546,10 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_SCOPE] = &ui_scope_screen, [SCR_SCOPE_MENU] = &ui_scope_menu_screen,
 #endif
 	[SCR_BALL_CORI] = &ui_ball_cori_screen,
+#if CONFIG_BALL_PROFILES
+	[SCR_BALL_BOOK] = &ui_ball_book_screen, [SCR_BALL_ENTRY] = &ui_ball_entry_screen,
+	[SCR_BALL_ASK] = &ui_ball_ask_screen,
+#endif
 #endif
 #if CONFIG_SSTV
 	[SCR_SSTV] = &ui_sstv_screen, [SCR_SSTV_SEND] = &ui_sstv_send_screen,

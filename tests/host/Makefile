@@ -825,7 +825,7 @@ ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/MAINTAINERS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
 UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/hal -I. -Iout/gen \
            '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE \
-           -DCONFIG_NAV_BASEMAP=1 -DCONFIG_BALLISTICS=1
+           -DCONFIG_NAV_BASEMAP=1 -DCONFIG_BALLISTICS=1 -DCONFIG_BALL_PROFILES=1
 # The calculator's range simulator and shotgun: in the UI builds but uiFlowTestCalc's (the calculator alone, as the
 # DM-32UV ships it)
 BALLSIM := -DCONFIG_BALLISTICS_SIM=1 -DCONFIG_BALLISTICS_SHOTGUN=1

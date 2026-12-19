@@ -1307,11 +1307,13 @@ as a sentence on the host port ([ballistics.md](ballistics.md) 7.4). Little endi
 
 | Operation | Request after the operation | Reply after the status |
 |---|---|---|
-| 1 STATE | wants u8 (1: the chart, 2: Coriolis's effect), then optionally the serial u32 and flags u8 the computer has | version u8 (1), serial u32, flags u8, the scope's unit u8 (0 mil, 1 MOA), count u8; unless the computer has this serial and these flags already: count values (int16, the profile's in record order, [ballistics.md](ballistics.md) 4), then the solution, the effect and the sensor's reading, each a length u8 and its text (the radio's characters: the degree sign is 0xB0) |
+| 1 STATE | wants u8 (1: the chart, 2: Coriolis's effect), then optionally the serial u32 and flags u8 the computer has | version u8 (2), serial u32, flags u8, the scope's unit u8 (0 mil, 1 MOA), count u8, book u8; unless the computer has this serial and these flags already: count values (int16, the profile's in record order, [ballistics.md](ballistics.md) 4), then the solution, the effect and the sensor's reading, each a length u8 and its text (the radio's characters: the degree sign is 0xB0) |
 | 2 ROWS | wants u8 (optional; the chart is wanted anyway) | serial u32, flags u8, unit u8, rows u8, then each row 16 bytes: the range u16 (bit 15: the bullet got there), up and the wind (int32, microradians: up +, right +), fps u16, ft-lb u16, the time of flight u16 (ms) |
 
 The serial moves with every change of the profile (the radio's own, an aim, a setting from the host) and of the
-weather or the bearing in use. The flags: 1 the profile is read (nothing else is without it: none comes before a
+weather or the bearing in use. The book moves whenever the saved profiles ([ballistics.md](ballistics.md) 4.2) may
+read differently: a write of the codeplug's settings that landed (`codeplug_kv_serial`), so a computer that reads them
+again then (CPKV GET, 3.27) reads them as written. Version 1 had no book. The flags: 1 the profile is read (nothing else is without it: none comes before a
 computer first asks, and the next ask has it), 2 the solution is for this serial, 4 the effect is, 8 the chart is, 16
 the chart's ranges go past its 40 rows. The texts are the screens' own: the main page's solution ("Up 1.4 mil = 14
 clicks", the wind's line, the speed and energy, split by line feeds), the Coriolis page's effect, the weather page's

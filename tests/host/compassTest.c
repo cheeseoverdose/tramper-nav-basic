@@ -171,22 +171,23 @@ int main(void)
 
 	// Settings: each sent three times, taken once, in order; the value as stored, with its sign
 	compass_set_t s;
-	CHECK(!compass_set_next(&s));
+	char nm[COMPASS_NAME_MAX + 1];
+	CHECK(!compass_set_next(&s, nm));
 	for (int k = 0; k < 3; k++)
 		CHECK(feed("PTNBS,4183,7,200", 21200));
 	for (int k = 0; k < 3; k++)
 		CHECK(feed("PTNBS,4184,8,-12", 21210));
 	CHECK(feed("PTNBS,4185,1,-1", 21220));			// a load: one's own
 	CHECK(feed("PTNBS,4186,4,+2950", 21230));
-	CHECK(compass_set_next(&s) && s.index == 7 && s.value == 200);
-	CHECK(compass_set_next(&s) && s.index == 8 && s.value == -12);
-	CHECK(compass_set_next(&s) && s.index == 1 && s.value == -1);
-	CHECK(compass_set_next(&s) && s.index == 4 && s.value == 2950);
-	CHECK(!compass_set_next(&s));
+	CHECK(compass_set_next(&s, nm) && s.index == 7 && s.value == 200);
+	CHECK(compass_set_next(&s, nm) && s.index == 8 && s.value == -12);
+	CHECK(compass_set_next(&s, nm) && s.index == 1 && s.value == -1);
+	CHECK(compass_set_next(&s, nm) && s.index == 4 && s.value == 2950);
+	CHECK(!compass_set_next(&s, nm));
 	// The Pi's own line (pi/ball_profile.py makes it), checksum and all
 	const char *pi_set = "$PTNBS,41823,7,200*4E";
 	CHECK(compass_nmea(pi_set, strlen(pi_set), 21300));
-	CHECK(compass_set_next(&s) && s.index == 7 && s.value == 200);
+	CHECK(compass_set_next(&s, nm) && s.index == 7 && s.value == 200);
 	// Refused: a field missing or malformed, past int16 or an index past a byte
 	CHECK(feed("PTNBS,4190,7,", 21400));
 	CHECK(feed("PTNBS,4191,,200", 21400));
@@ -197,11 +198,11 @@ int main(void)
 	CHECK(feed("PTNBS,4195,7,2x0", 21400));
 	CHECK(feed("PTNBS,4196,7,-", 21400));
 	CHECK(feed("PTNBS,4197,7", 21400));
-	CHECK(!compass_set_next(&s));
+	CHECK(!compass_set_next(&s, nm));
 	CHECK(feed("PTNBS,4198,7,-32768", 21500));		// the ends of int16
 	CHECK(feed("PTNBS,4199,255,32767", 21500));
-	CHECK(compass_set_next(&s) && s.index == 7 && s.value == -32768);
-	CHECK(compass_set_next(&s) && s.index == 255 && s.value == 32767);
+	CHECK(compass_set_next(&s, nm) && s.index == 7 && s.value == -32768);
+	CHECK(compass_set_next(&s, nm) && s.index == 255 && s.value == 32767);
 	// A full queue: the newer ones dropped (the Pi reads the profile back and sees them not taken)
 	char body[32];
 	for (int k = 0; k < COMPASS_SETS + 3; k++) {
@@ -209,8 +210,50 @@ int main(void)
 		CHECK(feed(body, 21600));
 	}
 	for (int k = 0; k < COMPASS_SETS; k++)
-		CHECK(compass_set_next(&s) && s.value == k);
-	CHECK(!compass_set_next(&s));
+		CHECK(compass_set_next(&s, nm) && s.value == k);
+	CHECK(!compass_set_next(&s, nm));
+	// Operations on the saved profiles (PTNBP): sent three times, taken once, in order with the settings under one
+	// sequence number; the name with an operation, "" with a setting
+	for (int k = 0; k < 3; k++)
+		CHECK(feed("PTNBS,6000,7,150", 21700));
+	for (int k = 0; k < 3; k++)
+		CHECK(feed("PTNBP,6001,S,0,Tikka 308", 21710));
+	for (int k = 0; k < 3; k++)
+		CHECK(feed("PTNBP,6002,L,3,", 21720));
+	CHECK(feed("PTNBS,6003,7,100", 21730));
+	CHECK(compass_set_next(&s, nm) && s.op == 0 && s.index == 7 && s.value == 150 && nm[0] == '\0');
+	CHECK(compass_set_next(&s, nm) && s.op == 'S' && s.index == 0 && strcmp(nm, "Tikka 308") == 0);
+	CHECK(compass_set_next(&s, nm) && s.op == 'L' && s.index == 3 && nm[0] == '\0');
+	CHECK(compass_set_next(&s, nm) && s.op == 0 && s.value == 100 && nm[0] == '\0');
+	CHECK(!compass_set_next(&s, nm));
+	CHECK(feed("PTNBP,6004,R,8,0123456789ABCDEF", 21740));	// 16 characters, the last slot
+	CHECK(feed("PTNBP,6005,D,1", 21740));			// no name field: a delete needs none
+	CHECK(compass_set_next(&s, nm) && s.op == 'R' && s.index == 8 && strcmp(nm, "0123456789ABCDEF") == 0);
+	CHECK(compass_set_next(&s, nm) && s.op == 'D' && s.index == 1 && nm[0] == '\0');
+	CHECK(feed("PTNBP,6006,S,2,", 21740));			// a save over a profile: its own name
+	CHECK(compass_set_next(&s, nm) && s.op == 'S' && s.index == 2 && nm[0] == '\0');
+	// The Pi's own line (pi/ball_profile.py makes it), checksum and all
+	const char *pi_op = "$PTNBP,41824,S,0,Tikka 308*47";
+	CHECK(compass_nmea(pi_op, strlen(pi_op), 21750));
+	CHECK(compass_set_next(&s, nm) && s.op == 'S' && strcmp(nm, "Tikka 308") == 0);
+	// Refused: an operation not S L R D, a slot past 8, slot 0 but for S, a name missing where it's needed, too long,
+	// with a character a sentence can't carry, a space at either end
+	const char *refused[] = { "PTNBP,6010,X,1,A", "PTNBP,6011,S,9,A", "PTNBP,6012,L,0,", "PTNBP,6013,R,2,",
+		"PTNBP,6014,S,0,", "PTNBP,6015,S,0,0123456789ABCDEFG", "PTNBP,6016,S,0,A~B", "PTNBP,6017,S,0, A",
+		"PTNBP,6018,S,0,A ", "PTNBP,6019,SL,1,A", "PTNBP,6020,S,,A", "PTNBP,,S,0,A", "PTNBP,6021,R,1,A^" };
+	for (size_t k = 0; k < sizeof refused / sizeof refused[0]; k++)
+		CHECK(feed(refused[k], 21760));
+	CHECK(!feed("PTNBP", 21760));				// no fields at all: not a sentence, as PTNBS
+	CHECK(!compass_set_next(&s, nm));
+	// Two operations wait at most (their names): a third dropped, the settings still queued
+	CHECK(feed("PTNBP,6030,S,0,One", 21800));
+	CHECK(feed("PTNBP,6031,S,0,Two", 21800));
+	CHECK(feed("PTNBP,6032,S,0,Three", 21800));
+	CHECK(feed("PTNBS,6033,7,300", 21800));
+	CHECK(compass_set_next(&s, nm) && s.op == 'S' && strcmp(nm, "One") == 0);
+	CHECK(compass_set_next(&s, nm) && s.op == 'S' && strcmp(nm, "Two") == 0);
+	CHECK(compass_set_next(&s, nm) && s.op == 0 && s.value == 300);
+	CHECK(!compass_set_next(&s, nm));
 	// A setting is neither a heading nor an aim
 	CHECK(compass_get(&c, 21600) && c.deg10 == 450);
 	compass_aim(&a);

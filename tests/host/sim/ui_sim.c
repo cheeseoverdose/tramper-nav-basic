@@ -83,6 +83,9 @@
 //                       down, or only 3.6 up; or a rangefinder's: 412 m and 8.2 down
 //   ballset:<i>,<v>[,<i>,<v>...] settings of the calculator's profile come on the host port (the Pi's settings page):
 //                       value <i> as stored to <v>, each queued
+//   ballop:<op>,<slot>[,<name>] an operation on the calculator's saved profiles comes on the host port (PTNBP): S, L, R
+//                       or D on slot 1-8 (0: S into a free one), queued with the settings; expect book=<n> (the
+//                       profiles saved), book<slot>=<name> ("-" free) read the sim's store
 //   ballwatch:<flags>   a computer asks for the calculator's state (the debug link's BALL): it watches, wanting flags
 //                       (BALL_WANT_*: 1 the chart, 2 Coriolis's effect); expect ballflags=, ballmain=, balleffect=,
 //                       ballrows=, ballvalue<i>= read what was published
@@ -2210,6 +2213,7 @@ void ui_svc_vibrate(uint8_t vibe) { sim_rec.vibes++; sim_rec.last_vibe = vibe; }
 // The calculator's profile: a record kept here, as the codeplug's settings area would
 static uint8_t ball_rec[UI_BALL_REC_MAX];
 static uint16_t ball_len;
+static uint8_t sim_book_serial;	// as codeplug_kv_serial(): moves with each write
 uint16_t ui_svc_ballistics_load(uint8_t *buf, uint16_t max)
 {
 	uint16_t n = ball_len < max ? ball_len : max;
@@ -2223,8 +2227,43 @@ bool ui_svc_ballistics_save(const uint8_t *buf, uint16_t len)
 	memcpy(ball_rec, buf, len);
 	ball_len = len;
 	sim_rec.ball_saves++;
+	sim_book_serial++;
 	return true;
 }
+#if CONFIG_BALL_PROFILES
+// The saved profiles: a record each, kept here as the codeplug's settings area keeps them (key 0x0B00 + slot)
+static uint8_t sim_book[UI_BALL_SLOTS][UI_BALL_REC_MAX];
+static uint16_t sim_book_len[UI_BALL_SLOTS];
+uint16_t ui_svc_ball_book_load(uint8_t slot, uint8_t *buf, uint16_t max)
+{
+	if (slot >= UI_BALL_SLOTS)
+		return 0;
+	uint16_t n = sim_book_len[slot] < max ? sim_book_len[slot] : max;
+	memcpy(buf, sim_book[slot], n);
+	return n;
+}
+bool ui_svc_ball_book_save(uint8_t slot, const uint8_t *buf, uint16_t len)
+{
+	if (slot >= UI_BALL_SLOTS || len > UI_BALL_REC_MAX)
+		return false;
+	memcpy(sim_book[slot], buf, len);
+	sim_book_len[slot] = len;
+	sim_book_serial++;
+	return true;
+}
+// A slot's name as stored ("-" free), for the book<slot>= expect
+static const char *sim_book_name(uint8_t slot)
+{
+	static char name[UI_BALL_NAME_MAX + 1];
+	const uint8_t *r = sim_book[slot];
+	if (slot >= UI_BALL_SLOTS || sim_book_len[slot] < 3u || r[1] == 0 || r[1] > UI_BALL_NAME_MAX)
+		return "-";
+	memcpy(name, &r[2], r[1]);
+	name[r[1]] = '\0';
+	return name;
+}
+#endif
+uint8_t ui_svc_ball_book_serial(void) { return sim_book_serial; }
 #endif
 static bool ptt_blocked;	// ui_svc_ptt_block: the input layer keeps PTT presses from the radio
 void ui_svc_ptt_block(bool blocked) { ptt_blocked = blocked; }
@@ -3632,6 +3671,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_BALLISTICS
 	ball_len = 0;		// a fresh radio: the calculator's defaults
+#if CONFIG_BALL_PROFILES
+	memset(sim_book_len, 0, sizeof sim_book_len);	// ... and no profiles saved
+#endif
 #endif
 #if CONFIG_SATELLITE_TLE
 	sim_satellite_predicting = false;
@@ -3963,6 +4005,15 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "query") == 0) snprintf(got, sizeof got, "%s", s.query);
 	else if (strcmp(key, "banner") == 0) { snprintf(got, sizeof got, "%s", s.banner[0] ? s.banner : "none"); prefix = true; }
 	else if (strcmp(key, "toast") == 0) { snprintf(got, sizeof got, "%s", s.toast[0] ? s.toast : "none"); prefix = true; }
+#if CONFIG_BALL_PROFILES
+	else if (strcmp(key, "book") == 0) {	// the saved profiles in the store
+		unsigned n = 0;
+		for (uint8_t k = 0; k < UI_BALL_SLOTS; k++)
+			n += sim_book_len[k] != 0;
+		snprintf(got, sizeof got, "%u", n);
+	} else if (strncmp(key, "book", 4) == 0 && key[4] >= '1' && key[4] <= '8' && key[5] == '\0')
+		snprintf(got, sizeof got, "%s", sim_book_name((uint8_t)(key[4] - '1')));	// a slot's name, "-" free
+#endif
 #if COMPASS_BUILT
 	else if (strncmp(key, "ball", 4) == 0 && strcmp(key, "ballset") != 0 && strcmp(key, "ballwatch") != 0) {
 		static ball_live_t bl;		// what a computer reads (the debug link's BALL)
@@ -4914,6 +4965,20 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #endif
+	if (strcmp(t, "ballop") == 0 && arg != NULL && sim_sets_n < 16u) {
+		ui_ball_set_t op = { .op = (uint8_t)arg[0] };
+		const char *p = strchr(arg, ',');
+		if (p != NULL) {
+			op.index = (uint8_t)atoi(p + 1);
+			const char *nm = strchr(p + 1, ',');
+			if (nm != NULL)
+				snprintf(op.name, sizeof op.name, "%s", nm + 1);
+		}
+		sim_sets[(sim_sets_first + sim_sets_n) % 16u] = op;
+		sim_sets_n++;
+		advance(1100);
+		return true;
+	}
 	if (strcmp(t, "ballset") == 0 && arg != NULL) {
 		const char *p = arg;
 		while (*p != '\0' && sim_sets_n < 16u) {
@@ -4922,7 +4987,7 @@ static bool run_token(char *t, char *err, size_t len)
 			if (*end != ',')
 				break;
 			long v = strtol(end + 1, &end, 10);
-			sim_sets[(sim_sets_first + sim_sets_n) % 16u] = (ui_ball_set_t){ (uint8_t)i, (int16_t)v };
+			sim_sets[(sim_sets_first + sim_sets_n) % 16u] = (ui_ball_set_t){ .op = 0, .index = (uint8_t)i, .value = (int16_t)v };
 			sim_sets_n++;
 			p = *end == ',' ? end + 1 : end;
 		}

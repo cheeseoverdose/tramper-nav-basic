@@ -11,9 +11,10 @@
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "ballistics/live.h"
+#include "codeplug/codeplug_kv.h"
 
 #if COMPASS_BUILT
-#define HEAD	8u	// the state's head after the status: version, serial, flags, unit, count
+#define HEAD	9u	// the state's head after the status: version, serial, flags, unit, count, book
 
 static void put16(uint8_t *p, uint16_t v)
 {
@@ -42,9 +43,11 @@ static size_t put_text(uint8_t *p, size_t room, const char *s)
 	return 1u + n;
 }
 
-// The state: its head (version, serial u32, flags, unit, count); unless the computer has this serial and these flags
-// already, the values (count x int16), then the solution, the effect and the sensor's reading as texts. Serialized
-// with the lock held (no copy on the host link task's stack): short work
+// The state: its head (version, serial u32, flags, unit, count, book); unless the computer has this serial and these
+// flags already, the values (count x int16), then the solution, the effect and the sensor's reading as texts. The book
+// moves whenever the saved profiles may read differently (any write of the codeplug's settings that landed, so a
+// computer reading them then reads them as written: ballistics.md 4.2). Serialized with the lock held (no copy on the
+// host link task's stack): short work
 static size_t state(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	uint8_t wants = len >= 2u ? req[1] : 0;
@@ -63,6 +66,7 @@ static size_t state(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 	out[6] = s->flags;
 	out[7] = s->unit;
 	out[8] = s->count;
+	out[9] = codeplug_kv_serial();
 	size_t n = 1u + HEAD;
 	if (!(s->serial == have && s->flags == have_flags) && (s->flags & BALL_LIVE_LOADED)) {
 		size_t k = s->count < BALL_LIVE_VALUES ? s->count : BALL_LIVE_VALUES;

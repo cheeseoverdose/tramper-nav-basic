@@ -311,13 +311,24 @@ typedef struct {
 	uint32_t serial;	// moves with every new aim
 } ui_aim_t;
 bool ui_svc_aim(ui_aim_t *out);
-// A setting of the calculator's profile from the host port (the Pi's settings page; docs/spec/ballistics.md 7.4): the
-// oldest not taken yet, taken. False: none, or not in this build
+// A setting of the calculator's profile from the host port (the Pi's settings page; docs/spec/ballistics.md 7.4), or an
+// operation on its saved profiles (4.2), in the order they came: the oldest not taken yet, taken. False: none, or not in
+// this build
+#define UI_BALL_SLOTS		8	// the saved profiles (docs/spec/ballistics.md 4.2)
+#define UI_BALL_NAME_MAX	16	// ... a name's characters at most
 typedef struct {
-	uint8_t index;		// the profile value's index (BP_*)
-	int16_t value;		// as stored
+	uint8_t op;		// 0: a setting; 'S', 'L', 'R', 'D': save into, load, rename, delete a saved profile
+	uint8_t index;		// a setting's: the profile value's index (BP_*); an operation's: the slot, 1-8 (0: a free one)
+	int16_t value;		// a setting's: as stored
+	char name[UI_BALL_NAME_MAX + 1];	// an operation's name ("" none)
 } ui_ball_set_t;
 bool ui_svc_ball_set(ui_ball_set_t *out);
+// The calculator's saved profile slot (0-7: key CODEPLUG_KEY_BALL_BOOK + slot): its record read into buf (its length;
+// 0: none saved), or written by the housekeeping task (len 0: removed; false when a write can't start now: again
+// later). The serial moves whenever the codeplug's settings may read differently: a write landed, a codeplug written
+uint16_t ui_svc_ball_book_load(uint8_t slot, uint8_t *buf, uint16_t max);
+bool ui_svc_ball_book_save(uint8_t slot, const uint8_t *buf, uint16_t len);
+uint8_t ui_svc_ball_book_serial(void);
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
 #endif

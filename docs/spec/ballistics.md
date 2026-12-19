@@ -114,6 +114,8 @@ All inputs are `int16_t` values `ball_p[BP_*]`, stored as one codeplug settings 
 ([codeplug-settings.md](codeplug-settings.md)): version byte 3, count, then the values little-endian, 160 bytes at
 most (`UI_BALL_REC_MAX`). Saved 3 s after the last change. A value out of its range on load takes its default. New
 values go at the end. Versions 1 and 2 had 41 and 42 scopes: their custom scope loads as the last, after the bead.
+The last value, `profile`, is the saved profile in use (4.2): 1-8, 0 none, set by loading or saving one, never by a
+setting from the host (7.4).
 
 A computer reads the record with the debug link's CPKV GET ([debuglink.md](debuglink.md) 3.27) and changes it a value
 at a time through the radio (7.4).
@@ -127,13 +129,43 @@ changes the profile reads it, not a copy of these tables. `ballProfileCheck.py` 
 | Field | Holds |
 |---|---|
 | `record` | the key (10), the record's version and its count of values |
-| `builds` | the calculator's parts in the build described: `simulator`, `shotgun`, `weather`, `compass`, `navigate` |
+| `builds` | the calculator's parts in the build described: `simulator`, `shotgun`, `weather`, `compass`, `navigate`, `profiles` |
+| `profiles` | the saved profiles (4.2): `key` (the first slot's), `version`, `slots`, `name_max` and `values` (the indexes a profile keeps); `null` without them |
 | `values` | each value in record order: `index`, `key` (`zero`, `cal`), `label` (its row's name), `kind` (`num`, `enum`, `pick`), `def`; a number or choice its `lo`, `hi`, `step`, `dec` (decimals of the stored number), `unit` and, for a choice or a short number, `choices` (`value`, `text` as the row shows it; the click's `choices_moa` for MOA turrets); a pick its `picker` (`cal`, `load`, `gun`, `scope`, `ret`, `target`) |
 | `pages` | the radio's pages and their rows (value indexes): `shot` (the range and the incline), `rifle` (a rifle's or a pistol's: the firearm page), `shotgun` (with its switch), `weather`, `wind`, `scope`, `dope`, `coriolis` |
 | `guns` | the firearm's types, in their menu's order: `value` (as stored), `text`; a rifle or pistol (0) alone without the shotgun |
 | `calibres` | `value`, `text`, the firearms it fits (`guns`: a rifle or pistol, every one), the bullet diameter it sets (`bdia`), its loads (`first_load`, `loads`) |
 | `loads` | `value` (the stored index), `cal`, `text`, and what picking it sets: `bc`, `drag`, `weight`, `mv` (`null`: the velocity stays) |
 | `own_load` | what the load row shows for a load of one's own (load -1) |
+
+### 4.2 Saved profiles
+
+With `CONFIG_BALL_PROFILES`: 8 named copies of a gun's setup, a codeplug settings record each, key `0x0B00 + n`
+(slot n + 1; [codeplug-settings.md](codeplug-settings.md)). A profile keeps the firearm (`gun`, `cal`, `load`, `bc`,
+`drag`, `mv`, `weight`, `sight`, `zero`, `tsens`, `mvtemp`, `spin`, `twist`, `twhand`, `blen`, `bdia`, the shotgun's
+`shot`, `payload`, `shotmat`, `shell`, `choke`), the scope (`scope`, `ret`, `mag`, `cunit`, `cclick`, `cffp`, `clo`,
+`chi`), the dope chart's `dfrom`, `dstep`, `dto` and the rifle's `group`. Not the shot (range, incline), the weather,
+the wind, Coriolis or the simulator's targets: loading a profile leaves them.
+
+| Byte | Holds |
+|---|---|
+| 0 | version, 1 |
+| 1 | the name's length n, 1-16 |
+| 2 | the name, n bytes (the radio's characters) |
+| 2 + n | count |
+| then | count entries of 3 bytes: the value's index (4) and the value, int16 little endian |
+
+A profile loaded takes each kept value it holds as a profile read does (a number out of its range: its default; a
+value it doesn't keep: left out), then the picks agree (a calibre the radio has, a load of it, else one's own). The
+values aren't held to the firearm's other values: what was saved comes back. A rename keeps the entries as stored.
+
+The radio's screens: the main page's Profile row (7), its list (`ball-profiles`: the profiles, then Save as new while
+a slot is free), a profile's page (`ball-profile`: Save changes, then Load, Rename, Delete) and the yes or no before
+Delete (`ball-profile-ask`, No first). Save changes is on the profile in use alone, once a value it keeps has changed:
+it saves the calculator's values into it, no question asked. Save as new names the profile in the name editor, from
+the calibre's name. Load and a save go back to the main page. (The host's `S` saves into any slot: 7.4.) The profile in use is `profile` (4); it shows `*` after its name once a
+value it keeps differs from what loading it would make (a hash of them). A write the store can't start (another is
+running) waits and goes again each tick; another operation meanwhile says "Still saving: try again".
 
 ## 5. Optics
 
@@ -263,7 +295,8 @@ Steel plates keep their pits, dents and holes when repainted (9); long 9 hangs a
 
 Ballistics on the main menu (8, after Settings). The main page puts the solution at the range over its rows, as what
 to dial: "Up 1.4 mil = 14 clicks" (past the turret's travel, "Hold over" and the angle), the wind the same way ("Left
-0.3 mil = 3 clicks", or "No wind to dial"), then the speed (fps) and energy (ft-lb) there. Its rows: range, firearm
+0.3 mil = 3 clicks", or "No wind to dial"), then the speed (fps) and energy (ft-lb) there. Its rows: range, the saved
+profile in use (4.2; with `CONFIG_BALL_PROFILES`, and no number, so the rows under it keep theirs), firearm
 (its type, then calibre, load, BC, drag, velocity, weight, sight height, zero, powder sensitivity, spin drift),
 weather (temperature, pressure or altitude, humidity; the row shows "15°C, 0 m"), wind (zones), incline, scope (scope
 and reticle pickers, or a custom scope; without the simulator: Turrets, the unit and the click in it, "MRAD 0.1"),
@@ -379,6 +412,15 @@ the compass's (7.2), `$PTNBS,<sequence>,<index>,<value>*hh`: the value's index i
 stored (`$PTNBS,4183,7,200*hh`: the zero range, 200 m). Sent three times with one sequence number: taken once. Each
 new one is queued, 16 at most (a later one is dropped). A malformed field drops the sentence.
 
+And an operation on the saved profiles (4.2), with `$PTNBP,<sequence>,<S|L|R|D>,<slot>,<name>*hh`: save the
+calculator's setup into slot 1-8 (`S`; 0: the first free one), load it (`L`), rename it (`R`), delete it (`D`)
+(`$PTNBP,4184,S,0,Tikka 308*hh`). The name, 1-16 printable characters but `$ * , ! \ ^ ~` and no space at either end,
+names a new profile and a rename; a save over a profile keeps its name when it's empty. It is queued with the settings,
+in the order they came, under one sequence number with them, sent three times and taken once; 2 wait at most (a newer
+one is dropped). The radio does it as its own screens do and says so: "From the Pi: Saved Tikka 308", "From the Pi:
+No such profile", "From the Pi: 8 profiles at most: delete one first". `BALL_BOOK` in the VERSION features says the
+firmware takes them.
+
 The radio applies each, on any screen, as its own row or picker does: a number is held to its range, a load's BC,
 drag model and weight (and velocity, where its maker gives one) come with the load, a calibre comes with its bullet
 diameter and first load, the firearm with what the firearm menu changes, and a BC, drag model or weight typed makes
@@ -391,7 +433,9 @@ what the radio made of it (4). `BALL_SET` in the VERSION features says the firmw
 
 A computer that shows the calculator (the Pi's settings page) reads it as it is now with the debug link's BALL
 ([debuglink.md](debuglink.md) 3.36): the profile's values, the solution and Coriolis's effect as the screens show them,
-the weather sensor's reading, the dope chart's rows. Its asking keeps the radio working them out on any screen for 5 s:
+the weather sensor's reading, the dope chart's rows, and a counter that moves when the saved profiles may read
+differently (4.2: the computer reads them again with CPKV GET). Its asking keeps the radio working them out on any
+screen for 5 s:
 the solution first, then (a tick on each: one solve a tick) the chart and the effect when it wants them. The profile
 is read when a computer first asks, as an aim reads it. The radio publishes them (`core/ballistics/live.c`) whenever
 something changed while a computer watches; the serial says when. With a setting from the host (7.4) that makes a

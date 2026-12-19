@@ -31,6 +31,7 @@ enum {
 	BP_WSRC,	// the weather from: typed (0) or the sensor on the host port while it reads (1; CONFIG_WEATHER)
 	BP_BSRC,	// Coriolis's bearing from: typed (0, BP_BEAR) or the compass on the host port while it reads (1;
 			// COMPASS_BUILT)
+	BP_PROFILE,	// the saved profile in use, 1-8 (0: none; docs/spec/ballistics.md 4.2): loading or saving one sets it
 	BP_COUNT
 };
 

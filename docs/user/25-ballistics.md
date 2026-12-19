@@ -11,6 +11,7 @@ simulator also let you practice in a simulated riflescope (Go shoot). The full d
 | Row | What it holds |
 |---|---|
 | Range | the target's distance, m: Up and Down move it 20 m, or type it exactly |
+| Profile | the saved profile in use, with `*` once you've changed something it keeps; None without one. It has no number, so 2 is still the firearm. See below |
 | Firearm | the cartridge and the load (from the list, a rifle's and a pistol's together, or your own BC, drag model, velocity in fps, weight), sight height, zero, powder temperature change, spin drift |
 | Weather | temperature, pressure or altitude (the GPS's when it has a fix), humidity; or a weather meter's reading (see below) |
 | Wind | up to three zones along the way, each a speed and the clock direction it comes from |
@@ -32,6 +33,30 @@ energy (ft-lb). The wind's column is there only with a wind entered. For the cli
 for 0.1 mil clicks, 4 a MOA for 1/4 MOA ones. The row at the main page's range is highlighted, and `-` means the
 calculator didn't follow the bullet that far (8 seconds of flight). The chart holds 40 rows: with more asked for,
 "40 rows at most" under the last says a bigger Every reaches To.
+
+### Saved profiles
+
+A profile keeps a gun's setup under a name: the firearm (calibre, load, BC, drag model, velocity, weight, sight
+height, zero, powder temperature change, spin drift, twist), the scope and reticle or your own turrets, the dope
+chart's From, Every and To, and the rifle's group. The range, the weather, the wind, the incline and Coriolis aren't
+in it: loading a profile leaves them as they are. The radio keeps 8, names up to 16 characters.
+
+Select **Profile** on the main page for the list:
+
+| On the list | What it does |
+|---|---|
+| A profile | opens its page; the one in use says **In use**, or **In use, changed** |
+| Save as new | the name editor, starting from the calibre's name: OK saves the calculator's setup under it, the profile in use from then on |
+
+| On a profile's page | What it does |
+|---|---|
+| Save changes | on the profile in use once you've changed it, at the top: what you changed saved into it; back to the main page |
+| Load | its setup into the calculator, the profile in use; back to the main page (on the one in use, it undoes your changes) |
+| Rename | the name editor on its name |
+| Delete | gone, after **Yes, delete** (No comes first); with the one in use, none is |
+
+Changing a value the profile keeps (the zero, say) shows `*` after its name on the main page until you choose **Save
+changes** on its page or load another. To keep a setup under another name, use **Save as new**. The phone's settings page has the same list (below).
 
 ### Coriolis
 
@@ -78,6 +103,11 @@ the radio takes it at once, as its own row would (a load brings its BC and veloc
 says so: "From the Pi: Zero range 200 m". Change one on the radio and the phone shows it within about a second. Off the
 cable the page shows the settings as last read. The details are in
 [the spec](../spec/ballistics.md#75-the-calculator-for-a-computer).
+
+Its **Profiles** card is the radio's saved profiles: the one in use (and whether it changed), Save changes on that one
+once changed, Load, Rename and Delete for each, and Save as new under a name you type. The radio keeps them and does each one, saying so ("From
+the Pi: Saved Tikka 308"), so the phone and the radio always show the same list; one saved or renamed on the radio
+shows on the phone a moment later.
 
 ### Weather from a weather meter or APRS
 

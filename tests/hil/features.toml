@@ -669,6 +669,11 @@ spec = "docs/spec/ballistics.md"
 source = ["core/ballistics/ballistics.c", "core/ballistics/ammo.c", "core/ballistics/optics.c",
           "core/ballistics/steel.c", "core/ui/ui_ballistics.c", "core/ui/ui_scope.c"]
 
+[feature.ball_profiles]
+switch = "BALL_PROFILES"
+spec = "docs/spec/ballistics.md"
+source = ["core/ui/ui_ballistics.c", "core/ballistics/compass.c", "core/ui/ui_svc_storage.c"]
+
 [feature.host_voice]
 switch = "HOST_VOICE"
 spec = "docs/spec/host-voice.md"

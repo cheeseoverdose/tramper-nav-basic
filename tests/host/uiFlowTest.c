@@ -140,13 +140,23 @@ typedef struct {
 #define BALL_API_GONG	BALL "2 2 " DOWN4 DOWN4 "down down ok down ok back 8 ctx 1 " DOWN4 "ok 6 1 0 0 ok back"
 // The shotgun (the firearm menu's third: down from the rifle) and its bead, the mallard (11 down from the rings)
 #define BALL_SHOTGUN	BALL "2 1 down ok back "
+// The main page's saved profile under Range (no number): one row more to walk past, the firearm's second on its screen
+#if CONFIG_BALL_PROFILES
+#define DOWN_PROFILE	"down "
+#define N_PROFILE	1
+#define BALL_ROW2	"Profile"
+#else
+#define DOWN_PROFILE	""
+#define N_PROFILE	0
+#define BALL_ROW2	"Firearm"
+#endif
 // The main page's rows after the dope chart: Go shoot (the simulator's), Coriolis, then the map's
 #if CONFIG_BALLISTICS_SIM
 #define BALL_CORI	"9"
-#define DOWN_MARK	"down down down down down down down down down "
+#define DOWN_MARK	DOWN_PROFILE "down down down down down down down down down "
 #else
 #define BALL_CORI	"8"
-#define DOWN_MARK	"down down down down down down down down "
+#define DOWN_MARK	DOWN_PROFILE "down down down down down down down down "
 #endif
 // Navigation's North magnetic, the variation 2 degrees east, and back Home
 #define NAV_MAG2	"ok 6 9 ctx 0 1 2 up up ok back back back back "
@@ -234,8 +244,8 @@ static const flow_t flows[] = {
 	{ "Ballistics the weather page: no sensor", BALL, "3", "screen=ball-weather shows=No_reading", 1, false },
 	{ "Ballistics the weather page: the sensor's reading", "wx:live " BALL, "3",
 	  "screen=ball-weather shows=22.6\xb0_59%_1012hPa", 1, false },
-	{ "Ballistics the main page: the sensor's weather", "wx:live " BALL, "down down",
-	  "screen=ballistics focus=Weather shows=Cable,_22.6", 2, false },
+	{ "Ballistics the main page: the sensor's weather", "wx:live " BALL, DOWN_PROFILE "down down",
+	  "screen=ballistics focus=Weather shows=Cable,_22.6", 2 + N_PROFILE, false },
 	{ "Ballistics the weather typed: the sensor not used", "wx:live " BALL "3", "1 back",
 	  "screen=ballistics hides=Cable,_22.6", 2, true },
 	// Which readings the radio takes (stored with APRS's settings): the cable's, then any APRS station's
@@ -333,7 +343,8 @@ static const flow_t flows[] = {
 	{ "Key tone alone: moving down a menu", "ok", "down", "screen=hub beep=0", 1, false },
 	{ "Nav under Tools still", "", "ok 6 9", "screen=nav", 3, false },
 	// The main page's rows say what they open; a rifle or a pistol alike, the firearm's page starts at its calibre
-	{ "Ballistics the main page: Firearm first", "", BALL, "screen=ballistics shows=Firearm", 4, false },
+	{ "Ballistics the main page: under Range the profile, or the firearm", "", BALL,
+	  "screen=ballistics shows=" BALL_ROW2, 4, false },
 #if !CONFIG_BALLISTICS_SHOTGUN
 	{ "Ballistics the firearm: no type, its calibre first", BALL, "2", "screen=ball-rifle shows=Calibre hides=Type",
 	  1, false },
@@ -423,8 +434,8 @@ static const flow_t flows[] = {
 	  "toast=From_the_Pi:_1_not_taken", 0, false },
 	{ "Ballistics settings from the Pi: three, one refused", BALL, "ballset:7,200,14,250,1,999",
 	  "toast=From_the_Pi:_2_settings;_1_not_taken", 0, true },
-	{ "Ballistics the BC from the Pi: one's own load", BALL, "ballset:2,505", "toast=From_the_Pi:_BC_0.505 shows=Own_load",
-	  0, true },
+	{ "Ballistics the BC from the Pi: one's own load", BALL, "ballset:2,505 " DOWN_PROFILE "down",
+	  "toast=From_the_Pi:_BC_0.505 shows=Own_load", 1 + N_PROFILE, true },
 	// A computer watching (the debug link's BALL, 7.5): the solution worked out on any screen, then the chart and the
 	// effect when it wants them, all published; a setting from the Pi in what it reads at once
 	{ "Ballistics a computer watching: the solution from Home", "", "ballwatch:0",
@@ -434,6 +445,70 @@ static const flow_t flows[] = {
 	  "ballflags=7 balleffect=On,_it_would_move_the_shot", 0, false },
 	{ "Ballistics a computer watching: a setting from the Pi in it", "ballwatch:1", "ballset:15,500",
 	  "ballvalue15=500 ballflags=11 ballrows=11", 0, true },
+#endif
+#if CONFIG_BALL_PROFILES
+	// Saved profiles (4.2): the main page's Profile under Range, with no number (2 is the firearm's still); its list,
+	// Save as new with the calibre's name to start from, in use from then on, a star once a value it keeps changes
+	{ "Ballistics Profile under Range: none yet", BALL, "", "screen=ballistics shows=Profile shows=None", 0, false },
+	{ "Ballistics Profile has no number: 2 is the firearm", BALL, "2", "screen=ball-rifle", 1, false },
+	{ "Ballistics Profile opens the list: Save as new alone", BALL, "down ok",
+	  "screen=ball-profiles count=1 shows=Save_as_new shows=Save_the_firearm", 2, false },
+	{ "Ballistics Save as new: the calibre's name to start from", BALL "down ok", "ok",
+	  "screen=text shows=6.5_Creedmoor", 1, false },
+	{ "Ballistics Save as new: saved and in use, on the main page", BALL "down ok ok", "ok",
+	  "screen=ballistics toast=Saved_6.5_Creedmoor book=1 book1=6.5_Creedmoor shows=6.5_Creedmoor", 1, true },
+#endif
+#if CONFIG_BALL_PROFILES && COMPASS_BUILT
+	// (set up from the host port: the Pi's settings and operations, PTNBS and PTNBP)
+	{ "Ballistics the profile in use changed: a star", BALL "down ok ok ok", "ballset:7,200 wait:4000",
+	  "screen=ballistics shows=6.5_Creedmoor*", 0, true },
+	{ "Ballistics a value a profile doesn't keep: no star", BALL "down ok ok ok", "ballset:15,500 wait:4000",
+	  "screen=ballistics shows=6.5_Creedmoor hides=6.5_Creedmoor*", 0, true },
+	// The list and a profile's page: the one in use said; Save changes on it once it changed (first then, no question:
+	// the star goes); Load puts a profile's values back (the zero here) and goes to the main page; Delete asks first,
+	// No first
+	{ "Ballistics the list: the profile in use", "ballop:S,0,Alpha", BALL "down ok",
+	  "screen=ball-profiles count=2 shows=Alpha shows=In_use", 4, true },
+	{ "Ballistics a profile's page: the one in use, unchanged", "ballop:S,0,Alpha", BALL "down ok ok",
+	  "screen=ball-profile count=3 shows=Alpha shows=Load shows=Rename shows=Delete hides=Save_changes shows=In_use.",
+	  5, true },
+	{ "Ballistics Save changes: the one in use changed, first", "ballop:S,0,Alpha ballset:7,200", BALL "down ok ok",
+	  "screen=ball-profile count=4 focus=Save_changes shows=changed_since_it_was_saved", 5, true },
+	{ "Ballistics Save changes: saved, the star gone", "ballop:S,0,Alpha ballset:7,200", BALL "down ok ok ok",
+	  "screen=ballistics toast=Saved_Alpha shows=Alpha hides=Alpha*", 6, true },
+	{ "Ballistics Save changes: not on one not in use", "ballop:S,0,Alpha ballop:S,0,Bravo ballset:7,200",
+	  BALL "down ok ok", "screen=ball-profile count=3 shows=Alpha hides=Save_changes", 5, true },
+	{ "Ballistics Load: its values back, on the main page", "ballop:S,0,Alpha ballset:7,200 ballop:S,0,Bravo",
+	  BALL "down ok ok ok ballwatch:0", "screen=ballistics toast=Loaded_Alpha shows=Alpha ballvalue7=100 ballvalue64=1",
+	  6, true },
+	{ "Ballistics Rename: the name editor, then the new name", "ballop:S,0,Alpha", BALL "down ok ok down ok back ok",
+	  "screen=ball-profile toast=Renamed_Alph book1=Alph shows=Alph", 9, true },
+	{ "Ballistics Delete: asks first, No first", "ballop:S,0,Alpha", BALL "down ok ok down down ok",
+	  "screen=ball-profile-ask focus=No,_keep_it shows=Yes,_delete shows=Delete_the_profile_Alpha?", 8, true },
+	{ "Ballistics Delete: No keeps it", "ballop:S,0,Alpha", BALL "down ok ok down down ok ok",
+	  "screen=ball-profiles book=1 count=2", 9, true },
+	{ "Ballistics Delete: then gone", "ballop:S,0,Alpha", BALL "down ok ok down down ok down ok",
+	  "screen=ball-profiles toast=Deleted_Alpha book=0 count=1", 10, true },
+	{ "Ballistics Delete the one in use: none in use", "ballop:S,0,Alpha", BALL "down ok ok down down ok down ok back",
+	  "screen=ballistics shows=None ballvalue64=0", 11, true },
+	// From the Pi (PTNBP), on any screen: saved, loaded, renamed, deleted, each said; a load of an empty slot, a ninth
+	// profile refused
+	{ "Ballistics a profile saved from the Pi", "", "ballop:S,0,Tikka",
+	  "screen=home toast=From_the_Pi:_Saved_Tikka book=1 book1=Tikka", 0, true },
+	{ "Ballistics a profile loaded from the Pi", "ballop:S,0,Alpha ballset:7,200", "ballop:L,1",
+	  "toast=From_the_Pi:_Loaded_Alpha", 0, true },
+	{ "Ballistics a profile renamed from the Pi", "ballop:S,0,Alpha", "ballop:R,1,Bravo",
+	  "toast=From_the_Pi:_Renamed_Bravo book1=Bravo", 0, true },
+	{ "Ballistics a profile deleted from the Pi", "ballop:S,0,Alpha", "ballop:D,1",
+	  "toast=From_the_Pi:_Deleted_Alpha book=0", 0, true },
+	{ "Ballistics an empty profile loaded from the Pi: refused", "", "ballop:L,5",
+	  "toast=From_the_Pi:_No_such_profile book=0", 0, false },
+	{ "Ballistics a ninth profile from the Pi: refused", "ballop:S,0,P1 ballop:S,0,P2 ballop:S,0,P3 ballop:S,0,P4 "
+	  "ballop:S,0,P5 ballop:S,0,P6 ballop:S,0,P7 ballop:S,0,P8", "ballop:S,0,P9",
+	  "toast=From_the_Pi:_8_profiles_at_most book=8 book8=P8", 0, true },
+	{ "Ballistics eight profiles: no Save as new", "ballop:S,0,P1 ballop:S,0,P2 ballop:S,0,P3 ballop:S,0,P4 "
+	  "ballop:S,0,P5 ballop:S,0,P6 ballop:S,0,P7 ballop:S,0,P8", BALL "down ok", "screen=ball-profiles count=8 hides=Save_as_new",
+	  4, true },
 #endif
 #if CONFIG_BALLISTICS_SHOTGUN
 	{ "Ballistics the firearm's type: a rifle or pistol, or the shotgun", BALL "2", "1",
@@ -2201,7 +2276,8 @@ static const flow_t ball_tall_flows[] = {
 	{ "Ballistics a hit on paper close up", BALL "8 ctx 6 1 0 0 ok back", "ok wait:800", "screen=scope shows=Ring_10", 1,
 	  true },
 	// the main page's row that opens the range: Go shoot
-	{ "Ballistics the main page: Go shoot", "", BALL, "screen=ballistics shows=Go_shoot", 4, false },
+	{ "Ballistics the main page: Go shoot", "", BALL DOWN_PROFILE "down down down down down down down",
+	  "screen=ballistics focus=Go_shoot", 9 + N_PROFILE, false },
 	// a shotgun's pattern: the paper with every pellet, how many in the 30 inch circle, the string's length
 	{ "Ballistics a shotgun's pattern close up", BALL_SHOTGUN "8", "ok wait:400",
 	  "screen=scope shows=in_30_in: shows=m_long", 1, true },

@@ -20,6 +20,11 @@ static int locks, unlocks;
 static void lock(void) { locks++; }
 static void unlock(void) { unlocks++; }
 
+// The codeplug settings' serial, the head's book (the saved profiles' counter): here a number the test moves
+static uint8_t kv_serial = 41;
+uint8_t codeplug_kv_serial(void);
+uint8_t codeplug_kv_serial(void) { return kv_serial; }
+
 static uint16_t get16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
@@ -37,7 +42,8 @@ int main(void)
 	CHECK(ball_live_wanted(clock_ms) == 0);
 	uint8_t st[] = { DL_BALL_OP_STATE, BALL_WANT_EFFECT };
 	size_t n = ask(st, sizeof st, out);
-	CHECK(n == 9 && out[0] == DL_ST_OK && out[1] == DL_BALL_VERSION && (out[6] & BALL_LIVE_LOADED) == 0);
+	CHECK(n == 10 && out[0] == DL_ST_OK && out[1] == DL_BALL_VERSION && DL_BALL_VERSION == 2u &&
+	      (out[6] & BALL_LIVE_LOADED) == 0 && out[9] == 41);
 	CHECK(ball_live_wanted(clock_ms) == (0x80 | BALL_WANT_EFFECT));
 	clock_ms += BALL_LIVE_WATCH_MS - 1;
 	CHECK(ball_live_wanted(clock_ms) != 0);
@@ -65,8 +71,9 @@ int main(void)
 	ball_live_end();
 
 	n = ask(st, sizeof st, out);
-	CHECK(out[0] == DL_ST_OK && get32(&out[2]) == 77 && out[6] == s->flags && out[7] == 1 && out[8] == 64);
-	size_t at = 9;
+	CHECK(out[0] == DL_ST_OK && get32(&out[2]) == 77 && out[6] == s->flags && out[7] == 1 && out[8] == 64 &&
+	      out[9] == 41);
+	size_t at = 10;
 	CHECK((int16_t)get16(&out[at]) == -20 && (int16_t)get16(&out[at + 2 * 63]) == 63 * 3 - 20);
 	at += 128;
 	CHECK(out[at] == strlen(s->main) && memcmp(&out[at + 1], s->main, out[at]) == 0);
@@ -78,7 +85,9 @@ int main(void)
 	CHECK(n == at);
 	// The computer has this one: the head alone
 	uint8_t have[] = { DL_BALL_OP_STATE, 0, 77, 0, 0, 0, BALL_LIVE_LOADED | BALL_LIVE_SOLVED | BALL_LIVE_DOPE };
-	CHECK(ask(have, sizeof have, out) == 9 && get32(&out[2]) == 77);
+	CHECK(ask(have, sizeof have, out) == 10 && get32(&out[2]) == 77 && out[9] == 41);
+	kv_serial = 42;						// a profile saved: the head says so, nothing else new
+	CHECK(ask(have, sizeof have, out) == 10 && out[9] == 42);
 	have[6] = BALL_LIVE_LOADED;				// ... but not with these flags: all of it
 	CHECK(ask(have, sizeof have, out) > 9);
 

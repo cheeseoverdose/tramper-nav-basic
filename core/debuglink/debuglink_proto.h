@@ -56,7 +56,7 @@ enum {
 	DL_BALL_OP_STATE = 1,	// wants u8, the serial and flags the computer has (u32, u8) -> the state, or its head alone
 	DL_BALL_OP_ROWS = 2,	// -> the dope chart's rows
 };
-#define DL_BALL_VERSION	1u
+#define DL_BALL_VERSION	2u	// 2: the head ends with the saved profiles' counter
 
 // DL_CMD_DGRAM operations (first payload byte; docs/spec/debuglink.md 3.35). Little endian
 enum {

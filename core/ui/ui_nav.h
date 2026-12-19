@@ -65,6 +65,10 @@ typedef enum {
 	// chart; the scope simulator (ui_scope.c) and its menu; Coriolis (the earth's turn)
 	SCR_BALL, SCR_BALL_RIFLE, SCR_BALL_WEATHER, SCR_BALL_WIND, SCR_BALL_SCOPE, SCR_BALL_PICK, SCR_BALL_DOPESET,
 	SCR_BALL_DOPE, SCR_SCOPE, SCR_SCOPE_MENU, SCR_BALL_CORI,
+#if CONFIG_BALL_PROFILES
+	// its saved profiles (docs/spec/ballistics.md 4.2): the list, a profile's page (arg: its slot), yes or no
+	SCR_BALL_BOOK, SCR_BALL_ENTRY, SCR_BALL_ASK,
+#endif
 #endif
 #if CONFIG_SSTV
 	SCR_SSTV,			// Tools > SSTV: a picture received or sent on the FM channel (ui_sstv.c, sstv.md 5)
@@ -114,10 +118,11 @@ void ui_navigate_reset(void);	// at ui_app_init: the nearly full alert can come 
 // The map open over the screen on top, moved to a place another screen shows (a station heard: ui_aprs.c), its name
 // by the crosshair (docs/spec/navigate.md 5)
 void ui_navigate_show(int32_t lat, int32_t lon, const char *name);
-#if CONFIG_CHANNEL_EDIT
-// The name editor (SCR_TEXT, ui_menus.c) on target (max characters); done runs once the text is kept
-void ui_menus_name_text(char *target, uint8_t max, void (*done)(void));
 #endif
+#if (CONFIG_NAVIGATE || CONFIG_BALL_PROFILES) && CONFIG_CHANNEL_EDIT
+// The name editor (SCR_TEXT, ui_menus.c) on target (max characters); done runs once the text is kept: a waypoint's or
+// a course's name, a saved ballistics profile's
+void ui_menus_name_text(char *target, uint8_t max, void (*done)(void));
 #endif
 
 #if CONFIG_BALLISTICS

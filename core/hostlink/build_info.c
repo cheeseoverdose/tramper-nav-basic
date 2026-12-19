@@ -201,6 +201,9 @@ static const char features[] =
 	"BALL_AIM,"	// the calculator takes a compass's heading and an aim (a phone's, a rangefinder's) on the host port
 	"BALL_SET,"	// ... and its profile's settings (the Pi's settings page)
 	"BALL_LIVE,"	// ... and the debug link's BALL: the calculator as it is now
+#if CONFIG_BALL_PROFILES
+	"BALL_BOOK,"	// ... and its saved profiles: PTNBP on the host port, BALL's book counter
+#endif
 #endif
 #if CONFIG_CRASH_LOG
 	"CRASH_LOG,"
