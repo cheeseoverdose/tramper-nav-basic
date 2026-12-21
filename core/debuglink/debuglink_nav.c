@@ -2,7 +2,9 @@
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // DL_CMD_NAV (docs/spec/debuglink.md 3.31): what the navigation keeps, read over the cable by a computer that copies
 // it (a GPX file, a small computer beside the radio): the state and the fix now, the track's points after a place, the
-// waypoints and the courses. Read only, and never over the air (7.3). Without CONFIG_NAVIGATE, unavailable.
+// waypoints and the courses. It only reads, but for FORGET (CONFIG_NAV_FORGET): the track's points of a time span
+// deleted, where the copy's owner deleted that day of it. Never over the air (7.3). Without CONFIG_NAVIGATE,
+// unavailable.
 #include <string.h>
 #include "config.h"
 #include "hal_time.h"
@@ -22,6 +24,7 @@ static size_t status_only(uint8_t *out, uint8_t value)
 #define INFO_LEN	79u	// INFO's reply, the status included
 #define TRACK_HDR	9u	// TRACK's reply before the points: status, flags, count, the last place
 #define LIST_HDR	4u	// WPTS', COURSES': status, the next slot, count
+#define FORGET_LEN	4u	// FORGET's (CONFIG_NAV_FORGET): status, waiting, done
 
 static uint16_t get16(const uint8_t *p)
 {
@@ -104,13 +107,13 @@ typedef struct {
 	uint8_t *out;
 	size_t len;
 	uint8_t count;
-	nav_track_at_t last;
 } pts_t;
 
 static bool add_point(const nav_point_t *p, const nav_track_at_t *at, void *ctx)
 {
 	pts_t *k = ctx;
 	uint8_t *o = k->out + k->len;
+	(void)at;
 	put32(&o[0], (uint32_t)p->lat);
 	put32(&o[4], (uint32_t)p->lon);
 	put32(&o[8], p->time);
@@ -118,7 +121,6 @@ static bool add_point(const nav_point_t *p, const nav_track_at_t *at, void *ctx)
 	o[14] = p->seg_start ? 1u : 0u;
 	k->len += DL_NAV_PT_SIZE;
 	k->count++;
-	k->last = *at;
 	return true;
 }
 
@@ -132,22 +134,47 @@ static size_t track(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 	if (room > 255u)
 		room = 255u;
 	uint32_t max = req[7] != 0 && req[7] < room ? req[7] : room;
-	pts_t k = { out, TRACK_HDR, 0, after };
+	pts_t k = { out, TRACK_HDR, 0 };
 	bool from_oldest;
-	(void)navigate_track_after(none ? NULL : &after, max, &from_oldest, add_point, &k);
+	// The place the next ask goes on from: the last slot read, a point or a deleted one (none read: an empty track,
+	// and the next ask starts from nothing)
+	nav_track_at_t end = { DL_NAV_NONE, 0xFFFFu };
+	(void)navigate_track_after(none ? NULL : &after, max, &from_oldest, &end, add_point, &k);
 	nav_track_at_t oldest, newest;
 	bool more = k.count != 0 && navigate_track_ends(&oldest, &newest) &&
-		    (k.last.seq < newest.seq || (k.last.seq == newest.seq && k.last.idx < newest.idx));
-	if (k.count == 0 && from_oldest) {
-		k.last.seq = DL_NAV_NONE;	// an empty track: the next ask starts from nothing
-		k.last.idx = 0xFFFFu;
-	}
+		    (end.seq < newest.seq || (end.seq == newest.seq && end.idx < newest.idx));
 	out[0] = DL_ST_OK;
 	out[1] = (uint8_t)((from_oldest ? DL_NAV_FROM_OLDEST : 0u) | (more ? DL_NAV_MORE : 0u));
 	out[2] = k.count;
-	put_at(&out[3], &k.last);
+	put_at(&out[3], &end);
 	return k.len;
 }
+
+#if CONFIG_NAV_FORGET
+// The track's points of a time span deleted (navigate_track_forget), or with no span only how those stand
+static size_t forget(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+	if (len != 9u || cap < FORGET_LEN)
+		return status_only(out, DL_ST_BAD_ARG);
+	uint32_t from = get32(&req[1]), to = get32(&req[5]);
+	uint8_t waiting;
+	uint16_t done;
+	if (from != 0 || to != 0) {
+		if (to <= from)
+			return status_only(out, DL_ST_BAD_ARG);
+		if (!navigate_track_forget(from, to)) {
+			// As many wait as may: asked again once one is done. Else the store takes no writes (one failed)
+			navigate_track_forgets(&waiting, &done);
+			return status_only(out, waiting >= NAV_FORGET_MAX ? DL_ST_BUSY : DL_ST_UNAVAILABLE);
+		}
+	}
+	navigate_track_forgets(&waiting, &done);
+	out[0] = DL_ST_OK;
+	out[1] = waiting;
+	put16(&out[2], done);
+	return FORGET_LEN;
+}
+#endif
 
 // The waypoints and the courses come in slot order, a reply's worth from a slot on
 typedef struct {
@@ -248,6 +275,10 @@ size_t debuglink_cmd_nav(const uint8_t *req, uint16_t len, uint8_t *out, size_t 
 	case DL_NAV_OP_WPTS:
 	case DL_NAV_OP_COURSES:
 		return list(req[0], req, len, out, cap);
+#if CONFIG_NAV_FORGET
+	case DL_NAV_OP_FORGET:
+		return forget(req, len, out, cap);
+#endif
 	default:
 		return status_only(out, DL_ST_BAD_ARG);
 	}

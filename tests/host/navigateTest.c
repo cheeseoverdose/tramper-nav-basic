@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Tramper Nav Basic Authors
 // The navigation core (core/navigate, docs/spec/navigate.md) on simulated NOR: the geometry, the track log (segments,
-// the ring coming round, a clear, a restart), the trip computer, waypoints (marks, renames, deletes, the slots
-// compacted when full) and power cuts in the middle of a write.
+// the ring coming round, a clear, a restart, a time span of it deleted), the trip computer, waypoints (marks, renames,
+// deletes, the slots compacted when full) and power cuts in the middle of a write.
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
@@ -910,6 +910,312 @@ static void test_clear_and_trim(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// The track as a copy reads it (navigate_track_after), oldest first, with each point's place and where the read ended
+#define TRAIL_MAX	4096u
+typedef struct {
+	nav_point_t p[TRAIL_MAX];
+	nav_track_at_t at[TRAIL_MAX], end;
+	uint32_t n;
+	bool from_oldest;
+} trail_t;
+
+static bool trail_pt(const nav_point_t *p, const nav_track_at_t *at, void *ctx)
+{
+	trail_t *t = ctx;
+	if (t->n < TRAIL_MAX) {
+		t->p[t->n] = *p;
+		t->at[t->n++] = *at;
+	}
+	return true;
+}
+
+static void trail_read(trail_t *t, const nav_track_at_t *after)
+{
+	t->n = 0;
+	t->end.seq = 0xFFFFFFFFu;
+	t->end.idx = 0xFFFFu;
+	(void)navigate_track_after(after, TRAIL_MAX, &t->from_oldest, &t->end, trail_pt, t);
+}
+
+static bool same_pt(const nav_point_t *a, const nav_point_t *b)
+{
+	return a->lat == b->lat && a->lon == b->lon && a->time == b->time && a->alt_m == b->alt_m;
+}
+
+// The newest-first reader gives the same points as the trail, the other way round, with the same segment starts
+typedef struct {
+	const trail_t *t;
+	uint32_t n;
+	bool same;
+} mirror_t;
+
+static bool mirror_pt(const nav_point_t *p, void *ctx)
+{
+	mirror_t *m = ctx;
+	if (m->n >= m->t->n) {
+		m->same = false;
+		return false;
+	}
+	const nav_point_t *q = &m->t->p[m->t->n - 1u - m->n];
+	// (the oldest point: nothing before it for the reader to start a segment after)
+	m->same = m->same && same_pt(p, q) && (p->seg_start == q->seg_start || m->n + 1u == m->t->n);
+	m->n++;
+	return true;
+}
+
+static bool mirrored(const trail_t *t)
+{
+	mirror_t m = { t, 0, true };
+	(void)navigate_track_each(100000u, mirror_pt, &m);
+	return m.same && m.n == t->n;
+}
+
+// Driving east at 20 m a second until n more points are logged (the newest point's place moved that often), the
+// housekeeping's poll each second too
+static void drive(uint32_t n, int32_t *east)
+{
+	while (n > 0) {
+		nav_track_at_t o, a = { 0, 0 }, b = { 0, 0 };
+		bool had = navigate_track_ends(&o, &a);
+		nav_fix_t f = fix_at(*east, 0, 72, 90);
+		*east += 20;
+		feed(&f);
+		if (navigate_track_ends(&o, &b) && (!had || b.seq != a.seq || b.idx != a.idx))
+			n--;
+	}
+}
+
+// The deletes by time, run to their end: how many are done
+static uint16_t forgets_run(void)
+{
+	uint8_t waiting = 0;
+	uint16_t done = 0;
+	for (int i = 0; i < 200; i++) {
+		navigate_track_forgets(&waiting, &done);
+		if (waiting == 0)
+			break;
+		now += 100u;
+		navigate_poll(now);
+	}
+	return done;
+}
+
+static uint8_t trk_mark(uint32_t ring)
+{
+	return sim_flash_data[NAV_ADDR + (8u + ring) * 4096u + 12u];
+}
+
+// A delete of points a to b (of total, logged in one go) with the power cut after so many units of flash writing,
+// then a restart: every point read is one of those logged, whole, and only the span's may be missing; the same delete
+// asked again finishes it, and the track goes on
+static void forget_cut(uint32_t total, uint32_t a, uint32_t b, uint32_t cut, trail_t *ref, trail_t *got)
+{
+	sim_flash_create(NAV_ADDR + NAV_SECTORS_APRS * 4096u, &map_aprs);
+	CHECK(storage_init());
+	CHECK(restart());
+	int32_t east = 0;
+	lock_at(0, 0);
+	drive(total - 1u, &east);
+	navigate_flush(now);
+	trail_read(ref, NULL);
+	CHECK(ref->n == total);
+	CHECK(navigate_track_forget(ref->p[a].time, ref->p[b].time));
+	sim_flash_cut_after(cut);
+	for (int i = 0; i < 40; i++) {	// 4 s: the delete, and the state's save 2 s after it
+		now += 100u;
+		navigate_poll(now);
+	}
+	bool was_cut = sim_flash_is_cut();
+	sim_flash_power_on();
+	CHECK(storage_init());
+	CHECK(restart());
+	trail_read(got, NULL);
+	uint32_t r = 0;
+	bool whole = true, rest = true;
+	for (uint32_t i = 0; i < got->n; i++) {
+		while (r < ref->n && !same_pt(&got->p[i], &ref->p[r])) {
+			rest = rest && r >= a && r < b;
+			r++;
+		}
+		whole = whole && r < ref->n;
+		r++;
+	}
+	for (; r < ref->n; r++)
+		rest = rest && r >= a && r < b;
+	if (!(whole && rest && mirrored(got)))
+		printf("forget_cut(%u, %u, %u) cut %u: %u read, whole %d, the rest %d\n", (unsigned)total, (unsigned)a,
+		       (unsigned)b, (unsigned)cut, (unsigned)got->n, whole, rest);
+	CHECK(whole && rest && mirrored(got));
+	if (!was_cut)
+		CHECK(got->n == total - (b - a));	// (the cut would have come after it was done)
+	CHECK(navigate_track_forget(ref->p[a].time, ref->p[b].time) && forgets_run() == 1);
+	trail_read(got, NULL);
+	CHECK(got->n == total - (b - a) && mirrored(got) && same_pt(&got->p[a], &ref->p[b]));
+	if (a != 0)
+		CHECK(same_pt(&got->p[a - 1u], &ref->p[a - 1u]) && got->p[a].seg_start);
+	drive(3, &east);
+	CHECK(points() == total - (b - a) + 3u && sim_flash_violations() == 0);
+	navigate_flush(now);
+	CHECK(restart() && points() == total - (b - a) + 3u);
+}
+
+// A time span of the track deleted (navigate_track_forget, 4.1): the span's points go and no other; the point after
+// them reads as a segment's first; a sector left without a point is marked and passed by unread; the oldest ones left
+// so are given back; a track left without a point is cleared; a copy's place past deleted slots; four wait at most;
+// the ring comes round over what was deleted; a power cut leaves each point whole or gone
+static void test_forget(void)
+{
+	trail_t *ref = calloc(1, sizeof *ref), *got = calloc(1, sizeof *got);
+	sim_flash_create(NAV_ADDR + NAV_SECTORS_APRS * 4096u, &map_aprs);
+	CHECK(storage_init());
+	CHECK(restart());
+	CHECK(!navigate_track_forget(10, 10) && !navigate_track_forget(10, 5));	// a span of nothing
+	// 1200 points in one segment: sectors 1 to 4 full (255 each), 180 in the fifth
+	int32_t east = 0;
+	lock_at(0, 0);
+	drive(1199, &east);
+	trail_read(ref, NULL);
+	CHECK(ref->n == 1200 && ref->from_oldest && ref->p[0].seg_start && !ref->p[300].seg_start && !ref->p[900].seg_start);
+	CHECK(ref->at[0].seq == 1 && ref->at[0].idx == 0 && ref->at[1199].seq == 5 && ref->at[1199].idx == 179);
+	CHECK(ref->end.seq == 5 && ref->end.idx == 179 && mirrored(ref));
+	uint32_t reads = sim_flash_reads();
+	CHECK(points() == 1200);
+	uint32_t whole = sim_flash_reads() - reads;
+	// The middle 600 go: points 300 to 899, the third sector with them (510 to 764)
+	uint8_t waiting;
+	uint16_t done;
+	CHECK(navigate_track_forget(ref->p[300].time, ref->p[900].time));
+	navigate_track_forgets(&waiting, &done);
+	CHECK(waiting == 1 && done == 0);
+	CHECK(forgets_run() == 1);
+	trail_read(got, NULL);
+	CHECK(got->n == 600 && mirrored(got) && view().points == 1200);	// the slots stay taken
+	bool same = true;
+	for (uint32_t i = 0; i < 600 && i < got->n; i++) {
+		const nav_point_t *q = &ref->p[i < 300 ? i : i + 600];
+		same = same && same_pt(&got->p[i], q) && got->p[i].seg_start == (i == 300 ? true : q->seg_start);
+	}
+	CHECK(same);	// what is left, in order, and no line from point 299 to point 900
+	CHECK(got->end.seq == 5 && got->end.idx == 179);
+	CHECK(trk_mark(0) == 0xFF && trk_mark(1) == 0xFF && trk_mark(2) == 0x00 && trk_mark(3) == 0xFF && trk_mark(4) == 0xFF);
+	reads = sim_flash_reads();
+	CHECK(points() == 600);
+	CHECK(sim_flash_reads() - reads + 12u < whole);	// the marked sector's slots aren't read
+	nav_point_t pt;
+	CHECK(navigate_track_oldest(&pt) && same_pt(&pt, &ref->p[0]));
+	// A copy's place: the last point before the gap, one deleted since (in a sector with points left and in the
+	// marked one), the last one deleted, the first after, the newest
+	static const uint16_t from[] = { 299, 400, 600, 899 };
+	for (uint32_t i = 0; i < 4; i++) {
+		trail_read(got, &ref->at[from[i]]);
+		CHECK(!got->from_oldest && got->n == 300 && same_pt(&got->p[0], &ref->p[900]) && got->p[0].seg_start &&
+		      !got->p[1].seg_start && got->at[0].seq == ref->at[900].seq && got->at[0].idx == ref->at[900].idx);
+	}
+	trail_read(got, &ref->at[900]);
+	CHECK(got->n == 299 && same_pt(&got->p[0], &ref->p[901]) && !got->p[0].seg_start);
+	trail_read(got, &ref->at[1199]);
+	CHECK(got->n == 0 && !got->from_oldest && got->end.seq == 5 && got->end.idx == 179);
+	// The oldest 300 go too: the first three sectors hold no point now, and the track starts at the fourth
+	CHECK(navigate_track_forget(ref->p[0].time, ref->p[300].time));
+	CHECK(forgets_run() == 2);
+	nav_track_at_t oldest, newest;
+	CHECK(navigate_track_ends(&oldest, &newest) && oldest.seq == 4 && newest.seq == 5 && newest.idx == 179);
+	CHECK(view().points == 255u + 180u && points() == 300);
+	CHECK(navigate_track_oldest(&pt) && same_pt(&pt, &ref->p[900]));
+	trail_read(got, &ref->at[299]);		// a place the track no longer holds: from its oldest
+	CHECK(got->from_oldest && got->n == 300 && same_pt(&got->p[0], &ref->p[900]) && mirrored(got));
+	navigate_flush(now);
+	CHECK(restart() && view().points == 255u + 180u && points() == 300);
+	// A span with no point in it: nothing is written
+	uint32_t units = sim_flash_units();
+	CHECK(navigate_track_forget(1, ref->p[0].time) && forgets_run() == 1);	// (the count starts again with the radio)
+	CHECK(navigate_track_forget(ref->p[1199].time + 1u, 0xFFFFFFFFu) && forgets_run() == 2);
+	CHECK(sim_flash_units() == units && points() == 300);
+	// The newest 100 go: a copy that has them all gets nothing, and its place moves past them; one that hasn't
+	// too. The next point logged reads as a segment's first: nothing joins it to point 1099
+	CHECK(navigate_track_forget(ref->p[1100].time, ref->p[1199].time + 1u) && forgets_run() == 3);
+	CHECK(points() == 200 && view().points == 255u + 180u);
+	trail_read(got, &ref->at[1099]);
+	CHECK(got->n == 0 && !got->from_oldest && got->end.seq == 5 && got->end.idx == 179);
+	drive(3, &east);
+	trail_read(got, &ref->at[1099]);
+	CHECK(got->n == 3 && got->p[0].seg_start && !got->p[1].seg_start && !got->p[2].seg_start);
+	trail_read(got, NULL);
+	CHECK(got->n == 203 && mirrored(got));
+	// Four wait at most, done in the order they came
+	for (uint32_t i = 0; i < NAV_FORGET_MAX; i++)
+		CHECK(navigate_track_forget(1u + i, 2u + i));
+	CHECK(!navigate_track_forget(100, 200));
+	navigate_track_forgets(&waiting, &done);
+	CHECK(waiting == NAV_FORGET_MAX && done == 3);
+	CHECK(forgets_run() == 3u + NAV_FORGET_MAX && points() == 203);
+	// Every point: the track is cleared, and the next point starts it again
+	CHECK(navigate_track_forget(1, 0xFFFFFFFFu) && forgets_run() == 4u + NAV_FORGET_MAX);
+	CHECK(view().points == 0 && points() == 0 && !navigate_track_oldest(&pt) && !navigate_track_ends(&oldest, &newest));
+	trail_read(got, &ref->at[1199]);
+	CHECK(got->n == 0 && got->from_oldest && got->end.seq == 0xFFFFFFFFu);
+	drive(5, &east);
+	CHECK(view().points == 5 && points() == 5 && navigate_track_ends(&oldest, &newest) && oldest.seq == 6);
+	CHECK(sim_flash_violations() == 0);
+
+	// While the track goes on being logged: a long one (12 sectors), its middle third deleted as points come
+	sim_flash_create(NAV_ADDR + NAV_SECTORS_APRS * 4096u, &map_aprs);
+	CHECK(storage_init());
+	CHECK(restart());
+	east = 0;
+	lock_at(0, 0);
+	drive(2999, &east);
+	trail_read(ref, NULL);
+	CHECK(ref->n == 3000);
+	CHECK(navigate_track_forget(ref->p[1000].time, ref->p[2000].time));
+	drive(40, &east);
+	navigate_track_forgets(&waiting, &done);
+	CHECK(waiting == 0 && done == 1);
+	trail_read(got, NULL);
+	CHECK(got->n == 2040 && mirrored(got) && same_pt(&got->p[999], &ref->p[999]) &&
+	      same_pt(&got->p[1000], &ref->p[2000]) && got->p[1000].seg_start && same_pt(&got->p[1999], &ref->p[2999]));
+	CHECK(sim_flash_violations() == 0);
+
+	// The ring comes round over deleted points (4 sectors): a whole sector of them (marked) and part of the next
+	fresh();
+	east = 0;
+	lock_at(0, 0);
+	drive(899, &east);	// sectors 1 to 3 full, 135 in the fourth
+	trail_read(ref, NULL);
+	CHECK(ref->n == 900);
+	CHECK(navigate_track_forget(ref->p[255].time, ref->p[600].time) && forgets_run() == 1);
+	CHECK(trk_mark(1) == 0x00 && points() == 900 - 345);
+	drive(300, &east);	// into the fifth sector: the first is written over
+	trail_read(got, NULL);
+	CHECK(got->n == 1200 - 255 - 345 && mirrored(got) && same_pt(&got->p[0], &ref->p[600]));
+	drive(600, &east);	// and over the marked one and the one after
+	trail_read(got, NULL);
+	CHECK(mirrored(got) && got->n == points() && got->n >= 3u * 255u && got->n == view().points);
+	bool ordered = true;
+	for (uint32_t i = 1; i < got->n; i++)
+		ordered = ordered && got->p[i].time > got->p[i - 1].time;
+	CHECK(ordered && trk_mark(0) == 0xFF && trk_mark(1) == 0xFF && trk_mark(2) == 0xFF && trk_mark(3) == 0xFF);
+	CHECK(sim_flash_violations() == 0);
+
+	// A power cut in the middle: each point of the span is whole or gone, the rest untouched, and the same delete
+	// asked again finishes it. Every cut there can be in a short track (12 of 30 points, across the chunks they are
+	// read in); a sample of them in 300 of 700 points over two sectors; and where the first sector goes whole: its
+	// last points, its header's mark, the state saved with the track's new start
+	for (uint32_t cut = 1; cut <= 12u * 17u + 2u; cut++)
+		forget_cut(30, 9, 21, cut, ref, got);
+	static const uint32_t cuts[] = { 1, 2, 7, 8, 9, 15, 16, 17, 23, 24, 100, 135, 136, 137, 720, 721, 1500, 2399, 2400,
+					 2401, 3000, 4795, 4800, 4801, 5099, 5100, 5101 };
+	for (uint32_t c = 0; c < sizeof cuts / sizeof cuts[0]; c++)
+		forget_cut(700, 200, 500, cuts[c], ref, got);
+	static const uint32_t ends[] = { 4216, 4217, 4334, 4335, 4336, 4337, 4338, 4400, 4464, 4465, 4466, 4600 };
+	for (uint32_t c = 0; c < sizeof ends / sizeof ends[0]; c++)
+		forget_cut(300, 0, 255, ends[c], ref, got);
+	for (uint32_t cut = 3; cut < 4700u; cut += 13u)	// and all along it
+		forget_cut(300, 0, 255, cut, ref, got);
+	free(ref);
+	free(got);
+}
+
 typedef struct {
 	uint32_t n, direct;
 	int32_t first_lat;
@@ -1260,6 +1566,7 @@ int main(void)
 	test_climb_and_settings();
 	test_spacing();
 	test_clear_and_trim();
+	test_forget();
 	test_aprs_log();
 	test_aprs_ways();
 	test_sun();

@@ -3,7 +3,8 @@
 // The debug link's navigation copy (core/debuglink/debuglink_nav.c, docs/spec/debuglink.md 3.31) on the navigation core
 // and simulated NOR: INFO against the view, the whole track paged oldest first against the reader the screens use, a
 // copy that carries on from its last place (new points only), places the track no longer holds (the ring come round,
-// a trim, a clear, a place never had), a restart, the waypoints and courses paged by slot, and bad requests.
+// a trim, a clear, a place never had), a restart, the waypoints and courses paged by slot, a time span of the track
+// deleted (FORGET) and a copy carrying on past it, and bad requests.
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -463,6 +464,140 @@ static void test_waypoints(void)
 	free(want);
 }
 
+// FORGET: the track's points from a time up to another deleted (both 0: only how the deletes stand). The status,
+// with those waiting and done
+static uint8_t forget(uint32_t from, uint32_t to, uint8_t *waiting, uint16_t *done)
+{
+	uint8_t req[9] = { DL_NAV_OP_FORGET };
+	p32(&req[1], from);
+	p32(&req[5], to);
+	size_t n = ask(req, sizeof req);
+	CHECK(n == (out[0] == DL_ST_OK ? 4u : 1u));
+	*waiting = out[1];
+	*done = g16(&out[2]);
+	return out[0];
+}
+
+// The housekeeping task's passes until no delete waits: how many are done
+static uint16_t forgets_run(void)
+{
+	uint8_t waiting = 1;
+	uint16_t done = 0;
+	for (int i = 0; i < 100 && waiting != 0; i++) {
+		now += 100u;
+		navigate_poll(now);
+		CHECK(forget(0, 0, &waiting, &done) == DL_ST_OK);
+	}
+	return done;
+}
+
+static void test_forget(void)
+{
+	fresh(&map);
+	pts_t *want = calloc(1, sizeof *want), *left = calloc(1, sizeof *left), *got = calloc(1, sizeof *got);
+	static place_t at[2048];
+	// Two walks, and a copy of them a point a page: each point's place
+	walk(300);
+	quiet();
+	walk(400);
+	track_now(want);
+	CHECK(want->n > 300 && want->n < 400);	// into the second sector
+	place_t p = { DL_NAV_NONE, 0xFFFFu };
+	uint8_t count, flags;
+	for (uint32_t i = 0; i < want->n; i++) {
+		(void)track_page(&p, 1, got, &count);
+		CHECK(count == 1);
+		at[i] = p;
+	}
+	CHECK(same(got, want));
+	const uint32_t n = want->n, a = 40, b = 290;	// the span: points 40 to 289, the first sector's end with them
+	uint8_t waiting = 9;
+	uint16_t done = 9;
+	CHECK(forget(0, 0, &waiting, &done) == DL_ST_OK && waiting == 0 && done == 0);
+	// Not a span: its end at or before its start, a request too short
+	CHECK(forget(want->p[a].time, want->p[a].time, &waiting, &done) == DL_ST_BAD_ARG);
+	CHECK(forget(want->p[b].time, want->p[a].time, &waiting, &done) == DL_ST_BAD_ARG);
+	CHECK(ask((const uint8_t[]){ DL_NAV_OP_FORGET, 1, 0, 0, 0, 2, 0, 0 }, 8) == 1 && out[0] == DL_ST_BAD_ARG);
+	CHECK(ask((const uint8_t[]){ DL_NAV_OP_FORGET }, 1) == 1 && out[0] == DL_ST_BAD_ARG);
+	// Queued, and done by the housekeeping task
+	CHECK(forget(want->p[a].time, want->p[b].time, &waiting, &done) == DL_ST_OK && waiting == 1 && done == 0);
+	track_now(left);
+	CHECK(left->n == n);	// not by the request itself
+	CHECK(forgets_run() == 1);
+	// The screens' reader and a copy from nothing give the same: the span gone, the point after it a segment's first
+	track_now(left);
+	CHECK(left->n == n - (b - a) && left->p[a].time == want->p[b].time && left->p[a].seg_start &&
+	      !want->p[b].seg_start && left->p[a - 1].time == want->p[a - 1].time);
+	place_t none = { DL_NAV_NONE, 0xFFFFu };
+	bool first_from_oldest;
+	got->n = 0;
+	(void)copy_all(&none, got, &first_from_oldest);
+	CHECK(first_from_oldest && same(got, left));
+	nav_track_at_t o, nw;
+	CHECK(navigate_track_ends(&o, &nw) && none.seq == nw.seq && none.idx == nw.idx);
+	// A copy that had the last point before the span, one in it, its last: each goes on after it, the same way
+	static const uint32_t from[] = { 39, 40, 150, 289 };
+	for (uint32_t i = 0; i < 4; i++) {
+		p = at[from[i]];
+		got->n = 0;
+		(void)copy_all(&p, got, &first_from_oldest);
+		CHECK(!first_from_oldest && got->n == n - b && got->p[0].time == want->p[b].time && got->p[0].seg_start &&
+		      p.seq == nw.seq && p.idx == nw.idx);
+	}
+	// The newest ten deleted. A copy that had them: nothing new. One that hadn't: nothing either, no more to come,
+	// and its place the newest slot's, as INFO has it, so it doesn't ask again
+	CHECK(forget(want->p[n - 10u].time, want->p[n - 1u].time + 1u, &waiting, &done) == DL_ST_OK && waiting == 1);
+	CHECK(forgets_run() == 2);
+	p = at[n - 1u];
+	got->n = 0;
+	flags = track_page(&p, 0, got, &count);
+	CHECK(count == 0 && flags == 0 && p.seq == at[n - 1u].seq && p.idx == at[n - 1u].idx);
+	p = at[n - 11u];
+	flags = track_page(&p, 0, got, &count);
+	CHECK(count == 0 && flags == 0 && p.seq == at[n - 1u].seq && p.idx == at[n - 1u].idx);
+	CHECK(ask((const uint8_t[]){ DL_NAV_OP_INFO }, 1) == 79u && g32(&out[20]) == p.seq && g16(&out[24]) == p.idx);
+	p = at[n - 30u];	// some left, then the deleted ones: given, and no more to come
+	flags = track_page(&p, 0, got, &count);
+	CHECK(count == 19 && flags == 0 && p.seq == at[n - 1u].seq && p.idx == at[n - 1u].idx);
+	// A page that ends just before deleted points says more may come; the next brings none and ends it
+	p = at[n - 30u];
+	flags = track_page(&p, 19, got, &count);
+	CHECK(count == 19 && flags == DL_NAV_MORE && p.seq == at[n - 11u].seq && p.idx == at[n - 11u].idx);
+	flags = track_page(&p, 19, got, &count);
+	CHECK(count == 0 && flags == 0 && p.seq == at[n - 1u].seq && p.idx == at[n - 1u].idx);
+	// As many wait as may; one more is busy until one is done
+	for (uint8_t i = 0; i < NAV_FORGET_MAX; i++)
+		CHECK(forget(1u + i, 2u + i, &waiting, &done) == DL_ST_OK && waiting == i + 1u && done == 2);
+	CHECK(forget(1, 2, &waiting, &done) == DL_ST_BUSY);
+	now += 100u;
+	navigate_poll(now);
+	CHECK(forget(1, 2, &waiting, &done) == DL_ST_OK && waiting == NAV_FORGET_MAX && done == 3);
+	CHECK(forgets_run() == 3u + NAV_FORGET_MAX);
+	track_now(left);
+	CHECK(left->n == n - (b - a) - 10u && sim_flash_violations() == 0);
+	// A write that fails (a worn sector): the delete ends uncounted with its points still there, and no other is
+	// taken: unavailable, which tells a host not to ask again and again as it does while busy
+	CHECK(forget(0, 0, &waiting, &done) == DL_ST_OK && waiting == 0);
+	const uint16_t was = done;
+	CHECK(forget(want->p[0].time, want->p[5].time, &waiting, &done) == DL_ST_OK && waiting == 1 && done == was);
+	sim_flash_bad_range(NAV_ADDR, NAV_SECTORS * 4096u);
+	for (int i = 0; i < 20; i++) {
+		now += 100u;
+		navigate_poll(now);
+	}
+	sim_flash_bad_range(0, 0);
+	CHECK(forget(0, 0, &waiting, &done) == DL_ST_OK && waiting == 0 && done == was);
+	CHECK(forget(1, 2, &waiting, &done) == DL_ST_UNAVAILABLE);
+	track_now(got);
+	CHECK(got->n == left->n && view().last_error == NAV_ERR_STORE);
+	// Without the navigation area: unavailable
+	fresh(&no_area);
+	CHECK(forget(1, 2, &waiting, &done) == DL_ST_UNAVAILABLE);
+	free(want);
+	free(left);
+	free(got);
+}
+
 static void test_bad(void)
 {
 	fresh(&map);
@@ -487,6 +622,7 @@ int main(void)
 	test_info();
 	test_track();
 	test_waypoints();
+	test_forget();
 	test_bad();
 	sim_flash_free();
 	printf("dlNavTest: %d checks, %d failures\n", checks, failures);

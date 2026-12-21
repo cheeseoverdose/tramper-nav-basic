@@ -6,7 +6,8 @@
 // parser. Bytes outside a debug frame are lines for the radio's other protocols, as on the host port: a "$SIM,walk,N"
 // line walks N seconds more after a minute's gap (new points for a copy that carries on), "$SIM,clear" clears the
 // track, and every other line is counted and shown on standard error (a weather sentence a bridge sends between its
-// requests).
+// requests). The housekeeping task's pass comes every 100 ms while it waits, as on the radio (a delete by time is
+// done there: NAV FORGET).
 //
 //     navSim [seconds walked before the copy starts, default 1200]
 #include <stdio.h>
@@ -107,7 +108,7 @@ static size_t handler(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *ou
 		memcpy(out + 1, req, len);
 		return 1u + len;
 	case DL_CMD_VERSION: {
-		static const char v[] = "fw=nav-sim\nboard=sim\nproto=1\n";
+		static const char v[] = "fw=nav-sim\nboard=sim\nproto=1\nfeatures=NAVIGATE,NAV_FORGET,DEBUGLINK\n";
 		out[0] = DL_ST_OK;
 		memcpy(out + 1, v, sizeof v - 1u);
 		return sizeof v;
@@ -191,6 +192,8 @@ int main(int argc, char **argv)
 		if (poll(&pf, 1, 50) < 0)
 			return 1;
 		now += 50u;	// the radio's clock runs while it waits (a half-sent frame times out)
+		if (now % 100u == 0)
+			navigate_poll(now);
 		if (!(pf.revents & (POLLIN | POLLHUP)))
 			continue;
 		ssize_t n = read(0, buf, sizeof buf);

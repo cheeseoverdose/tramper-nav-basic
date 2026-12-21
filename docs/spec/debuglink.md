@@ -121,7 +121,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x26` | SATELLITE | operation u8 + arguments (3.30); `CONFIG_SATELLITE_TLE` builds only | capability, inventory, or transaction result (3.30) |
 | `0x27` | DETOUR | operation u8 + arguments (7.4); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the deadline, the detour's state, or none (7.4) |
 | `0x28` | DMRIP | operation u8 + arguments (7.5); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the transport's state, or none (7.5) |
-| `0x29` | NAV | operation u8 + arguments (3.31); `CONFIG_NAVIGATE` builds, else status 4 | the navigation's state, track points, waypoints or courses (3.31) |
+| `0x29` | NAV | operation u8 + arguments (3.31); `CONFIG_NAVIGATE` builds, else status 4 | the navigation's state, track points, waypoints or courses, or how its deletes by time stand (3.31) |
 | `0x2A` | SSTV | operation u8 + arguments (3.32) | depends on the operation (3.32) |
 | `0x2B` | PKT | operation u8 + arguments (3.33); `CONFIG_PACKET` builds, else status 4 | packet mode's state, the frames heard, the APRS messages, or none (3.33) |
 | `0x2C` | VOICE | operation u8 + arguments (3.34); `CONFIG_HOST_VOICE` builds, else status 4 | the recording's state and the channel's, the stream, or none (3.34) |
@@ -1108,8 +1108,8 @@ capacity and atomic commit behavior are specified in [satellite.md](satellite.md
 ### 3.31 NAV
 
 What the navigation keeps ([navigate.md](navigate.md)), read by a computer that copies it: the state and the fix now,
-the track, the waypoints and the courses. Read only. Without `CONFIG_NAVIGATE`, `DL_ST_UNAVAILABLE`; without the
-navigation area, INFO answers (without the ready flag) and the rest are unavailable.
+the track, the waypoints and the courses. It only reads, but for FORGET. Without `CONFIG_NAVIGATE`,
+`DL_ST_UNAVAILABLE`; without the navigation area, INFO answers (without the ready flag) and the rest are unavailable.
 
 | Operation | Request after the operation | Reply after the status |
 |---|---|---|
@@ -1117,6 +1117,7 @@ navigation area, INFO answers (without the ready flag) and the rest are unavaila
 | 1 TRACK | after: seq u32 + slot u16 (seq `0xFFFFFFFF`: from the oldest), max u8 (0: as many as fit) | flags u8, count u8, the last point's place (seq u32 + slot u16), count points of 15 bytes |
 | 2 WPTS | from slot u16 | next slot u16 (`0xFFFF`: none left), count u8, count waypoints |
 | 3 COURSES | from slot u16 | next slot u16 (`0xFFFF`: none left), count u8, count courses |
+| 4 FORGET (`CONFIG_NAV_FORGET`) | from u32, to u32 (seconds since 2000-01-01 UTC); both 0: nothing is deleted | waiting u8, done u16 |
 
 INFO's flags: 1 the navigation area is there, 2 a fix under 5 s old, 4 **Record tracks** on, 8 the GPS lock the track
 log waits for ([navigate.md](navigate.md) 3), 16 moving. The fix is the last one since start-up, fresh or not: latitude
@@ -1130,11 +1131,22 @@ as the trip computer shows them.
 A track point's place is its sector's sequence and its slot ([navigate.md](navigate.md) 2.2). A point logged later
 always has a later place, also after a clear or a trim, so a copy keeps the last place it has and asks for the points
 after it: only new points come. TRACK gives the points after the place, oldest first, as many as `max` and the reply
-hold (67), skipping slots that don't read back. A point: latitude i32, longitude i32, time u32, altitude i16, flags u8
-(1: the first point of a segment, no line joins it to the point before). Its flags: 1 the place isn't one the track
-holds (the points after it trimmed, cleared or written over by the ring coming round, or a place it never had: another
-radio's, a formatted area), so the points start at the oldest one; 2 newer points follow these. With nothing to give,
-the place comes back unchanged, or as none after a clear.
+hold (67), passing by slots that hold no point (deleted, or torn by a power cut). A point: latitude i32, longitude
+i32, time u32, altitude i16, flags u8 (1: the first point of a segment, no line joins it to the point before; also the
+first point after slots that hold none). Its flags: 1 the place isn't one the track holds (the points after it trimmed,
+cleared or written over by the ring coming round, or a place it never had: another radio's, a formatted area), so the
+points start at the oldest one; 2 newer points follow these. The place in the reply is the last slot's the read
+passed, a point's or not: with nothing new it comes back unchanged, past deleted slots it has moved on, and after a
+clear it is none.
+
+FORGET deletes the track's points with a time from `from` up to, not including, `to`, for a copy whose owner deleted
+that day of it: the points go from the radio's map too. The request only queues it
+([navigate.md](navigate.md) 4.1): the housekeeping task goes through the track, a few seconds for a full one. The
+reply says how the deletes stand: those waiting or running, this one too, and how many are done since start-up (it
+wraps). So the one asked for is done when `done` reaches the reply's `done` + `waiting`; `waiting` 0 before that means
+the radio started again, and it is asked again (a delete done twice changes nothing more). `DL_ST_BUSY` while 4 wait,
+`DL_ST_UNAVAILABLE` when the store takes no more writes (one failed: the delete it ended isn't counted as done), and
+`DL_ST_BAD_ARG` when `to` is at or before `from`. `NAV_FORGET` in the VERSION features says the firmware has it.
 
 WPTS and COURSES list what is stored, in slot order, a reply's worth from a slot; a list that changes between replies
 can miss or repeat an item. A waypoint: number u16, symbol u8 (0 none, 1 a target, 2 the place a shot was taken
@@ -1143,8 +1155,9 @@ characters, no terminator). A course: number u16, the name's length u8 and the n
 numbers u16, start to end (a course holds waypoint numbers: [navigate.md](navigate.md) 2.3).
 
 `rfoundry_debug.py nav` prints INFO; `rfoundry_debug.py nav gpx -o FILE` copies everything into a GPX file (the track
-as segments, the waypoints, each course as a route). `tests/host/dlNavTest.c` checks the replies against the
-navigation's own readers.
+as segments, the waypoints, each course as a route); `rfoundry_debug.py nav forget --since 2026-12-20 --until
+2026-12-21` deletes the track's points between two UTC times and waits until the radio has. `tests/host/dlNavTest.c`
+checks the replies against the navigation's own readers.
 
 ### 3.32 SSTV
 
@@ -1338,7 +1351,8 @@ both operations; the flows (`uiFlowTest`) check what the calculator publishes.
   and ends in a restart (3.22).
 - HWOPT SET is refused while transmitting (3.25).
 - SUPPORT only reads, and HASH reads at most 32 KB of program flash per request (3.29).
-- NAV only reads, and is never answered over the air (3.31, 7.3): the track is where its owner has been.
+- NAV only reads, but for FORGET, which deletes the track's points of a time span and nothing else (no waypoint,
+  course or setting); never answered over the air (3.31, 7.3): the track is where its owner has been.
 - BALL only reads, and is never answered over the air (3.36).
 - SSTV sends only while Tools > SSTV is open on the radio (its user put it there), keyed through the radio core with its
   transmit checks, the channel's power and the mode's time limit; Back and PTT on the radio stop it. Never answered

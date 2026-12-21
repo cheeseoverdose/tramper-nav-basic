@@ -197,6 +197,9 @@ static const char features[] =
 #if CONFIG_HOST_DGRAM
 	"HOST_DGRAM,"
 #endif
+#if CONFIG_NAV_FORGET
+	"NAV_FORGET,"	// the debug link's NAV deletes a time span of the track (a copy's owner deleted that day)
+#endif
 #if CONFIG_BALLISTICS && CONFIG_WEATHER
 	"BALL_AIM,"	// the calculator takes a compass's heading and an aim (a phone's, a rangefinder's) on the host port
 	"BALL_SET,"	// ... and its profile's settings (the Pi's settings page)

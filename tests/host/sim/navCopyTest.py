@@ -8,7 +8,8 @@ simulated radio (tests/host/sim/navSim.c: the real navigation core and NAV comma
 
 INFO, the whole track in pages, a copy that carries on from its last place after more walking (only the new points),
 a weather sentence between requests (the radio takes it as a line, the link carries on), the waypoints and the course,
-a clear (the old place answered as from the oldest, nothing left), and the GPX the tool writes from it all.
+the GPX the tool writes from it all, a time span of the track deleted (FORGET: the copy's owner deleted that walk) and
+the copy after it, and a clear (the old place answered as from the oldest, nothing left).
 """
 import os
 import select
@@ -64,6 +65,17 @@ class Pipe:
         self.p.wait(timeout=5)
 
 
+def place_of(link, k):
+    """The place of the track's k-th point as it is now (0: the oldest), a page at a time"""
+    at, n = None, 0
+    while n <= k:
+        got, at, _, _ = link.nav_track(at, min(60, k + 1 - n))
+        if not got:
+            return None
+        n += len(got)
+    return at
+
+
 def main():
     sim = sys.argv[1] if len(sys.argv) > 1 else "./navSim"
     proc = subprocess.Popen([sim, "4000"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -113,6 +125,35 @@ def main():
     rte = root.findall("g:rte/g:rtept", ns)
     check([r.find("g:name", ns).text for r in rte] == ["CARPARK", "LOOKOUT", "SUMMIT & 1"], "GPX route")
     check(root.find("g:trk/g:trkseg/g:trkpt/g:time", ns).text.endswith("Z"), "GPX times in UTC")
+
+    # A time span deleted: the second walk (the second segment). How the deletes stand, the delete done by the radio's
+    # housekeeping, the track without those points and the next walk a segment still; a copy that had it all gets
+    # nothing new; one whose place was a deleted point goes on after them
+    starts = [i for i, q in enumerate(whole) if q["seg"]]
+    a, b, c = starts[1], starts[2], starts[3]
+    before, inside, older = place_of(link, a - 1), place_of(link, a + 3), place_of(link, c - 1)
+    check(None not in (before, inside, older) and before < inside < older < last3, "the places in order")
+    check(link.nav_forget() == (0, 0), "no delete waiting")
+    check(link.nav_forget_wait(whole[a]["time"], whole[b]["time"]), "the delete done")
+    check(link.nav_forget() == (0, 1), "one done")
+    left, last5 = link.nav_track_all()
+    check(left == whole[:a] + whole[b:], f"the walk gone: {len(left)} of {len(whole)} points")
+    check(last5 == last3 and link.nav_track(last3)[0] == [], "the place as it was")
+    for at, what in ((before, "from before the gap"), (inside, "from a deleted point")):
+        got, end = link.nav_track_all(at)
+        check(got == whole[b:] and end == last3, what + ": on after it")
+    try:
+        link.nav_forget(whole[b]["time"], whole[b]["time"])
+        refused = False
+    except rd.DebugLinkError:
+        refused = True
+    check(refused, "a span of nothing refused")
+    # The newest walk deleted too: a copy that hasn't it gets nothing, and its place moves to the newest slot's
+    check(link.nav_forget_wait(whole[c]["time"], whole[-1]["time"] + 1), "the newest walk deleted")
+    got, at, from_oldest, more = link.nav_track(older)
+    check(got == [] and not more and not from_oldest and at == last3 == tuple(link.nav_info()["newest"]),
+          "past the deleted points")
+    check(link.nav_track_all()[0] == whole[:a] + whole[b:c], "what is left")
 
     # A clear: the old place is no longer held, and nothing comes; the next copy starts from nothing
     port.line("$SIM,clear")

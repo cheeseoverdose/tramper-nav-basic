@@ -114,6 +114,7 @@ is `tools/bringup.py list --radio <id>`.
 | `nav_basemap` | not recorded | off | off | off | off | off | off | off |
 | `nav_nz` | not recorded | off | off | off | off | off | off | off |
 | `nav_topo` | not recorded | off | off | off | off | off | off | off |
+| `nav_forget` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | off |
 | `home_info` | not recorded | off | off | off | off | off | off | off |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -181,6 +182,7 @@ is `tools/bringup.py list --radio <id>`.
 | `sstv` | not recorded | off | off | off | off | off | off | off |
 | `packet` | not recorded | off | off | off | off | off | off | off |
 | `ballistics` | not recorded | off | off | off | off | off | off | off |
+| `ball_profiles` | not recorded | off | off | off | off | off | off | off |
 | `host_voice` | not recorded | off | off | off | off | off | off | off |
 | `host_dgram` | not recorded | off | off | off | off | off | off | off |
 <!-- end generated -->
@@ -318,6 +320,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `NAV_BASEMAP` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `NAV_NZ` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `NAV_TOPO` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `NAV_FORGET` | ● | ● | ○ | ● | ● | ● | ● | ○ |
 | `HOME_INFO` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CHANNEL_LIST` | ● | ● | ● | ● | ● | ● | ● | ✕ |
@@ -336,6 +339,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `BALLISTICS` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `BALLISTICS_SIM` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `BALLISTICS_SHOTGUN` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `BALL_PROFILES` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `WEATHER` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `SSTV` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `PACKET` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ |

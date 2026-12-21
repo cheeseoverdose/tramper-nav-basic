@@ -126,6 +126,7 @@ enum {
 	DL_NAV_OP_TRACK = 1,	// after seq u32 + idx u16 (DL_NAV_NONE: from the oldest), max u8 -> flags, count, last place, points
 	DL_NAV_OP_WPTS = 2,	// from slot u16 -> next slot u16, count u8, waypoints
 	DL_NAV_OP_COURSES = 3,	// from slot u16 -> next slot u16, count u8, courses
+	DL_NAV_OP_FORGET = 4,	// from u32, to u32 (both 0: only how the deletes stand) -> waiting u8, done u16
 };
 #define DL_NAV_VERSION		1u
 #define DL_NAV_NONE		0xFFFFFFFFu	// no place (TRACK from the oldest, INFO's ends of an empty track), no fix age

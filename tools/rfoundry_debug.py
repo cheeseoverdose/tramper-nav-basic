@@ -76,6 +76,7 @@ The port is found by its USB ID 1FC9:0094 (the only one present), else a radio i
 a radio error, 2 on a usage or connection problem.
 """
 import argparse
+import calendar
 import json
 import os
 import socket
@@ -138,7 +139,8 @@ RX2_OP_INFO, RX2_OP_BRIDGE, RX2_OP_RESTART = range(3)
 RX2_TOKEN = 0x47445242              # 'BRDG'
 RX2_FLAGS = {1: "present", 2: "up", 4: "bridge", 8: "restart"}
 IDDB = 0x1F                         # the DMR ID database: format, records, an ID looked up (docs/spec/debuglink.md 3.23)
-NAV = 0x29                          # what the navigation keeps, read (CONFIG_NAVIGATE; docs/spec/debuglink.md 3.31)
+NAV = 0x29                          # what the navigation keeps, read, and a time span of its track deleted
+                                    # (CONFIG_NAVIGATE; docs/spec/debuglink.md 3.31)
 SSTV = 0x2A                         # SSTV with the screen open (CONFIG_SSTV; docs/spec/debuglink.md 3.32)
 SSTV_STATUS, SSTV_CANCEL = 0, 4
 DGRAM = 0x2D                        # data mode: a computer's datagrams over DMR data (docs/spec/debuglink.md 3.35)
@@ -148,7 +150,7 @@ SSTV_RX = ["no path", "not FM", "starting", "listening", "picture"]
 SSTV_TX = ["idle", "waiting", "sending", "sent", "stopped", "refused"]
 SSTV_MODES = ["Robot 36", "Robot 72", "Martin 1", "Martin 2", "Scottie 1", "Scottie 2", "Scottie DX", "PD 50", "PD 90",
               "PD 120", "PD 180"]
-NAV_INFO, NAV_TRACK, NAV_WPTS, NAV_COURSES = range(4)
+NAV_INFO, NAV_TRACK, NAV_WPTS, NAV_COURSES, NAV_FORGET = range(5)
 NAV_NONE = 0xFFFFFFFF
 NAV_SLOT_END = 0xFFFF
 NAV_FLAGS = {0x01: "ready", 0x02: "fix", 0x04: "recording", 0x08: "lock", 0x10: "moving"}
@@ -381,7 +383,7 @@ def find_cables():
 
 
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
-READ_ONLY = {"nav": None, "sstv": ("status",), "dgram": None, "detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+READ_ONLY = {"nav": ("info", "gpx"), "sstv": ("status",), "dgram": None, "detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
@@ -536,7 +538,31 @@ def nav_gpx(points, waypoints, courses, creator="rfoundry_debug"):
     return "\n".join(out) + "\n"
 
 
+def nav_when(text):
+    """A time for nav forget: Unix seconds, or a UTC date and time (2026-12-20, 2026-12-20T07:30, with seconds too)"""
+    if text.isdigit():
+        return int(text)
+    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            return calendar.timegm(time.strptime(text, fmt))
+        except ValueError:
+            pass
+    raise DebugLinkError(f"not a time: {text} (Unix seconds, or UTC as 2026-12-20 or 2026-12-20T07:30)")
+
+
 def cmd_nav(link, a):
+    if a.op == "forget":
+        if not a.since or not a.until:
+            print("rfoundry_debug: nav forget needs --since and --until (UTC): the track's points from one up to "
+                  "the other are deleted", file=sys.stderr)
+            return 2
+        since, until = nav_when(a.since), nav_when(a.until)
+        if until <= since:
+            print("rfoundry_debug: nav forget: --until is at or before --since", file=sys.stderr)
+            return 2
+        done = link.nav_forget_wait(since, until)
+        print("deleted" if done else "queued: the radio hasn't finished yet (nav forget with no times says how it stands)")
+        return 0 if done else 1
     if a.op == "gpx":
         if not a.out:
             print("rfoundry_debug: nav gpx needs -o FILE.gpx", file=sys.stderr)
@@ -1098,6 +1124,31 @@ class DebugLink:
     def nav_courses(self):
         """Every course: dicts of number, name, points (waypoint numbers, start to end)"""
         return self._nav_list(NAV_COURSES, decode_nav_course)
+
+    def nav_forget(self, since=None, until=None):
+        """The track's points from a time up to another (Unix seconds, the second not included) deleted: queued, and
+        done by the radio a few sectors at a time. Without times, nothing is queued. Returns (waiting, done): the
+        deletes waiting or running, this one too, and those finished since the radio started (it wraps at 65536).
+        ST_BUSY while as many wait as may (4); ST_UNAVAILABLE once a write to the radio's store has failed"""
+        a, b = (0, 0) if since is None else (max(1, since - NAV_EPOCH), until - NAV_EPOCH)
+        if since is not None and b <= a:
+            raise DebugLinkError("nav forget: nothing between those times")
+        return struct.unpack_from("<BH", self.request(NAV, struct.pack("<BII", NAV_FORGET, a, b))[1], 0)
+
+    def nav_forget_wait(self, since, until, timeout=60.0):
+        """nav_forget, then asked about until the radio has done it: True, or False when it hasn't in time or was
+        restarted meanwhile (its count started again: the delete is to be asked again)"""
+        waiting, done = self.nav_forget(since, until)
+        ticket = (done + waiting) & 0xFFFF
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            time.sleep(0.2)
+            waiting, done = self.nav_forget()
+            if (done - ticket) & 0xFFFF < 0x8000:
+                return True
+            if waiting == 0:
+                return False
+        return False
 
     # A Tier III trunked system (docs/spec/debuglink.md 3.26): stage it with t3_reset, t3_system, t3_ctrl, t3_chan,
     # t3_tg (t3_site, t3_plan), then t3_start. State: the t3 view section
@@ -3327,8 +3378,13 @@ def self_test():
         check(changes_radio(reboot) and not changes_radio(view) and changes_radio(ap_(cmd="ptt")) and
               changes_radio(ap_(cmd="crash", op="test")) and not changes_radio(ap_(cmd="crash", op="show")) and
               changes_radio(ap_(cmd="hwopt", option="x", choice="V4")) and not changes_radio(ap_(cmd="hwopt", option=None, choice=None)) and
-              changes_radio(ap_(cmd="reg", chip=1, reg=2, value=3)) and not changes_radio(ap_(cmd="reg", chip=1, reg=2, value=None)),
+              changes_radio(ap_(cmd="reg", chip=1, reg=2, value=3)) and not changes_radio(ap_(cmd="reg", chip=1, reg=2, value=None)) and
+              changes_radio(ap_(cmd="nav", op="forget")) and not changes_radio(ap_(cmd="nav", op="info")) and
+              not changes_radio(ap_(cmd="nav", op="gpx")),
               "restart and write commands told from reads")
+        check(nav_when("946684800") == 946684800 and nav_when("2026-12-20") == 1797724800 and
+              nav_when("2026-12-20T07:30") == 1797724800 + 27000 and nav_when("2026-12-20T07:30:05") == 1797751805,
+              "nav forget's times: Unix seconds, or UTC")
         try:
             pick_port(None, True)
             refused = False
@@ -3519,10 +3575,12 @@ def main(argv=None):
     p = sub.add_parser("iddb", help="the DMR ID database: its format and records, and the text for each ID given "
                        "(docs/spec/debuglink.md 3.23)")
     p.add_argument("ids", nargs="*", type=int)
-    p = sub.add_parser("nav", help="what the navigation keeps: info, or a GPX copy of the track, waypoints and courses "
-                       "(docs/spec/debuglink.md 3.31)")
-    p.add_argument("op", nargs="?", choices=["info", "gpx"], default="info")
+    p = sub.add_parser("nav", help="what the navigation keeps: info, a GPX copy of the track, waypoints and courses, "
+                       "or (forget) the track's points between two times deleted (docs/spec/debuglink.md 3.31)")
+    p.add_argument("op", nargs="?", choices=["info", "gpx", "forget"], default="info")
     p.add_argument("-o", "--out")
+    p.add_argument("--since", help="forget: from this time, UTC (2026-12-20, 2026-12-20T07:30, or Unix seconds)")
+    p.add_argument("--until", help="forget: up to this time, not included")
     p = sub.add_parser("sstv", help="Tools > SSTV: what it does, or stop a picture going out "
                        "(docs/spec/debuglink.md 3.32)")
     p.add_argument("op", nargs="?", choices=["status", "cancel"], default="status")

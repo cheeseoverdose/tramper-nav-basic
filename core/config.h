@@ -423,6 +423,12 @@
 #ifndef CONFIG_NAV_TOPO
 #define CONFIG_NAV_TOPO			0
 #endif
+// A time span of the track deleted from the host port: the debug link's NAV FORGET, for a computer that copies the
+// track and whose owner deleted a day of the copy (core/navigate/navigate.c, docs/spec/navigate.md 4.1). Needs
+// NAVIGATE and DEBUGLINK
+#ifndef CONFIG_NAV_FORGET
+#define CONFIG_NAV_FORGET		0
+#endif
 // Home's rows for someone outdoors, under its activity lines: the time, the position, the height and the daylight
 // left while the GPS is on (core/ui/ui_navigate.c, docs/spec/ui.md 2.7). Needs NAVIGATE
 #ifndef CONFIG_HOME_INFO
@@ -683,6 +689,9 @@
 #endif
 #if CONFIG_NAVIGATE && !CONFIG_GPS
 #error "CONFIG_NAVIGATE needs CONFIG_GPS"
+#endif
+#if CONFIG_NAV_FORGET && !(CONFIG_NAVIGATE && CONFIG_DEBUGLINK)
+#error "CONFIG_NAV_FORGET needs CONFIG_NAVIGATE and CONFIG_DEBUGLINK"
 #endif
 #if CONFIG_P25_TRUNK && !CONFIG_P25
 #error "CONFIG_P25_TRUNK needs CONFIG_P25"

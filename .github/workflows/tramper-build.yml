@@ -137,6 +137,10 @@ jobs:
             if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx HOME_INFO=y; then
               off "$b" rowsoff CONFIG_HOME_INFO=n
             fi
+            # A day of the track deleted from the host port (the Pi's GPS tab; docs/spec/navigate.md 4.1)
+            if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx NAV_FORGET=y; then
+              off "$b" forgetoff CONFIG_NAV_FORGET=n
+            fi
             # Packet radio for the Pi on the cable (docs/spec/packet.md)
             if make -s BOARD="$b" print-config | tr ' ' '\n' | grep -qx PACKET=y; then
               off "$b" pktoff CONFIG_PACKET=n

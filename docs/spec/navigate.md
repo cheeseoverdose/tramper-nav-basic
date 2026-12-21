@@ -53,7 +53,7 @@ changes.
 | 1 | State log: 128-byte records (`TNS2`, 2.4), CRC-32 last. The newest good one counts. A full sector is erased and the log starts again. The first build's 64-byte `TNST` records are not read: the settings start at their defaults once |
 | 2-5 | Waypoints: 512 slots of 32 bytes |
 | 6-7 | Courses: 64 slots of 128 bytes |
-| 8 to the APRS log | Track ring: each sector a 16-byte header and 255 points |
+| 8 to the APRS log | Track ring: each sector a 16-byte header (`TTRK`, the sector's sequence and its complement; byte 12 is written to `0x00` once every point in the sector is deleted, [4.1](#41-deleting-in-bulk)) and 255 points |
 | The last eighth of the rest (up to 32; none under 2) | APRS log (2.5): other stations' positions, heard direct or through digipeaters |
 
 Nothing is erased in a write the UI waits for: the UI queues the request and the housekeeping task does the work on
@@ -86,13 +86,22 @@ course (2.3): numbers are given again, and the next new waypoint must not join a
 | 4 | 4 | Longitude |
 | 8 | 4 | Time |
 | 12 | 2 | Altitude |
-| 14 | 1 | Flags: `0x7E`, bit 0 set on the first point of a segment |
+| 14 | 1 | Flags: `0x7E`, bit 0 set on the first point of a segment. `0x00`: deleted ([4.1](#41-deleting-in-bulk)) |
 | 15 | 1 | Check: `0x5A` plus bytes 0 to 14 |
+
+A slot is a point when its flags are those and its check matches; any other is passed by (not written yet, torn by a
+power cut, deleted).
 
 A point's place is its sector's sequence (the sector header's) and its slot. Sectors are opened in sequence and filled
 slot by slot, and a clear or a trim moves the track's start on to a later sequence, so a point logged later always has
 a later place: `navigate_track_after` reads the points after one, oldest first, and the debug link copies the track
-that way ([debuglink.md](debuglink.md) 3.31). `navigate_track_ends` gives the oldest point's place and the newest's.
+that way ([debuglink.md](debuglink.md) 3.31). `navigate_track_ends` gives the oldest slot's place and the newest's. A
+deleted point's slot keeps its place, and `navigate_track_after` says the place of the last slot it passed, so a copy
+never goes over deleted slots twice.
+
+Both readers (`navigate_track_each`, newest first, for the screens; `navigate_track_after`) give a point as a
+segment's first when the slot before it holds no point: no line is drawn across what was deleted. A sector whose
+header says every point in it is deleted is passed by without reading its slots.
 
 ### 2.3 Course slot (128 bytes)
 
@@ -228,8 +237,23 @@ Queued for the housekeeping task as the other requests are, each false without t
 | `navigate_track_clear` | The track ([2.4](#24-state-record-128-bytes)) |
 | `navigate_wpt_trim` | The `NAV_TRIM_WPTS` (50) oldest waypoints by the time they were marked, then by number, each as a delete |
 | `navigate_track_trim` | The oldest quarter of the track's sectors (at least one, never the one being filled): the track starts further on, as a clear starts it after the newest. TracBack on that part ends at its next step |
+| `navigate_track_forget(from, to)` (`CONFIG_NAV_FORGET`) | The track's points with a time from `from` up to, not including, `to`: a day of it, from the host port ([debuglink.md](debuglink.md) 3.31), where a copy's owner deleted that day. Up to 4 wait (`NAV_FORGET_MAX`); false for a span of nothing, while 4 wait, and after a failed write. Below |
 | `navigate_aprs_trim` | The oldest quarter of the APRS log's sectors, as the track's |
 | `navigate_aprs_clear` | The whole APRS log (2.5) |
+
+A delete by time goes through the track from its oldest sector to the one being filled, 8 sectors a pass of the
+housekeeping task, and a pass ends after a sector it wrote in:
+
+| Step | Does |
+|---|---|
+| A point in the span | Its flags byte is written to `0x00` (one byte: a power cut leaves the point whole or deleted, and no state of the slot after that reads as a point), then the slot is written over with zeros, slots next to each other in one write |
+| A sector left without a point (not the one being filled) | Byte 12 of its header is written to `0x00`: readers pass it by |
+| At the end | The track starts after the oldest sectors left without a point, as a trim moves it (2.4): their room is free again. A track left without any point is cleared. The view's `serial` moves, so the map draws again |
+
+The other slots of the track stay where they are, with their places, and count as used until the ring comes round to
+them: `nav_view_t.points` and the Memory page count slots. `navigate_track_forgets` gives the deletes waiting or
+running and how many are done since start-up. A restart forgets the ones waiting; asked again, a delete goes on where
+the points are still there. A failed write ends them (`NAV_ERR_STORE`).
 
 ## 5. Screens
 

@@ -1618,7 +1618,7 @@ TESTS   += navigateTest
 NAVT    := $(CORE)/navigate/navigate.c $(CORE)/navigate/nav_geo.c $(CORE)/navigate/nav_nz.c $(CORE)/storage/storage.c \
            sim/sim_flash.c
 navigateTest: navigateTest.c $(NAVT) $(wildcard $(CORE)/navigate/*.h $(CORE)/storage/*.h) sim/sim_flash.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -o $@ navigateTest.c $(NAVT) -lm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_FORGET=1 -o $@ navigateTest.c $(NAVT) -lm
 
 run: run-navigate
 run-navigate: navigateTest
@@ -1630,14 +1630,14 @@ TESTS   += dlNavTest
 DLNAVT  := $(CORE)/debuglink/debuglink_nav.c $(NAVT)
 dlNavTest: dlNavTest.c $(DLNAVT) $(wildcard $(CORE)/navigate/*.h) $(CORE)/debuglink/debuglink.h \
 	   $(CORE)/debuglink/debuglink_proto.h sim/sim_flash.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -o $@ dlNavTest.c $(DLNAVT) -lm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_FORGET=1 -o $@ dlNavTest.c $(DLNAVT) -lm
 
 # A simulated radio's debug link with that command (sim/navSim.c), and tools/rfoundry_debug.py copying from it
 # (sim/navCopyTest.py): run when python3 is there
 TESTS   += navSim
 NAVSIM  := sim/navSim.c $(CORE)/debuglink/dl_frame.c $(DLNAVT)
 navSim: $(NAVSIM) $(wildcard $(CORE)/navigate/*.h $(CORE)/debuglink/*.h) sim/sim_flash.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Isim -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -o $@ $(NAVSIM) -lm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Isim -Wshadow -DCONFIG_NAVIGATE=1 -DCONFIG_NAV_NZ=1 -DCONFIG_NAV_FORGET=1 -o $@ $(NAVSIM) -lm
 
 run: run-dlnav
 run-dlnav: dlNavTest navSim

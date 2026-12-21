@@ -233,14 +233,20 @@ beep, once each time the radio is switched on:
 
 ## Copy to a computer
 
-With the programming cable in, a computer can copy your track, waypoints and courses. It only reads them: nothing on
-the radio changes, and the radio carries on recording while it copies.
+With the programming cable in, a computer can copy your track, waypoints and courses. Copying only reads them:
+nothing on the radio changes, and the radio carries on recording while it copies.
 
 - `tools/rfoundry_debug.py nav gpx -o trip.gpx` writes everything into a GPX file that mapping apps open: the track (a
   new segment at each gap), the waypoints, and each course as a route. `tools/rfoundry_debug.py nav` shows what the
   radio holds and its fix now.
 - A small computer kept beside the radio can copy on its own each time the cable goes in. It asks for the points after
   the last one it has, so only new points cross the cable; a first copy of a full track log takes a minute or two.
+
+A computer can also have the radio delete a day of its track, where you deleted that day from the computer's copy:
+`tools/rfoundry_debug.py nav forget --since 2026-12-20 --until 2026-12-21` deletes the track's points between two
+times (UTC), and a small computer beside the radio does it by itself. The radio takes a few seconds over a full track
+log; then that part of the track is off the map. The rest of the track, your waypoints and your courses stay. Its room
+in the track log is free again once the days before it are deleted too, or when the log has come round to it.
 
 Copy before you delete a track or waypoints you want to keep, and before the track log fills: once it is full, its
 oldest points are written over.

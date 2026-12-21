@@ -366,6 +366,11 @@ switch = "NAV_TOPO"
 spec = "docs/spec/navigate.md"
 source = ["core/navigate/topo.c", "tools/gen_topo.py", "tools/topo_write.py"]
 
+[feature.nav_forget]
+switch = "NAV_FORGET"
+spec = "docs/spec/navigate.md"
+source = ["core/navigate/navigate.c", "core/debuglink/debuglink_nav.c"]
+
 [feature.home_info]
 switch = "HOME_INFO"
 spec = "docs/spec/ui.md"
