@@ -203,7 +203,7 @@ jobs:
             uiFlowTestCalc uiFlowTestNoColor uiSim dstarTest topoTest topoTool cpsSimTopo sstvTest aprsRadioTestSstv \
             sstvTxTest weatherTest aprsRadioTestWx compassTest dlNavTest navSim aprsRadioTestPkt settingsTest \
             settingsTestNoNight2 hostDgramTest dmrDataServiceTest radioCoreTestDgram radioCoreTestDgramLean ballProfile \
-            ballLiveTest
+            ballLiveTest ballEngine
           cd tests/host
           ./navigateTest
           ./topoTest | tail -1
@@ -220,6 +220,7 @@ jobs:
           ./ballProfile > out/ballistics-profile.json  # the calculator's profile described, for the Pi's settings page
           python3 -B ballProfileCheck.py out/ballistics-profile.json
           ./ballLiveTest | tail -1  # the calculator as it is now, for the Pi: the debug link's BALL
+          python3 -B ballEngineCheck.py ./ballEngine ./ballProfile  # the calculator on a computer of its own (the Pi's)
           ./aprsRadioTestPkt | tail -1  # packet mode for the Pi: frames heard and sent on the channel, PKT, our messages
           ./hostDgramTest | tail -1  # data mode for the Pi: its checks, the queue, the datagrams heard, the air time
           ./dmrDataServiceTest | tail -1  # the data service under it: confirmed data, the preamble count
@@ -237,6 +238,30 @@ jobs:
           ./settingsTest | tail -1
           ./settingsTestNoNight2 | tail -1  # the settings as the radio ships: a stored night2 theme reads as dark
           ./uiSim --layout | tail -1
+
+      - name: The calculator for the Pi (ballEngine, static, for its 32-bit and 64-bit systems)
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q --break-system-packages ziglang==0.13.0
+          sudo apt-get update -q >/dev/null && sudo apt-get install -y -q qemu-user-static >/dev/null
+          mkdir -p out
+          printf 'int main(void) { return 0; }\n' > /tmp/warm.c
+          # Raspberry Pi OS 32-bit runs on every Pi, the Zero's ARM1176 the oldest; 64-bit from the Pi 3
+          for t in "arm-linux-musleabihf -mcpu=arm1176jzf_s:armhf:qemu-arm-static -cpu arm1176" \
+                   "aarch64-linux-musl:aarch64:qemu-aarch64-static"; do
+            target=${t%%:*}; rest=${t#*:}; name=${rest%%:*}; emu=${rest#*:}
+            # zig's first build for a target makes its C library, and that warns about its own start code (zig
+            # 0.13): made here first, quietly, with the engine's code generation flags, so the engine's build shows
+            # only the engine's warnings (and only those fail it)
+            python3 -m ziglang cc -target $target -O2 -static -s -funsigned-char -o /tmp/warm /tmp/warm.c 2>/dev/null
+            make -C tests/host ball-engine ENGINE_CC="python3 -m ziglang cc -target $target" \
+              ENGINE_OUT=out/ball-engine-$name 2>&1 | tee "/tmp/engine-$name.log"
+            if grep "warning:" "/tmp/engine-$name.log" | grep -qv "/ziglang/lib/libc/"; then exit 1; fi
+            # the same answers as the host's, on the Pi's processor
+            (cd tests/host && python3 -B ballEngineCheck.py "$emu out/ball-engine-$name" ./ballProfile)
+            cp "tests/host/out/ball-engine-$name" out/
+          done
+          ls -l out/ball-engine-*
 
       - name: The image
         run: |
@@ -271,6 +296,7 @@ jobs:
             out/rfoundry_*.bin
             out/topo-loader.html
             out/ballistics-profile.json
+            out/ball-engine-*
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
@@ -340,12 +366,14 @@ jobs:
           # update with no keys, Baofeng's update mode and the codec merge for a recovery, the contour map's loader
           # (topo_write.py, with iddb_read.py for the DMR ID database it leaves room for), and the board registry they
           # share. RadioFoundry's MIT licence and authors go with them. And the calculator's profile described, for
-          # the Pi's settings page (docs/spec/ballistics.md 4.1)
+          # the Pi's settings page (docs/spec/ballistics.md 4.1), and the calculator itself, built for the Pi's 32-bit
+          # and 64-bit systems, so the Pi works it out while the radio is away (7.6)
           cp out/ballistics-profile.json tools/ballistics-profile.json
+          install -m 755 out/ball-engine-armhf out/ball-engine-aarch64 tools/  # (the artifact kept no modes)
           tar --exclude=__pycache__ --exclude='*.pyc' -czf "rel/pi-tools-$sha.tar.gz" LICENSE AUTHORS \
             tools/cps_client.py tools/cps_fast.py tools/rfoundry_debug.py tools/serial_loader.py \
             tools/hrc7000_codec.py tools/topo_write.py tools/iddb_read.py tools/rfoundry/rfoundry stub/stubtool.py \
-            tools/ballistics-profile.json
+            tools/ballistics-profile.json tools/ball-engine-armhf tools/ball-engine-aarch64
 
       - name: The Codeplug Editor, as the web site builds it
         run: |
