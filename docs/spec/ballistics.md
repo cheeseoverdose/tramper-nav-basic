@@ -442,6 +442,39 @@ something changed while a computer watches; the serial says when. With a setting
 change on either side show on the other within about a second: the Pi asks twice a second, and a change it sends is
 read back a moment after. `BALL_LIVE` in the VERSION features says the firmware has it.
 
+### 7.6 The calculator on a computer of its own
+
+`tests/host/ballEngine` is the calculator as the radio runs it, for a computer that keeps a copy of the radio's
+profiles (the Pi) and works out the solution while the radio is away: the UI simulator built as the radio ships the
+calculator (4.1), with the radio's host port code (`core/ballistics/compass.c`) reading the sentences. The release
+carries it built for the Pi's 32-bit and 64-bit systems (static, with `zig cc`), in its `pi-tools` archive:
+`tools/ball-engine-armhf`, `tools/ball-engine-aarch64`. `ballEngineCheck.py` checks it against the calculator's
+flows, and the release's builds under an emulator.
+
+A run reads its standard input, a line each:
+
+| Line | Holds |
+|---|---|
+| `record <hex>` | the profile's record as stored (4); without it, a new radio's |
+| `book <slot> <hex>` | a saved profile's record, slot 1-8 (4.2) |
+| `weather <temp> <rh> <press>` | the weather sensor's reading: 0.1 °C, 0.1 %, the station pressure in 0.1 hPa; `-` for one it hasn't; without it, no sensor |
+| `fix <lat> <lon> <alt>` | a GPS fix: 1e-7 degree, meters; without it, no GPS |
+| `$PTNBS`, `$PTNBP`, `$PTNBA` | the sentences of 7.3 and 7.4, in the order the radio would take them, each in a tick of its own |
+
+and writes one JSON object:
+
+| Field | Holds |
+|---|---|
+| `record`, `book` | the records as stored after the run, hex (`book`: 8, `""` for none) |
+| `said` | each sentence's toast, `""` for none (a sentence dropped) |
+| `state` | as the debug link's BALL gives it (7.5): `serial`, `flags`, `unit`, `count`, `values`, and the texts `main`, `effect`, `sensor` (the radio's characters, Latin-1) |
+| `rows` | the dope chart's: `m`, `ok`, `up` and `wind` (µrad), `fps`, `ftlb`, `tof_ms` |
+
+Input it can't read: exit 2 and a line on standard error. A run starts as the radio does (the records read when a
+computer first asks), takes the sentences, then waits 3 s and more for the save, the solution, the chart and the
+effect. Its records, read back in, give the same state and save nothing, so a computer keeps the records and runs it
+again with each change. The navigation's North is true: a magnetic bearing is left out (7.3).
+
 ## 8. Simulator
 
 ### 8.1 Live targets: terminal ballistics

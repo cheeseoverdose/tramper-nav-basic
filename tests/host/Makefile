@@ -1771,6 +1771,31 @@ run-ballprofile: ballProfile
 	python3 -B ballProfileCheck.py out/ballistics-profile.json
 .PHONY: run-ballprofile
 
+# The radio's calculator on a computer of its own (ballEngine.c, docs/spec/ballistics.md 7.6): built as ballProfile, with
+# the radio's own host port code (SIM_RADIO_HOST_PORT: compass.c and its service, in place of the simulator's stand-ins)
+# and without the map's height grids and the PNG writer, so without zlib (the release builds it for the Pi). char is
+# unsigned, as on the radio. The check: a new radio's profile, settings, saved profiles, aims and the weather, as the
+# calculator's flows have them
+ENGINE_FLAGS := $(filter-out -DCONFIG_NAV_TOPO=1,$(OUTDOOR)) $(WEATHER) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 \
+	-DCONFIG_NXDN=1 -DSIM_RADIO_HOST_PORT=1 -funsigned-char
+ENGINE_SRC := $(filter-out sim/ui_png.c,$(UIAPP)) $(CORE)/ballistics/compass.c $(CORE)/position/nmea.c \
+	$(CORE)/ui/ui_svc_compass.c
+TESTS   += ballEngine
+ballEngine: ballEngine.c $(UIDEPS) sim/ui_sim_ball.h $(CORE)/ballistics/compass.c $(CORE)/ui/ui_svc_compass.c
+	$(CC) $(UIFLAGS) $(ENGINE_FLAGS) -o $@ ballEngine.c $(ENGINE_SRC)
+run: run-ballengine
+run-ballengine: ballEngine ballProfile
+	python3 -B ballEngineCheck.py ./ballEngine ./ballProfile
+.PHONY: run-ballengine
+# The same for another computer, optimized, static and stripped (the release's for the Pi, tramper-build.yml):
+#   make ball-engine ENGINE_CC="python3 -m ziglang cc -target aarch64-linux-musl" ENGINE_OUT=out/ball-engine-aarch64
+ENGINE_CC  ?= $(CC)
+ENGINE_OUT ?= out/ball-engine
+ball-engine: ballEngine.c $(UIDEPS) sim/ui_sim_ball.h $(CORE)/ballistics/compass.c $(CORE)/ui/ui_svc_compass.c
+	@mkdir -p $(dir $(ENGINE_OUT))
+	$(ENGINE_CC) $(filter-out -g,$(UIFLAGS)) $(ENGINE_FLAGS) -O2 -static -s -o $(ENGINE_OUT) ballEngine.c $(ENGINE_SRC)
+.PHONY: ball-engine
+
 # SSTV receive (core/sstv, docs/spec/sstv.md): every mode from a transmitter written from the specifications, clean,
 # with the sender's clock off, noise, odd levels; a bad header, noise alone, a picture cut off. libm for the transmitter
 TESTS   += sstvTest

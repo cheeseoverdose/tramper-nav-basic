@@ -102,6 +102,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ui_sim.h"
+#include "ui_sim_ball.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
 #endif
@@ -2264,6 +2265,24 @@ static const char *sim_book_name(uint8_t slot)
 }
 #endif
 uint8_t ui_svc_ball_book_serial(void) { return sim_book_serial; }
+
+// For a program that runs the calculator alone (ui_sim_ball.h): the records put and read as the store holds them
+void sim_ball_put(const uint8_t *rec, uint16_t len)
+{
+	ball_len = len < sizeof ball_rec ? len : (uint16_t)sizeof ball_rec;
+	memcpy(ball_rec, rec, ball_len);
+}
+uint16_t sim_ball_get(uint8_t *rec, uint16_t max) { return ui_svc_ballistics_load(rec, max); }
+#if CONFIG_BALL_PROFILES
+void sim_book_put(uint8_t slot, const uint8_t *rec, uint16_t len)
+{
+	if (slot >= UI_BALL_SLOTS)
+		return;
+	sim_book_len[slot] = len < UI_BALL_REC_MAX ? len : (uint16_t)UI_BALL_REC_MAX;
+	memcpy(sim_book[slot], rec, sim_book_len[slot]);
+}
+uint16_t sim_book_get(uint8_t slot, uint8_t *rec, uint16_t max) { return ui_svc_ball_book_load(slot, rec, max); }
+#endif
 #endif
 static bool ptt_blocked;	// ui_svc_ptt_block: the input layer keeps PTT presses from the radio
 void ui_svc_ptt_block(bool blocked) { ptt_blocked = blocked; }
@@ -2488,9 +2507,24 @@ static int16_t sim_alt = 43;
 // while the settings take it (Cable weather), then the station's while they take any station's (APRS weather: All)
 static bool sim_wx, sim_wx_aprs;
 static uint32_t sim_wx_serial, sim_wx_age_s;
+// A reading of its own (sim_weather_put): -1 the scripts' above, 0 none, 1 sim_wx_r
+static int8_t sim_wx_own = -1;
+static ui_weather_t sim_wx_r;
+
+void sim_weather_put(const ui_weather_t *w)
+{
+	sim_wx_own = w != NULL;
+	if (w != NULL)
+		sim_wx_r = *w;
+}
 
 bool ui_svc_weather(ui_weather_t *out)
 {
+	if (sim_wx_own >= 0) {
+		if (sim_wx_own == 1)
+			*out = sim_wx_r;
+		return sim_wx_own == 1;
+	}
 	bool host = sim_wx && aprs_sim.cfg.wx_host, aprs = sim_wx_aprs && aprs_sim.cfg.wx_heard == WEATHER_APRS_ALL;
 	if (!host && !aprs) {
 		return false;
@@ -2526,10 +2560,16 @@ bool ui_svc_weather(ui_weather_t *out)
 }
 
 // A compass on the host port (the "compass" token): pointing at 87.5 degrees true (compass:true), at 67.0 magnetic
-// (compass:mag), or none (compass:off)
+// (compass:mag), or none (compass:off). The compass, the settings and the aims below are the tokens' stand-ins for
+// the host port; a program built with SIM_RADIO_HOST_PORT has the radio's own instead (core/ballistics/compass.c,
+// core/ui/ui_svc_compass.c) and hands them sentences (ballEngine.c)
 static uint8_t sim_compass;	// 0 none, 1 true, 2 magnetic
 static uint32_t sim_compass_serial;
 
+#ifndef SIM_RADIO_HOST_PORT
+#define SIM_RADIO_HOST_PORT	0
+#endif
+#if !SIM_RADIO_HOST_PORT
 bool ui_svc_compass(ui_compass_t *out)
 {
 	if (sim_compass == 0) {
@@ -2540,11 +2580,13 @@ bool ui_svc_compass(ui_compass_t *out)
 	out->serial = sim_compass_serial;
 	return true;
 }
+#endif
 
 // The profile's settings from the host (the "ballset" token), queued as compass.c queues them
 static ui_ball_set_t sim_sets[16];
 static uint8_t sim_sets_n, sim_sets_first;
 
+#if !SIM_RADIO_HOST_PORT
 bool ui_svc_ball_set(ui_ball_set_t *out)
 {
 	if (sim_sets_n == 0) {
@@ -2555,10 +2597,12 @@ bool ui_svc_ball_set(ui_ball_set_t *out)
 	sim_sets_n--;
 	return true;
 }
+#endif
 
 // A phone's aim (the "aim" token): each one a new aim
 static ui_aim_t sim_aim;
 
+#if !SIM_RADIO_HOST_PORT
 bool ui_svc_aim(ui_aim_t *out)
 {
 	if (sim_aim.serial == 0) {
@@ -2567,11 +2611,27 @@ bool ui_svc_aim(ui_aim_t *out)
 	*out = sim_aim;
 	return true;
 }
+#endif
+
+// A position of its own (sim_position_put): -1 the scripts' (above), 0 no GPS, 1 no fix, 2 a fix at sim_lat, sim_lon
+static int8_t sim_pos_own = -1;
+
+void sim_position_put(bool gps, bool fix, int32_t lat_e7, int32_t lon_e7, int16_t alt_m)
+{
+	sim_pos_own = !gps ? 0 : fix ? 2 : 1;
+	if (fix) {
+		sim_lat = lat_e7;
+		sim_lon = lon_e7;
+		sim_alt = alt_m;
+	}
+}
 
 bool ui_svc_position(ui_position_t *out)
 {
+	if (sim_pos_own == 0)
+		return false;
 	memset(out, 0, sizeof(*out));
-	out->fix = sim_gps != SIM_GPS_SEARCH;
+	out->fix = sim_pos_own >= 1 ? sim_pos_own == 2 : sim_gps != SIM_GPS_SEARCH;
 	out->sats = 9;
 	out->lat_e7 = sim_lat;
 	out->lon_e7 = sim_lon;
@@ -3640,7 +3700,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.caps = maps[map].caps;
 	board.gps = NULL;
 	sim_gps = SIM_GPS_NONE;
+	sim_pos_own = -1;
 	sim_wx = sim_wx_aprs = false;
+	sim_wx_own = -1;
 	sim_compass = 0;
 	board.bands = bands;
 	board.band_count = sizeof bands / sizeof bands[0];
